@@ -126,14 +126,15 @@
 
 ## TASK-009 · Phase 4A: GCP project authorization and VM provisioning
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 云凭证与真实资源创建
-- 验收标准:
-  1. `go test ./...` 全绿（fake GCP，不联网）
-  2. SA JSON 加密落库，日志与接口无密钥；库中无明文
-  3. 校验失败不落库
-  4. 创建 VM 的 spec 正确（镜像、zone、机型、metadata token），写审计
-  5. 撤销先吊销 token 再删实例；删除失败可见可重试；跨租户 403/404
-  6. 云机器计入每用户活跃上限
-  7. 迁移 004 增量且可重复
-  8. `docs/gcp.md` 写明真实环境步骤
+- 验收记录（第 1 轮，2026-12-12）:
+  1. `go test -count=1 ./...` 66 个测试全绿（fake GCP，无网络）；`npm test` 16/16。
+  2. SA JSON AES-256-GCM 加密落库：密文不含 private_key/BEGIN，接口不回显；日志无密钥。
+  3. 校验失败返回 502 且不落库（测试断言账户数为 0）。
+  4. 实例 spec 断言：project/zone/机型/镜像/`labic-machine-token`/`labic-url` 均正确，审计含 cloud_machine_created。
+  5. 撤销机器：先吊销 token 再删除实例；删除失败置 cleanup_failed 并写审计，重试成功后清除；跨租户撤销 404、创建 403。
+  6. 云机器计入 `LABIC_RUNNER_MAX_ACTIVE`（沿用 ActiveRunnerCount）。
+  7. 全新库 001–004 连续迁移两次通过；云账户与导出集成测试通过。
+  8. `docs/gcp.md` 覆盖启用 API、服务账号角色、镜像契约、bootstrap、撤销顺序与排错。
+  - 已知缺口：网络固定为 `global/networks/default`；实例开机后由镜像或启动脚本拉起 agent，未做实例健康检查；撤销云账户前需先撤销其机器（已在文档标注）。
