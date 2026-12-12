@@ -22,7 +22,7 @@ test("document is a well-formed English page", () => {
   assert.match(html, /^<!doctype html>/i);
   assert.match(html, /<html lang="en">/);
   assert.match(html, /<meta charset="utf-8">/);
-  assert.match(html, /name="viewport" content="width=device-width, initial-scale=1"/);
+  assert.match(html, /name="viewport" content="width=device-width, initial-scale=1[^"]*"/);
 });
 
 test("title and description meet search and share limits", () => {
@@ -120,8 +120,28 @@ test("copy avoids unverifiable numbers and prices", () => {
 
 test("content is present and the page stays inside the size budget", () => {
   assert.ok((html.match(/<details class="faq-item">/g) ?? []).length >= 5, "faq entries");
-  assert.ok((html.match(/runs-on: fabic-/g) ?? []).length >= 1, "runner label example");
+  assert.ok((html.match(/runs-on: labic-/g) ?? []).length >= 1, "runner label example");
   const bytes = Buffer.byteLength(html, "utf8");
   assert.ok(bytes <= 120 * 1024, `index.html is ${bytes} bytes`);
   assert.ok(existsSync(join(root, "COPY.md")), "copy deck is required");
+});
+
+test("pricing buttons all point at the contact channel", () => {
+  const start = html.indexOf('id="pricing"');
+  const end = html.indexOf('id="faq"');
+  assert.ok(start > 0 && end > start, "pricing section is missing");
+  const hrefs = [...html.slice(start, end).matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(hrefs.length, 3, "expected one link per plan");
+  for (const href of hrefs) assert.equal(href, "https://t.me/nsgo_dev");
+});
+
+test("project is named nsgo-labic and hosts under nsgo-dev", () => {
+  assert.doesNotMatch(html, /fabic/i);
+  assert.doesNotMatch(html, /fdaio/i);
+  assert.match(html, /nsgo-dev\/nsgo-labic/);
+  assert.match(html, /Labic/);
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  assert.equal(pkg.name, "nsgo-labic");
+  assert.equal(pkg.license, "Apache-2.0");
+  assert.match(readFileSync(join(root, "LICENSE"), "utf8"), /Apache License\s+Version 2\.0/);
 });

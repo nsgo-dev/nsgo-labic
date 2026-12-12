@@ -25,7 +25,7 @@ confirmed by the product owner before the page is published publicly.
 | Spot and preemptible capacity is supported | pricing, compute | Depends on provider coverage |
 | Runner identity is scoped to the job and expires with it | how it works | Security model needs an architecture confirmation |
 | Code and artifacts never leave the customer perimeter on private clouds | compute | True only if runners write no logs or caches outside it |
-| Runner labels are `fabic-linux-x64` | how it works | Label names are not fixed |
+| Runner labels are `labic-linux-x64` | how it works | Label names are not fixed |
 | Concurrency follows the queue | hero, design | Capacity limits per plan are not fixed |
 
 ## Illustrative content
