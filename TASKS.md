@@ -138,3 +138,17 @@
   7. 全新库 001–004 连续迁移两次通过；云账户与导出集成测试通过。
   8. `docs/gcp.md` 覆盖启用 API、服务账号角色、镜像契约、bootstrap、撤销顺序与排错。
   - 已知缺口：网络固定为 `global/networks/default`；实例开机后由镜像或启动脚本拉起 agent，未做实例健康检查；撤销云账户前需先撤销其机器（已在文档标注）。
+
+## TASK-010 · Phase 5A: credits for platform machines
+
+- 状态: In Progress
+- 风险: High — 积分即用户权益，涉及扣费正确性
+- 验收标准:
+  1. `go test ./...` 与 `npm test` 全绿
+  2. CLI `credit` / `balance` / `platform-machine` 可用，流水含原因
+  3. 用户机器、一次性 token、任何 GCP 资源：不计费、无流水
+  4. 平台机器 runner：分钟向上取整，Linux 1 / Windows 2 / macOS 6 积分每分钟
+  5. 余额低于该 OS 一分钟单价时拒绝创建/认领；在途结束可为负
+  6. 系统机器不出现在普通用户列表，普通用户不可撤销
+  7. 跨租户只看自己的余额与流水
+  8. 迁移 005 增量执行且可重复
