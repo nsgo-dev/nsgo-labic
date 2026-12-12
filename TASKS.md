@@ -123,3 +123,17 @@
   8. 导出扫描无 token/session/private_key；空库导入后用户/安装/仓库/机器/审计一致；重复导入行数不变。
   9. `docs/migrate-org.md` 覆盖 fdaio → nsgo-dev 的 App、导出、导入、重新安装与验收步骤。
   - 已知缺口：机器数量无上限；机器 labels 目前只作展示，不参与调度（runner label 创建时指定）。
+
+## TASK-009 · Phase 4A: GCP project authorization and VM provisioning
+
+- 状态: In Progress
+- 风险: High — 云凭证与真实资源创建
+- 验收标准:
+  1. `go test ./...` 全绿（fake GCP，不联网）
+  2. SA JSON 加密落库，日志与接口无密钥；库中无明文
+  3. 校验失败不落库
+  4. 创建 VM 的 spec 正确（镜像、zone、机型、metadata token），写审计
+  5. 撤销先吊销 token 再删实例；删除失败可见可重试；跨租户 403/404
+  6. 云机器计入每用户活跃上限
+  7. 迁移 004 增量且可重复
+  8. `docs/gcp.md` 写明真实环境步骤
