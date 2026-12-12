@@ -26,6 +26,7 @@ type GitHub struct {
 type Config struct {
 	Edition         Edition
 	Brand           string
+	Listen          string
 	BaseURL         string
 	DatabaseURL     string
 	SecretKey       []byte
@@ -63,6 +64,10 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.Brand = strings.TrimSpace(cfg.Brand)
 	if cfg.Brand == "" {
 		return Config{}, fmt.Errorf("LABIC_BRAND must not be empty")
+	}
+
+	if value := getenv("LABIC_LISTEN"); value != "" {
+		cfg.Listen = value
 	}
 
 	if value := getenv("LABIC_BASE_URL"); value != "" {

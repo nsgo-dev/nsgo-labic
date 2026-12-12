@@ -7,6 +7,71 @@ The page is one static file with inline CSS and JavaScript. There is no build
 step and there are no npm dependencies. The tests use node's built-in test
 runner and drive the local Chrome installation through the DevTools protocol.
 
+## Platform control plane (Phase 1)
+
+The repository also hosts the control plane: a Go service that signs users in
+with GitHub, keeps accounts in PostgreSQL, and mirrors the repositories the user
+selected when installing the GitHub App. Runner enrollment and cloud resources
+arrive in later phases.
+
+One binary serves both editions. `LABIC_EDITION=community` allows any GitHub
+account; `LABIC_EDITION=official` requires `LABIC_SIGNUP_ALLOWLIST`. Everything
+else is configuration, so the open-source code is the same code the official
+deployment runs.
+
+### Run locally
+
+```bash
+createdb labic      # or: docker compose -f deploy/docker-compose.yml up -d db
+export LABIC_DATABASE_URL='postgres://localhost/labic?sslmode=disable'
+export LABIC_SECRET_KEY="$(openssl rand -base64 32)"
+export LABIC_GITHUB_CLIENT_ID=... LABIC_GITHUB_CLIENT_SECRET=... LABIC_GITHUB_APP_SLUG=...
+make run            # http://localhost:8080
+make test           # unit and handler tests; no network, no database
+make test-db        # migrations and store tests against LABIC_TEST_DATABASE_URL
+```
+
+Register a GitHub App with the user authorization callback `<base-url>/auth/callback`
+and the setup URL `<base-url>/setup`. Repository permission: Metadata read. No
+webhook is needed in this phase.
+
+### Configuration
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `LABIC_EDITION` | no | `community` | `community` or `official` |
+| `LABIC_BRAND` | no | `Labic` | Name shown in the UI |
+| `LABIC_LISTEN` | no | `:8080` | Listen address |
+| `LABIC_BASE_URL` | no | `http://localhost:8080` | Public URL; `https` turns on secure cookies |
+| `LABIC_DATABASE_URL` | yes | - | PostgreSQL connection string |
+| `LABIC_SECRET_KEY` | yes | - | 32 or more characters; signs state, encrypts GitHub tokens |
+| `LABIC_SESSION_TTL` | no | `168h` | Session lifetime |
+| `LABIC_GITHUB_CLIENT_ID` | yes | - | GitHub App client id |
+| `LABIC_GITHUB_CLIENT_SECRET` | yes | - | GitHub App client secret |
+| `LABIC_GITHUB_APP_SLUG` | yes | - | GitHub App slug for the install URL |
+| `LABIC_SIGNUP_ALLOWLIST` | official | - | Comma-separated GitHub logins |
+| `LABIC_GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override for tests |
+| `LABIC_GITHUB_OAUTH_BASE_URL` | no | `https://github.com/login/oauth` | Override for tests |
+
+### Security model
+
+- Sessions use random 256-bit tokens; only the SHA-256 hash is stored.
+- The GitHub access token is encrypted with AES-256-GCM before it reaches the
+  database and is never returned by an API.
+- Every store query is scoped by user id, so installations, repositories and
+  audit events cannot cross accounts.
+- Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is
+  HTTPS. OAuth state is signed and expires after ten minutes. POST forms check a
+  double-submit CSRF token.
+- Responses set a strict content security policy and no-referrer policy.
+
+### Phase status
+
+- Phase 1 (this phase): sign-in, installation and repository authorization,
+  audit trail.
+- Phase 2: runner enrollment tokens and lifecycle.
+- Phase 3: cloud accounts and self-hosted machine authorization.
+
 ## Commands
 
 ```bash

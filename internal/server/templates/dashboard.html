@@ -1,0 +1,62 @@
+{{define "content"}}
+<section class="head">
+  <div>
+    <p class="eyebrow">Control plane</p>
+    <h1>{{.User.Login}}</h1>
+    <p class="lede">Repositories available to {{.Brand}} through your GitHub App installations.</p>
+  </div>
+  <a class="primary" href="/install">Connect repositories</a>
+</section>
+
+<section class="grid">
+  <div class="card">
+    <h2>Installations</h2>
+    {{if .Installations}}
+    <ul class="list">
+      {{range .Installations}}
+      <li><span class="mono">{{.AccountLogin}}</span><span class="muted">#{{.GitHubID}}</span></li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="muted">No installation yet. Connect the app to choose repositories.</p>
+    {{end}}
+  </div>
+  <div class="card">
+    <h2>Repositories</h2>
+    {{if .Repos}}
+    <ul class="list">
+      {{range .Repos}}
+      <li><span class="mono">{{.FullName}}</span>{{if .Private}}<span class="pill">private</span>{{end}}</li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="muted">No repositories yet.</p>
+    {{end}}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Audit</h2>
+  {{if .Events}}
+  <table>
+    <thead><tr><th>When (UTC)</th><th>Action</th><th>Subject</th></tr></thead>
+    <tbody>
+      {{range .Events}}
+      <tr>
+        <td class="mono">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
+        <td>{{.Action}}</td>
+        <td>{{.Subject}}</td>
+      </tr>
+      {{end}}
+    </tbody>
+  </table>
+  {{else}}
+  <p class="muted">No events yet.</p>
+  {{end}}
+</section>
+
+<section class="card">
+  <h2>Runner tokens</h2>
+  <p class="muted">Runner creation arrives in the next phase. Each token will be shown once and stored only as a hash.</p>
+</section>
+{{end}}

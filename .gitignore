@@ -1,3 +1,5 @@
 pycache/
 .DS_Store
 preview/
+bin/
+.env

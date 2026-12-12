@@ -1,0 +1,396 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
+)
+
+type fakeGitHub struct {
+	codes map[string]string
+	users map[string]githubclient.User
+	insts map[string][]githubclient.Installation
+	repos map[string]map[int64][]githubclient.Repo
+}
+
+func (f *fakeGitHub) AuthorizeURL(state string) string {
+	return "https://github.test/authorize?state=" + url.QueryEscape(state)
+}
+
+func (f *fakeGitHub) InstallURL(state string) string {
+	return "https://github.test/install?state=" + url.QueryEscape(state)
+}
+
+func (f *fakeGitHub) ExchangeCode(_ context.Context, code string) (string, error) {
+	token, ok := f.codes[code]
+	if !ok {
+		return "", errors.New("bad code")
+	}
+	return token, nil
+}
+
+func (f *fakeGitHub) User(_ context.Context, token string) (githubclient.User, error) {
+	user, ok := f.users[token]
+	if !ok {
+		return githubclient.User{}, errors.New("bad token")
+	}
+	return user, nil
+}
+
+func (f *fakeGitHub) Installations(_ context.Context, token string) ([]githubclient.Installation, error) {
+	return f.insts[token], nil
+}
+
+func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, id int64) ([]githubclient.Repo, error) {
+	return f.repos[token][id], nil
+}
+
+type harness struct {
+	server *httptest.Server
+	store  *store.Memory
+	github *fakeGitHub
+	cfg    config.Config
+	client *http.Client
+}
+
+func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
+	t.Helper()
+	cfg := config.Config{
+		Edition:    config.Community,
+		Brand:      "Labic",
+		BaseURL:    "http://example.test",
+		SecretKey:  []byte(strings.Repeat("k", 32)),
+		SessionTTL: time.Hour,
+	}
+	gh := &fakeGitHub{
+		codes: map[string]string{},
+		users: map[string]githubclient.User{},
+		insts: map[string][]githubclient.Installation{},
+		repos: map[string]map[int64][]githubclient.Repo{},
+	}
+	if edit != nil {
+		edit(&cfg, gh)
+	}
+	box, err := secretbox.New(cfg.SecretKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := store.NewMemory()
+	app, err := New(cfg, st, gh, box)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(app.Handler())
+	t.Cleanup(ts.Close)
+	jar, _ := cookiejar.New(nil)
+	return &harness{
+		server: ts,
+		store:  st,
+		github: gh,
+		cfg:    cfg,
+		client: &http.Client{
+			Jar:           jar,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
+}
+
+func (h *harness) get(t *testing.T, path string) (*http.Response, string) {
+	t.Helper()
+	resp, err := h.client.Get(h.server.URL + path)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp, string(body)
+}
+
+func (h *harness) postForm(t *testing.T, path string, form url.Values) *http.Response {
+	t.Helper()
+	resp, err := h.client.PostForm(h.server.URL+path, form)
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	resp.Body.Close()
+	return resp
+}
+
+func (h *harness) cookie(t *testing.T, name string) string {
+	t.Helper()
+	parsed, _ := url.Parse(h.server.URL)
+	for _, cookie := range h.client.Jar.Cookies(parsed) {
+		if cookie.Name == name {
+			return cookie.Value
+		}
+	}
+	return ""
+}
+
+func stateFromLocation(t *testing.T, resp *http.Response) string {
+	t.Helper()
+	location, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil {
+		t.Fatalf("location: %v", err)
+	}
+	state := location.Query().Get("state")
+	if state == "" {
+		t.Fatalf("no state in %q", location)
+	}
+	return state
+}
+
+func (h *harness) login(t *testing.T, code string) {
+	t.Helper()
+	resp, _ := h.get(t, "/auth/start")
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("/auth/start = %d", resp.StatusCode)
+	}
+	state := stateFromLocation(t, resp)
+	resp, _ = h.get(t, "/auth/callback?code="+code+"&state="+url.QueryEscape(state))
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/dashboard" {
+		t.Fatalf("callback = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func (h *harness) connect(t *testing.T, installationID string) {
+	t.Helper()
+	resp, _ := h.get(t, "/install")
+	if resp.StatusCode != http.StatusFound {
+		t.Fatalf("/install = %d", resp.StatusCode)
+	}
+	state := stateFromLocation(t, resp)
+	resp, _ = h.get(t, "/setup?installation_id="+installationID+"&state="+url.QueryEscape(state))
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/dashboard" {
+		t.Fatalf("setup = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func singleUser(t *testing.T, gh *fakeGitHub) {
+	gh.codes["alice-code"] = "alice-token"
+	gh.users["alice-token"] = githubclient.User{ID: 1, Login: "alice", Name: "Alice"}
+	gh.insts["alice-token"] = []githubclient.Installation{{ID: 10, AccountLogin: "acme"}}
+	gh.repos["alice-token"] = map[int64][]githubclient.Repo{
+		10: {{ID: 101, FullName: "acme/one", Private: true}},
+	}
+}
+
+func TestLoginFlowStoresHashedSession(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h.login(t, "alice-code")
+
+	resp, body := h.get(t, "/dashboard")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard = %d", resp.StatusCode)
+	}
+	if !strings.Contains(body, "alice") {
+		t.Fatal("dashboard does not name the user")
+	}
+
+	raw := h.cookie(t, sessionCookie)
+	if raw == "" {
+		t.Fatal("session cookie missing")
+	}
+	sum := sha256.Sum256([]byte(raw))
+	hash := hex.EncodeToString(sum[:])
+	if _, err := h.store.SessionByHash(context.Background(), hash); err != nil {
+		t.Fatalf("session not stored by hash: %v", err)
+	}
+	if _, err := h.store.SessionByHash(context.Background(), raw); err == nil {
+		t.Fatal("raw session token is stored")
+	}
+}
+
+func TestStateMismatchIsRejected(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	resp, _ := h.get(t, "/auth/callback?code=alice-code&state=forged")
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("callback with forged state = %d", resp.StatusCode)
+	}
+}
+
+func TestDashboardRequiresLogin(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	resp, _ := h.get(t, "/dashboard")
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/login" {
+		t.Fatalf("dashboard = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestExpiredSessionIsRejected(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
+		cfg.SessionTTL = -time.Second
+		singleUser(t, gh)
+	})
+	h.login(t, "alice-code")
+	resp, _ := h.get(t, "/dashboard")
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/login" {
+		t.Fatalf("expired session = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+func TestLogoutNeedsCSRFAndClearsSession(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h.login(t, "alice-code")
+
+	resp := h.postForm(t, "/logout", url.Values{"csrf": {"wrong"}})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("logout with bad csrf = %d", resp.StatusCode)
+	}
+
+	token := h.cookie(t, csrfCookie)
+	if token == "" {
+		t.Fatal("csrf cookie missing")
+	}
+	resp = h.postForm(t, "/logout", url.Values{"csrf": {token}})
+	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/login" {
+		t.Fatalf("logout = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	resp, _ = h.get(t, "/dashboard")
+	if resp.StatusCode != http.StatusFound {
+		t.Fatal("session survived logout")
+	}
+}
+
+func TestRepositoryAuthorization(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
+		singleUser(t, gh)
+		gh.repos["alice-token"][10] = []githubclient.Repo{
+			{ID: 101, FullName: "acme/one", Private: true},
+			{ID: 102, FullName: "acme/two"},
+		}
+	})
+	h.login(t, "alice-code")
+	h.connect(t, "10")
+
+	resp, body := h.get(t, "/api/repos")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("repos api = %d", resp.StatusCode)
+	}
+	var payload struct {
+		Repositories []repoJSON `json:"repositories"`
+	}
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.Repositories) != 2 {
+		t.Fatalf("repos = %d", len(payload.Repositories))
+	}
+
+	resp, _ = h.get(t, "/api/repos/101")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("selected repo = %d", resp.StatusCode)
+	}
+	resp, _ = h.get(t, "/api/repos/999")
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("unselected repo = %d", resp.StatusCode)
+	}
+}
+
+func TestSelectedRepositoriesFollowInstallation(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
+		singleUser(t, gh)
+		gh.repos["alice-token"][10] = []githubclient.Repo{{ID: 101, FullName: "acme/one"}}
+	})
+	h.login(t, "alice-code")
+	h.connect(t, "10")
+
+	resp, _ := h.get(t, "/api/repos")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("repos api = %d", resp.StatusCode)
+	}
+	if resp, _ := h.get(t, "/api/repos/102"); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("repository outside the selection = %d", resp.StatusCode)
+	}
+}
+
+func TestCrossTenantRepositoryIsForbidden(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
+		singleUser(t, gh)
+		gh.codes["bob-code"] = "bob-token"
+		gh.users["bob-token"] = githubclient.User{ID: 2, Login: "bob", Name: "Bob"}
+		gh.insts["bob-token"] = []githubclient.Installation{{ID: 20, AccountLogin: "bob"}}
+		gh.repos["bob-token"] = map[int64][]githubclient.Repo{
+			20: {{ID: 201, FullName: "bob/one"}},
+		}
+	})
+	h.login(t, "bob-code")
+	h.connect(t, "20")
+
+	if resp, _ := h.get(t, "/api/repos/101"); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("alice's repo visible to bob: %d", resp.StatusCode)
+	}
+	if resp, _ := h.get(t, "/api/repos/201"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("bob's repo = %d", resp.StatusCode)
+	}
+
+	resp, body := h.get(t, "/dashboard")
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "acme/one") {
+		t.Fatal("dashboard leaked another account's repository")
+	}
+}
+
+func TestInstallationOwnershipIsVerified(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h.login(t, "alice-code")
+
+	resp, _ := h.get(t, "/install")
+	state := stateFromLocation(t, resp)
+	resp, _ = h.get(t, "/setup?installation_id=999&state="+url.QueryEscape(state))
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("foreign installation = %d", resp.StatusCode)
+	}
+}
+
+func TestAuditTrail(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h.login(t, "alice-code")
+	h.connect(t, "10")
+
+	resp, body := h.get(t, "/dashboard")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard = %d", resp.StatusCode)
+	}
+	for _, action := range []string{"login", "installation_synced"} {
+		if !strings.Contains(body, action) {
+			t.Fatalf("audit is missing %q", action)
+		}
+	}
+}
+
+func TestOfficialEditionRejectsUnknownAccounts(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
+		cfg.Edition = config.Official
+		cfg.SignupAllowlist = map[string]bool{"someoneelse": true}
+		singleUser(t, gh)
+	})
+	resp, _ := h.get(t, "/auth/start")
+	state := stateFromLocation(t, resp)
+	resp, _ = h.get(t, "/auth/callback?code=alice-code&state="+url.QueryEscape(state))
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("allowlisted edition accepted a stranger: %d", resp.StatusCode)
+	}
+}
+
+func TestHealthEndpoint(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	resp, body := h.get(t, "/healthz")
+	if resp.StatusCode != http.StatusOK || body != "ok" {
+		t.Fatalf("health = %d %q", resp.StatusCode, body)
+	}
+}

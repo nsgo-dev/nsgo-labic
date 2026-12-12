@@ -1,0 +1,33 @@
+{{define "layout"}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{{.Brand}}</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="/dashboard"><span class="mark">{{printf "%.1s" .Brand}}</span><span>{{.Brand}}</span></a>
+  {{if .User}}
+  <div class="who">
+    <span class="login">{{.User.Login}}</span>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="ghost small">Sign out</button>
+    </form>
+  </div>
+  {{end}}
+</header>
+<main class="wrap">
+{{template "content" .}}
+</main>
+<footer class="foot">
+  <span>{{.Brand}}</span>
+  <span class="muted">{{.Edition}} edition</span>
+</footer>
+</body>
+</html>
+{{end}}
