@@ -73,6 +73,17 @@ type Store interface {
 	AddAudit(ctx context.Context, userID int64, action, subject string) error
 	AuditByUser(ctx context.Context, userID int64, limit int) ([]AuditEvent, error)
 
+	CreateRunner(ctx context.Context, userID, repositoryID int64, tokenHash, label string, expiresAt time.Time) (Runner, error)
+	RunnerByTokenHash(ctx context.Context, tokenHash string) (Runner, error)
+	EnrollRunner(ctx context.Context, tokenHash, agentTokenHash string, now time.Time) (Runner, error)
+	RunnerByID(ctx context.Context, userID, id int64) (Runner, error)
+	RunnersByUser(ctx context.Context, userID int64) ([]Runner, error)
+	Heartbeat(ctx context.Context, runnerID int64, agentTokenHash string, next RunnerState, now time.Time) (Runner, bool, error)
+	RevokeRunner(ctx context.Context, userID, id int64, now time.Time) (Runner, error)
+	ReleaseRunner(ctx context.Context, id int64, now time.Time) error
+	ExpireRunners(ctx context.Context, now time.Time) error
+	ActiveRunnerCount(ctx context.Context, userID int64) (int, error)
+
 	Ping(ctx context.Context) error
 	Close()
 }

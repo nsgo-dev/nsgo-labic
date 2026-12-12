@@ -1,0 +1,55 @@
+package agent
+
+import (
+	"context"
+	"io"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+)
+
+// ShellRunner drives the GitHub Actions runner scripts that ship with the
+// actions runner package. The package itself is not downloaded here.
+type ShellRunner struct {
+	Dir     string
+	WorkDir string
+	Name    string
+	Out     io.Writer
+}
+
+func scriptName(base string) string {
+	if runtime.GOOS == "windows" {
+		return base + ".cmd"
+	}
+	return base + ".sh"
+}
+
+func (r *ShellRunner) Configure(ctx context.Context, repositoryURL, registrationToken, labels string) error {
+	args := []string{
+		"--unattended",
+		"--ephemeral",
+		"--replace",
+		"--url", repositoryURL,
+		"--token", registrationToken,
+		"--labels", labels,
+	}
+	if r.Name != "" {
+		args = append(args, "--name", r.Name)
+	}
+	if r.WorkDir != "" {
+		args = append(args, "--work", r.WorkDir)
+	}
+	return r.runScript(ctx, scriptName("config"), args...)
+}
+
+func (r *ShellRunner) Run(ctx context.Context) error {
+	return r.runScript(ctx, scriptName("run"))
+}
+
+func (r *ShellRunner) runScript(ctx context.Context, name string, args ...string) error {
+	cmd := exec.CommandContext(ctx, filepath.Join(r.Dir, name), args...)
+	cmd.Dir = r.Dir
+	cmd.Stdout = r.Out
+	cmd.Stderr = r.Out
+	return cmd.Run()
+}

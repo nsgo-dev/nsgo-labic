@@ -163,12 +163,23 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("load audit failed", "error", err)
 	}
+	if err := s.store.ExpireRunners(r.Context(), s.now()); err != nil {
+		slog.Warn("expire runners failed", "error", err)
+	}
+	runners, err := s.store.RunnersByUser(r.Context(), user.ID)
+	if err != nil {
+		slog.Error("load runners failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not load your runners.")
+		return
+	}
 	s.render(w, "dashboard", pageData{
 		Status:        http.StatusOK,
 		User:          &user,
 		Installations: installations,
 		Repos:         repos,
 		Events:        events,
+		Runners:       runners,
+		MaxActive:     s.cfg.RunnerMaxActive,
 		CSRF:          s.ensureCSRF(w, r),
 	})
 }

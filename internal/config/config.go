@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,11 +17,13 @@ const (
 )
 
 type GitHub struct {
-	ClientID     string
-	ClientSecret string
-	AppSlug      string
-	APIBaseURL   string
-	OAuthBaseURL string
+	AppID          int64
+	ClientID       string
+	ClientSecret   string
+	AppSlug        string
+	PrivateKeyFile string
+	APIBaseURL     string
+	OAuthBaseURL   string
 }
 
 type Config struct {
@@ -31,6 +34,9 @@ type Config struct {
 	DatabaseURL     string
 	SecretKey       []byte
 	SessionTTL      time.Duration
+	RunnerTokenTTL  time.Duration
+	AgentTokenTTL   time.Duration
+	RunnerMaxActive int
 	SignupAllowlist map[string]bool
 	GitHub          GitHub
 }
@@ -94,6 +100,14 @@ func Load(getenv func(string) string) (Config, error) {
 		cfg.SessionTTL = ttl
 	}
 
+	if value := getenv("LABIC_GITHUB_APP_ID"); value != "" {
+		appID, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || appID <= 0 {
+			return Config{}, fmt.Errorf("LABIC_GITHUB_APP_ID must be a positive integer")
+		}
+		cfg.GitHub.AppID = appID
+	}
+	cfg.GitHub.PrivateKeyFile = getenv("LABIC_GITHUB_PRIVATE_KEY_FILE")
 	cfg.GitHub.ClientID = getenv("LABIC_GITHUB_CLIENT_ID")
 	cfg.GitHub.ClientSecret = getenv("LABIC_GITHUB_CLIENT_SECRET")
 	cfg.GitHub.AppSlug = getenv("LABIC_GITHUB_APP_SLUG")
@@ -115,6 +129,28 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		cfg.SignupAllowlist[login] = true
 	}
+	if value := getenv("LABIC_RUNNER_TOKEN_TTL"); value != "" {
+		ttl, err := time.ParseDuration(value)
+		if err != nil || ttl <= 0 {
+			return Config{}, fmt.Errorf("LABIC_RUNNER_TOKEN_TTL must be a positive duration")
+		}
+		cfg.RunnerTokenTTL = ttl
+	}
+	if value := getenv("LABIC_AGENT_TOKEN_TTL"); value != "" {
+		ttl, err := time.ParseDuration(value)
+		if err != nil || ttl <= 0 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_TOKEN_TTL must be a positive duration")
+		}
+		cfg.AgentTokenTTL = ttl
+	}
+	if value := getenv("LABIC_RUNNER_MAX_ACTIVE"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit <= 0 {
+			return Config{}, fmt.Errorf("LABIC_RUNNER_MAX_ACTIVE must be a positive integer")
+		}
+		cfg.RunnerMaxActive = limit
+	}
+
 	if cfg.Edition == Official && len(cfg.SignupAllowlist) == 0 {
 		return Config{}, fmt.Errorf("LABIC_SIGNUP_ALLOWLIST is required for the official edition")
 	}

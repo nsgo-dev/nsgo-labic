@@ -5,6 +5,7 @@ package githubclient
 
 import (
 	"context"
+	"crypto/rsa"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -38,9 +39,12 @@ type Client interface {
 	User(ctx context.Context, accessToken string) (User, error)
 	Installations(ctx context.Context, accessToken string) ([]Installation, error)
 	InstallationRepositories(ctx context.Context, accessToken string, installationID int64) ([]Repo, error)
+	RegistrationToken(ctx context.Context, installationID int64, owner, repo string) (string, error)
 }
 
 type HTTPClient struct {
+	appID        int64
+	key          *rsa.PrivateKey
 	clientID     string
 	clientSecret string
 	appSlug      string
@@ -50,11 +54,13 @@ type HTTPClient struct {
 	http         *http.Client
 }
 
-func New(clientID, clientSecret, appSlug, apiBase, oauthBase string, hc *http.Client) *HTTPClient {
+func New(appID int64, clientID, clientSecret, appSlug, apiBase, oauthBase string, key *rsa.PrivateKey, hc *http.Client) *HTTPClient {
 	if hc == nil {
 		hc = http.DefaultClient
 	}
 	return &HTTPClient{
+		appID:        appID,
+		key:          key,
 		clientID:     clientID,
 		clientSecret: clientSecret,
 		appSlug:      appSlug,

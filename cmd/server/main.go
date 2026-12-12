@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -35,6 +36,18 @@ func run() error {
 	if !cfg.GitHubConfigured() {
 		return errors.New("LABIC_GITHUB_CLIENT_ID, LABIC_GITHUB_CLIENT_SECRET and LABIC_GITHUB_APP_SLUG are required")
 	}
+	if cfg.GitHub.AppID == 0 || cfg.GitHub.PrivateKeyFile == "" {
+		return errors.New("LABIC_GITHUB_APP_ID and LABIC_GITHUB_PRIVATE_KEY_FILE are required to create runners")
+	}
+	keyPEM, err := os.ReadFile(cfg.GitHub.PrivateKeyFile)
+	if err != nil {
+		return err
+	}
+	var appKey *rsa.PrivateKey
+	appKey, err = githubclient.ParsePrivateKey(keyPEM)
+	if err != nil {
+		return err
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -53,11 +66,13 @@ func run() error {
 		return err
 	}
 	client := githubclient.New(
+		cfg.GitHub.AppID,
 		cfg.GitHub.ClientID,
 		cfg.GitHub.ClientSecret,
 		cfg.GitHub.AppSlug,
 		cfg.GitHub.APIBaseURL,
 		cfg.GitHub.OAuthBaseURL,
+		appKey,
 		&http.Client{Timeout: 15 * time.Second},
 	)
 	app, err := server.New(cfg, db, client, box)
