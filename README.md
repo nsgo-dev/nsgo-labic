@@ -50,8 +50,8 @@ Contrast is measured with the WCAG relative luminance formula on the tokens in
 | `--fg-dim` on `--bg` | 9.7:1 |
 | `--fg-dim` on `--surface` | 8.9:1 |
 | `--fg-faint` on `--bg` | 6.0:1 |
-| `--accent` on `--bg` | 12.8:1 |
-| `--accent-ink` on `--accent` | 11.6:1 |
+| `--accent` on `--bg` | 7.4:1 |
+| `--accent-ink` on `--accent` | 7.3:1 |
 
 Every pair passes the 4.5:1 threshold for body text. The page has one `h1`,
 headings step without gaps, each control has a visible focus ring, the FAQ uses
