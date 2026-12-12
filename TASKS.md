@@ -27,3 +27,15 @@
 - 合入提交：%s（无远端，本地 main）
 6fa01bc
 6fa01bc
+
+## TASK-002 · Purple accent
+
+- 状态: In Progress
+- 风险: Low — 纯视觉令牌改动，无行为变化
+- 关联 PR: 无远端，Con 本地合入
+- 验收标准:
+  1. `npm test` 13/13 通过
+  2. 页面、favicon、OG 图零残留青色（`#5ce1e6`、`92, 225, 230`、`#74eaee`）
+  3. 紫色对比度 ≥ 4.5:1，并写回 README
+  4. 三张预览图重出，尺寸不变
+  5. 硬编码的强调色透明度收为基于 `--accent` 的 `color-mix`
