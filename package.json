@@ -1,8 +1,9 @@
 {
-  "name": "fabic-site",
+  "name": "nsgo-labic",
   "version": "0.1.0",
-  "private": true,
-  "description": "Landing page for Fabic CI runners",
+  "private": false,
+  "license": "Apache-2.0",
+  "description": "Landing page for Labic CI runners",
   "scripts": {
     "serve": "python3 -m http.server 4173",
     "test": "node --test tests/",

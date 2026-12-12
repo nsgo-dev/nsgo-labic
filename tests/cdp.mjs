@@ -87,7 +87,7 @@ class Connection {
 }
 
 export async function launch() {
-  const profile = mkdtempSync(join(tmpdir(), "fabic-chrome-"));
+  const profile = mkdtempSync(join(tmpdir(), "nsgo-labic-chrome-"));
   const child = spawn(chromePath, [
     "--headless=new",
     "--disable-gpu",

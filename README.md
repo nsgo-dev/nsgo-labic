@@ -1,6 +1,6 @@
-# fabic-site
+# nsgo-labic
 
-Landing page for Fabic CI runners: ephemeral GitHub Actions runners on public
+Landing page for Labic CI runners: ephemeral GitHub Actions runners on public
 clouds, private clouds, bare metal, and personal machines.
 
 The page is one static file with inline CSS and JavaScript. There is no build
@@ -63,3 +63,7 @@ The page needs a static host and nothing else. Serve `index.html`, `og.png` and
 `assets/` from the same directory. Before publishing, replace the canonical URL,
 the `og:url` and `og:image` values with the real domain, and confirm every
 `UNCONFIRMED` claim in `COPY.md`.
+
+## License
+
+Apache License 2.0. See `LICENSE`.

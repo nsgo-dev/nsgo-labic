@@ -2,18 +2,19 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<title>Fabic CI runners</title>
-<meta name="claude:search" content="Fabic is a landing page for a CI runner service. It explains temporary, stable, elastic GitHub Actions runners provisioned on public clouds, private clouds, bare metal, or personal machines. The page is dark with a violet accent and a terminal-style example run, and covers how it works, compute layers, pricing, and FAQ.">
+<title>Labic CI runners</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Labic is a landing page for a CI runner service. It explains temporary, stable, elastic GitHub Actions runners provisioned on public clouds, private clouds, bare metal, or personal machines. The page is dark with a violet accent and a terminal-style example run, and covers how it works, compute layers, pricing, and FAQ.">
 <meta name="description" content="Ephemeral GitHub Actions runners on public clouds, private clouds, bare metal, and your own machines. One runner per job, torn down at the end.">
-<link rel="canonical" href="https://github.com/fdaio">
+<link rel="canonical" href="https://nsgo-dev.github.io/nsgo-labic/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Fabic">
-<meta property="og:title" content="Fabic CI runners">
+<meta property="og:site_name" content="Labic">
+<meta property="og:title" content="Labic CI runners">
 <meta property="og:description" content="Ephemeral GitHub Actions runners on public clouds, private clouds, bare metal, and your own machines. One runner per job, torn down at the end.">
-<meta property="og:image" content="https://github.com/fdaio/og.png">
-<meta property="og:url" content="https://github.com/fdaio">
+<meta property="og:image" content="https://raw.githubusercontent.com/nsgo-dev/nsgo-labic/main/og.png">
+<meta property="og:url" content="https://nsgo-dev.github.io/nsgo-labic/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -60,6 +61,15 @@ body {
 
 img, svg { display: block; max-width: 100%; }
 figure { margin: 0; }
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  z-index: 60;
+  background: rgba(6, 8, 11, 0.76);
+}
 
 a { color: inherit; text-decoration: none; }
 
@@ -787,12 +797,12 @@ footer { border-top: 1px solid var(--line-soft); background: var(--bg); }
 
 <header class="nav" data-open="false">
   <div class="wrap nav-inner">
-    <a class="brand" href="#top" aria-label="Fabic home">
+    <a class="brand" href="#top" aria-label="Labic home">
       <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
         <rect width="32" height="32" rx="8" fill="#0d1420" stroke="#1d2a38"/>
-        <path d="M11 8h11v3.6h-7.2v3.6h5.8v3.6h-5.8V24H11z" fill="currentColor"/>
+        <path d="M11 8h3.6v12.4h8.2V24H11z" fill="currentColor"/>
       </svg>
-      Fabic
+      Labic
     </a>
     <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">Menu</button>
     <nav class="nav-links" id="nav-links" aria-label="Primary">
@@ -803,7 +813,7 @@ footer { border-top: 1px solid var(--line-soft); background: var(--bg); }
       <a href="#faq">FAQ</a>
     </nav>
     <div class="nav-cta">
-      <a class="btn btn-primary btn-small" href="https://github.com/fdaio">Start a pilot</a>
+      <a class="btn btn-primary btn-small" href="https://github.com/nsgo-dev/nsgo-labic">Start a pilot</a>
     </div>
   </div>
 </header>
@@ -814,9 +824,9 @@ footer { border-top: 1px solid var(--line-soft); background: var(--bg); }
       <div>
         <span class="eyebrow">GitHub-native CI · ephemeral runners</span>
         <h1 id="hero-title">Runners on demand.<br>On your hardware,<br><span class="accent">or ours.</span></h1>
-        <p class="hero-sub">Fabic starts a fresh GitHub Actions runner for every job and destroys the machine when the job ends. Public clouds, private clouds, bare metal, or the machines you already own.</p>
+        <p class="hero-sub">Labic starts a fresh GitHub Actions runner for every job and destroys the machine when the job ends. Public clouds, private clouds, bare metal, or the machines you already own.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/fdaio">Start a pilot</a>
+          <a class="btn btn-primary" href="https://github.com/nsgo-dev/nsgo-labic">Start a pilot</a>
           <a class="btn btn-ghost" href="#how">See how it works</a>
         </div>
         <p class="hero-note">No new CI panel. Your workflows, checks and logs stay in GitHub.</p>
@@ -829,7 +839,7 @@ footer { border-top: 1px solid var(--line-soft); background: var(--bg); }
         <div class="term-body">
           <div class="term-line cmd">gh workflow run test.yml</div>
           <div class="term-line"><span class="t">queued</span><span class="muted">test.yml · concurrency 128</span></div>
-          <div class="term-line"><span class="t">runner</span><span class="run">fabic-linux-x64</span><span class="muted"> · provisioned</span></div>
+          <div class="term-line"><span class="t">runner</span><span class="run">labic-linux-x64</span><span class="muted"> · provisioned</span></div>
           <div class="term-line"><span class="t">step</span>actions/checkout@v4</div>
           <div class="term-line"><span class="t">step</span>pnpm test</div>
           <div class="term-line"><span class="t">done</span><span class="ok">✓ passed in 3m 51s</span></div>
@@ -887,7 +897,7 @@ footer { border-top: 1px solid var(--line-soft); background: var(--bg); }
           <span class="eyebrow">How it works</span>
           <h2 id="how-title">A runner per job.<br>Nothing left behind.</h2>
         </div>
-        <p class="lede">Fabic plugs into GitHub Actions. You keep your workflows, your actions and your logs. We supply the machines.</p>
+        <p class="lede">Labic plugs into GitHub Actions. You keep your workflows, your actions and your logs. We supply the machines.</p>
       </div>
 
       <ol class="steps">
@@ -895,28 +905,28 @@ footer { border-top: 1px solid var(--line-soft); background: var(--bg); }
           <span class="step-num">01</span>
           <div>
             <h3>Install the GitHub App</h3>
-            <p>Grant Fabic access to the repositories that need runners. The runner identity belongs to the job and expires with it.</p>
+            <p>Grant Labic access to the repositories that need runners. The runner identity belongs to the job and expires with it.</p>
           </div>
           <div class="code"><pre><code><span class="muted"># repository access</span>
 repositories  <span class="key">selected</span> or all
-runner label  <span class="key">fabic-linux-x64</span></code></pre></div>
+runner label  <span class="key">labic-linux-x64</span></code></pre></div>
         </li>
         <li class="step">
           <span class="step-num">02</span>
           <div>
             <h3>Change one line</h3>
-            <p>Replace the hosted runner label with a Fabic label. Every action and step stays exactly as it is.</p>
+            <p>Replace the hosted runner label with a Labic label. Every action and step stays exactly as it is.</p>
           </div>
           <div class="code"><pre><code>jobs:
   test:
 <span class="del">-   runs-on: ubuntu-latest</span>
-<span class="add">+   runs-on: fabic-linux-x64</span></code></pre></div>
+<span class="add">+   runs-on: labic-linux-x64</span></code></pre></div>
         </li>
         <li class="step">
           <span class="step-num">03</span>
           <div>
             <h3>Run the job</h3>
-            <p>Fabic provisions the machine, registers the runner, streams logs to the GitHub checks page, and tears everything down at the end.</p>
+            <p>Labic provisions the machine, registers the runner, streams logs to the GitHub checks page, and tears everything down at the end.</p>
           </div>
           <div class="code"><pre><code><span class="muted"># same workflow, different machine</span>
 gh run watch
@@ -940,7 +950,7 @@ gh run watch
           <span class="eyebrow">Compute</span>
           <h2 id="compute-title">One scheduler, every layer of compute.</h2>
         </div>
-        <p class="lede">Bring the capacity you already pay for. Fabic schedules jobs onto it and keeps the bookkeeping out of your way.</p>
+        <p class="lede">Bring the capacity you already pay for. Labic schedules jobs onto it and keeps the bookkeeping out of your way.</p>
       </div>
       <ul class="cards">
         <li class="card">
@@ -1023,7 +1033,7 @@ gh run watch
     </div>
   </section>
 
-  <section class="facts" aria-label="Fabic in numbers">
+  <section class="facts" aria-label="Labic in numbers">
     <div class="wrap">
       <div class="facts-grid">
         <div class="fact"><strong>1</strong><span>runner per job</span></div>
@@ -1054,7 +1064,7 @@ gh run watch
             <li>Linux, macOS and Windows labels</li>
             <li>Community support</li>
           </ul>
-          <a class="btn btn-ghost" href="https://github.com/fdaio">Start a pilot</a>
+          <a class="btn btn-ghost" href="https://t.me/nsgo_dev">Start a pilot</a>
         </div>
         <div class="plan featured">
           <div>
@@ -1067,7 +1077,7 @@ gh run watch
             <li>Pinned runner images</li>
             <li>Email support</li>
           </ul>
-          <a class="btn btn-primary" href="https://github.com/fdaio">Talk to us</a>
+          <a class="btn btn-primary" href="https://t.me/nsgo_dev">Talk to us</a>
         </div>
         <div class="plan">
           <div>
@@ -1080,7 +1090,7 @@ gh run watch
             <li>Single sign-on and audit trails</li>
             <li>SLA and onboarding</li>
           </ul>
-          <a class="btn btn-ghost" href="https://github.com/fdaio">Contact us</a>
+          <a class="btn btn-ghost" href="https://t.me/nsgo_dev">Contact us</a>
         </div>
       </div>
       <p class="pricing-note">Managed rates follow machine class and region. On your own compute, your provider bills you directly.</p>
@@ -1094,16 +1104,16 @@ gh run watch
           <span class="eyebrow">FAQ</span>
           <h2 id="faq-title">Questions before the first job.</h2>
         </div>
-        <p class="lede">If your question is not here, open an issue on <a href="https://github.com/fdaio">GitHub</a>.</p>
+        <p class="lede">If your question is not here, open an issue on <a href="https://github.com/nsgo-dev/nsgo-labic">GitHub</a>.</p>
       </div>
       <div class="faq-list">
         <details class="faq-item">
           <summary>How is this different from the runners GitHub hosts?</summary>
-          <p>GitHub-hosted runners are shared capacity managed by GitHub. Fabic runs on capacity you choose and control, which can include hardware inside your own network. The workflow file looks the same.</p>
+          <p>GitHub-hosted runners are shared capacity managed by GitHub. Labic runs on capacity you choose and control, which can include hardware inside your own network. The workflow file looks the same.</p>
         </details>
         <details class="faq-item">
           <summary>Can jobs run on our own hardware?</summary>
-          <p>Yes. Fabic schedules onto public clouds, private clouds such as OpenStack or Kubernetes, bare metal, and personal machines. A single workflow can use any of them through its runner label.</p>
+          <p>Yes. Labic schedules onto public clouds, private clouds such as OpenStack or Kubernetes, bare metal, and personal machines. A single workflow can use any of them through its runner label.</p>
         </details>
         <details class="faq-item">
           <summary>What happens to a runner after the job?</summary>
@@ -1119,7 +1129,7 @@ gh run watch
         </details>
         <details class="faq-item">
           <summary>How do we start?</summary>
-          <p>Install the GitHub App on one repository, switch one job to a Fabic label, and watch the queue drain. The pilot plan is free for public repositories.</p>
+          <p>Install the GitHub App on one repository, switch one job to a Labic label, and watch the queue drain. The pilot plan is free for public repositories.</p>
         </details>
       </div>
     </div>
@@ -1130,7 +1140,7 @@ gh run watch
       <h2 id="closing-title">Your next pipeline shouldn't wait for hardware.</h2>
       <p>Connect one repository, switch one label, and see how the queue behaves when capacity is elastic.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/fdaio">Start a pilot</a>
+        <a class="btn btn-primary" href="https://github.com/nsgo-dev/nsgo-labic">Start a pilot</a>
         <a class="btn btn-ghost" href="#how">Read the flow</a>
       </div>
     </div>
@@ -1144,9 +1154,9 @@ gh run watch
         <a class="brand" href="#top">
           <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
             <rect width="32" height="32" rx="8" fill="#0d1420" stroke="#1d2a38"/>
-            <path d="M11 8h11v3.6h-7.2v3.6h5.8v3.6h-5.8V24H11z" fill="currentColor"/>
+            <path d="M11 8h3.6v12.4h8.2V24H11z" fill="currentColor"/>
           </svg>
-          Fabic
+          Labic
         </a>
         <p>CI runners for GitHub, on the compute you choose.</p>
       </div>
@@ -1162,18 +1172,18 @@ gh run watch
         <h3>Resources</h3>
         <ul>
           <li><a href="#faq">FAQ</a></li>
-          <li><a href="https://github.com/fdaio">GitHub</a></li>
+          <li><a href="https://github.com/nsgo-dev/nsgo-labic">GitHub</a></li>
         </ul>
       </div>
       <div class="footer-col">
         <h3>Contact</h3>
         <ul>
-          <li><a href="https://github.com/fdaio">Talk to us</a></li>
+          <li><a href="https://github.com/nsgo-dev/nsgo-labic">Talk to us</a></li>
         </ul>
       </div>
     </div>
     <div class="footer-bottom">
-      <span>© 2026 Fabic</span>
+      <span>© 2026 Labic</span>
       <span>Built for GitHub Actions</span>
     </div>
   </div>
