@@ -26,12 +26,19 @@ services:
       LABIC_BASE_URL: ${LABIC_BASE_URL:-http://localhost:8080}
       LABIC_DATABASE_URL: postgres://labic:labic@db:5432/labic?sslmode=disable
       LABIC_SECRET_KEY: ${LABIC_SECRET_KEY:-}
+      LABIC_GITHUB_APP_ID: ${LABIC_GITHUB_APP_ID:-}
       LABIC_GITHUB_CLIENT_ID: ${LABIC_GITHUB_CLIENT_ID:-}
       LABIC_GITHUB_CLIENT_SECRET: ${LABIC_GITHUB_CLIENT_SECRET:-}
       LABIC_GITHUB_APP_SLUG: ${LABIC_GITHUB_APP_SLUG:-}
+      LABIC_GITHUB_PRIVATE_KEY_FILE: /run/secrets/github-app.pem
+      LABIC_RUNNER_TOKEN_TTL: ${LABIC_RUNNER_TOKEN_TTL:-24h}
+      LABIC_AGENT_TOKEN_TTL: ${LABIC_AGENT_TOKEN_TTL:-24h}
+      LABIC_RUNNER_MAX_ACTIVE: ${LABIC_RUNNER_MAX_ACTIVE:-20}
       LABIC_SIGNUP_ALLOWLIST: ${LABIC_SIGNUP_ALLOWLIST:-}
     ports:
       - "8080:8080"
+    volumes:
+      - ${LABIC_APP_PRIVATE_KEY:-./github-app.pem}:/run/secrets/github-app.pem:ro
     depends_on:
       db:
         condition: service_healthy

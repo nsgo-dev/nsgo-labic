@@ -32,8 +32,25 @@ make test-db        # migrations and store tests against LABIC_TEST_DATABASE_URL
 ```
 
 Register a GitHub App with the user authorization callback `<base-url>/auth/callback`
-and the setup URL `<base-url>/setup`. Repository permission: Metadata read. No
-webhook is needed in this phase.
+and the setup URL `<base-url>/setup`. Repository permissions: Metadata read, plus
+Administration read and write to mint runner registration tokens. No webhook is
+needed. Save the App private key and point `LABIC_GITHUB_PRIVATE_KEY_FILE` at it.
+
+### Run a runner
+
+Build the agent, create a runner from the dashboard, and run the agent on the
+machine that should execute the job:
+
+```bash
+go build -o bin/labic-agent ./cmd/agent
+bin/labic-agent --url http://localhost:8080 --token <enrollment-token> \
+  --runner-dir ~/actions-runner
+```
+
+The directory must contain an unpacked GitHub Actions runner. The agent enrolls
+once, registers an ephemeral runner, runs a single job, reports `running` and
+`completed`, then exits. The enrollment token is single use and expires after
+`LABIC_RUNNER_TOKEN_TTL`.
 
 ### Configuration
 
@@ -46,12 +63,17 @@ webhook is needed in this phase.
 | `LABIC_DATABASE_URL` | yes | - | PostgreSQL connection string |
 | `LABIC_SECRET_KEY` | yes | - | 32 or more characters; signs state, encrypts GitHub tokens |
 | `LABIC_SESSION_TTL` | no | `168h` | Session lifetime |
+| `LABIC_GITHUB_APP_ID` | yes | - | GitHub App id, used to sign app JWTs |
+| `LABIC_GITHUB_PRIVATE_KEY_FILE` | yes | - | Path to the App private key |
 | `LABIC_GITHUB_CLIENT_ID` | yes | - | GitHub App client id |
 | `LABIC_GITHUB_CLIENT_SECRET` | yes | - | GitHub App client secret |
 | `LABIC_GITHUB_APP_SLUG` | yes | - | GitHub App slug for the install URL |
 | `LABIC_SIGNUP_ALLOWLIST` | official | - | Comma-separated GitHub logins |
 | `LABIC_GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override for tests |
 | `LABIC_GITHUB_OAUTH_BASE_URL` | no | `https://github.com/login/oauth` | Override for tests |
+| `LABIC_RUNNER_TOKEN_TTL` | no | `24h` | Enrollment token lifetime |
+| `LABIC_AGENT_TOKEN_TTL` | no | `24h` | Agent token lifetime |
+| `LABIC_RUNNER_MAX_ACTIVE` | no | `20` | Open runners per user |
 
 ### Security model
 
@@ -67,9 +89,9 @@ webhook is needed in this phase.
 
 ### Phase status
 
-- Phase 1 (this phase): sign-in, installation and repository authorization,
-  audit trail.
-- Phase 2: runner enrollment tokens and lifecycle.
+- Phase 1: sign-in, installation and repository authorization, audit trail.
+- Phase 2 (this phase): runner enrollment tokens, registration, lifecycle and
+  the agent.
 - Phase 3: cloud accounts and self-hosted machine authorization.
 
 ## Commands

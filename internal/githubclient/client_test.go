@@ -41,7 +41,7 @@ func TestClientAgainstStub(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	client := New("id", "secret", "labic", server.URL, server.URL+"/login/oauth", server.Client())
+	client := New(0, "id", "secret", "labic", server.URL, server.URL+"/login/oauth", nil, server.Client())
 	ctx := context.Background()
 
 	if got := client.AuthorizeURL("state-1"); !strings.Contains(got, "state=state-1") || !strings.Contains(got, "client_id=id") {
@@ -81,7 +81,7 @@ func TestClientRejectsErrors(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client := New("id", "secret", "labic", server.URL, server.URL, server.Client())
+	client := New(0, "id", "secret", "labic", server.URL, server.URL, nil, server.Client())
 	if _, err := client.User(context.Background(), "token"); err == nil {
 		t.Fatal("403 must fail")
 	}

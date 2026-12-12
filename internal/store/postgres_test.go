@@ -109,3 +109,77 @@ func TestPostgresTenantIsolation(t *testing.T) {
 		t.Fatalf("alice audit: %v %v", events, err)
 	}
 }
+
+func TestPostgresRunnerLifecycle(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+
+	user, err := st.UpsertUser(ctx, 10, "carol", "Carol", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation, err := st.UpsertInstallation(ctx, user.ID, 300, "carol")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{{GitHubID: 3001, FullName: "carol/one"}}); err != nil {
+		t.Fatal(err)
+	}
+	repos, err := st.RepositoriesByUser(ctx, user.ID)
+	if err != nil || len(repos) != 1 {
+		t.Fatalf("repos = %v %v", repos, err)
+	}
+
+	now := time.Now()
+	runner, err := st.CreateRunner(ctx, user.ID, repos[0].ID, "token-hash", "labic-linux-x64", now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.RepositoryFullName != "carol/one" || runner.InstallationGitHubID != 300 {
+		t.Fatalf("runner = %+v", runner)
+	}
+
+	enrolled, err := st.EnrollRunner(ctx, "token-hash", "agent-hash", now)
+	if err != nil || enrolled.State != RunnerEnrolled {
+		t.Fatalf("enroll = %+v %v", enrolled, err)
+	}
+	if _, err := st.EnrollRunner(ctx, "token-hash", "agent-hash-2", now); err != ErrNotFound {
+		t.Fatalf("second enroll = %v", err)
+	}
+
+	running, changed, err := st.Heartbeat(ctx, enrolled.ID, "agent-hash", RunnerRunning, now)
+	if err != nil || !changed || running.State != RunnerRunning {
+		t.Fatalf("running = %+v %v %v", running, changed, err)
+	}
+	if _, changed, err := st.Heartbeat(ctx, enrolled.ID, "agent-hash", RunnerRunning, now); err != nil || changed {
+		t.Fatalf("keepalive = %v %v", changed, err)
+	}
+	completed, changed, err := st.Heartbeat(ctx, enrolled.ID, "agent-hash", RunnerCompleted, now)
+	if err != nil || !changed || completed.State != RunnerCompleted || completed.FinishedAt == nil {
+		t.Fatalf("completed = %+v %v %v", completed, changed, err)
+	}
+	if _, _, err := st.Heartbeat(ctx, enrolled.ID, "agent-hash", RunnerRunning, now); err != ErrNotFound {
+		t.Fatalf("transition after completion = %v", err)
+	}
+
+	if count, err := st.ActiveRunnerCount(ctx, user.ID); err != nil || count != 0 {
+		t.Fatalf("active = %d %v", count, err)
+	}
+
+	second, err := st.CreateRunner(ctx, user.ID, repos[0].ID, "token-hash-2", "labic-linux-x64", now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, _ := st.ActiveRunnerCount(ctx, user.ID); count != 1 {
+		t.Fatalf("active after create = %d", count)
+	}
+	if _, err := st.RevokeRunner(ctx, user.ID, second.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.EnrollRunner(ctx, "token-hash-2", "agent-hash-3", now); err != ErrNotFound {
+		t.Fatalf("revoked token enrolled: %v", err)
+	}
+	if err := st.ReleaseRunner(ctx, second.ID, now); err != nil {
+		t.Fatal(err)
+	}
+}

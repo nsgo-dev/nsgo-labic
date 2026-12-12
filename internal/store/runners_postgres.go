@@ -1,0 +1,154 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const runnerSelect = `
+	select r.id, r.user_id, r.repository_id, r.label, r.state, r.created_at, r.expires_at,
+	       r.enrolled_at, r.last_seen_at, r.finished_at, r.revoked_at,
+	       p.full_name, i.github_id
+	from runners r
+	join repositories p on p.id = r.repository_id
+	join installations i on i.id = p.installation_id`
+
+func scanRunner(row pgx.Row) (Runner, error) {
+	var r Runner
+	var state string
+	err := row.Scan(&r.ID, &r.UserID, &r.RepositoryID, &r.Label, &state, &r.CreatedAt, &r.ExpiresAt,
+		&r.EnrolledAt, &r.LastSeenAt, &r.FinishedAt, &r.RevokedAt,
+		&r.RepositoryFullName, &r.InstallationGitHubID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Runner{}, ErrNotFound
+	}
+	if err != nil {
+		return Runner{}, err
+	}
+	r.State = RunnerState(state)
+	return r, nil
+}
+
+func (p *Postgres) runnerByID(ctx context.Context, id int64) (Runner, error) {
+	return scanRunner(p.pool.QueryRow(ctx, runnerSelect+` where r.id = $1`, id))
+}
+
+func (p *Postgres) CreateRunner(ctx context.Context, userID, repositoryID int64, tokenHash, label string, expiresAt time.Time) (Runner, error) {
+	var id int64
+	err := p.pool.QueryRow(ctx, `
+		insert into runners (user_id, repository_id, token_hash, label, expires_at)
+		values ($1, $2, $3, $4, $5)
+		returning id`, userID, repositoryID, tokenHash, label, expiresAt).Scan(&id)
+	if err != nil {
+		return Runner{}, err
+	}
+	return p.runnerByID(ctx, id)
+}
+
+func (p *Postgres) RunnerByTokenHash(ctx context.Context, tokenHash string) (Runner, error) {
+	return scanRunner(p.pool.QueryRow(ctx, runnerSelect+` where r.token_hash = $1`, tokenHash))
+}
+
+func (p *Postgres) EnrollRunner(ctx context.Context, tokenHash, agentTokenHash string, now time.Time) (Runner, error) {
+	var id int64
+	err := p.pool.QueryRow(ctx, `
+		update runners
+		set state = 'enrolled', agent_token_hash = $2, enrolled_at = $3, last_seen_at = $3
+		where token_hash = $1 and state = 'pending' and expires_at > $3
+		returning id`, tokenHash, agentTokenHash, now).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Runner{}, ErrNotFound
+	}
+	if err != nil {
+		return Runner{}, err
+	}
+	return p.runnerByID(ctx, id)
+}
+
+func (p *Postgres) RunnerByID(ctx context.Context, userID, id int64) (Runner, error) {
+	return scanRunner(p.pool.QueryRow(ctx, runnerSelect+` where r.id = $1 and r.user_id = $2`, id, userID))
+}
+
+func (p *Postgres) RunnersByUser(ctx context.Context, userID int64) ([]Runner, error) {
+	rows, err := p.pool.Query(ctx, runnerSelect+` where r.user_id = $1 order by r.id desc`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Runner{}
+	for rows.Next() {
+		r, err := scanRunner(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) Heartbeat(ctx context.Context, runnerID int64, agentTokenHash string, next RunnerState, now time.Time) (Runner, bool, error) {
+	current, err := scanRunner(p.pool.QueryRow(ctx,
+		runnerSelect+` where r.id = $1 and r.agent_token_hash = $2`, runnerID, agentTokenHash))
+	if err != nil {
+		return Runner{}, false, err
+	}
+	if !CanTransition(current.State, next) {
+		return Runner{}, false, ErrNotFound
+	}
+	tag, err := p.pool.Exec(ctx, `
+		update runners
+		set state = $1, last_seen_at = $2,
+		    finished_at = case when $1 in ('completed', 'failed') then $2 else finished_at end
+		where id = $3 and agent_token_hash = $4 and state = $5`,
+		string(next), now, runnerID, agentTokenHash, string(current.State))
+	if err != nil {
+		return Runner{}, false, err
+	}
+	if tag.RowsAffected() == 0 {
+		return Runner{}, false, ErrNotFound
+	}
+	updated, err := p.runnerByID(ctx, runnerID)
+	return updated, current.State != next, err
+}
+
+func (p *Postgres) RevokeRunner(ctx context.Context, userID, id int64, now time.Time) (Runner, error) {
+	var revokedID int64
+	err := p.pool.QueryRow(ctx, `
+		update runners
+		set state = 'revoked', revoked_at = $3
+		where id = $1 and user_id = $2 and state in ('pending', 'enrolled', 'running')
+		returning id`, id, userID, now).Scan(&revokedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Runner{}, ErrNotFound
+	}
+	if err != nil {
+		return Runner{}, err
+	}
+	return p.runnerByID(ctx, revokedID)
+}
+
+func (p *Postgres) ReleaseRunner(ctx context.Context, id int64, _ time.Time) error {
+	_, err := p.pool.Exec(ctx, `
+		update runners
+		set state = 'pending', agent_token_hash = null, enrolled_at = null, last_seen_at = null
+		where id = $1 and state = 'enrolled'`, id)
+	return err
+}
+
+func (p *Postgres) ExpireRunners(ctx context.Context, now time.Time) error {
+	_, err := p.pool.Exec(ctx, `
+		update runners set state = 'expired'
+		where state = 'pending' and expires_at <= $1`, now)
+	return err
+}
+
+func (p *Postgres) ActiveRunnerCount(ctx context.Context, userID int64) (int, error) {
+	var count int
+	err := p.pool.QueryRow(ctx, `
+		select count(*) from runners
+		where user_id = $1 and state in ('pending', 'enrolled', 'running')`, userID).Scan(&count)
+	return count, err
+}

@@ -60,6 +60,10 @@ func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, i
 	return f.repos[token][id], nil
 }
 
+func (f *fakeGitHub) RegistrationToken(_ context.Context, installationID int64, owner, repo string) (string, error) {
+	return "reg-" + owner + "/" + repo, nil
+}
+
 type harness struct {
 	server *httptest.Server
 	store  *store.Memory
@@ -71,11 +75,14 @@ type harness struct {
 func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 	t.Helper()
 	cfg := config.Config{
-		Edition:    config.Community,
-		Brand:      "Labic",
-		BaseURL:    "http://example.test",
-		SecretKey:  []byte(strings.Repeat("k", 32)),
-		SessionTTL: time.Hour,
+		Edition:         config.Community,
+		Brand:           "Labic",
+		BaseURL:         "http://example.test",
+		SecretKey:       []byte(strings.Repeat("k", 32)),
+		SessionTTL:      time.Hour,
+		RunnerTokenTTL:  24 * time.Hour,
+		AgentTokenTTL:   24 * time.Hour,
+		RunnerMaxActive: 20,
 	}
 	gh := &fakeGitHub{
 		codes: map[string]string{},

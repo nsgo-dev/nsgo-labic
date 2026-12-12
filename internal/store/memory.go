@@ -8,25 +8,37 @@ import (
 
 // Memory is an in-process Store for tests and local demos.
 type Memory struct {
-	mu            sync.Mutex
-	nextID        int64
-	users         map[int64]*User
-	usersByGitHub map[int64]int64
-	sessions      map[string]*Session
-	installations map[int64]*Installation
-	repos         map[int64]*Repository
-	tokens        map[int64][]byte
-	audit         []AuditEvent
+	mu             sync.Mutex
+	nextID         int64
+	users          map[int64]*User
+	usersByGitHub  map[int64]int64
+	sessions       map[string]*Session
+	installations  map[int64]*Installation
+	repos          map[int64]*Repository
+	tokens         map[int64][]byte
+	audit          []AuditEvent
+	runners        map[int64]*runnerRow
+	runnersByToken map[string]int64
+	runnersByAgent map[string]int64
+}
+
+type runnerRow struct {
+	runner         Runner
+	tokenHash      string
+	agentTokenHash string
 }
 
 func NewMemory() *Memory {
 	return &Memory{
-		users:         map[int64]*User{},
-		usersByGitHub: map[int64]int64{},
-		sessions:      map[string]*Session{},
-		installations: map[int64]*Installation{},
-		repos:         map[int64]*Repository{},
-		tokens:        map[int64][]byte{},
+		users:          map[int64]*User{},
+		usersByGitHub:  map[int64]int64{},
+		sessions:       map[string]*Session{},
+		installations:  map[int64]*Installation{},
+		repos:          map[int64]*Repository{},
+		tokens:         map[int64][]byte{},
+		runners:        map[int64]*runnerRow{},
+		runnersByToken: map[string]int64{},
+		runnersByAgent: map[string]int64{},
 	}
 }
 

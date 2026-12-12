@@ -59,7 +59,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, box *secretb
 		now:    time.Now,
 		pages:  map[string]*template.Template{},
 	}
-	for _, name := range []string{"login", "dashboard", "error"} {
+	for _, name := range []string{"login", "dashboard", "runner", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -79,6 +79,10 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, box *secretb
 	mux.HandleFunc("GET /setup", s.handleSetup)
 	mux.HandleFunc("GET /api/repos", s.handleReposAPI)
 	mux.HandleFunc("GET /api/repos/{id}", s.handleRepoAPI)
+	mux.HandleFunc("POST /runners", s.handleCreateRunner)
+	mux.HandleFunc("POST /runners/{id}/revoke", s.handleRevokeRunner)
+	mux.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
+	mux.HandleFunc("POST /api/v1/runners/{id}/heartbeat", s.handleHeartbeat)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 
 	s.handler = securityHeaders(mux)
@@ -106,6 +110,11 @@ type pageData struct {
 	Installations []store.Installation
 	Repos         []store.Repository
 	Events        []store.AuditEvent
+	Runners       []store.Runner
+	Runner        *store.Runner
+	Token         string
+	AgentCommand  string
+	MaxActive     int
 	CSRF          string
 	Message       string
 	Status        int

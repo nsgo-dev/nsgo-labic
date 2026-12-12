@@ -56,7 +56,51 @@
 </section>
 
 <section class="card">
-  <h2>Runner tokens</h2>
-  <p class="muted">Runner creation arrives in the next phase. Each token will be shown once and stored only as a hash.</p>
+  <h2>Runners</h2>
+  {{if .Runners}}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Repository</th><th>Label</th><th>State</th><th>Created (UTC)</th><th></th></tr></thead>
+      <tbody>
+        {{range .Runners}}
+        <tr>
+          <td class="mono">{{.RepositoryFullName}}</td>
+          <td class="mono">{{.Label}}</td>
+          <td><span class="state state-{{.State}}">{{.State}}</span></td>
+          <td class="mono">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
+          <td>
+            {{if .IsOpen}}
+            <form method="post" action="/runners/{{.ID}}/revoke">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button class="ghost small" type="submit">Revoke</button>
+            </form>
+            {{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="muted">No runners yet.</p>
+  {{end}}
+
+  {{if .Repos}}
+  <form class="create" method="post" action="/runners">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Repository
+      <select name="repository_id">
+        {{range .Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}
+      </select>
+    </label>
+    <label>Label
+      <input name="label" value="labic-linux-x64" pattern="[a-z0-9][a-z0-9-]{0,38}" required>
+    </label>
+    <button class="primary" type="submit">Create runner</button>
+  </form>
+  <p class="muted">{{len .Runners}} of {{.MaxActive}} open runners allowed.</p>
+  {{else}}
+  <p class="muted">Connect repositories before creating a runner.</p>
+  {{end}}
 </section>
 {{end}}

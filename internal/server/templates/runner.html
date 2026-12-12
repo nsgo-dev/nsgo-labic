@@ -1,0 +1,30 @@
+{{define "content"}}
+<section class="head">
+  <div>
+    <p class="eyebrow">Runner created</p>
+    <h1>{{.Runner.RepositoryFullName}}</h1>
+    <p class="lede">Copy the token now. Only its hash is stored, so it cannot be shown again.</p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Enrollment token</h2>
+  <code class="token" id="runner-token">{{.Token}}</code>
+  <p class="muted">Label <span class="mono">{{.Runner.Label}}</span> · expires {{.Runner.ExpiresAt.UTC.Format "2006-01-02 15:04"}} UTC · runner #{{.Runner.ID}}</p>
+</section>
+
+<section class="card">
+  <h2>Run the agent on the target machine</h2>
+  <pre class="code" id="agent-command">{{.AgentCommand}}</pre>
+  <p class="muted">The agent enrolls once, registers an ephemeral runner, runs one job, then exits. It needs an unpacked actions runner in the given directory.</p>
+</section>
+
+<section class="card">
+  <h2>Lifecycle</h2>
+  <p class="muted">pending → enrolled → running → completed. A revoked runner cannot enroll or report again.</p>
+  <form method="post" action="/runners/{{.Runner.ID}}/revoke">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="ghost">Revoke this runner</button>
+  </form>
+</section>
+{{end}}
