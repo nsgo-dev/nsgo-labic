@@ -1,0 +1,40 @@
+# Local development only. Set certificates and real secrets in production.
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: labic
+      POSTGRES_PASSWORD: labic
+      POSTGRES_DB: labic
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labic"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    ports:
+      - "5432:5432"
+    volumes:
+      - labic-db:/var/lib/postgresql/data
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    environment:
+      LABIC_EDITION: ${LABIC_EDITION:-community}
+      LABIC_BRAND: ${LABIC_BRAND:-Labic}
+      LABIC_BASE_URL: ${LABIC_BASE_URL:-http://localhost:8080}
+      LABIC_DATABASE_URL: postgres://labic:labic@db:5432/labic?sslmode=disable
+      LABIC_SECRET_KEY: ${LABIC_SECRET_KEY:-}
+      LABIC_GITHUB_CLIENT_ID: ${LABIC_GITHUB_CLIENT_ID:-}
+      LABIC_GITHUB_CLIENT_SECRET: ${LABIC_GITHUB_CLIENT_SECRET:-}
+      LABIC_GITHUB_APP_SLUG: ${LABIC_GITHUB_APP_SLUG:-}
+      LABIC_SIGNUP_ALLOWLIST: ${LABIC_SIGNUP_ALLOWLIST:-}
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  labic-db:

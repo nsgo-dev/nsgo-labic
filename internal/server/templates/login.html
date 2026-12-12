@@ -1,0 +1,9 @@
+{{define "content"}}
+<section class="center">
+  <p class="eyebrow">GitHub-native CI</p>
+  <h1>Sign in to {{.Brand}}</h1>
+  <p class="lede">{{.Brand}} talks to GitHub on your behalf. Repository access follows the repositories you select when you install the app.</p>
+  <a class="primary" href="/auth/start">Continue with GitHub</a>
+  {{if eq .Edition "official"}}<p class="note">Access is limited to allowlisted accounts.</p>{{end}}
+</section>
+{{end}}
