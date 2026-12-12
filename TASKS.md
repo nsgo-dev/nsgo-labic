@@ -23,3 +23,7 @@
 - 审查发现并修复：多余的 `aria-hidden="false"`、FAQ 内联样式、示例运行块改用 `figure`/`figcaption`。
 - 风险核对：实际 diff 与 Medium 定级一致（静态页、脚本与测试，无 CI/认证/数据/发布变更）。
 - 已知缺口：canonical、`og:url`、`og:image` 与 CTA 仍指向占位地址；`COPY.md` 的 `UNCONFIRMED` 声明须在产品确认后再公开部署。
+- 第 2 轮：预览片段漏掉字体链接，修复于 7e22616，合入 %s；复测 13/13。
+- 合入提交：%s（无远端，本地 main）
+6fa01bc
+6fa01bc
