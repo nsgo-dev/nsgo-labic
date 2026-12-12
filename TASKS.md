@@ -154,3 +154,12 @@
   8. 全新库 001–005 连续迁移两次通过；计费集成测试通过。
   - 顺带修复：Phase 4A 的 GCP 目标只建机器没建 runner，现会一并排队。
   - 已知缺口：只在 completed/failed 时结算，失联 runner 不计费；导出/导入未包含余额、流水与系统机器；系统机器暂无撤销命令。
+
+## TASK-011 · Hide cloud hosts by default
+
+- 状态: In Progress
+- 风险: Low — 配置开关与 UI 隐藏，无数据变化
+- 验收标准:
+  1. 默认 `LABIC_CLOUD_ENABLED=false`：dashboard 无 Cloud accounts 区块、无 GCP 目标、云路由 404
+  2. 设为 true 时行为与现在一致，现有云测试全绿
+  3. 平台机器与积分流程不受影响
