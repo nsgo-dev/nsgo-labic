@@ -83,3 +83,12 @@
   7. 审计包含 login、installation_synced；登出另行记录。
   - 运行态安全检查：`no-store`、CSP、`X-Frame-Options: DENY` 均生效。
   - 已知缺口：认证端点暂无速率限制；Phase 2 起再补。
+
+## TASK-006 · Point canonical and share URLs at the custom domain
+
+- 状态: In Progress
+- 风险: Low — 仅 meta 标签与文档，无行为变化
+- 验收标准:
+  1. canonical、`og:url`、`og:image` 均为 `https://labic.nsgo.dev/…`
+  2. `npm test` 全绿，新增域名断言
+  3. 上线后 `https://labic.nsgo.dev/` 的 meta 与 `og.png` 一致可访问
