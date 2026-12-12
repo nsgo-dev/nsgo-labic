@@ -2,9 +2,9 @@
 
 ## TASK-001 · Product landing page
 
-- 状态: In Progress
+- 状态: Done
 - 风险: Medium — 新目录、纯静态单页，无 CI/认证/数据/删除操作；内容对外发布，需逐条核对文案声明
-- 关联 PR: 暂无远端，Con 本地合入
+- 合入: f8c6923（无远端，Con 本地合入 main）
 - 验收标准:
   1. `npm test` 全绿，测试输出真实可复现
   2. 结构断言通过：`lang`、唯一 `h1`、title/description、OG 标签、唯一 id、导航锚点、alt
@@ -16,3 +16,10 @@
   8. 预览截图非空白；`og.png` 为 1200×630
   9. `COPY.md` 声明台账完整，页面无客户 logo、评价、具体价格、性能百分比
   10. README 写明 `npm run serve` → `http://localhost:4173`
+
+## 验收记录
+
+- 第 1 轮（2026-12-12）：全量覆盖，13/13 通过；10 项验收标准逐条核对通过。
+- 审查发现并修复：多余的 `aria-hidden="false"`、FAQ 内联样式、示例运行块改用 `figure`/`figcaption`。
+- 风险核对：实际 diff 与 Medium 定级一致（静态页、脚本与测试，无 CI/认证/数据/发布变更）。
+- 已知缺口：canonical、`og:url`、`og:image` 与 CTA 仍指向占位地址；`COPY.md` 的 `UNCONFIRMED` 声明须在产品确认后再公开部署。
