@@ -60,9 +60,16 @@ native `details` elements, and the phone menu is a button with `aria-expanded`.
 ## Deployment
 
 The page needs a static host and nothing else. Serve `index.html`, `og.png` and
-`assets/` from the same directory. Before publishing, replace the canonical URL,
-the `og:url` and `og:image` values with the real domain, and confirm every
-`UNCONFIRMED` claim in `COPY.md`.
+`assets/` from the same directory.
+
+The repository publishes itself with GitHub Pages from the `main` branch root:
+
+```text
+https://nsgo-dev.github.io/nsgo-labic/
+```
+
+The canonical URL, `og:url` and `og:image` already point at that address. Add a
+custom domain in the repository settings and a `CNAME` file if the site moves.
 
 ## License
 
