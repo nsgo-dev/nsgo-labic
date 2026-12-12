@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -40,13 +41,14 @@ type Server struct {
 	cfg     config.Config
 	store   store.Store
 	github  githubclient.Client
+	gcp     gcp.Client
 	box     *secretbox.Box
 	now     func() time.Time
 	pages   map[string]*template.Template
 	handler http.Handler
 }
 
-func New(cfg config.Config, st store.Store, gh githubclient.Client, box *secretbox.Box) (*Server, error) {
+func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Client, box *secretbox.Box) (*Server, error) {
 	static, err := fs.Sub(assets, "static")
 	if err != nil {
 		return nil, err
@@ -55,6 +57,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, box *secretb
 		cfg:    cfg,
 		store:  st,
 		github: gh,
+		gcp:    cloud,
 		box:    box,
 		now:    time.Now,
 		pages:  map[string]*template.Template{},
@@ -84,6 +87,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, box *secretb
 	mux.HandleFunc("POST /machines/{id}/revoke", s.handleRevokeMachine)
 	mux.HandleFunc("POST /api/v1/machines/heartbeat", s.handleMachineHeartbeat)
 	mux.HandleFunc("POST /api/v1/machines/jobs", s.handleMachineClaim)
+	mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
+	mux.HandleFunc("POST /cloud/gcp/{id}/revoke", s.handleRevokeCloudAccount)
+	mux.HandleFunc("POST /machines/{id}/cleanup", s.handleMachineCleanup)
 	mux.HandleFunc("POST /runners/{id}/revoke", s.handleRevokeRunner)
 	mux.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
 	mux.HandleFunc("POST /api/v1/runners/{id}/heartbeat", s.handleHeartbeat)
@@ -117,6 +123,7 @@ type pageData struct {
 	Runners        []store.Runner
 	Runner         *store.Runner
 	Machines       []store.Machine
+	CloudAccounts  []store.CloudAccount
 	Machine        *store.Machine
 	MachineToken   string
 	MachineCommand string

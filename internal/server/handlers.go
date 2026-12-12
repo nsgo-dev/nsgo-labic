@@ -166,6 +166,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.ExpireRunners(r.Context(), s.now()); err != nil {
 		slog.Warn("expire runners failed", "error", err)
 	}
+	cloudAccounts, err := s.store.CloudAccountsByUser(r.Context(), user.ID)
+	if err != nil {
+		slog.Error("load cloud accounts failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not load your cloud accounts.")
+		return
+	}
 	machines, err := s.store.MachinesByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load machines failed", "error", err)
@@ -186,6 +192,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Events:        events,
 		Runners:       runners,
 		Machines:      machines,
+		CloudAccounts: cloudAccounts,
 		MaxActive:     s.cfg.RunnerMaxActive,
 		CSRF:          s.ensureCSRF(w, r),
 	})

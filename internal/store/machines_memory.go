@@ -6,16 +6,22 @@ import (
 	"time"
 )
 
-func (m *Memory) CreateMachine(_ context.Context, userID int64, name, labels, tokenHash string) (Machine, error) {
+func (m *Memory) CreateMachine(_ context.Context, userID int64, name, labels, tokenHash string, cloudAccountID *int64) (Machine, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	machine := &Machine{
-		ID:        m.id(),
-		UserID:    userID,
-		Name:      name,
-		Labels:    labels,
-		State:     MachineAuthorized,
-		CreatedAt: time.Now(),
+		ID:             m.id(),
+		UserID:         userID,
+		Name:           name,
+		Labels:         labels,
+		State:          MachineAuthorized,
+		CreatedAt:      time.Now(),
+		CloudAccountID: cloudAccountID,
+	}
+	if cloudAccountID != nil {
+		if account, ok := m.cloudAccounts[*cloudAccountID]; ok {
+			machine.CloudAccountName = account.Name
+		}
 	}
 	m.machines[machine.ID] = machine
 	m.machinesByToken[tokenHash] = machine.ID
@@ -31,6 +37,16 @@ func (m *Memory) MachineByTokenHash(_ context.Context, tokenHash string) (Machin
 	}
 	machine := m.machines[id]
 	if machine.State == MachineRevoked {
+		return Machine{}, ErrNotFound
+	}
+	return *machine, nil
+}
+
+func (m *Memory) MachineByID(_ context.Context, userID, id int64) (Machine, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	machine, ok := m.machines[id]
+	if !ok || machine.UserID != userID {
 		return Machine{}, ErrNotFound
 	}
 	return *machine, nil
@@ -103,4 +119,22 @@ func (m *Memory) ClaimRunner(_ context.Context, machineID int64, agentTokenHash 
 	candidate.agentTokenHash = agentTokenHash
 	m.runnersByAgent[agentTokenHash] = candidate.runner.ID
 	return m.runnerOut(candidate), true, nil
+}
+
+func (m *Memory) SetMachineInstance(_ context.Context, id int64, instance string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if machine, ok := m.machines[id]; ok {
+		machine.InstanceName = instance
+	}
+	return nil
+}
+
+func (m *Memory) SetMachineCleanupFailed(_ context.Context, id int64, failed bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if machine, ok := m.machines[id]; ok {
+		machine.CleanupFailed = failed
+	}
+	return nil
 }

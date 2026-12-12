@@ -71,8 +71,18 @@ func (s *Server) handleCreateRunner(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not create the runner.")
 		return
 	}
+	target := strings.TrimSpace(r.PostFormValue("machine_id"))
+	if strings.HasPrefix(target, "gcp:") {
+		accountID, err := strconv.ParseInt(strings.TrimPrefix(target, "gcp:"), 10, 64)
+		if err != nil {
+			s.fail(w, r, http.StatusBadRequest, "Choose a valid cloud account.")
+			return
+		}
+		s.provisionCloudMachine(w, r, user, repo, accountID, label)
+		return
+	}
 	var machineID *int64
-	if value := strings.TrimSpace(r.PostFormValue("machine_id")); value != "" {
+	if value := target; value != "" {
 		id, err := strconv.ParseInt(value, 10, 64)
 		if err != nil {
 			s.fail(w, r, http.StatusBadRequest, "Choose a valid machine.")

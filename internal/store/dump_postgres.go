@@ -72,6 +72,23 @@ func (p *Postgres) Export(ctx context.Context) (Dump, error) {
 	}
 	machineRows.Close()
 
+	cloudRows, err := p.pool.Query(ctx, `
+		select u.github_id, c.provider, c.name, c.project, c.zone, c.machine_type, c.image, c.created_at
+		from cloud_accounts c join users u on u.id = c.user_id order by c.id`)
+	if err != nil {
+		return Dump{}, err
+	}
+	for cloudRows.Next() {
+		var c DumpCloudAccount
+		if err := cloudRows.Scan(&c.UserGitHubID, &c.Provider, &c.Name, &c.Project, &c.Zone,
+			&c.MachineType, &c.Image, &c.CreatedAt); err != nil {
+			cloudRows.Close()
+			return Dump{}, err
+		}
+		dump.CloudAccounts = append(dump.CloudAccounts, c)
+	}
+	cloudRows.Close()
+
 	auditRows, err := p.pool.Query(ctx, `
 		select u.github_id, a.action, a.subject, a.created_at
 		from audit_events a join users u on u.id = a.user_id order by a.id`)
@@ -142,6 +159,16 @@ func (p *Postgres) Import(ctx context.Context, dump Dump) error {
 			where u.github_id = $1
 			  and not exists (select 1 from machines x where x.user_id = u.id and x.name = $2)`,
 			m.UserGitHubID, m.Name, m.Labels, m.CreatedAt, m.LastSeenAt); err != nil {
+			return err
+		}
+	}
+	for _, c := range dump.CloudAccounts {
+		if _, err := tx.Exec(ctx, `
+			insert into cloud_accounts (user_id, provider, name, project, zone, machine_type, image, credentials_ciphertext, revoked_at)
+			select id, $2, $3, $4, $5, $6, $7, ''::bytea, now() from users u
+			where u.github_id = $1
+			  and not exists (select 1 from cloud_accounts x where x.user_id = u.id and x.name = $3)`,
+			c.UserGitHubID, c.Provider, c.Name, c.Project, c.Zone, c.MachineType, c.Image); err != nil {
 			return err
 		}
 	}
