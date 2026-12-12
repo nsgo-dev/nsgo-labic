@@ -107,3 +107,18 @@
   10. 运行态冒烟：健康检查 200，非法兑换与心跳 401；compose 配置可解析。
   - 顺带修复：`LABIC_LISTEN` 未设置时监听空地址（绑定 80 端口），已补默认值与测试。
   - 已知缺口：兑换与心跳端点暂无速率限制；registration token 通过命令行参数传给 config.sh（同机进程可见），后续可改为文件句柄传递。
+
+## TASK-008 · Phase 3: machine authorization and org migration
+
+- 状态: In Progress
+- 风险: High — 新增长期机器凭证与数据导出
+- 验收标准:
+  1. 机器 token 只出现一次，库中只存 sha256；撤销后不可认领
+  2. 认领只返回本机器、本用户、pending 的 runner；并发认领不重复
+  3. 机器模式 agent 可连续跑作业，状态与审计正确，日志无 token
+  4. 撤销机器连带撤销在途 runner
+  5. 配额覆盖机器 runner
+  6. 迁移 003 增量执行且可重复
+  7. 导出文件不含会话、token、私钥、GitHub access token
+  8. 空库导入后用户/安装/仓库/审计一致；重复导入不重复
+  9. `docs/migrate-org.md` 写明 fdaio → nsgo-dev 步骤
