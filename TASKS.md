@@ -110,15 +110,16 @@
 
 ## TASK-008 · Phase 3: machine authorization and org migration
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 新增长期机器凭证与数据导出
-- 验收标准:
-  1. 机器 token 只出现一次，库中只存 sha256；撤销后不可认领
-  2. 认领只返回本机器、本用户、pending 的 runner；并发认领不重复
-  3. 机器模式 agent 可连续跑作业，状态与审计正确，日志无 token
-  4. 撤销机器连带撤销在途 runner
-  5. 配额覆盖机器 runner
-  6. 迁移 003 增量执行且可重复
-  7. 导出文件不含会话、token、私钥、GitHub access token
-  8. 空库导入后用户/安装/仓库/审计一致；重复导入不重复
-  9. `docs/migrate-org.md` 写明 fdaio → nsgo-dev 步骤
+- 验收记录（第 1 轮，2026-12-12）:
+  1. `go test -count=1 ./...` 56 个测试全绿；`npm test` 16/16。
+  2. 机器 token 仅页面出现一次、库中只存 sha256；撤销后认领与心跳 401。
+  3. 认领只返回本机器 pending runner；4 路并发认领先到先得、无重复执行。
+  4. 机器模式 agent 连续处理两个作业，状态顺序 running→completed，日志无 token。
+  5. 撤销机器连带撤销其 pending/enrolled/running runner，之后心跳 401。
+  6. 配额把机器 runner 一并计算（沿用 ActiveRunnerCount）。
+  7. 全新数据库 001+002+003 连续迁移两次通过；机器与导出集成测试通过。
+  8. 导出扫描无 token/session/private_key；空库导入后用户/安装/仓库/机器/审计一致；重复导入行数不变。
+  9. `docs/migrate-org.md` 覆盖 fdaio → nsgo-dev 的 App、导出、导入、重新安装与验收步骤。
+  - 已知缺口：机器数量无上限；机器 labels 目前只作展示，不参与调度（runner label 创建时指定）。
