@@ -141,14 +141,16 @@
 
 ## TASK-010 · Phase 5A: credits for platform machines
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 积分即用户权益，涉及扣费正确性
-- 验收标准:
-  1. `go test ./...` 与 `npm test` 全绿
-  2. CLI `credit` / `balance` / `platform-machine` 可用，流水含原因
-  3. 用户机器、一次性 token、任何 GCP 资源：不计费、无流水
-  4. 平台机器 runner：分钟向上取整，Linux 1 / Windows 2 / macOS 6 积分每分钟
-  5. 余额低于该 OS 一分钟单价时拒绝创建/认领；在途结束可为负
-  6. 系统机器不出现在普通用户列表，普通用户不可撤销
-  7. 跨租户只看自己的余额与流水
-  8. 迁移 005 增量执行且可重复
+- 验收记录（第 1 轮，2026-12-12）:
+  1. `go test -count=1 ./...` 73 个测试全绿；`npm test` 16/16。
+  2. CLI 实测：`platform-machine` 建系统机器并打印 token；`credit` 加分并写流水/审计；`balance` 显示余额与最近流水。
+  3. BYOC（用户机器）runner 完成：余额不变、无扣费流水（测试断言）。
+  4. 平台 runner 完成：`billed_minutes` 向上取整，Linux/Windows/macOS 分别扣 1/2/6 积分每分钟，流水含单价快照。
+  5. 余额低于一分钟单价：创建 402；已排队 runner 认领 402 并释放回 pending；在途作业照常结算，余额可为负。
+  6. 系统机器不出现在用户 dashboard 或机器列表；用户撤销系统机器返回 404。
+  7. 余额与流水按 user_id 收口；无跨用户接口。
+  8. 全新库 001–005 连续迁移两次通过；计费集成测试通过。
+  - 顺带修复：Phase 4A 的 GCP 目标只建机器没建 runner，现会一并排队。
+  - 已知缺口：只在 completed/failed 时结算，失联 runner 不计费；导出/导入未包含余额、流水与系统机器；系统机器暂无撤销命令。
