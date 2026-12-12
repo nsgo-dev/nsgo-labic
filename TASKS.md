@@ -40,3 +40,16 @@
   3. 紫色对比度 ≥ 4.5:1，并写回 README
   4. 三张预览图重出，尺寸不变
   5. 硬编码的强调色透明度收为基于 `--accent` 的 `color-mix`
+
+## TASK-003 · Rename to nsgo-labic and publish under Apache-2.0
+
+- 状态: In Progress
+- 风险: High — 对外开源发布，内容可被索引与克隆
+- 关联 PR: 无远端，Con 本地合入后推送 `nsgo-dev/nsgo-labic`
+- 验收标准:
+  1. `npm test` 全绿，含新增的定价链接与更名断言
+  2. 项目内零命中 `fabic` 与 `fdaio`（预览产物除外）
+  3. 三个定价按钮 `href` 均为 `https://t.me/nsgo_dev`
+  4. `LICENSE` 为 Apache-2.0 全文
+  5. `gh repo view nsgo-dev/nsgo-labic` 返回 PUBLIC 与 Apache-2.0
+  6. 三张预览图重出、尺寸不变
