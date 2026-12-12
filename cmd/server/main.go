@@ -2,7 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -30,6 +34,12 @@ func main() {
 			err = runExport(os.Args[2:])
 		case "import":
 			err = runImport(os.Args[2:])
+		case "platform-machine":
+			err = runPlatformMachine(os.Args[2:])
+		case "credit":
+			err = runCredit(os.Args[2:])
+		case "balance":
+			err = runBalance(os.Args[2:])
 		default:
 			err = fmt.Errorf("unknown command %q (use export or import)", os.Args[1])
 		}
@@ -200,4 +210,125 @@ func run() error {
 		defer cancel()
 		return srv.Shutdown(shutdown)
 	}
+}
+
+func randomAgentToken() (string, string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", "", err
+	}
+	raw := base64.RawURLEncoding.EncodeToString(buf)
+	sum := sha256.Sum256([]byte(raw))
+	return raw, hex.EncodeToString(sum[:]), nil
+}
+
+// runPlatformMachine registers an operator-owned machine and prints its token.
+func runPlatformMachine(args []string) error {
+	flags := flag.NewFlagSet("platform-machine", flag.ExitOnError)
+	name := flags.String("name", "", "machine name")
+	osName := flags.String("os", "linux", "linux, windows or macos")
+	labels := flags.String("labels", "", "comma separated labels")
+	flags.Parse(args)
+	if *name == "" {
+		return errors.New("--name is required")
+	}
+	switch *osName {
+	case "linux", "windows", "macos":
+	default:
+		return errors.New("--os must be linux, windows or macos")
+	}
+	if *labels == "" {
+		*labels = *osName
+	}
+	raw, hash, err := randomAgentToken()
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	machine, err := db.CreateSystemMachine(ctx, *name, *labels, *osName, hash)
+	if err != nil {
+		return err
+	}
+	base := os.Getenv("LABIC_BASE_URL")
+	if base == "" {
+		base = "http://localhost:8080"
+	}
+	fmt.Printf("machine %d created\n", machine.ID)
+	fmt.Printf("token: %s\n", raw)
+	fmt.Printf("run: labic-agent --url %s --machine-token %s --runner-dir ./actions-runner\n", base, raw)
+	return nil
+}
+
+// runCredit grants credits to an account from the operator side.
+func runCredit(args []string) error {
+	flags := flag.NewFlagSet("credit", flag.ExitOnError)
+	login := flags.String("login", "", "GitHub login")
+	credits := flags.Int64("credits", 0, "credits to add")
+	reason := flags.String("reason", "operator grant", "ledger reason")
+	flags.Parse(args)
+	if *login == "" || *credits <= 0 {
+		return errors.New("--login and a positive --credits are required")
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	user, err := db.UserByLogin(ctx, *login)
+	if errors.Is(err, store.ErrNotFound) {
+		return fmt.Errorf("user %q has not signed in yet", *login)
+	}
+	if err != nil {
+		return err
+	}
+	if err := db.AddCredits(ctx, user.ID, *credits, "", 0, 0, *reason, nil); err != nil {
+		return err
+	}
+	if err := db.AddAudit(ctx, user.ID, "credits_granted", *reason); err != nil {
+		return err
+	}
+	balance, err := db.Balance(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s has %d credits\n", user.Login, balance)
+	return nil
+}
+
+func runBalance(args []string) error {
+	flags := flag.NewFlagSet("balance", flag.ExitOnError)
+	login := flags.String("login", "", "GitHub login")
+	flags.Parse(args)
+	if *login == "" {
+		return errors.New("--login is required")
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	user, err := db.UserByLogin(ctx, *login)
+	if err != nil {
+		return err
+	}
+	balance, err := db.Balance(ctx, user.ID)
+	if err != nil {
+		return err
+	}
+	entries, err := db.Ledger(ctx, user.ID, 10)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s: %d credits\n", user.Login, balance)
+	for _, entry := range entries {
+		fmt.Printf("  %s  %+d  %s  %s\n", entry.CreatedAt.UTC().Format("2006-01-02 15:04"), entry.DeltaCredits, entry.Reason, entry.OS)
+	}
+	return nil
 }

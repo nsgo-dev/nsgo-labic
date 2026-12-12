@@ -4,6 +4,7 @@
     <p class="eyebrow">Control plane</p>
     <h1>{{.User.Login}}</h1>
     <p class="lede">Repositories available to {{.Brand}} through your GitHub App installations.</p>
+    <p class="muted">Credits: <span class="mono">{{.Balance}}</span></p>
   </div>
   <a class="primary" href="/install">Connect repositories</a>
 </section>
@@ -144,7 +145,7 @@
   {{if .Runners}}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Repository</th><th>Target</th><th>Label</th><th>State</th><th>Created (UTC)</th><th></th></tr></thead>
+      <thead><tr><th>Repository</th><th>Target</th><th>Label</th><th>State</th><th>Billed</th><th>Created (UTC)</th><th></th></tr></thead>
       <tbody>
         {{range .Runners}}
         <tr>
@@ -152,6 +153,7 @@
           <td class="mono">{{if .MachineName}}{{.MachineName}}{{else}}one-off{{end}}</td>
           <td class="mono">{{.Label}}</td>
           <td><span class="state state-{{.State}}">{{.State}}</span></td>
+          <td class="mono">{{if eq .ComputeSource "platform"}}{{.BilledMinutes}}m · {{.BilledCredits}} credits{{else}}free{{end}}</td>
           <td class="mono">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
           <td>
             {{if .IsOpen}}
@@ -183,6 +185,7 @@
         <option value="">one-off token</option>
         {{range .Machines}}{{if .IsOpen}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
         {{range .CloudAccounts}}{{if .IsOpen}}<option value="gcp:{{.ID}}">GCP · {{.Name}}</option>{{end}}{{end}}
+        {{range .PlatformOS}}<option value="platform:{{.}}">Platform · {{.}}</option>{{end}}
       </select>
     </label>
     <label>Label

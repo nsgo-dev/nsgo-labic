@@ -166,6 +166,24 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.ExpireRunners(r.Context(), s.now()); err != nil {
 		slog.Warn("expire runners failed", "error", err)
 	}
+	balance, err := s.store.Balance(r.Context(), user.ID)
+	if err != nil {
+		slog.Error("load balance failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not load your credits.")
+		return
+	}
+	systemMachines, err := s.store.SystemMachines(r.Context())
+	if err != nil {
+		slog.Warn("load platform machines failed", "error", err)
+	}
+	platformOS := []string{}
+	seen := map[string]bool{}
+	for _, machine := range systemMachines {
+		if machine.IsOpen() && !seen[machine.OS] {
+			seen[machine.OS] = true
+			platformOS = append(platformOS, machine.OS)
+		}
+	}
 	cloudAccounts, err := s.store.CloudAccountsByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load cloud accounts failed", "error", err)
@@ -193,6 +211,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Runners:       runners,
 		Machines:      machines,
 		CloudAccounts: cloudAccounts,
+		Balance:       balance,
+		PlatformOS:    platformOS,
 		MaxActive:     s.cfg.RunnerMaxActive,
 		CSRF:          s.ensureCSRF(w, r),
 	})

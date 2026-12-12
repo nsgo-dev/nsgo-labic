@@ -73,7 +73,7 @@ type Store interface {
 	AddAudit(ctx context.Context, userID int64, action, subject string) error
 	AuditByUser(ctx context.Context, userID int64, limit int) ([]AuditEvent, error)
 
-	CreateRunner(ctx context.Context, userID, repositoryID int64, machineID *int64, tokenHash, label string, expiresAt time.Time) (Runner, error)
+	CreateRunner(ctx context.Context, userID, repositoryID int64, machineID *int64, tokenHash, label string, expiresAt time.Time, computeSource, os string, creditsPerMinute int64) (Runner, error)
 	RunnerByTokenHash(ctx context.Context, tokenHash string) (Runner, error)
 	EnrollRunner(ctx context.Context, tokenHash, agentTokenHash string, now time.Time) (Runner, error)
 	RunnerByID(ctx context.Context, userID, id int64) (Runner, error)
@@ -93,6 +93,16 @@ type Store interface {
 	RevokeMachine(ctx context.Context, userID, id int64, now time.Time) (Machine, error)
 	TouchMachine(ctx context.Context, id int64, tokenHash string, now time.Time) (Machine, error)
 	ClaimRunner(ctx context.Context, machineID int64, agentTokenHash string, now time.Time) (Runner, bool, error)
+	RecordRunnerBilling(ctx context.Context, runnerID, minutes, credits int64) error
+
+	CreateSystemMachine(ctx context.Context, name, labels, os, tokenHash string) (Machine, error)
+	OpenSystemMachineByOS(ctx context.Context, os string) (Machine, error)
+	SystemMachines(ctx context.Context) ([]Machine, error)
+
+	Balance(ctx context.Context, userID int64) (int64, error)
+	AddCredits(ctx context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string, runnerID *int64) error
+	Ledger(ctx context.Context, userID int64, limit int) ([]LedgerEntry, error)
+	UserByLogin(ctx context.Context, login string) (User, error)
 
 	CreateCloudAccount(ctx context.Context, userID int64, name, project, zone, machineType, image string, ciphertext []byte, now time.Time) (CloudAccount, error)
 	CloudAccountsByUser(ctx context.Context, userID int64) ([]CloudAccount, error)

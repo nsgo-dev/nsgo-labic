@@ -152,6 +152,12 @@ func (s *Server) provisionCloudMachine(w http.ResponseWriter, r *http.Request, u
 	if err := s.store.AddAudit(r.Context(), user.ID, "cloud_machine_created", fmt.Sprintf("machine:%d", machine.ID)); err != nil {
 		slog.Warn("audit cloud machine failed", "error", err)
 	}
+	if _, err := s.store.CreateRunner(r.Context(), user.ID, repo.ID, &machine.ID, "", label, now.Add(s.cfg.RunnerTokenTTL), "user", "linux", 0); err != nil {
+		slog.Error("create cloud runner failed", "error", err)
+		_, _ = s.store.RevokeMachine(r.Context(), user.ID, machine.ID, now)
+		s.fail(w, r, http.StatusInternalServerError, "Could not queue the runner.")
+		return
+	}
 
 	instanceName := "labic-" + randomSuffix(6)
 	metadata := map[string]string{
@@ -233,4 +239,79 @@ func (s *Server) deleteInstance(r *http.Request, userID int64, machine store.Mac
 		return err
 	}
 	return s.gcp.DeleteInstance(r.Context(), credentials, account.Project, account.Zone, machine.InstanceName)
+}
+
+// chargeRunner bills wall-clock time for a platform runner, rounded up to a
+// whole minute with a one minute minimum.
+func (s *Server) chargeRunner(r *http.Request, runner store.Runner) {
+	finished := s.now()
+	start := finished
+	if runner.EnrolledAt != nil {
+		start = *runner.EnrolledAt
+	}
+	seconds := finished.Sub(start).Seconds()
+	minutes := int64(seconds) / 60
+	if seconds > float64(minutes*60) || minutes < 1 {
+		minutes++
+	}
+	credits := minutes * runner.CreditsPerMinute
+	if err := s.store.AddCredits(r.Context(), runner.UserID, -credits, runner.OS, minutes, runner.CreditsPerMinute, "runner time", &runner.ID); err != nil {
+		slog.Error("charge runner failed", "error", err, "runner", runner.ID)
+		return
+	}
+	if err := s.store.RecordRunnerBilling(r.Context(), runner.ID, minutes, credits); err != nil {
+		slog.Warn("record billing failed", "error", err, "runner", runner.ID)
+	}
+	if err := s.store.AddAudit(r.Context(), runner.UserID, "credits_charged", subjectFor(runner.ID)); err != nil {
+		slog.Warn("audit charge failed", "error", err)
+	}
+}
+
+// createPlatformRunner queues a runner on an operator-owned machine and checks
+// that the user can pay for at least one minute.
+func (s *Server) createPlatformRunner(w http.ResponseWriter, r *http.Request, user store.User, repo store.Repository, os, label string) {
+	rate, ok := s.cfg.RateForOS(os)
+	if !ok {
+		s.fail(w, r, http.StatusBadRequest, "Unknown platform operating system.")
+		return
+	}
+	balance, err := s.store.Balance(r.Context(), user.ID)
+	if err != nil {
+		slog.Error("load balance failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not check your credits.")
+		return
+	}
+	if balance < rate {
+		s.fail(w, r, http.StatusPaymentRequired, "Your credits are below one minute on this platform machine.")
+		return
+	}
+	machine, err := s.store.OpenSystemMachineByOS(r.Context(), os)
+	if errors.Is(err, store.ErrNotFound) {
+		s.fail(w, r, http.StatusServiceUnavailable, "No platform machine is available for this operating system.")
+		return
+	}
+	if err != nil {
+		slog.Error("load platform machine failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not find a platform machine.")
+		return
+	}
+	now := s.now()
+	if err := s.store.ExpireRunners(r.Context(), now); err != nil {
+		slog.Warn("expire runners failed", "error", err)
+	}
+	active, err := s.store.ActiveRunnerCount(r.Context(), user.ID)
+	if err != nil || active >= s.cfg.RunnerMaxActive {
+		s.fail(w, r, http.StatusTooManyRequests, "Too many open runners.")
+		return
+	}
+	runner, err := s.store.CreateRunner(r.Context(), user.ID, repo.ID, &machine.ID, "", label, now.Add(s.cfg.RunnerTokenTTL), "platform", os, rate)
+	if err != nil {
+		slog.Error("create platform runner failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not create the runner.")
+		return
+	}
+	if err := s.store.AddAudit(r.Context(), user.ID, "runner_created", subjectFor(runner.ID)); err != nil {
+		slog.Warn("audit runner creation failed", "error", err)
+	}
+	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }

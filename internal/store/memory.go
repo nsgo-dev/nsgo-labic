@@ -24,6 +24,8 @@ type Memory struct {
 	machinesByToken map[string]int64
 	cloudAccounts   map[int64]*CloudAccount
 	cloudSecrets    map[int64][]byte
+	balances        map[int64]int64
+	ledger          []LedgerEntry
 }
 
 type runnerRow struct {
@@ -47,6 +49,7 @@ func NewMemory() *Memory {
 		machinesByToken: map[string]int64{},
 		cloudAccounts:   map[int64]*CloudAccount{},
 		cloudSecrets:    map[int64][]byte{},
+		balances:        map[int64]int64{},
 	}
 }
 

@@ -21,6 +21,8 @@ type Machine struct {
 	CreatedAt        time.Time
 	LastSeenAt       *time.Time
 	RevokedAt        *time.Time
+	System           bool
+	OS               string
 	CloudAccountID   *int64
 	CloudAccountName string
 	InstanceName     string

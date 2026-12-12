@@ -107,6 +107,9 @@ once, registers an ephemeral runner, runs a single job, reports `running` and
 | `LABIC_RUNNER_MAX_ACTIVE` | no | `20` | Open runners per user |
 | `LABIC_AGENT_BOOTSTRAP_URL` | no | - | HTTPS URL of the agent binary for cloud VMs |
 | `LABIC_AGENT_BOOTSTRAP_SHA256` | no | - | Digest checked by the startup script |
+| `LABIC_CREDITS_PER_MINUTE_LINUX` | no | `1` | Platform rate |
+| `LABIC_CREDITS_PER_MINUTE_WINDOWS` | no | `2` | Platform rate |
+| `LABIC_CREDITS_PER_MINUTE_MACOS` | no | `6` | Platform rate |
 
 The machine token has no expiry; revoke the machine to invalidate it.
 
@@ -122,6 +125,21 @@ The machine token has no expiry; revoke the machine to invalidate it.
   double-submit CSRF token.
 - Responses set a strict content security policy and no-referrer policy.
 
+### Credits
+
+Runners on platform machines consume credits: wall-clock minutes, rounded up,
+with per-OS rates (Linux 1, Windows 2, macOS 6 credits per minute by default).
+User machines, one-off tokens and all GCP instances are free. Operators register
+platform machines and grant credits from the CLI:
+
+```bash
+labic-server platform-machine --name box-1 --os linux --labels linux,x64
+labic-server credit --login <github-login> --credits 600 --reason pilot
+labic-server balance --login <github-login>
+```
+
+See [`docs/billing.md`](docs/billing.md) for the rules and ledger semantics.
+
 ### Move between organizations
 
 `labic-server export --out dump.json` and `labic-server import --in dump.json`
@@ -134,8 +152,9 @@ See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover checklist.
 - Phase 1: sign-in, installation and repository authorization, audit trail.
 - Phase 2: runner enrollment tokens, registration, lifecycle and the agent.
 - Phase 3: self-hosted machine authorization and organization migration.
-- Phase 4A (this phase): GCP project authorization and VM provisioning.
-- Next: hosted agent artifacts and automatic cleanup of idle machines.
+- Phase 4A: GCP project authorization and VM provisioning (BYOK, free).
+- Phase 5A (this phase): credits for runners on platform machines.
+- Next: hosted agent artifacts and idle machine cleanup.
 
 ## Commands
 
