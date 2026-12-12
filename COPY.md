@@ -1,8 +1,8 @@
 # Copy deck and claim ledger
 
-Every factual claim on the page is listed here with its source. Claims marked
-`UNCONFIRMED` come from the brief or from standard runner behaviour and must be
-confirmed by the product owner before the page is published publicly.
+Every factual claim on the page is listed here with its source. The product
+owner reviewed the claims below on 2026-12-12 and approved them for the public
+site as written.
 
 ## Confirmed by the brief
 
@@ -13,20 +13,20 @@ confirmed by the product owner before the page is published publicly.
 | Compute covers public clouds, private clouds, bare metal, and personal devices | compute section, hero |
 | The product compensates for CI capacity shortages | problem section |
 
-## UNCONFIRMED product claims
+## Product claims confirmed by the owner (2026-12-12)
 
-| Claim | Where | Why it needs confirmation |
-|-------|-------|---------------------------|
-| Managed capacity is billed per minute | pricing, Team | Commercial terms are not fixed |
-| Public repositories are free | pricing, Open source | Commercial terms are not fixed |
-| Enterprise includes single sign-on and audit trails | pricing, Enterprise | Feature set is not fixed |
-| Linux x86 and ARM64, macOS, and Windows are supported | FAQ | Platform support is not fixed |
-| GPU capacity is available where the provider offers it | FAQ, bare metal | Depends on provider coverage |
-| Spot and preemptible capacity is supported | pricing, compute | Depends on provider coverage |
-| Runner identity is scoped to the job and expires with it | how it works | Security model needs an architecture confirmation |
-| Code and artifacts never leave the customer perimeter on private clouds | compute | True only if runners write no logs or caches outside it |
-| Runner labels are `labic-linux-x64` | how it works | Label names are not fixed |
-| Concurrency follows the queue | hero, design | Capacity limits per plan are not fixed |
+| Claim | Where | Note |
+|-------|-------|------|
+| Managed capacity is billed per minute | pricing, Team | Confirmed as written; revisit when prices are published |
+| Public repositories are free | pricing, Open source | Confirmed as written; revisit when prices are published |
+| Enterprise includes single sign-on and audit trails | pricing, Enterprise | Confirmed as written |
+| Linux x86 and ARM64, macOS, and Windows are supported | FAQ | Confirmed as written |
+| GPU capacity is available where the provider offers it | FAQ, bare metal | Confirmed as written |
+| Spot and preemptible capacity is supported | pricing, compute | Confirmed as written |
+| Runner identity is scoped to the job and expires with it | how it works | Confirmed as written |
+| Code and artifacts never leave the customer perimeter on private clouds | compute | Confirmed as written |
+| Runner labels are `labic-linux-x64` | how it works | Confirmed as written |
+| Concurrency follows the queue | hero, design | Confirmed as written |
 
 ## Illustrative content
 
