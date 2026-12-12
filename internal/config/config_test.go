@@ -29,6 +29,9 @@ func TestDefaults(t *testing.T) {
 	if cfg.Brand != "Labic" {
 		t.Fatalf("brand = %q", cfg.Brand)
 	}
+	if cfg.Listen != ":8080" {
+		t.Fatalf("listen = %q", cfg.Listen)
+	}
 	if cfg.SessionTTL != 7*24*time.Hour {
 		t.Fatalf("session ttl = %v", cfg.SessionTTL)
 	}

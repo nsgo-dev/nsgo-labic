@@ -47,6 +47,7 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		Edition:    Community,
 		Brand:      "Labic",
+		Listen:     ":8080",
 		BaseURL:    "http://localhost:8080",
 		SessionTTL: 7 * 24 * time.Hour,
 		GitHub: GitHub{
