@@ -133,7 +133,7 @@ func TestPostgresRunnerLifecycle(t *testing.T) {
 	}
 
 	now := time.Now()
-	runner, err := st.CreateRunner(ctx, user.ID, repos[0].ID, nil, "token-hash", "labic-linux-x64", now.Add(time.Hour))
+	runner, err := st.CreateRunner(ctx, user.ID, repos[0].ID, nil, "token-hash", "labic-linux-x64", now.Add(time.Hour), "user", "linux", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestPostgresRunnerLifecycle(t *testing.T) {
 		t.Fatalf("active = %d %v", count, err)
 	}
 
-	second, err := st.CreateRunner(ctx, user.ID, repos[0].ID, nil, "token-hash-2", "labic-linux-x64", now.Add(time.Hour))
+	second, err := st.CreateRunner(ctx, user.ID, repos[0].ID, nil, "token-hash-2", "labic-linux-x64", now.Add(time.Hour), "user", "linux", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +212,7 @@ func TestPostgresMachines(t *testing.T) {
 	}
 
 	now := time.Now()
-	if _, err := st.CreateRunner(ctx, user.ID, repos[0].ID, &machine.ID, "", "labic-linux-x64", now.Add(time.Hour)); err != nil {
+	if _, err := st.CreateRunner(ctx, user.ID, repos[0].ID, &machine.ID, "", "labic-linux-x64", now.Add(time.Hour), "user", "linux", 0); err != nil {
 		t.Fatal(err)
 	}
 	claimed, ok, err := st.ClaimRunner(ctx, machine.ID, "agent-hash", now)
@@ -227,7 +227,7 @@ func TestPostgresMachines(t *testing.T) {
 		t.Fatalf("running = %v %v", changed, err)
 	}
 
-	if _, err := st.CreateRunner(ctx, user.ID, repos[0].ID, &machine.ID, "", "labic-linux-x64", now.Add(time.Hour)); err != nil {
+	if _, err := st.CreateRunner(ctx, user.ID, repos[0].ID, &machine.ID, "", "labic-linux-x64", now.Add(time.Hour), "user", "linux", 0); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.RevokeMachine(ctx, user.ID, machine.ID, now); err != nil {
@@ -361,5 +361,73 @@ func TestPostgresCloudAccounts(t *testing.T) {
 	}
 	if _, _, err := st.CloudAccountCredentials(ctx, user.ID, account.ID); err != ErrNotFound {
 		t.Fatalf("revoked account kept credentials: %v", err)
+	}
+}
+
+func TestPostgresBilling(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+
+	user, err := st.UpsertUser(ctx, 50, "gina", "Gina", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation, err := st.UpsertInstallation(ctx, user.ID, 600, "gina")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{{GitHubID: 6001, FullName: "gina/one"}}); err != nil {
+		t.Fatal(err)
+	}
+	repos, _ := st.RepositoriesByUser(ctx, user.ID)
+
+	machine, err := st.CreateSystemMachine(ctx, "platform-linux", "linux", "linux", "system-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !machine.System || machine.UserID != 0 {
+		t.Fatalf("system machine = %+v", machine)
+	}
+	if machines, _ := st.MachinesByUser(ctx, user.ID); len(machines) != 0 {
+		t.Fatalf("system machine visible to the user: %+v", machines)
+	}
+	if systems, _ := st.SystemMachines(ctx); len(systems) != 1 {
+		t.Fatalf("system machines = %+v", systems)
+	}
+
+	now := time.Now()
+	runner, err := st.CreateRunner(ctx, user.ID, repos[0].ID, &machine.ID, "", "labic-linux", now.Add(time.Hour), "platform", "linux", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.ComputeSource != "platform" || runner.CreditsPerMinute != 1 {
+		t.Fatalf("runner = %+v", runner)
+	}
+
+	if err := st.AddCredits(ctx, user.ID, 10, "", 0, 0, "grant", nil); err != nil {
+		t.Fatal(err)
+	}
+	if balance, _ := st.Balance(ctx, user.ID); balance != 10 {
+		t.Fatalf("balance = %d", balance)
+	}
+	if err := st.AddCredits(ctx, user.ID, -1, "linux", 1, 1, "runner time", &runner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if balance, _ := st.Balance(ctx, user.ID); balance != 9 {
+		t.Fatalf("balance after charge = %d", balance)
+	}
+	if err := st.RecordRunnerBilling(ctx, runner.ID, 1, 1); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := st.RunnerByID(ctx, user.ID, runner.ID)
+	if err != nil || loaded.BilledMinutes != 1 || loaded.BilledCredits != 1 {
+		t.Fatalf("runner billing = %+v %v", loaded, err)
+	}
+	entries, err := st.Ledger(ctx, user.ID, 10)
+	if err != nil || len(entries) != 2 || entries[0].DeltaCredits != -1 || entries[1].DeltaCredits != 10 {
+		t.Fatalf("ledger = %+v %v", entries, err)
+	}
+	if found, err := st.UserByLogin(ctx, "GINA"); err != nil || found.ID != user.ID {
+		t.Fatalf("user by login = %+v %v", found, err)
 	}
 }

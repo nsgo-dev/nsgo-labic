@@ -24,6 +24,11 @@ type Runner struct {
 	InstallationGitHubID int64
 	MachineID            *int64
 	MachineName          string
+	ComputeSource        string
+	OS                   string
+	CreditsPerMinute     int64
+	BilledMinutes        int64
+	BilledCredits        int64
 	Label                string
 	State                RunnerState
 	CreatedAt            time.Time

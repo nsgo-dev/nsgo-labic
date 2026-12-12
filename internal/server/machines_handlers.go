@@ -181,6 +181,14 @@ func (s *Server) handleMachineClaim(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
+	if runner.ComputeSource == "platform" {
+		balance, err := s.store.Balance(r.Context(), runner.UserID)
+		if err == nil && balance < runner.CreditsPerMinute {
+			_ = s.store.ReleaseRunner(r.Context(), runner.ID, now)
+			writeJSONError(w, http.StatusPaymentRequired, "insufficient credits")
+			return
+		}
+	}
 
 	owner, name, split := strings.Cut(runner.RepositoryFullName, "/")
 	if !split {

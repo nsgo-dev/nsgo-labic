@@ -18,6 +18,13 @@ func (m *Memory) runnerOut(r *runnerRow) Runner {
 		LastSeenAt:   r.runner.LastSeenAt,
 		FinishedAt:   r.runner.FinishedAt,
 		RevokedAt:    r.runner.RevokedAt,
+		MachineID:    r.runner.MachineID,
+
+		ComputeSource:    r.runner.ComputeSource,
+		OS:               r.runner.OS,
+		CreditsPerMinute: r.runner.CreditsPerMinute,
+		BilledMinutes:    r.runner.BilledMinutes,
+		BilledCredits:    r.runner.BilledCredits,
 	}
 	if r.runner.MachineID != nil {
 		if machine, ok := m.machines[*r.runner.MachineID]; ok {
@@ -33,18 +40,21 @@ func (m *Memory) runnerOut(r *runnerRow) Runner {
 	return out
 }
 
-func (m *Memory) CreateRunner(_ context.Context, userID, repositoryID int64, machineID *int64, tokenHash, label string, expiresAt time.Time) (Runner, error) {
+func (m *Memory) CreateRunner(_ context.Context, userID, repositoryID int64, machineID *int64, tokenHash, label string, expiresAt time.Time, computeSource, os string, creditsPerMinute int64) (Runner, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	row := &runnerRow{runner: Runner{
-		ID:           m.id(),
-		UserID:       userID,
-		RepositoryID: repositoryID,
-		MachineID:    machineID,
-		Label:        label,
-		State:        RunnerPending,
-		CreatedAt:    time.Now(),
-		ExpiresAt:    expiresAt,
+		ID:               m.id(),
+		UserID:           userID,
+		RepositoryID:     repositoryID,
+		MachineID:        machineID,
+		Label:            label,
+		State:            RunnerPending,
+		ComputeSource:    computeSource,
+		OS:               os,
+		CreditsPerMinute: creditsPerMinute,
+		CreatedAt:        time.Now(),
+		ExpiresAt:        expiresAt,
 	}, tokenHash: tokenHash}
 	m.runners[row.runner.ID] = row
 	m.runnersByToken[tokenHash] = row.runner.ID
@@ -171,4 +181,16 @@ func (m *Memory) ActiveRunnerCount(_ context.Context, userID int64) (int, error)
 		}
 	}
 	return count, nil
+}
+
+func (m *Memory) RecordRunnerBilling(_ context.Context, runnerID, minutes, credits int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.runners[runnerID]
+	if !ok {
+		return ErrNotFound
+	}
+	row.runner.BilledMinutes = minutes
+	row.runner.BilledCredits = credits
+	return nil
 }

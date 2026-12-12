@@ -11,7 +11,8 @@ import (
 const runnerSelect = `
 	select r.id, r.user_id, r.repository_id, r.label, r.state, r.created_at, r.expires_at,
 	       r.enrolled_at, r.last_seen_at, r.finished_at, r.revoked_at,
-	       p.full_name, i.github_id, m.id, m.name
+	       p.full_name, i.github_id, m.id, m.name,
+	       r.compute_source, r.os, r.credits_per_minute, r.billed_minutes, r.billed_credits
 	from runners r
 	join repositories p on p.id = r.repository_id
 	join installations i on i.id = p.installation_id
@@ -23,7 +24,8 @@ func scanRunner(row pgx.Row) (Runner, error) {
 	var machineName *string
 	err := row.Scan(&r.ID, &r.UserID, &r.RepositoryID, &r.Label, &state, &r.CreatedAt, &r.ExpiresAt,
 		&r.EnrolledAt, &r.LastSeenAt, &r.FinishedAt, &r.RevokedAt,
-		&r.RepositoryFullName, &r.InstallationGitHubID, &r.MachineID, &machineName)
+		&r.RepositoryFullName, &r.InstallationGitHubID, &r.MachineID, &machineName,
+		&r.ComputeSource, &r.OS, &r.CreditsPerMinute, &r.BilledMinutes, &r.BilledCredits)
 	if machineName != nil {
 		r.MachineName = *machineName
 	}
@@ -41,16 +43,18 @@ func (p *Postgres) runnerByID(ctx context.Context, id int64) (Runner, error) {
 	return scanRunner(p.pool.QueryRow(ctx, runnerSelect+` where r.id = $1`, id))
 }
 
-func (p *Postgres) CreateRunner(ctx context.Context, userID, repositoryID int64, machineID *int64, tokenHash, label string, expiresAt time.Time) (Runner, error) {
+func (p *Postgres) CreateRunner(ctx context.Context, userID, repositoryID int64, machineID *int64, tokenHash, label string, expiresAt time.Time, computeSource, os string, creditsPerMinute int64) (Runner, error) {
 	var id int64
 	var token *string
 	if tokenHash != "" {
 		token = &tokenHash
 	}
 	err := p.pool.QueryRow(ctx, `
-		insert into runners (user_id, repository_id, machine_id, token_hash, label, expires_at)
-		values ($1, $2, $3, $4, $5, $6)
-		returning id`, userID, repositoryID, machineID, token, label, expiresAt).Scan(&id)
+		insert into runners (user_id, repository_id, machine_id, token_hash, label, expires_at,
+		                     compute_source, os, credits_per_minute)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		returning id`, userID, repositoryID, machineID, token, label, expiresAt,
+		computeSource, os, creditsPerMinute).Scan(&id)
 	if err != nil {
 		return Runner{}, err
 	}

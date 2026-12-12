@@ -72,6 +72,10 @@ func (s *Server) handleCreateRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := strings.TrimSpace(r.PostFormValue("machine_id"))
+	if strings.HasPrefix(target, "platform:") {
+		s.createPlatformRunner(w, r, user, repo, strings.TrimPrefix(target, "platform:"), label)
+		return
+	}
 	if strings.HasPrefix(target, "gcp:") {
 		accountID, err := strconv.ParseInt(strings.TrimPrefix(target, "gcp:"), 10, 64)
 		if err != nil {
@@ -110,7 +114,7 @@ func (s *Server) handleCreateRunner(w http.ResponseWriter, r *http.Request) {
 	if machineID != nil {
 		tokenHash = ""
 	}
-	runner, err := s.store.CreateRunner(r.Context(), user.ID, repo.ID, machineID, tokenHash, label, now.Add(s.cfg.RunnerTokenTTL))
+	runner, err := s.store.CreateRunner(r.Context(), user.ID, repo.ID, machineID, tokenHash, label, now.Add(s.cfg.RunnerTokenTTL), "user", "linux", 0)
 	if err != nil {
 		slog.Error("create runner failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not create the runner.")
@@ -285,6 +289,9 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		slog.Error("heartbeat failed", "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "could not record heartbeat")
 		return
+	}
+	if changed && runner.ComputeSource == "platform" && (next == store.RunnerCompleted || next == store.RunnerFailed) {
+		s.chargeRunner(r, runner)
 	}
 	if changed {
 		action := map[store.RunnerState]string{

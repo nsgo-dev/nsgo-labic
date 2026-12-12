@@ -124,6 +124,8 @@ type pageData struct {
 	Runner         *store.Runner
 	Machines       []store.Machine
 	CloudAccounts  []store.CloudAccount
+	Balance        int64
+	PlatformOS     []string
 	Machine        *store.Machine
 	MachineToken   string
 	MachineCommand string

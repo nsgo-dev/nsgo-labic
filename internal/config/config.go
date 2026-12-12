@@ -16,6 +16,10 @@ const (
 	Official  Edition = "official"
 )
 
+type Billing struct {
+	CreditsPerMinute map[string]int64
+}
+
 type GCP struct {
 	ComputeBaseURL       string
 	TokenBaseURL         string
@@ -47,6 +51,7 @@ type Config struct {
 	SignupAllowlist map[string]bool
 	GitHub          GitHub
 	GCP             GCP
+	Billing         Billing
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -138,6 +143,25 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		cfg.SignupAllowlist[login] = true
 	}
+	cfg.Billing.CreditsPerMinute = map[string]int64{
+		"linux":   1,
+		"windows": 2,
+		"macos":   6,
+	}
+	for os, name := range map[string]string{
+		"linux":   "LABIC_CREDITS_PER_MINUTE_LINUX",
+		"windows": "LABIC_CREDITS_PER_MINUTE_WINDOWS",
+		"macos":   "LABIC_CREDITS_PER_MINUTE_MACOS",
+	} {
+		if value := getenv(name); value != "" {
+			rate, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || rate <= 0 {
+				return Config{}, fmt.Errorf("%s must be a positive integer", name)
+			}
+			cfg.Billing.CreditsPerMinute[os] = rate
+		}
+	}
+
 	cfg.GCP.ComputeBaseURL = getenv("LABIC_GCP_ENDPOINT")
 	cfg.GCP.TokenBaseURL = getenv("LABIC_GCP_TOKEN_URL")
 	cfg.GCP.AgentBootstrapURL = getenv("LABIC_AGENT_BOOTSTRAP_URL")
@@ -179,6 +203,12 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// RateForOS returns the credits charged per minute for an operating system.
+func (c Config) RateForOS(os string) (int64, bool) {
+	rate, ok := c.Billing.CreditsPerMinute[os]
+	return rate, ok
 }
 
 // AllowSignup reports whether a GitHub login may create an account. The

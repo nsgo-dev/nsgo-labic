@@ -46,7 +46,7 @@ func (m *Memory) MachineByID(_ context.Context, userID, id int64) (Machine, erro
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	machine, ok := m.machines[id]
-	if !ok || machine.UserID != userID {
+	if !ok || machine.System || machine.UserID != userID {
 		return Machine{}, ErrNotFound
 	}
 	return *machine, nil
@@ -57,7 +57,7 @@ func (m *Memory) MachinesByUser(_ context.Context, userID int64) ([]Machine, err
 	defer m.mu.Unlock()
 	out := []Machine{}
 	for _, machine := range m.machines {
-		if machine.UserID == userID {
+		if !machine.System && machine.UserID == userID {
 			out = append(out, *machine)
 		}
 	}
@@ -69,7 +69,7 @@ func (m *Memory) RevokeMachine(_ context.Context, userID, id int64, now time.Tim
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	machine, ok := m.machines[id]
-	if !ok || machine.UserID != userID || machine.State == MachineRevoked {
+	if !ok || machine.System || machine.UserID != userID || machine.State == MachineRevoked {
 		return Machine{}, ErrNotFound
 	}
 	machine.State = MachineRevoked
