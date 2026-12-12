@@ -127,14 +127,14 @@ native `details` elements, and the phone menu is a button with `aria-expanded`.
 The page needs a static host and nothing else. Serve `index.html`, `og.png` and
 `assets/` from the same directory.
 
-The repository publishes itself with GitHub Pages from the `main` branch root:
+The repository publishes itself with GitHub Pages from the `main` branch root
+and serves the custom domain in `CNAME`:
 
 ```text
-https://nsgo-dev.github.io/nsgo-labic/
+https://labic.nsgo.dev/
 ```
 
-The canonical URL, `og:url` and `og:image` already point at that address. Add a
-custom domain in the repository settings and a `CNAME` file if the site moves.
+The canonical URL, `og:url` and `og:image` point at that address.
 
 ## License
 
