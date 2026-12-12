@@ -89,3 +89,17 @@
 - 状态: Done
 - 风险: Low — 仅 meta 标签与文档，无行为变化
 - 验收记录: 第 1 轮通过。`npm test` 16/16；线上 canonical 与 `og:url` 为 `https://labic.nsgo.dev/`，`og:image` 为 `https://labic.nsgo.dev/og.png`（200）；`nsgo-dev.github.io/nsgo-labic/` 继续可用。
+
+## TASK-007 · Phase 2: runner creation and lifecycle
+
+- 状态: In Progress
+- 风险: High — 新增可兑换凭证与 GitHub 仓库管理权限
+- 验收标准:
+  1. `go test ./...` 与 `npm test` 全绿
+  2. 创建 runner 时 token 只出现一次，库中只有 sha256
+  3. 重复兑换 401、过期 410、撤销后 401；并发兑换恰好一个成功
+  4. 心跳只允许 enrolled→running→completed/failed，越级拒绝
+  5. 跨租户不可见、不可撤销、不可兑换
+  6. 生命周期各阶段写审计
+  7. agent 端到端（httptest + fake executor）只兑换一次，日志无 token
+  8. 迁移 002 增量执行且可重复
