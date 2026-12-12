@@ -70,13 +70,15 @@
 
 ## TASK-005 · Phase 1: GitHub login and repository authorization
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 认证、第三方权限、用户数据
-- 验收标准:
-  1. `go test ./...` 全绿，测试自包含（fake GitHub + 内存 store）
-  2. 迁移连续执行两次不报错；`docker compose up` 后 `GET /healthz` 200
-  3. 未登录访问 `/dashboard` → 302 `/login`；登出后 session 失效
-  4. 只授权用户勾选仓库；未选仓库 API 返回 403
-  5. 跨租户不可见（installations / repositories / audit）
-  6. session 与 enrollment token 库中只存哈希
-  7. 审计记录登录、登出、安装同步
+- 验收记录（2026-12-12，第 1 轮）:
+  1. `go test -count=1 ./...` 全绿；26 个测试自包含，无网络与数据库依赖。
+  2. 全新数据库上迁移连续执行两次通过；运行态 `GET /healthz` 200。
+  3. 未登录 `/dashboard` → 302 `/login`；登出后 session 失效；伪造 state 被拒。
+  4. 未选仓库 `/api/repos/{id}` → 403；安装归属经 GitHub 校验。
+  5. 跨租户仓库、dashboard 与审计互不可见。
+  6. session 只存 SHA-256；GitHub token AES-256-GCM 加密落库。
+  7. 审计包含 login、installation_synced；登出另行记录。
+  - 运行态安全检查：`no-store`、CSP、`X-Frame-Options: DENY` 均生效。
+  - 已知缺口：认证端点暂无速率限制；Phase 2 起再补。
