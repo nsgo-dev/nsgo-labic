@@ -43,9 +43,10 @@
 
 ## TASK-003 · Rename to nsgo-labic and publish under Apache-2.0
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 对外开源发布，内容可被索引与克隆
-- 关联 PR: 无远端，Con 本地合入后推送 `nsgo-dev/nsgo-labic`
+- 仓库: https://github.com/nsgo-dev/nsgo-labic（PUBLIC，Apache-2.0）
+- 验收记录: 第 1 轮全量通过（15/15；定价三按钮均指向 `https://t.me/nsgo_dev`；`gh repo view` 返回 PUBLIC + apache-2.0）
 - 验收标准:
   1. `npm test` 全绿，含新增的定价链接与更名断言
   2. 项目内零命中 `fabic` 与 `fdaio`（预览产物除外）
