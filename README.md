@@ -52,7 +52,11 @@ The agent claims runners created for that machine one at a time, runs each job,
 and waits for the next. Revoking the machine also revokes its open runners.
 The token is long lived, stored only as a hash, and can be revoked at any time.
 
-### Connect a GCP project
+### Connect a GCP project (disabled by default)
+
+Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. The platform serves
+its own machines first; GCP stays as bring-your-own-key.
+
 
 A connected GCP project lets the dashboard create one runner machine per
 request. Paste a service account key with `roles/compute.instanceAdmin.v1` in
@@ -110,6 +114,7 @@ once, registers an ephemeral runner, runs a single job, reports `running` and
 | `LABIC_CREDITS_PER_MINUTE_LINUX` | no | `1` | Platform rate |
 | `LABIC_CREDITS_PER_MINUTE_WINDOWS` | no | `2` | Platform rate |
 | `LABIC_CREDITS_PER_MINUTE_MACOS` | no | `6` | Platform rate |
+| `LABIC_CLOUD_ENABLED` | no | `false` | Show GCP cloud accounts and provisioning |
 
 The machine token has no expiry; revoke the machine to invalidate it.
 

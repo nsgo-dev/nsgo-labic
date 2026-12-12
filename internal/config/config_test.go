@@ -97,3 +97,14 @@ func TestBrandAndURLNormalization(t *testing.T) {
 		t.Fatalf("base url = %q", cfg.BaseURL)
 	}
 }
+
+func TestCloudToggle(t *testing.T) {
+	cfg, err := Load(env(valid(nil)))
+	if err != nil || cfg.CloudEnabled {
+		t.Fatalf("cloud should default off: %v %v", cfg.CloudEnabled, err)
+	}
+	cfg, err = Load(env(valid(map[string]string{"LABIC_CLOUD_ENABLED": "true"})))
+	if err != nil || !cfg.CloudEnabled {
+		t.Fatalf("cloud toggle = %v %v", cfg.CloudEnabled, err)
+	}
+}

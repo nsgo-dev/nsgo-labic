@@ -56,6 +56,7 @@
   {{end}}
 </section>
 
+{{if .CloudEnabled}}
 <section class="card">
   <h2>Cloud accounts</h2>
   {{if .CloudAccounts}}
@@ -91,6 +92,7 @@
   </form>
   <p class="muted">The key is encrypted at rest, used only to validate and provision, and never shown again.</p>
 </section>
+{{end}}
 
 <section class="card">
   <h2>Machines</h2>
@@ -184,7 +186,7 @@
       <select name="machine_id">
         <option value="">one-off token</option>
         {{range .Machines}}{{if .IsOpen}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
-        {{range .CloudAccounts}}{{if .IsOpen}}<option value="gcp:{{.ID}}">GCP · {{.Name}}</option>{{end}}{{end}}
+        {{if .CloudEnabled}}{{range .CloudAccounts}}{{if .IsOpen}}<option value="gcp:{{.ID}}">GCP · {{.Name}}</option>{{end}}{{end}}{{end}}
         {{range .PlatformOS}}<option value="platform:{{.}}">Platform · {{.}}</option>{{end}}
       </select>
     </label>

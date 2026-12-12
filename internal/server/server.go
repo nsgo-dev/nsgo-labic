@@ -87,8 +87,10 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /machines/{id}/revoke", s.handleRevokeMachine)
 	mux.HandleFunc("POST /api/v1/machines/heartbeat", s.handleMachineHeartbeat)
 	mux.HandleFunc("POST /api/v1/machines/jobs", s.handleMachineClaim)
-	mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
-	mux.HandleFunc("POST /cloud/gcp/{id}/revoke", s.handleRevokeCloudAccount)
+	if cfg.CloudEnabled {
+		mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
+		mux.HandleFunc("POST /cloud/gcp/{id}/revoke", s.handleRevokeCloudAccount)
+	}
 	mux.HandleFunc("POST /machines/{id}/cleanup", s.handleMachineCleanup)
 	mux.HandleFunc("POST /runners/{id}/revoke", s.handleRevokeRunner)
 	mux.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
@@ -124,6 +126,7 @@ type pageData struct {
 	Runner         *store.Runner
 	Machines       []store.Machine
 	CloudAccounts  []store.CloudAccount
+	CloudEnabled   bool
 	Balance        int64
 	PlatformOS     []string
 	Machine        *store.Machine
@@ -140,6 +143,7 @@ type pageData struct {
 func (s *Server) render(w http.ResponseWriter, page string, data pageData) {
 	data.Brand = s.cfg.Brand
 	data.Edition = string(s.cfg.Edition)
+	data.CloudEnabled = s.cfg.CloudEnabled
 	tmpl, ok := s.pages[page]
 	if !ok {
 		http.Error(w, "unknown page", http.StatusInternalServerError)

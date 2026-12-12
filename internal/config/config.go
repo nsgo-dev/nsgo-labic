@@ -52,6 +52,7 @@ type Config struct {
 	GitHub          GitHub
 	GCP             GCP
 	Billing         Billing
+	CloudEnabled    bool
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -143,6 +144,8 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		cfg.SignupAllowlist[login] = true
 	}
+	cfg.CloudEnabled = getenv("LABIC_CLOUD_ENABLED") == "true" || getenv("LABIC_CLOUD_ENABLED") == "1"
+
 	cfg.Billing.CreditsPerMinute = map[string]int64{
 		"linux":   1,
 		"windows": 2,

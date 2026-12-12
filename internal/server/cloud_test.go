@@ -217,3 +217,33 @@ func TestCloudAccountCrossTenant(t *testing.T) {
 		t.Fatalf("cross-tenant provision = %d", resp.StatusCode)
 	}
 }
+
+func TestCloudHiddenWhenDisabled(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
+		cfg.CloudEnabled = false
+		singleUser(t, gh)
+	})
+	h.login(t, "alice-code")
+	h.connect(t, "10")
+
+	resp, body := h.get(t, "/dashboard")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard = %d", resp.StatusCode)
+	}
+	for _, hidden := range []string{"Cloud accounts", "Connect GCP", "platform:gcp"} {
+		if bytes.Contains([]byte(body), []byte(hidden)) {
+			t.Fatalf("dashboard still shows %q", hidden)
+		}
+	}
+
+	form := url.Values{"csrf": {h.cookie(t, csrfCookie)}}
+	if resp, _ := h.postFormBody(t, "/cloud/gcp", form); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("cloud route is available while disabled: %d", resp.StatusCode)
+	}
+
+	h.seedCredits(t, 10)
+	h.addSystemMachine(t, "platform-linux", "linux")
+	if resp := h.createPlatformRunner(t, "linux", "labic-linux-x64"); resp.StatusCode != http.StatusFound {
+		t.Fatalf("platform runner while cloud is disabled = %d", resp.StatusCode)
+	}
+}
