@@ -71,7 +71,36 @@ func (s *Server) handleCreateRunner(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not create the runner.")
 		return
 	}
-	runner, err := s.store.CreateRunner(r.Context(), user.ID, repo.ID, hashToken(raw), label, now.Add(s.cfg.RunnerTokenTTL))
+	var machineID *int64
+	if value := strings.TrimSpace(r.PostFormValue("machine_id")); value != "" {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil {
+			s.fail(w, r, http.StatusBadRequest, "Choose a valid machine.")
+			return
+		}
+		machines, err := s.store.MachinesByUser(r.Context(), user.ID)
+		if err != nil {
+			s.fail(w, r, http.StatusInternalServerError, "Could not load your machines.")
+			return
+		}
+		found := false
+		for _, machine := range machines {
+			if machine.ID == id && machine.IsOpen() {
+				found = true
+			}
+		}
+		if !found {
+			s.fail(w, r, http.StatusForbidden, "That machine is not authorized.")
+			return
+		}
+		machineID = &id
+	}
+
+	tokenHash := hashToken(raw)
+	if machineID != nil {
+		tokenHash = ""
+	}
+	runner, err := s.store.CreateRunner(r.Context(), user.ID, repo.ID, machineID, tokenHash, label, now.Add(s.cfg.RunnerTokenTTL))
 	if err != nil {
 		slog.Error("create runner failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not create the runner.")
@@ -79,6 +108,10 @@ func (s *Server) handleCreateRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.AddAudit(r.Context(), user.ID, "runner_created", subjectFor(runner.ID)); err != nil {
 		slog.Warn("audit runner creation failed", "error", err)
+	}
+	if machineID != nil {
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		return
 	}
 
 	command := fmt.Sprintf("labic-agent --url %s --token %s --runner-dir ./actions-runner", s.cfg.BaseURL, raw)

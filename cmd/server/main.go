@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"crypto/rsa"
+	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -19,10 +22,101 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		var err error
+		switch os.Args[1] {
+		case "export":
+			err = runExport(os.Args[2:])
+		case "import":
+			err = runImport(os.Args[2:])
+		default:
+			err = fmt.Errorf("unknown command %q (use export or import)", os.Args[1])
+		}
+		if err != nil {
+			slog.Error("command failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		slog.Error("control plane stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func openDatabase(ctx context.Context) (*store.Postgres, error) {
+	dsn := os.Getenv("LABIC_DATABASE_URL")
+	if dsn == "" {
+		return nil, errors.New("LABIC_DATABASE_URL is required")
+	}
+	db, err := store.OpenPostgres(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	if err := db.Migrate(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// runExport writes business data without sessions, tokens or credentials.
+func runExport(args []string) error {
+	flags := flag.NewFlagSet("export", flag.ExitOnError)
+	out := flags.String("out", "", "output file")
+	flags.Parse(args)
+	if *out == "" {
+		return errors.New("--out is required")
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	dump, err := db.Export(ctx)
+	if err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(dump, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(*out, append(data, '\n'), 0o600); err != nil {
+		return err
+	}
+	fmt.Printf("exported %d users, %d installations, %d repositories, %d machines, %d audit events\n",
+		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Machines), len(dump.Audit))
+	return nil
+}
+
+func runImport(args []string) error {
+	flags := flag.NewFlagSet("import", flag.ExitOnError)
+	in := flags.String("in", "", "input file")
+	flags.Parse(args)
+	if *in == "" {
+		return errors.New("--in is required")
+	}
+	raw, err := os.ReadFile(*in)
+	if err != nil {
+		return err
+	}
+	var dump store.Dump
+	if err := json.Unmarshal(raw, &dump); err != nil {
+		return err
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := db.Import(ctx, dump); err != nil {
+		return err
+	}
+	fmt.Printf("imported %d users, %d installations, %d repositories, %d machines, %d audit events\n",
+		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Machines), len(dump.Audit))
+	return nil
 }
 
 func run() error {

@@ -19,6 +19,11 @@ func (m *Memory) runnerOut(r *runnerRow) Runner {
 		FinishedAt:   r.runner.FinishedAt,
 		RevokedAt:    r.runner.RevokedAt,
 	}
+	if r.runner.MachineID != nil {
+		if machine, ok := m.machines[*r.runner.MachineID]; ok {
+			out.MachineName = machine.Name
+		}
+	}
 	if repo, ok := m.repos[r.runner.RepositoryID]; ok {
 		out.RepositoryFullName = repo.FullName
 		if inst, ok := m.installations[repo.InstallationID]; ok {
@@ -28,13 +33,14 @@ func (m *Memory) runnerOut(r *runnerRow) Runner {
 	return out
 }
 
-func (m *Memory) CreateRunner(_ context.Context, userID, repositoryID int64, tokenHash, label string, expiresAt time.Time) (Runner, error) {
+func (m *Memory) CreateRunner(_ context.Context, userID, repositoryID int64, machineID *int64, tokenHash, label string, expiresAt time.Time) (Runner, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	row := &runnerRow{runner: Runner{
 		ID:           m.id(),
 		UserID:       userID,
 		RepositoryID: repositoryID,
+		MachineID:    machineID,
 		Label:        label,
 		State:        RunnerPending,
 		CreatedAt:    time.Now(),
