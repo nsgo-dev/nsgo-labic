@@ -54,3 +54,16 @@
   4. `LICENSE` 为 Apache-2.0 全文
   5. `gh repo view nsgo-dev/nsgo-labic` 返回 PUBLIC 与 Apache-2.0
   6. 三张预览图重出、尺寸不变
+
+## TASK-004 · Publish on GitHub Pages
+
+- 状态: Done
+- 风险: High — 公网站点，内容可被索引与克隆
+- 站点: https://nsgo-dev.github.io/nsgo-labic/（main 分支根目录，HTTPS 强制）
+- 验收记录:
+  - 声明台账 10 条由产品负责人在 2026-12-12 按现状确认，`COPY.md` 状态改为已确认。
+  - 页面 200（text/html，40159 B）；`og.png` 200（image/png）；`assets/favicon.svg` 200。
+  - `http://` 301 跳转 `https://`。
+  - 线上内容：标题 `Labic CI runners`，3 个定价按钮指向 `https://t.me/nsgo_dev`，7 处指向仓库。
+  - 线上 Chrome 实测：Space Grotesk 生效，`--accent` 为 `#a78bfa`，1440 视口无横向滚动，console 无错误。
+  - Pages 首次两次 legacy 构建返回 `Page build failed.`（无错误信息），第三次构建成功；后续若再次失败，改用官方 Pages Actions 部署。
