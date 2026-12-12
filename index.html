@@ -5,19 +5,1198 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>Fabic CI runners</title>
-<meta name="description" content="Ephemeral GitHub Actions runners on public clouds, private clouds, bare metal, and your own machines.">
+<meta name="claude:search" content="Fabic is a landing page for a CI runner service. It explains temporary, stable, elastic GitHub Actions runners provisioned on public clouds, private clouds, bare metal, or personal machines. The page is dark with a cyan accent and a terminal-style example run, and covers how it works, compute layers, pricing, and FAQ.">
+<meta name="description" content="Ephemeral GitHub Actions runners on public clouds, private clouds, bare metal, and your own machines. One runner per job, torn down at the end.">
 <link rel="canonical" href="https://github.com/fdaio">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="Fabic">
 <meta property="og:title" content="Fabic CI runners">
-<meta property="og:description" content="Ephemeral GitHub Actions runners on public clouds, private clouds, bare metal, and your own machines.">
-<meta property="og:image" content="og.png">
+<meta property="og:description" content="Ephemeral GitHub Actions runners on public clouds, private clouds, bare metal, and your own machines. One runner per job, torn down at the end.">
+<meta property="og:image" content="https://github.com/fdaio/og.png">
 <meta property="og:url" content="https://github.com/fdaio">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: single dark world, wide rhythm, hairline section rules, one cyan signal. */
+:root {
+  color-scheme: dark;
+  --bg: #06080b;
+  --bg-soft: #0a0f15;
+  --surface: #0d1420;
+  --surface-2: #111b28;
+  --line: #1d2a38;
+  --line-soft: #16202c;
+  --fg: #e9eff6;
+  --fg-dim: #a7b6c6;
+  --fg-faint: #7d8fa2;
+  --accent: #5ce1e6;
+  --accent-soft: #14343a;
+  --accent-ink: #04181a;
+  --ok: #7ee2a8;
+  --display: "Space Grotesk", "Avenir Next", "Helvetica Neue", sans-serif;
+  --body: "Inter", -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --max: 1120px;
+  --gutter: 24px;
+  --radius: 14px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--body);
+  font-size: 17px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+img, svg { display: block; max-width: 100%; }
+figure { margin: 0; }
+
+a { color: inherit; text-decoration: none; }
+
+h1, h2, h3, h4 {
+  font-family: var(--display);
+  font-weight: 600;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  margin: 0;
+}
+
+p { margin: 0; }
+
+ul, ol { margin: 0; padding: 0; list-style: none; }
+
+code, pre, .mono { font-family: var(--mono); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+
+.wrap {
+  width: 100%;
+  max-width: var(--max);
+  margin-inline: auto;
+  padding-inline: max(var(--gutter), env(safe-area-inset-left, 0px)) max(var(--gutter), env(safe-area-inset-right, 0px));
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--accent);
+  color: var(--accent-ink);
+  padding: 10px 16px;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.skip:focus { left: 8px; top: 8px; }
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 22px;
+}
+.eyebrow::before {
+  content: "";
+  width: 26px;
+  height: 1px;
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+.lede {
+  color: var(--fg-dim);
+  font-size: 18px;
+  max-width: 62ch;
+}
+.lede a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---------- nav ---------- */
+
+.nav {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 50;
+  background: rgba(6, 8, 11, 0.76);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.nav-inner {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  min-height: 68px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.brand svg { width: 26px; height: 26px; }
+
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  margin-inline-start: auto;
+  font-size: 14.5px;
+  color: var(--fg-dim);
+}
+.nav-links a:hover { color: var(--fg); }
+
+.nav-cta { display: flex; align-items: center; gap: 12px; }
+
+.nav-toggle {
+  display: none;
+  margin-inline-start: auto;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  letter-spacing: 0.01em;
+  padding: 12px 20px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: transform 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+}
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: translateY(0); }
+.btn-primary { background: var(--accent); color: var(--accent-ink); font-weight: 500; }
+.btn-primary:hover { background: #74eaee; }
+.btn-ghost { border-color: var(--line); color: var(--fg); }
+.btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+.btn-small { padding: 9px 14px; font-size: 12.5px; }
+
+/* ---------- hero ---------- */
+
+.hero {
+  position: relative;
+  padding-block: clamp(64px, 9vw, 116px) clamp(56px, 7vw, 92px);
+  overflow: hidden;
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(900px 420px at 78% -8%, rgba(92, 225, 230, 0.10), transparent 62%),
+    radial-gradient(700px 380px at 12% 6%, rgba(92, 225, 230, 0.05), transparent 60%);
+  pointer-events: none;
+}
+.hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255,255,255,0.02) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255,255,255,0.02) 1px, transparent 1px);
+  background-size: 96px 96px;
+  mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, #000 20%, transparent 78%);
+  pointer-events: none;
+}
+
+.hero-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: clamp(36px, 5vw, 64px);
+  align-items: center;
+}
+
+.hero h1 {
+  font-size: clamp(2.5rem, 4.5vw, 3.6rem);
+  font-weight: 700;
+}
+
+.hero h1 .accent { color: var(--accent); }
+
+.hero-sub {
+  margin-top: 24px;
+  color: var(--fg-dim);
+  font-size: clamp(17px, 1.6vw, 19px);
+  max-width: 34em;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 32px;
+}
+
+.hero-note {
+  margin-top: 18px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--fg-faint);
+}
+
+/* terminal card */
+
+.hero-grid > * { min-width: 0; }
+
+.term {
+  min-width: 0;
+  max-width: 100%;
+  background: linear-gradient(180deg, var(--surface-2), var(--surface));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 30px 80px -40px rgba(0, 0, 0, 0.9);
+  overflow: hidden;
+}
+.term-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  background: rgba(255, 255, 255, 0.015);
+}
+.term-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); }
+.term-title {
+  margin-inline-start: 8px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--fg-faint);
+  text-transform: uppercase;
+}
+.term-body {
+  padding: 18px 18px 22px;
+  font-family: var(--mono);
+  font-size: 12.8px;
+  line-height: 2;
+  overflow-x: auto;
+  color: var(--fg-dim);
+}
+.term-body .cmd { color: var(--fg); }
+.term-body .cmd::before { content: "$ "; color: var(--accent); }
+.term-line { white-space: nowrap; }
+.term-line .t { color: var(--fg-faint); display: inline-block; min-width: 7.5ch; }
+.term-line .ok { color: var(--ok); }
+.term-line .run { color: var(--accent); }
+.term-line .muted { color: var(--fg-faint); }
+.term-caption {
+  padding: 0 18px 18px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  color: var(--fg-faint);
+}
+
+/* logos strip */
+
+.logos {
+  position: relative;
+  margin-top: clamp(40px, 5vw, 60px);
+  border-top: 1px solid var(--line-soft);
+  padding-top: 22px;
+}
+.logos-label {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  margin-bottom: 16px;
+}
+.logos-viewport {
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 6%, #000 94%, transparent);
+}
+.logos-track {
+  display: flex;
+  width: max-content;
+  gap: 44px;
+  animation: drift 38s linear infinite;
+}
+.logos-track span {
+  font-family: var(--display);
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--fg-dim);
+  white-space: nowrap;
+  opacity: 0.85;
+}
+.logos-track span::after {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  margin-inline-start: 44px;
+  vertical-align: middle;
+  background: var(--line);
+  border-radius: 50%;
+}
+.logos:hover .logos-track { animation-play-state: paused; }
+
+@keyframes drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* ---------- sections ---------- */
+
+.section { padding-block: clamp(64px, 8vw, 104px); border-top: 1px solid var(--line-soft); }
+
+.section-head {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: clamp(20px, 4vw, 64px);
+  align-items: end;
+  margin-bottom: clamp(36px, 4vw, 56px);
+}
+.section-head h2 { font-size: clamp(1.9rem, 3.6vw, 2.9rem); }
+.section-head .lede { padding-bottom: 4px; }
+
+.problem-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line-soft);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.problem-list > li {
+  background: var(--bg);
+  padding: 28px 26px 30px;
+}
+.problem-list h3 {
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
+  margin-bottom: 10px;
+  font-family: var(--display);
+}
+.problem-list p { color: var(--fg-dim); font-size: 15.5px; }
+.problem-index {
+  display: block;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--accent);
+  letter-spacing: 0.12em;
+  margin-bottom: 16px;
+}
+
+/* steps */
+
+.steps { display: grid; gap: 0; }
+
+.step {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: clamp(16px, 3vw, 40px);
+  padding-block: 30px;
+  border-top: 1px solid var(--line-soft);
+  align-items: start;
+}
+.step:first-child { border-top: 0; padding-top: 0; }
+.step-num {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--fg-faint);
+  padding-top: 5px;
+}
+.step h3 { font-size: 1.25rem; margin-bottom: 8px; }
+.step p { color: var(--fg-dim); font-size: 15.5px; max-width: 44ch; }
+
+.code {
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+  font-family: var(--mono);
+  font-size: 12.6px;
+  line-height: 1.9;
+  color: var(--fg-dim);
+  overflow-x: auto;
+}
+.code .add { color: var(--ok); }
+.code .del { color: #e88a8a; }
+.code .key { color: var(--accent); }
+
+.lifecycle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: clamp(32px, 4vw, 48px);
+  padding: 22px 24px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+}
+.lifecycle li {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  color: var(--fg-dim);
+}
+.lifecycle li + li::before {
+  content: "→";
+  color: var(--fg-faint);
+  margin-inline-end: 4px;
+}
+.lifecycle .dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent);
+}
+.lifecycle .dot.dim { background: var(--line); }
+
+/* compute cards */
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.card {
+  background: linear-gradient(180deg, var(--surface), var(--bg-soft));
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 26px 26px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.card h3 { font-size: 1.2rem; }
+.card p { color: var(--fg-dim); font-size: 15.5px; }
+.card-icon {
+  width: 34px; height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+}
+.card-icon svg { width: 18px; height: 18px; }
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 6px;
+}
+.tags li {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--fg-faint);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+/* properties */
+
+.props {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 34px 40px;
+}
+.prop { border-top: 1px solid var(--line); padding-top: 20px; }
+.prop h3 { font-size: 1.05rem; margin-bottom: 8px; letter-spacing: -0.01em; }
+.prop p { color: var(--fg-dim); font-size: 15px; }
+.prop .kbd {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--accent);
+  letter-spacing: 0.1em;
+  display: block;
+  margin-bottom: 12px;
+}
+
+/* facts */
+
+.facts {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-soft);
+}
+.facts-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.fact {
+  padding: 34px 24px;
+  border-inline-start: 1px solid var(--line-soft);
+}
+.fact:first-child { border-inline-start: 0; }
+.fact strong {
+  display: block;
+  font-family: var(--display);
+  font-size: clamp(2rem, 3vw, 2.6rem);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  color: var(--accent);
+  line-height: 1;
+  margin-bottom: 10px;
+}
+.fact span {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+
+/* pricing */
+
+.pricing {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 28px 26px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+}
+.plan.featured {
+  border-color: rgba(92, 225, 230, 0.45);
+  background: linear-gradient(180deg, rgba(92, 225, 230, 0.07), var(--bg-soft) 46%);
+}
+.plan-name {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+}
+.plan-price { font-family: var(--display); font-size: 1.9rem; font-weight: 600; letter-spacing: -0.03em; }
+.plan-price small { font-family: var(--body); font-size: 13px; font-weight: 400; color: var(--fg-faint); letter-spacing: 0; display: block; margin-top: 4px; }
+.plan ul { display: grid; gap: 9px; font-size: 14.5px; color: var(--fg-dim); }
+.plan li { padding-inline-start: 18px; position: relative; }
+.plan li::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 0.62em;
+  width: 6px; height: 6px;
+  border-radius: 1px;
+  background: var(--accent);
+  opacity: 0.7;
+}
+.plan .btn { margin-top: auto; justify-content: center; }
+.pricing-note {
+  margin-top: 20px;
+  font-size: 13px;
+  color: var(--fg-faint);
+  max-width: 74ch;
+}
+
+/* faq */
+
+.faq-list { border-top: 1px solid var(--line-soft); }
+.faq-item { border-bottom: 1px solid var(--line-soft); }
+.faq-item summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 22px 2px;
+  cursor: pointer;
+  font-family: var(--display);
+  font-size: 1.08rem;
+  font-weight: 500;
+  list-style: none;
+}
+.faq-item summary::-webkit-details-marker { display: none; }
+.faq-item summary::after {
+  content: "+";
+  font-family: var(--mono);
+  font-size: 18px;
+  color: var(--accent);
+  flex-shrink: 0;
+  transition: transform 0.18s ease;
+}
+.faq-item[open] summary::after { transform: rotate(45deg); }
+.faq-item p {
+  padding: 0 2px 24px;
+  color: var(--fg-dim);
+  font-size: 15.5px;
+  max-width: 68ch;
+}
+
+/* closing */
+
+.closing {
+  padding-block: clamp(72px, 9vw, 120px);
+  border-top: 1px solid var(--line-soft);
+  background:
+    radial-gradient(760px 300px at 50% 120%, rgba(92, 225, 230, 0.12), transparent 70%),
+    var(--bg-soft);
+  text-align: center;
+}
+.closing h2 {
+  font-size: clamp(2rem, 4.2vw, 3.2rem);
+  max-width: 20ch;
+  margin-inline: auto;
+}
+.closing p {
+  color: var(--fg-dim);
+  margin: 18px auto 0;
+  max-width: 52ch;
+}
+.closing .hero-actions { justify-content: center; }
+
+/* footer */
+
+footer { border-top: 1px solid var(--line-soft); background: var(--bg); }
+.footer-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+  gap: 36px;
+  padding-block: 56px 40px;
+}
+.footer-brand p { color: var(--fg-faint); font-size: 14px; margin-top: 14px; max-width: 32ch; }
+.footer-col h3 {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--fg-faint);
+  font-weight: 500;
+  margin-bottom: 14px;
+}
+.footer-col ul { display: grid; gap: 10px; font-size: 14.5px; color: var(--fg-dim); }
+.footer-col a:hover { color: var(--accent); }
+.footer-bottom {
+  border-top: 1px solid var(--line-soft);
+  padding-block: 20px 28px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--fg-faint);
+}
+
+/* ---------- responsive ---------- */
+
+@media (max-width: 980px) {
+  .hero-grid { grid-template-columns: minmax(0, 1fr); }
+  .hero h1 { font-size: clamp(2.4rem, 8vw, 3.4rem); }
+  .term { max-width: 620px; }
+  .section-head { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .problem-list { grid-template-columns: minmax(0, 1fr); }
+  .props { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .facts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fact:nth-child(3) { border-inline-start: 0; }
+  .fact:nth-child(n+3) { border-top: 1px solid var(--line-soft); }
+  .pricing { grid-template-columns: minmax(0, 1fr); }
+  .footer-inner { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .step { grid-template-columns: 40px minmax(0, 1fr); }
+  .step .code { grid-column: 2; margin-top: 6px; }
+}
+
+@media (max-width: 760px) {
+  body { font-size: 16px; }
+  .nav-inner { min-height: 60px; flex-wrap: wrap; }
+  .nav-toggle { display: inline-block; }
+  .nav-links {
+    display: none;
+    order: 3;
+    width: 100%;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding-block: 8px 16px;
+    margin-inline-start: 0;
+    border-top: 1px solid var(--line-soft);
+  }
+  .nav-links a { padding-block: 8px; width: 100%; }
+  .nav[data-open="true"] .nav-links { display: flex; }
+  .nav-cta { margin-inline-start: auto; }
+  .nav-cta .btn { padding: 8px 12px; font-size: 12px; }
+  .hero { padding-block: 48px 56px; }
+  .hero-sub { margin-top: 18px; font-size: 16.5px; }
+  .hero-actions { margin-top: 26px; }
+  .btn { padding: 11px 16px; font-size: 13px; }
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  .props { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+  .facts-grid { grid-template-columns: minmax(0, 1fr); }
+  .fact { border-inline-start: 0; }
+  .fact + .fact { border-top: 1px solid var(--line-soft); }
+  .step { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .step .code { grid-column: auto; }
+  .footer-inner { grid-template-columns: minmax(0, 1fr); gap: 28px; padding-block: 40px 32px; }
+  .term-body { font-size: 11.5px; }
+  .logos-track { gap: 28px; }
+  .logos-track span::after { margin-inline-start: 28px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .logos-track { animation: none; }
+  .btn { transition: none; }
+  .btn:hover { transform: none; }
+}
+</style>
 </head>
 <body>
-<main>
-<h1>CI runners on demand.</h1>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" data-open="false">
+  <div class="wrap nav-inner">
+    <a class="brand" href="#top" aria-label="Fabic home">
+      <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+        <rect width="32" height="32" rx="8" fill="#0d1420" stroke="#1d2a38"/>
+        <path d="M11 8h11v3.6h-7.2v3.6h5.8v3.6h-5.8V24H11z" fill="#5ce1e6"/>
+      </svg>
+      Fabic
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">Menu</button>
+    <nav class="nav-links" id="nav-links" aria-label="Primary">
+      <a href="#how">How it works</a>
+      <a href="#compute">Compute</a>
+      <a href="#design">Design</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="nav-cta">
+      <a class="btn btn-primary btn-small" href="https://github.com/fdaio">Start a pilot</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top" aria-labelledby="hero-title">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow">GitHub-native CI · ephemeral runners</span>
+        <h1 id="hero-title">Runners on demand.<br>On your hardware,<br><span class="accent">or ours.</span></h1>
+        <p class="hero-sub">Fabic starts a fresh GitHub Actions runner for every job and destroys the machine when the job ends. Public clouds, private clouds, bare metal, or the machines you already own.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/fdaio">Start a pilot</a>
+          <a class="btn btn-ghost" href="#how">See how it works</a>
+        </div>
+        <p class="hero-note">No new CI panel. Your workflows, checks and logs stay in GitHub.</p>
+      </div>
+      <figure class="term">
+        <div class="term-bar">
+          <span class="term-dot"></span><span class="term-dot"></span><span class="term-dot"></span>
+          <span class="term-title">actions · test.yml</span>
+        </div>
+        <div class="term-body">
+          <div class="term-line cmd">gh workflow run test.yml</div>
+          <div class="term-line"><span class="t">queued</span><span class="muted">test.yml · concurrency 128</span></div>
+          <div class="term-line"><span class="t">runner</span><span class="run">fabic-linux-x64</span><span class="muted"> · provisioned</span></div>
+          <div class="term-line"><span class="t">step</span>actions/checkout@v4</div>
+          <div class="term-line"><span class="t">step</span>pnpm test</div>
+          <div class="term-line"><span class="t">done</span><span class="ok">✓ passed in 3m 51s</span></div>
+          <div class="term-line"><span class="t">runner</span><span class="muted">destroyed</span></div>
+        </div>
+        <figcaption class="term-caption">Example run. Concurrency follows the queue.</figcaption>
+      </figure>
+    </div>
+    <div class="wrap">
+      <div class="logos">
+        <p class="logos-label">Runs on the compute you choose</p>
+        <div class="logos-viewport">
+          <div class="logos-track">
+            <span>AWS</span><span>Google Cloud</span><span>Azure</span><span>Oracle Cloud</span><span>OpenStack</span><span>Kubernetes</span><span>Bare metal</span><span>Linux</span><span>macOS</span><span>Windows</span>
+            <span aria-hidden="true">AWS</span><span aria-hidden="true">Google Cloud</span><span aria-hidden="true">Azure</span><span aria-hidden="true">Oracle Cloud</span><span aria-hidden="true">OpenStack</span><span aria-hidden="true">Kubernetes</span><span aria-hidden="true">Bare metal</span><span aria-hidden="true">Linux</span><span aria-hidden="true">macOS</span><span aria-hidden="true">Windows</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="problem" aria-labelledby="problem-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">The bottleneck</span>
+          <h2 id="problem-title">The queue is the most expensive part of your pipeline.</h2>
+        </div>
+        <p class="lede">CI capacity is bought for the busiest hour and paid for all month. Meanwhile the work waits in line, and the machines that are free cannot help.</p>
+      </div>
+      <ul class="problem-list">
+        <li>
+          <span class="problem-index">concurrency</span>
+          <h3>Peaks are the normal case</h3>
+          <p>A release week triples the job volume. A fixed runner pool still serves one job at a time.</p>
+        </li>
+        <li>
+          <span class="problem-index">idle</span>
+          <h3>Capacity sleeps</h3>
+          <p>Machines sized for the busiest hour sit idle for the other twenty-three.</p>
+        </li>
+        <li>
+          <span class="problem-index">drift</span>
+          <h3>Runners rot</h3>
+          <p>Long-lived runners accumulate state. Caches rot, temp files pile up, and a job fails because of what the last job left behind.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">How it works</span>
+          <h2 id="how-title">A runner per job.<br>Nothing left behind.</h2>
+        </div>
+        <p class="lede">Fabic plugs into GitHub Actions. You keep your workflows, your actions and your logs. We supply the machines.</p>
+      </div>
+
+      <ol class="steps">
+        <li class="step">
+          <span class="step-num">01</span>
+          <div>
+            <h3>Install the GitHub App</h3>
+            <p>Grant Fabic access to the repositories that need runners. The runner identity belongs to the job and expires with it.</p>
+          </div>
+          <div class="code"><pre><code><span class="muted"># repository access</span>
+repositories  <span class="key">selected</span> or all
+runner label  <span class="key">fabic-linux-x64</span></code></pre></div>
+        </li>
+        <li class="step">
+          <span class="step-num">02</span>
+          <div>
+            <h3>Change one line</h3>
+            <p>Replace the hosted runner label with a Fabic label. Every action and step stays exactly as it is.</p>
+          </div>
+          <div class="code"><pre><code>jobs:
+  test:
+<span class="del">-   runs-on: ubuntu-latest</span>
+<span class="add">+   runs-on: fabic-linux-x64</span></code></pre></div>
+        </li>
+        <li class="step">
+          <span class="step-num">03</span>
+          <div>
+            <h3>Run the job</h3>
+            <p>Fabic provisions the machine, registers the runner, streams logs to the GitHub checks page, and tears everything down at the end.</p>
+          </div>
+          <div class="code"><pre><code><span class="muted"># same workflow, different machine</span>
+gh run watch
+<span class="key">✓</span> test  completed  <span class="muted">runner destroyed</span></code></pre></div>
+        </li>
+      </ol>
+
+      <ul class="lifecycle" aria-label="Runner lifecycle">
+        <li><span class="dot dim"></span>Queued</li>
+        <li><span class="dot"></span>Provisioned</li>
+        <li><span class="dot"></span>Job running</li>
+        <li><span class="dot dim"></span>Destroyed</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="compute" aria-labelledby="compute-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Compute</span>
+          <h2 id="compute-title">One scheduler, every layer of compute.</h2>
+        </div>
+        <p class="lede">Bring the capacity you already pay for. Fabic schedules jobs onto it and keeps the bookkeeping out of your way.</p>
+      </div>
+      <ul class="cards">
+        <li class="card">
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 18a4 4 0 0 1-.7-7.94A6 6 0 0 1 17 9.5a3.5 3.5 0 0 1 .5 6.96"/><path d="M12 12v7"/><path d="m9 16 3-3 3 3"/></svg>
+          </span>
+          <h3>Public clouds</h3>
+          <p>On-demand and spot capacity from the major providers. Pick the machine class your build actually uses.</p>
+          <ul class="tags"><li>AWS</li><li>Google Cloud</li><li>Azure</li><li>Oracle Cloud</li></ul>
+        </li>
+        <li class="card">
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/></svg>
+          </span>
+          <h3>Private clouds</h3>
+          <p>Run jobs on OpenStack or Kubernetes inside your own network. Code and artifacts never leave the perimeter.</p>
+          <ul class="tags"><li>OpenStack</li><li>Kubernetes</li><li>Self-hosted</li></ul>
+        </li>
+        <li class="card">
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="4" y="3" width="16" height="7" rx="1.5"/><rect x="4" y="14" width="16" height="7" rx="1.5"/><path d="M8 6.5h.01M8 17.5h.01"/></svg>
+          </span>
+          <h3>Bare metal</h3>
+          <p>Dedicated hosts for builds that need predictable CPU, GPU or disk throughput, with no noisy neighbours.</p>
+          <ul class="tags"><li>GPU</li><li>ARM64</li><li>x86</li></ul>
+        </li>
+        <li class="card">
+          <span class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="5" width="18" height="11" rx="2"/><path d="M2 20h20"/></svg>
+          </span>
+          <h3>Personal machines</h3>
+          <p>Laptops and workstations join the fleet when they are free. Good for macOS builds without a rack of Mac minis.</p>
+          <ul class="tags"><li>macOS</li><li>Windows</li><li>Linux</li></ul>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="section" id="design" aria-labelledby="design-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Design</span>
+          <h2 id="design-title">Stable by construction.</h2>
+        </div>
+        <p class="lede">Stability comes from the shape of the system, not from cleaning up after it. Every property below is a consequence of one runner per job.</p>
+      </div>
+      <div class="props">
+        <div class="prop">
+          <span class="kbd">isolation</span>
+          <h3>Ephemeral by default</h3>
+          <p>Every job gets a machine that has never run another job.</p>
+        </div>
+        <div class="prop">
+          <span class="kbd">scale</span>
+          <h3>Elastic</h3>
+          <p>Concurrency follows the queue. You do not pre-purchase a rack for the busiest hour.</p>
+        </div>
+        <div class="prop">
+          <span class="kbd">images</span>
+          <h3>Pinned toolchains</h3>
+          <p>The OS and toolchain come from an image you control. A runner cannot drift between jobs.</p>
+        </div>
+        <div class="prop">
+          <span class="kbd">state</span>
+          <h3>No shared workspace</h3>
+          <p>Nothing survives the job. A failure belongs to the code, so it reproduces.</p>
+        </div>
+        <div class="prop">
+          <span class="kbd">billing</span>
+          <h3>Usage-based</h3>
+          <p>The bill follows the minutes your jobs run, not the machines kept warm.</p>
+        </div>
+        <div class="prop">
+          <span class="kbd">interface</span>
+          <h3>GitHub-native</h3>
+          <p>Checks, logs and artifacts stay on the page your team already opens.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="facts" aria-label="Fabic in numbers">
+    <div class="wrap">
+      <div class="facts-grid">
+        <div class="fact"><strong>1</strong><span>runner per job</span></div>
+        <div class="fact"><strong>0</strong><span>shared workspaces</span></div>
+        <div class="fact"><strong>4</strong><span>layers of compute</span></div>
+        <div class="fact"><strong>1</strong><span>line to switch</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="pricing" aria-labelledby="pricing-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">Pricing</span>
+          <h2 id="pricing-title">Pay for runs, not for idle.</h2>
+        </div>
+        <p class="lede">Start on managed capacity and move the fleet into your own cloud when you are ready. Either way, the queue drains first.</p>
+      </div>
+      <div class="pricing">
+        <div class="plan">
+          <div>
+            <p class="plan-name">Open source</p>
+            <p class="plan-price">Free<small>Public repositories</small></p>
+          </div>
+          <ul>
+            <li>Unlimited jobs on shared capacity</li>
+            <li>Linux, macOS and Windows labels</li>
+            <li>Community support</li>
+          </ul>
+          <a class="btn btn-ghost" href="https://github.com/fdaio">Start a pilot</a>
+        </div>
+        <div class="plan featured">
+          <div>
+            <p class="plan-name">Team</p>
+            <p class="plan-price">Usage-based<small>Private repositories, per minute</small></p>
+          </div>
+          <ul>
+            <li>Managed runners on public clouds</li>
+            <li>Spot and preemptible capacity</li>
+            <li>Pinned runner images</li>
+            <li>Email support</li>
+          </ul>
+          <a class="btn btn-primary" href="https://github.com/fdaio">Talk to us</a>
+        </div>
+        <div class="plan">
+          <div>
+            <p class="plan-name">Enterprise</p>
+            <p class="plan-price">Custom<small>Your own capacity</small></p>
+          </div>
+          <ul>
+            <li>Bring your own compute, including private clouds</li>
+            <li>Bare metal and personal device fleets</li>
+            <li>Single sign-on and audit trails</li>
+            <li>SLA and onboarding</li>
+          </ul>
+          <a class="btn btn-ghost" href="https://github.com/fdaio">Contact us</a>
+        </div>
+      </div>
+      <p class="pricing-note">Managed rates follow machine class and region. On your own compute, your provider bills you directly.</p>
+    </div>
+  </section>
+
+  <section class="section" id="faq" aria-labelledby="faq-title">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <span class="eyebrow">FAQ</span>
+          <h2 id="faq-title">Questions before the first job.</h2>
+        </div>
+        <p class="lede">If your question is not here, open an issue on <a href="https://github.com/fdaio">GitHub</a>.</p>
+      </div>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary>How is this different from the runners GitHub hosts?</summary>
+          <p>GitHub-hosted runners are shared capacity managed by GitHub. Fabic runs on capacity you choose and control, which can include hardware inside your own network. The workflow file looks the same.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Can jobs run on our own hardware?</summary>
+          <p>Yes. Fabic schedules onto public clouds, private clouds such as OpenStack or Kubernetes, bare metal, and personal machines. A single workflow can use any of them through its runner label.</p>
+        </details>
+        <details class="faq-item">
+          <summary>What happens to a runner after the job?</summary>
+          <p>The machine is destroyed. The next job starts on a new runner with a clean filesystem, so nothing carries over from one job to the next.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Which systems and architectures are supported?</summary>
+          <p>Linux on x86 and ARM64, macOS, and Windows. GPU capacity is available on providers that offer it.</p>
+        </details>
+        <details class="faq-item">
+          <summary>Do we have to change our workflows?</summary>
+          <p>No. Replace the <code class="mono">runs-on</code> label. Every action, step, secret and service container keeps working, and checks and logs stay in GitHub.</p>
+        </details>
+        <details class="faq-item">
+          <summary>How do we start?</summary>
+          <p>Install the GitHub App on one repository, switch one job to a Fabic label, and watch the queue drain. The pilot plan is free for public repositories.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing" aria-labelledby="closing-title">
+    <div class="wrap">
+      <h2 id="closing-title">Your next pipeline shouldn't wait for hardware.</h2>
+      <p>Connect one repository, switch one label, and see how the queue behaves when capacity is elastic.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/fdaio">Start a pilot</a>
+        <a class="btn btn-ghost" href="#how">Read the flow</a>
+      </div>
+    </div>
+  </section>
 </main>
+
+<footer>
+  <div class="wrap">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <a class="brand" href="#top">
+          <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+            <rect width="32" height="32" rx="8" fill="#0d1420" stroke="#1d2a38"/>
+            <path d="M11 8h11v3.6h-7.2v3.6h5.8v3.6h-5.8V24H11z" fill="#5ce1e6"/>
+          </svg>
+          Fabic
+        </a>
+        <p>CI runners for GitHub, on the compute you choose.</p>
+      </div>
+      <div class="footer-col">
+        <h3>Product</h3>
+        <ul>
+          <li><a href="#how">How it works</a></li>
+          <li><a href="#compute">Compute</a></li>
+          <li><a href="#pricing">Pricing</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h3>Resources</h3>
+        <ul>
+          <li><a href="#faq">FAQ</a></li>
+          <li><a href="https://github.com/fdaio">GitHub</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h3>Contact</h3>
+        <ul>
+          <li><a href="https://github.com/fdaio">Talk to us</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <span>© 2026 Fabic</span>
+      <span>Built for GitHub Actions</span>
+    </div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var nav = document.querySelector(".nav");
+    var toggle = document.querySelector(".nav-toggle");
+    if (!nav || !toggle) return;
+    toggle.addEventListener("click", function () {
+      var open = nav.getAttribute("data-open") === "true";
+      nav.setAttribute("data-open", String(!open));
+      toggle.setAttribute("aria-expanded", String(!open));
+    });
+    nav.addEventListener("click", function (event) {
+      if (event.target.closest("a") && nav.getAttribute("data-open") === "true") {
+        nav.setAttribute("data-open", "false");
+        toggle.setAttribute("aria-expanded", "false");
+      }
+    });
+  })();
+</script>
 </body>
 </html>
