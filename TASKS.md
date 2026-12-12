@@ -157,9 +157,6 @@
 
 ## TASK-011 · Hide cloud hosts by default
 
-- 状态: In Progress
+- 状态: Done
 - 风险: Low — 配置开关与 UI 隐藏，无数据变化
-- 验收标准:
-  1. 默认 `LABIC_CLOUD_ENABLED=false`：dashboard 无 Cloud accounts 区块、无 GCP 目标、云路由 404
-  2. 设为 true 时行为与现在一致，现有云测试全绿
-  3. 平台机器与积分流程不受影响
+- 验收记录: 第 1 轮通过。默认关闭：dashboard 无 Cloud accounts / Connect GCP / gcp 目标，`POST /cloud/gcp` 404；平台机器创建与计费测试照常通过。`LABIC_CLOUD_ENABLED=true` 时原有云测试全绿。`npm test` 16/16。
