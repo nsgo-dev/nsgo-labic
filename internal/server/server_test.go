@@ -115,6 +115,7 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 		RunnerTokenTTL:  24 * time.Hour,
 		AgentTokenTTL:   24 * time.Hour,
 		RunnerMaxActive: 20,
+		CloudEnabled:    true,
 		Billing: config.Billing{CreditsPerMinute: map[string]int64{
 			"linux": 1, "windows": 2, "macos": 6,
 		}},

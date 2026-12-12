@@ -184,11 +184,14 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			platformOS = append(platformOS, machine.OS)
 		}
 	}
-	cloudAccounts, err := s.store.CloudAccountsByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Error("load cloud accounts failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your cloud accounts.")
-		return
+	cloudAccounts := []store.CloudAccount{}
+	if s.cfg.CloudEnabled {
+		cloudAccounts, err = s.store.CloudAccountsByUser(r.Context(), user.ID)
+		if err != nil {
+			slog.Error("load cloud accounts failed", "error", err)
+			s.fail(w, r, http.StatusInternalServerError, "Could not load your cloud accounts.")
+			return
+		}
 	}
 	machines, err := s.store.MachinesByUser(r.Context(), user.ID)
 	if err != nil {
