@@ -86,9 +86,6 @@
 
 ## TASK-006 · Point canonical and share URLs at the custom domain
 
-- 状态: In Progress
+- 状态: Done
 - 风险: Low — 仅 meta 标签与文档，无行为变化
-- 验收标准:
-  1. canonical、`og:url`、`og:image` 均为 `https://labic.nsgo.dev/…`
-  2. `npm test` 全绿，新增域名断言
-  3. 上线后 `https://labic.nsgo.dev/` 的 meta 与 `og.png` 一致可访问
+- 验收记录: 第 1 轮通过。`npm test` 16/16；线上 canonical 与 `og:url` 为 `https://labic.nsgo.dev/`，`og:image` 为 `https://labic.nsgo.dev/og.png`（200）；`nsgo-dev.github.io/nsgo-labic/` 继续可用。
