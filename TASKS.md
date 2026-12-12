@@ -92,14 +92,18 @@
 
 ## TASK-007 · Phase 2: runner creation and lifecycle
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 新增可兑换凭证与 GitHub 仓库管理权限
-- 验收标准:
-  1. `go test ./...` 与 `npm test` 全绿
-  2. 创建 runner 时 token 只出现一次，库中只有 sha256
-  3. 重复兑换 401、过期 410、撤销后 401；并发兑换恰好一个成功
-  4. 心跳只允许 enrolled→running→completed/failed，越级拒绝
-  5. 跨租户不可见、不可撤销、不可兑换
-  6. 生命周期各阶段写审计
-  7. agent 端到端（httptest + fake executor）只兑换一次，日志无 token
-  8. 迁移 002 增量执行且可重复
+- 验收记录（第 1 轮，2026-12-12）:
+  1. `go test -count=1 ./...` 45 个测试全绿；`npm test` 16/16。
+  2. 创建页 token 仅出现一次；库中只有 sha256，明文查不到。
+  3. 重复兑换与未知 token 401；过期 token 410；撤销后兑换与心跳均拒绝。
+  4. 8 路并发兑换恰好 1 个成功。
+  5. 心跳 `enrolled→running→completed` 通过，keepalive 不重复写审计，完成后越级被拒。
+  6. 跨租户撤销返回 404，dashboard 不泄露他人 runner。
+  7. 审计包含 runner_created / runner_enrolled / runner_started / runner_completed。
+  8. agent 测试断言只兑换一次、状态顺序 running→completed、日志无任何 token。
+  9. 全新数据库上 001+002 连续迁移两次通过，runner 生命周期集成测试通过。
+  10. 运行态冒烟：健康检查 200，非法兑换与心跳 401；compose 配置可解析。
+  - 顺带修复：`LABIC_LISTEN` 未设置时监听空地址（绑定 80 端口），已补默认值与测试。
+  - 已知缺口：兑换与心跳端点暂无速率限制；registration token 通过命令行参数传给 config.sh（同机进程可见），后续可改为文件句柄传递。
