@@ -60,6 +60,7 @@
 - 状态: Done
 - 风险: High — 公网站点，内容可被索引与克隆
 - 站点: https://nsgo-dev.github.io/nsgo-labic/（main 分支根目录，HTTPS 强制）
+- 自定义域名: `labic.nsgo.dev` 由协作者通过 CNAME 提交启用，实测 200；canonical 与 `og:url` 仍指向 github.io，待确认后切换
 - 验收记录:
   - 声明台账 10 条由产品负责人在 2026-12-12 按现状确认，`COPY.md` 状态改为已确认。
   - 页面 200（text/html，40159 B）；`og.png` 200（image/png）；`assets/favicon.svg` 200。
