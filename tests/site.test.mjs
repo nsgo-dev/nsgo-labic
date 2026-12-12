@@ -44,6 +44,13 @@ test("page has exactly one h1 and a sequential heading order", () => {
   }
 });
 
+test("canonical and share URLs use the custom domain", () => {
+  const canonical = html.match(/<link rel="canonical" href="([^"]+)"/)?.[1];
+  assert.equal(canonical, "https://labic.nsgo.dev/");
+  assert.equal(metaContent("property", "og:url"), "https://labic.nsgo.dev/");
+  assert.equal(metaContent("property", "og:image"), "https://labic.nsgo.dev/og.png");
+});
+
 test("social preview tags are complete", () => {
   assert.ok(metaContent("property", "og:title"));
   assert.ok(metaContent("property", "og:description"));
