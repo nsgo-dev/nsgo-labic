@@ -203,7 +203,7 @@ func TestPostgresMachines(t *testing.T) {
 	}
 	repos, _ := st.RepositoriesByUser(ctx, user.ID)
 
-	machine, err := st.CreateMachine(ctx, user.ID, "dana-box", "linux,x64", "machine-hash")
+	machine, err := st.CreateMachine(ctx, user.ID, "dana-box", "linux,x64", "machine-hash", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,10 @@ func TestPostgresDumpRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateMachine(ctx, user.ID, "erin-box", "linux", "machine-hash"); err != nil {
+	if _, err := st.CreateMachine(ctx, user.ID, "erin-box", "linux", "machine-hash", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateCloudAccount(ctx, user.ID, "erin-gcp", "demo", "us-central1-a", "e2-standard-4", "projects/demo/global/images/runner", []byte("ciphertext"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AddAudit(ctx, user.ID, "login", "erin"); err != nil {
@@ -276,7 +279,7 @@ func TestPostgresDumpRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dump.Version != 1 || len(dump.Users) != 1 || len(dump.Repositories) != 2 || len(dump.Machines) != 1 || len(dump.Audit) != 1 {
+	if dump.Version != 1 || len(dump.Users) != 1 || len(dump.Repositories) != 2 || len(dump.Machines) != 1 || len(dump.CloudAccounts) != 1 || len(dump.Audit) != 1 {
 		t.Fatalf("dump = %+v", dump)
 	}
 	raw, err := json.Marshal(dump)
@@ -303,10 +306,60 @@ func TestPostgresDumpRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(again.Users) != 1 || len(again.Installations) != 1 || len(again.Repositories) != 2 || len(again.Machines) != 1 || len(again.Audit) != 1 {
+	if len(again.Users) != 1 || len(again.Installations) != 1 || len(again.Repositories) != 2 || len(again.Machines) != 1 || len(again.CloudAccounts) != 1 || len(again.Audit) != 1 {
 		t.Fatalf("after import = %+v", again)
 	}
 	if again.Machines[0].Name != "erin-box" || again.Repositories[0].FullName != "erin/one" {
 		t.Fatalf("imported data = %+v", again)
+	}
+}
+
+func TestPostgresCloudAccounts(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+
+	user, err := st.UpsertUser(ctx, 40, "frank", "Frank", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	account, err := st.CreateCloudAccount(ctx, user.ID, "gcp-builder", "demo", "us-central1-a", "e2-standard-4", "projects/demo/global/images/runner", []byte("ciphertext"), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if account.Project != "demo" || account.LastValidatedAt == nil {
+		t.Fatalf("account = %+v", account)
+	}
+	loaded, ciphertext, err := st.CloudAccountCredentials(ctx, user.ID, account.ID)
+	if err != nil || string(ciphertext) != "ciphertext" {
+		t.Fatalf("credentials = %q %v %v", ciphertext, loaded, err)
+	}
+	if _, _, err := st.CloudAccountCredentials(ctx, user.ID+1, account.ID); err != ErrNotFound {
+		t.Fatalf("other user read credentials: %v", err)
+	}
+
+	machine, err := st.CreateMachine(ctx, user.ID, "gcp-1", "linux", "token-hash", &account.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if machine.CloudAccountName != "gcp-builder" {
+		t.Fatalf("machine = %+v", machine)
+	}
+	if err := st.SetMachineInstance(ctx, machine.ID, "labic-abc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetMachineCleanupFailed(ctx, machine.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	machines, _ := st.MachinesByUser(ctx, user.ID)
+	if machines[0].InstanceName != "labic-abc" || !machines[0].CleanupFailed {
+		t.Fatalf("machine after update = %+v", machines[0])
+	}
+
+	if _, err := st.RevokeCloudAccount(ctx, user.ID, account.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.CloudAccountCredentials(ctx, user.ID, account.ID); err != ErrNotFound {
+		t.Fatalf("revoked account kept credentials: %v", err)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -64,10 +65,41 @@ func (f *fakeGitHub) RegistrationToken(_ context.Context, installationID int64, 
 	return "reg-" + owner + "/" + repo, nil
 }
 
+type fakeGCP struct {
+	validated   int
+	createErr   error
+	validateErr error
+	deleteErr   error
+	created     []gcp.Spec
+	deleted     []string
+}
+
+func (f *fakeGCP) Validate(context.Context, []byte, string, string, string, string) error {
+	f.validated++
+	return f.validateErr
+}
+
+func (f *fakeGCP) CreateInstance(_ context.Context, _ []byte, spec gcp.Spec) (string, error) {
+	if f.createErr != nil {
+		return "", f.createErr
+	}
+	f.created = append(f.created, spec)
+	return spec.Name, nil
+}
+
+func (f *fakeGCP) DeleteInstance(_ context.Context, _ []byte, _ string, _ string, name string) error {
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	f.deleted = append(f.deleted, name)
+	return nil
+}
+
 type harness struct {
 	server *httptest.Server
 	store  *store.Memory
 	github *fakeGitHub
+	gcp    *fakeGCP
 	cfg    config.Config
 	client *http.Client
 }
@@ -98,7 +130,8 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 		t.Fatal(err)
 	}
 	st := store.NewMemory()
-	app, err := New(cfg, st, gh, box)
+	cloud := &fakeGCP{}
+	app, err := New(cfg, st, gh, cloud, box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +142,7 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 		server: ts,
 		store:  st,
 		github: gh,
+		gcp:    cloud,
 		cfg:    cfg,
 		client: &http.Client{
 			Jar:           jar,

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
@@ -85,8 +86,8 @@ func runExport(args []string) error {
 	if err := os.WriteFile(*out, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	fmt.Printf("exported %d users, %d installations, %d repositories, %d machines, %d audit events\n",
-		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Machines), len(dump.Audit))
+	fmt.Printf("exported %d users, %d installations, %d repositories, %d machines, %d cloud accounts, %d audit events\n",
+		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Machines), len(dump.CloudAccounts), len(dump.Audit))
 	return nil
 }
 
@@ -114,8 +115,8 @@ func runImport(args []string) error {
 	if err := db.Import(ctx, dump); err != nil {
 		return err
 	}
-	fmt.Printf("imported %d users, %d installations, %d repositories, %d machines, %d audit events\n",
-		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Machines), len(dump.Audit))
+	fmt.Printf("imported %d users, %d installations, %d repositories, %d machines, %d cloud accounts, %d audit events\n",
+		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Machines), len(dump.CloudAccounts), len(dump.Audit))
 	return nil
 }
 
@@ -169,7 +170,8 @@ func run() error {
 		appKey,
 		&http.Client{Timeout: 15 * time.Second},
 	)
-	app, err := server.New(cfg, db, client, box)
+	cloud := gcp.New(cfg.GCP.ComputeBaseURL, cfg.GCP.TokenBaseURL, &http.Client{Timeout: 30 * time.Second})
+	app, err := server.New(cfg, db, client, cloud, box)
 	if err != nil {
 		return err
 	}

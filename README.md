@@ -52,6 +52,20 @@ The agent claims runners created for that machine one at a time, runs each job,
 and waits for the next. Revoking the machine also revokes its open runners.
 The token is long lived, stored only as a hash, and can be revoked at any time.
 
+### Connect a GCP project
+
+A connected GCP project lets the dashboard create one runner machine per
+request. Paste a service account key with `roles/compute.instanceAdmin.v1` in
+the dashboard; the key is encrypted at rest and used only for validation and
+provisioning. Instances boot with the machine token in metadata and enroll as
+machines, so runner creation targets the cloud account directly.
+See [`docs/gcp.md`](docs/gcp.md) for the image contract and troubleshooting.
+
+```text
+LABIC_AGENT_BOOTSTRAP_URL=https://<host>/labic-agent   # optional artifact
+LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
+```
+
 ### Run a runner
 
 Build the agent, create a runner from the dashboard, and run the agent on the
@@ -91,6 +105,8 @@ once, registers an ephemeral runner, runs a single job, reports `running` and
 | `LABIC_RUNNER_TOKEN_TTL` | no | `24h` | Enrollment token lifetime |
 | `LABIC_AGENT_TOKEN_TTL` | no | `24h` | Agent token lifetime |
 | `LABIC_RUNNER_MAX_ACTIVE` | no | `20` | Open runners per user |
+| `LABIC_AGENT_BOOTSTRAP_URL` | no | - | HTTPS URL of the agent binary for cloud VMs |
+| `LABIC_AGENT_BOOTSTRAP_SHA256` | no | - | Digest checked by the startup script |
 
 The machine token has no expiry; revoke the machine to invalidate it.
 
@@ -117,9 +133,9 @@ See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover checklist.
 
 - Phase 1: sign-in, installation and repository authorization, audit trail.
 - Phase 2: runner enrollment tokens, registration, lifecycle and the agent.
-- Phase 3 (this phase): self-hosted machine authorization and organization
-  migration.
-- Next: cloud account authorization.
+- Phase 3: self-hosted machine authorization and organization migration.
+- Phase 4A (this phase): GCP project authorization and VM provisioning.
+- Next: hosted agent artifacts and automatic cleanup of idle machines.
 
 ## Commands
 

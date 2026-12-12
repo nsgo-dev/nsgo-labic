@@ -9,13 +9,17 @@ import (
 )
 
 const machineSelect = `
-	select id, user_id, name, labels, state, created_at, last_seen_at, revoked_at
-	from machines`
+	select m.id, m.user_id, m.name, m.labels, m.state, m.created_at, m.last_seen_at, m.revoked_at,
+	       m.cloud_account_id, ca.name, coalesce(m.instance_name, ''), m.cleanup_failed
+	from machines m
+	left join cloud_accounts ca on ca.id = m.cloud_account_id`
 
 func scanMachine(row pgx.Row) (Machine, error) {
 	var m Machine
 	var state string
-	err := row.Scan(&m.ID, &m.UserID, &m.Name, &m.Labels, &state, &m.CreatedAt, &m.LastSeenAt, &m.RevokedAt)
+	var cloudName *string
+	err := row.Scan(&m.ID, &m.UserID, &m.Name, &m.Labels, &state, &m.CreatedAt, &m.LastSeenAt,
+		&m.RevokedAt, &m.CloudAccountID, &cloudName, &m.InstanceName, &m.CleanupFailed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Machine{}, ErrNotFound
 	}
@@ -23,19 +27,22 @@ func scanMachine(row pgx.Row) (Machine, error) {
 		return Machine{}, err
 	}
 	m.State = MachineState(state)
+	if cloudName != nil {
+		m.CloudAccountName = *cloudName
+	}
 	return m, nil
 }
 
 func (p *Postgres) machineByID(ctx context.Context, id int64) (Machine, error) {
-	return scanMachine(p.pool.QueryRow(ctx, machineSelect+` where id = $1`, id))
+	return scanMachine(p.pool.QueryRow(ctx, machineSelect+` where m.id = $1`, id))
 }
 
-func (p *Postgres) CreateMachine(ctx context.Context, userID int64, name, labels, tokenHash string) (Machine, error) {
+func (p *Postgres) CreateMachine(ctx context.Context, userID int64, name, labels, tokenHash string, cloudAccountID *int64) (Machine, error) {
 	var id int64
 	err := p.pool.QueryRow(ctx, `
-		insert into machines (user_id, name, labels, token_hash)
-		values ($1, $2, $3, $4)
-		returning id`, userID, name, labels, tokenHash).Scan(&id)
+		insert into machines (user_id, name, labels, token_hash, cloud_account_id)
+		values ($1, $2, $3, $4, $5)
+		returning id`, userID, name, labels, tokenHash, cloudAccountID).Scan(&id)
 	if err != nil {
 		return Machine{}, err
 	}
@@ -44,11 +51,15 @@ func (p *Postgres) CreateMachine(ctx context.Context, userID int64, name, labels
 
 func (p *Postgres) MachineByTokenHash(ctx context.Context, tokenHash string) (Machine, error) {
 	return scanMachine(p.pool.QueryRow(ctx,
-		machineSelect+` where token_hash = $1 and state <> 'revoked'`, tokenHash))
+		machineSelect+` where m.token_hash = $1 and m.state <> 'revoked'`, tokenHash))
+}
+
+func (p *Postgres) MachineByID(ctx context.Context, userID, id int64) (Machine, error) {
+	return scanMachine(p.pool.QueryRow(ctx, machineSelect+` where m.id = $1 and m.user_id = $2`, id, userID))
 }
 
 func (p *Postgres) MachinesByUser(ctx context.Context, userID int64) ([]Machine, error) {
-	rows, err := p.pool.Query(ctx, machineSelect+` where user_id = $1 order by id desc`, userID)
+	rows, err := p.pool.Query(ctx, machineSelect+` where m.user_id = $1 order by m.id desc`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -129,4 +140,14 @@ func (p *Postgres) ClaimRunner(ctx context.Context, machineID int64, agentTokenH
 	}
 	runner, err := p.runnerByID(ctx, id)
 	return runner, true, err
+}
+
+func (p *Postgres) SetMachineInstance(ctx context.Context, id int64, instance string) error {
+	_, err := p.pool.Exec(ctx, `update machines set instance_name = $2 where id = $1`, id, instance)
+	return err
+}
+
+func (p *Postgres) SetMachineCleanupFailed(ctx context.Context, id int64, failed bool) error {
+	_, err := p.pool.Exec(ctx, `update machines set cleanup_failed = $2 where id = $1`, id, failed)
+	return err
 }

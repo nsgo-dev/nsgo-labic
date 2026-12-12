@@ -56,15 +56,52 @@
 </section>
 
 <section class="card">
+  <h2>Cloud accounts</h2>
+  {{if .CloudAccounts}}
+  <ul class="list">
+    {{range .CloudAccounts}}
+    <li>
+      <span class="mono">{{.Name}} · {{.Project}} / {{.Zone}}</span>
+      {{if .IsOpen}}
+      <form method="post" action="/cloud/gcp/{{.ID}}/revoke">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="ghost small" type="submit">Revoke</button>
+      </form>
+      {{else}}
+      <span class="state state-revoked">revoked</span>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted">No cloud accounts yet.</p>
+  {{end}}
+  <form class="create" method="post" action="/cloud/gcp">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Name <input name="name" placeholder="gcp-builder" required></label>
+    <label>Project <input name="project" placeholder="my-project" required></label>
+    <label>Zone <input name="zone" value="us-central1-a" required></label>
+    <label>Machine type <input name="machine_type" value="e2-standard-4" required></label>
+    <label>Image <input name="image" placeholder="projects/my-images/global/images/labic-runner" required></label>
+    <label class="wide">Service account JSON
+      <textarea name="credentials" rows="4" required placeholder='{"type":"service_account", ...}'></textarea>
+    </label>
+    <button class="primary" type="submit">Connect GCP</button>
+  </form>
+  <p class="muted">The key is encrypted at rest, used only to validate and provision, and never shown again.</p>
+</section>
+
+<section class="card">
   <h2>Machines</h2>
   {{if .Machines}}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Name</th><th>Labels</th><th>State</th><th>Last seen (UTC)</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>Target</th><th>Labels</th><th>State</th><th>Last seen (UTC)</th><th></th></tr></thead>
       <tbody>
         {{range .Machines}}
         <tr>
           <td class="mono">{{.Name}}</td>
+          <td class="mono">{{if .CloudAccountName}}{{.CloudAccountName}}{{if .InstanceName}} · {{.InstanceName}}{{end}}{{else}}local{{end}}</td>
           <td class="mono">{{.Labels}}</td>
           <td><span class="state state-{{.State}}">{{.State}}</span></td>
           <td class="mono">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</td>
@@ -73,6 +110,12 @@
             <form method="post" action="/machines/{{.ID}}/revoke">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <button class="ghost small" type="submit">Revoke</button>
+            </form>
+            {{end}}
+            {{if .CleanupFailed}}
+            <form method="post" action="/machines/{{.ID}}/cleanup">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button class="ghost small" type="submit">Retry cleanup</button>
             </form>
             {{end}}
           </td>
@@ -139,6 +182,7 @@
       <select name="machine_id">
         <option value="">one-off token</option>
         {{range .Machines}}{{if .IsOpen}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
+        {{range .CloudAccounts}}{{if .IsOpen}}<option value="gcp:{{.ID}}">GCP · {{.Name}}</option>{{end}}{{end}}
       </select>
     </label>
     <label>Label

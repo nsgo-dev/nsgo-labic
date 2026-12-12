@@ -2,14 +2,8 @@ package githubclient
 
 import (
 	"context"
-	"crypto"
-	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/base64"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -17,52 +11,25 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/jwtsign"
+	"github.com/nsgo-dev/nsgo-labic/internal/pemkey"
 )
 
 // ParsePrivateKey reads a PEM-encoded RSA private key from a GitHub App.
 func ParsePrivateKey(pemBytes []byte) (*rsa.PrivateKey, error) {
-	block, _ := pem.Decode(pemBytes)
-	if block == nil {
-		return nil, errors.New("github: private key is not valid PEM")
-	}
-	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
-		return key, nil
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("github: parse private key: %w", err)
-	}
-	key, ok := parsed.(*rsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("github: private key is not RSA")
-	}
-	return key, nil
-}
-
-func base64url(data []byte) string {
-	return base64.RawURLEncoding.EncodeToString(data)
+	return pemkey.Parse(pemBytes)
 }
 
 func (c *HTTPClient) appJWT(now time.Time) (string, error) {
 	if c.key == nil || c.appID == 0 {
 		return "", errors.New("github: app id and private key are required")
 	}
-	header := base64url([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	claims, err := json.Marshal(map[string]any{
+	return jwtsign.SignRS256(c.key, map[string]any{
 		"iat": now.Add(-60 * time.Second).Unix(),
 		"exp": now.Add(9 * time.Minute).Unix(),
 		"iss": strconv.FormatInt(c.appID, 10),
 	})
-	if err != nil {
-		return "", err
-	}
-	signing := header + "." + base64url(claims)
-	sum := sha256.Sum256([]byte(signing))
-	signature, err := rsa.SignPKCS1v15(rand.Reader, c.key, crypto.SHA256, sum[:])
-	if err != nil {
-		return "", err
-	}
-	return signing + "." + base64url(signature), nil
 }
 
 func (c *HTTPClient) InstallationToken(ctx context.Context, installationID int64) (string, error) {

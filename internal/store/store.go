@@ -84,12 +84,21 @@ type Store interface {
 	ExpireRunners(ctx context.Context, now time.Time) error
 	ActiveRunnerCount(ctx context.Context, userID int64) (int, error)
 
-	CreateMachine(ctx context.Context, userID int64, name, labels, tokenHash string) (Machine, error)
+	CreateMachine(ctx context.Context, userID int64, name, labels, tokenHash string, cloudAccountID *int64) (Machine, error)
+	SetMachineInstance(ctx context.Context, id int64, instance string) error
+	SetMachineCleanupFailed(ctx context.Context, id int64, failed bool) error
 	MachineByTokenHash(ctx context.Context, tokenHash string) (Machine, error)
+	MachineByID(ctx context.Context, userID, id int64) (Machine, error)
 	MachinesByUser(ctx context.Context, userID int64) ([]Machine, error)
 	RevokeMachine(ctx context.Context, userID, id int64, now time.Time) (Machine, error)
 	TouchMachine(ctx context.Context, id int64, tokenHash string, now time.Time) (Machine, error)
 	ClaimRunner(ctx context.Context, machineID int64, agentTokenHash string, now time.Time) (Runner, bool, error)
+
+	CreateCloudAccount(ctx context.Context, userID int64, name, project, zone, machineType, image string, ciphertext []byte, now time.Time) (CloudAccount, error)
+	CloudAccountsByUser(ctx context.Context, userID int64) ([]CloudAccount, error)
+	CloudAccountByID(ctx context.Context, userID, id int64) (CloudAccount, error)
+	CloudAccountCredentials(ctx context.Context, userID, id int64) (CloudAccount, []byte, error)
+	RevokeCloudAccount(ctx context.Context, userID, id int64, now time.Time) (CloudAccount, error)
 
 	Ping(ctx context.Context) error
 	Close()

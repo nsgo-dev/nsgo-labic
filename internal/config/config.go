@@ -16,6 +16,13 @@ const (
 	Official  Edition = "official"
 )
 
+type GCP struct {
+	ComputeBaseURL       string
+	TokenBaseURL         string
+	AgentBootstrapURL    string
+	AgentBootstrapSHA256 string
+}
+
 type GitHub struct {
 	AppID          int64
 	ClientID       string
@@ -39,6 +46,7 @@ type Config struct {
 	RunnerMaxActive int
 	SignupAllowlist map[string]bool
 	GitHub          GitHub
+	GCP             GCP
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -130,6 +138,20 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		cfg.SignupAllowlist[login] = true
 	}
+	cfg.GCP.ComputeBaseURL = getenv("LABIC_GCP_ENDPOINT")
+	cfg.GCP.TokenBaseURL = getenv("LABIC_GCP_TOKEN_URL")
+	cfg.GCP.AgentBootstrapURL = getenv("LABIC_AGENT_BOOTSTRAP_URL")
+	cfg.GCP.AgentBootstrapSHA256 = strings.ToLower(strings.TrimSpace(getenv("LABIC_AGENT_BOOTSTRAP_SHA256")))
+	if cfg.GCP.AgentBootstrapURL != "" {
+		bootstrap, err := url.Parse(cfg.GCP.AgentBootstrapURL)
+		if err != nil || bootstrap.Scheme != "https" {
+			return Config{}, fmt.Errorf("LABIC_AGENT_BOOTSTRAP_URL must be an https URL")
+		}
+		if len(cfg.GCP.AgentBootstrapSHA256) != 64 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_BOOTSTRAP_SHA256 must be a 64 character hex digest")
+		}
+	}
+
 	if value := getenv("LABIC_RUNNER_TOKEN_TTL"); value != "" {
 		ttl, err := time.ParseDuration(value)
 		if err != nil || ttl <= 0 {

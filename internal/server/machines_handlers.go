@@ -59,7 +59,7 @@ func (s *Server) handleCreateMachine(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not create the machine.")
 		return
 	}
-	machine, err := s.store.CreateMachine(r.Context(), user.ID, name, labels, hashToken(raw))
+	machine, err := s.store.CreateMachine(r.Context(), user.ID, name, labels, hashToken(raw), nil)
 	if err != nil {
 		slog.Error("create machine failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not create the machine.")
@@ -106,6 +106,15 @@ func (s *Server) handleRevokeMachine(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.AddAudit(r.Context(), user.ID, "machine_revoked", fmt.Sprintf("machine:%d", machine.ID)); err != nil {
 		slog.Warn("audit machine revoke failed", "error", err)
+	}
+	if machine.CloudAccountID != nil && machine.InstanceName != "" {
+		if err := s.deleteInstance(r, user.ID, machine); err != nil {
+			slog.Warn("delete instance failed", "error", err, "machine", machine.ID)
+			_ = s.store.SetMachineCleanupFailed(r.Context(), machine.ID, true)
+			_ = s.store.AddAudit(r.Context(), user.ID, "cloud_cleanup_failed", fmt.Sprintf("machine:%d", machine.ID))
+		} else {
+			_ = s.store.SetMachineCleanupFailed(r.Context(), machine.ID, false)
+		}
 	}
 	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }

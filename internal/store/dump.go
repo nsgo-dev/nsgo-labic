@@ -14,6 +14,7 @@ type Dump struct {
 	Installations []DumpInstallation `json:"installations"`
 	Repositories  []DumpRepository   `json:"repositories"`
 	Machines      []DumpMachine      `json:"machines"`
+	CloudAccounts []DumpCloudAccount `json:"cloud_accounts"`
 	Audit         []DumpAudit        `json:"audit"`
 }
 
@@ -45,6 +46,17 @@ type DumpMachine struct {
 	Labels       string     `json:"labels"`
 	CreatedAt    time.Time  `json:"created_at"`
 	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
+}
+
+type DumpCloudAccount struct {
+	UserGitHubID int64     `json:"user_github_id"`
+	Provider     string    `json:"provider"`
+	Name         string    `json:"name"`
+	Project      string    `json:"project"`
+	Zone         string    `json:"zone"`
+	MachineType  string    `json:"machine_type"`
+	Image        string    `json:"image"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type DumpAudit struct {

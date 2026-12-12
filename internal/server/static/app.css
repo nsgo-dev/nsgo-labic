@@ -188,6 +188,8 @@ p { margin: 0; }
   border-top: 1px solid var(--line);
 }
 .create label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--fg-faint); }
+.create label.wide { flex-basis: 100%; }
+.create textarea { background: #0a0f15; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font-family: var(--mono); font-size: 12px; resize: vertical; }
 .create select, .create input {
   background: #0a0f15;
   color: var(--fg);
