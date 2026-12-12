@@ -16,17 +16,18 @@ import (
 
 func main() {
 	var (
-		baseURL   = flag.String("url", "http://localhost:8080", "control plane URL")
-		token     = flag.String("token", "", "enrollment token")
-		runnerDir = flag.String("runner-dir", "", "directory with an unpacked actions runner")
-		workDir   = flag.String("work", "_work", "runner work directory")
-		name      = flag.String("name", "labic-runner", "runner name")
-		heartbeat = flag.Duration("heartbeat", 30*time.Second, "heartbeat interval")
+		baseURL    = flag.String("url", "http://localhost:8080", "control plane URL")
+		token      = flag.String("token", "", "one-off enrollment token")
+		machineTok = flag.String("machine-token", "", "machine token for long-running mode")
+		runnerDir  = flag.String("runner-dir", "", "directory with an unpacked actions runner")
+		workDir    = flag.String("work", "_work", "runner work directory")
+		name       = flag.String("name", "labic-runner", "runner name")
+		heartbeat  = flag.Duration("heartbeat", 30*time.Second, "heartbeat interval")
 	)
 	flag.Parse()
 
-	if *token == "" || *runnerDir == "" {
-		fmt.Fprintln(os.Stderr, "agent: --token and --runner-dir are required")
+	if (*token == "") == (*machineTok == "") || *runnerDir == "" {
+		fmt.Fprintln(os.Stderr, "agent: pass exactly one of --token or --machine-token, plus --runner-dir")
 		os.Exit(2)
 	}
 
@@ -40,7 +41,13 @@ func main() {
 		HeartbeatEvery: *heartbeat,
 		Log:            logger,
 	}
-	if err := runner.Run(ctx, *token); err != nil {
+	var err error
+	if *machineTok != "" {
+		err = runner.RunMachine(ctx, *machineTok)
+	} else {
+		err = runner.Run(ctx, *token)
+	}
+	if err != nil {
 		logger.Error("agent stopped", "error", err)
 		os.Exit(1)
 	}

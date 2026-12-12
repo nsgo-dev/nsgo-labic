@@ -22,6 +22,8 @@ type Runner struct {
 	RepositoryID         int64
 	RepositoryFullName   string
 	InstallationGitHubID int64
+	MachineID            *int64
+	MachineName          string
 	Label                string
 	State                RunnerState
 	CreatedAt            time.Time

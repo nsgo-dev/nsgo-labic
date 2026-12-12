@@ -59,7 +59,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, box *secretb
 		now:    time.Now,
 		pages:  map[string]*template.Template{},
 	}
-	for _, name := range []string{"login", "dashboard", "runner", "error"} {
+	for _, name := range []string{"login", "dashboard", "runner", "machine", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -80,6 +80,10 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, box *secretb
 	mux.HandleFunc("GET /api/repos", s.handleReposAPI)
 	mux.HandleFunc("GET /api/repos/{id}", s.handleRepoAPI)
 	mux.HandleFunc("POST /runners", s.handleCreateRunner)
+	mux.HandleFunc("POST /machines", s.handleCreateMachine)
+	mux.HandleFunc("POST /machines/{id}/revoke", s.handleRevokeMachine)
+	mux.HandleFunc("POST /api/v1/machines/heartbeat", s.handleMachineHeartbeat)
+	mux.HandleFunc("POST /api/v1/machines/jobs", s.handleMachineClaim)
 	mux.HandleFunc("POST /runners/{id}/revoke", s.handleRevokeRunner)
 	mux.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
 	mux.HandleFunc("POST /api/v1/runners/{id}/heartbeat", s.handleHeartbeat)
@@ -104,20 +108,24 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 type pageData struct {
-	Brand         string
-	Edition       string
-	User          *store.User
-	Installations []store.Installation
-	Repos         []store.Repository
-	Events        []store.AuditEvent
-	Runners       []store.Runner
-	Runner        *store.Runner
-	Token         string
-	AgentCommand  string
-	MaxActive     int
-	CSRF          string
-	Message       string
-	Status        int
+	Brand          string
+	Edition        string
+	User           *store.User
+	Installations  []store.Installation
+	Repos          []store.Repository
+	Events         []store.AuditEvent
+	Runners        []store.Runner
+	Runner         *store.Runner
+	Machines       []store.Machine
+	Machine        *store.Machine
+	MachineToken   string
+	MachineCommand string
+	Token          string
+	AgentCommand   string
+	MaxActive      int
+	CSRF           string
+	Message        string
+	Status         int
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data pageData) {

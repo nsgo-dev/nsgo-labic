@@ -36,6 +36,22 @@ and the setup URL `<base-url>/setup`. Repository permissions: Metadata read, plu
 Administration read and write to mint runner registration tokens. No webhook is
 needed. Save the App private key and point `LABIC_GITHUB_PRIVATE_KEY_FILE` at it.
 
+### Authorize a machine
+
+A machine is authorized once and then serves runners continuously:
+
+1. Dashboard → "Authorize machine" → copy the machine token from the page.
+2. On the machine:
+
+   ```bash
+   bin/labic-agent --url https://<host> --machine-token <machine-token> \
+     --runner-dir ~/actions-runner
+   ```
+
+The agent claims runners created for that machine one at a time, runs each job,
+and waits for the next. Revoking the machine also revokes its open runners.
+The token is long lived, stored only as a hash, and can be revoked at any time.
+
 ### Run a runner
 
 Build the agent, create a runner from the dashboard, and run the agent on the
@@ -47,7 +63,8 @@ bin/labic-agent --url http://localhost:8080 --token <enrollment-token> \
   --runner-dir ~/actions-runner
 ```
 
-The directory must contain an unpacked GitHub Actions runner. The agent enrolls
+The directory must contain an unpacked GitHub Actions runner. Use
+`--machine-token` instead of `--token` for long-running machine mode. The agent enrolls
 once, registers an ephemeral runner, runs a single job, reports `running` and
 `completed`, then exits. The enrollment token is single use and expires after
 `LABIC_RUNNER_TOKEN_TTL`.
@@ -75,6 +92,8 @@ once, registers an ephemeral runner, runs a single job, reports `running` and
 | `LABIC_AGENT_TOKEN_TTL` | no | `24h` | Agent token lifetime |
 | `LABIC_RUNNER_MAX_ACTIVE` | no | `20` | Open runners per user |
 
+The machine token has no expiry; revoke the machine to invalidate it.
+
 ### Security model
 
 - Sessions use random 256-bit tokens; only the SHA-256 hash is stored.
@@ -87,12 +106,20 @@ once, registers an ephemeral runner, runs a single job, reports `running` and
   double-submit CSRF token.
 - Responses set a strict content security policy and no-referrer policy.
 
+### Move between organizations
+
+`labic-server export --out dump.json` and `labic-server import --in dump.json`
+move users, installations, repositories, machine inventory and audit events to
+another deployment. Sessions, tokens and credentials are never exported.
+See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover checklist.
+
 ### Phase status
 
 - Phase 1: sign-in, installation and repository authorization, audit trail.
-- Phase 2 (this phase): runner enrollment tokens, registration, lifecycle and
-  the agent.
-- Phase 3: cloud accounts and self-hosted machine authorization.
+- Phase 2: runner enrollment tokens, registration, lifecycle and the agent.
+- Phase 3 (this phase): self-hosted machine authorization and organization
+  migration.
+- Next: cloud account authorization.
 
 ## Commands
 

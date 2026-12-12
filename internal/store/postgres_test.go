@@ -2,12 +2,14 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
 
-func testStore(t *testing.T) Store {
+func testStore(t *testing.T) *Postgres {
 	t.Helper()
 	dsn := os.Getenv("LABIC_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -24,7 +26,7 @@ func testStore(t *testing.T) Store {
 	if err := Migrate(ctx, pg.pool); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if _, err := pg.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions restart identity cascade`); err != nil {
+	if _, err := pg.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, machines, runners restart identity cascade`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	t.Cleanup(pg.Close)
@@ -131,7 +133,7 @@ func TestPostgresRunnerLifecycle(t *testing.T) {
 	}
 
 	now := time.Now()
-	runner, err := st.CreateRunner(ctx, user.ID, repos[0].ID, "token-hash", "labic-linux-x64", now.Add(time.Hour))
+	runner, err := st.CreateRunner(ctx, user.ID, repos[0].ID, nil, "token-hash", "labic-linux-x64", now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +168,7 @@ func TestPostgresRunnerLifecycle(t *testing.T) {
 		t.Fatalf("active = %d %v", count, err)
 	}
 
-	second, err := st.CreateRunner(ctx, user.ID, repos[0].ID, "token-hash-2", "labic-linux-x64", now.Add(time.Hour))
+	second, err := st.CreateRunner(ctx, user.ID, repos[0].ID, nil, "token-hash-2", "labic-linux-x64", now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,5 +183,130 @@ func TestPostgresRunnerLifecycle(t *testing.T) {
 	}
 	if err := st.ReleaseRunner(ctx, second.ID, now); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPostgresMachines(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+
+	user, err := st.UpsertUser(ctx, 20, "dana", "Dana", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation, err := st.UpsertInstallation(ctx, user.ID, 400, "dana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{{GitHubID: 4001, FullName: "dana/one"}}); err != nil {
+		t.Fatal(err)
+	}
+	repos, _ := st.RepositoriesByUser(ctx, user.ID)
+
+	machine, err := st.CreateMachine(ctx, user.ID, "dana-box", "linux,x64", "machine-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MachineByTokenHash(ctx, "machine-hash"); err != nil {
+		t.Fatalf("machine token lookup: %v", err)
+	}
+
+	now := time.Now()
+	if _, err := st.CreateRunner(ctx, user.ID, repos[0].ID, &machine.ID, "", "labic-linux-x64", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	claimed, ok, err := st.ClaimRunner(ctx, machine.ID, "agent-hash", now)
+	if err != nil || !ok || claimed.MachineName != "dana-box" {
+		t.Fatalf("claim = %+v %v %v", claimed, ok, err)
+	}
+	if _, ok, err := st.ClaimRunner(ctx, machine.ID, "agent-hash-2", now); err != nil || ok {
+		t.Fatalf("second claim = %v %v", ok, err)
+	}
+
+	if _, changed, err := st.Heartbeat(ctx, claimed.ID, "agent-hash", RunnerRunning, now); err != nil || !changed {
+		t.Fatalf("running = %v %v", changed, err)
+	}
+
+	if _, err := st.CreateRunner(ctx, user.ID, repos[0].ID, &machine.ID, "", "labic-linux-x64", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RevokeMachine(ctx, user.ID, machine.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.MachineByTokenHash(ctx, "machine-hash"); err != ErrNotFound {
+		t.Fatalf("revoked machine still authenticates: %v", err)
+	}
+	runners, _ := st.RunnersByUser(ctx, user.ID)
+	for _, runner := range runners {
+		if runner.State != RunnerRevoked {
+			t.Fatalf("runner %d = %s after revocation", runner.ID, runner.State)
+		}
+	}
+	if _, ok, _ := st.ClaimRunner(ctx, machine.ID, "agent-hash-3", now); ok {
+		t.Fatal("revoked machine claimed a runner")
+	}
+}
+
+func TestPostgresDumpRoundTrip(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+
+	user, err := st.UpsertUser(ctx, 30, "erin", "Erin", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation, err := st.UpsertInstallation(ctx, user.ID, 500, "erin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{
+		{GitHubID: 5001, FullName: "erin/one", Private: true},
+		{GitHubID: 5002, FullName: "erin/two"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateMachine(ctx, user.ID, "erin-box", "linux", "machine-hash"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AddAudit(ctx, user.ID, "login", "erin"); err != nil {
+		t.Fatal(err)
+	}
+
+	dump, err := st.Export(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dump.Version != 1 || len(dump.Users) != 1 || len(dump.Repositories) != 2 || len(dump.Machines) != 1 || len(dump.Audit) != 1 {
+		t.Fatalf("dump = %+v", dump)
+	}
+	raw, err := json.Marshal(dump)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lower := string(raw)
+	for _, forbidden := range []string{"token", "session", "private_key", "password"} {
+		if strings.Contains(lower, forbidden) {
+			t.Fatalf("dump contains %q", forbidden)
+		}
+	}
+
+	if _, err := st.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, machines, runners restart identity cascade`); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Import(ctx, dump); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Import(ctx, dump); err != nil {
+		t.Fatalf("second import: %v", err)
+	}
+	again, err := st.Export(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Users) != 1 || len(again.Installations) != 1 || len(again.Repositories) != 2 || len(again.Machines) != 1 || len(again.Audit) != 1 {
+		t.Fatalf("after import = %+v", again)
+	}
+	if again.Machines[0].Name != "erin-box" || again.Repositories[0].FullName != "erin/one" {
+		t.Fatalf("imported data = %+v", again)
 	}
 }

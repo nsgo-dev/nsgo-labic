@@ -1,0 +1,30 @@
+{{define "content"}}
+<section class="head">
+  <div>
+    <p class="eyebrow">Machine authorized</p>
+    <h1>{{.Machine.Name}}</h1>
+    <p class="lede">Copy the machine token now. Only its hash is stored, so it cannot be shown again.</p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Machine token</h2>
+  <code class="token" id="machine-token">{{.MachineToken}}</code>
+  <p class="muted">Labels <span class="mono">{{.Machine.Labels}}</span> · machine #{{.Machine.ID}}</p>
+</section>
+
+<section class="card">
+  <h2>Run the agent on this machine</h2>
+  <pre class="code" id="agent-command">{{.MachineCommand}}</pre>
+  <p class="muted">The agent claims runners created for this machine, runs one job per runner, and waits for the next one. It needs an unpacked actions runner in the given directory.</p>
+</section>
+
+<section class="card">
+  <h2>Revocation</h2>
+  <p class="muted">Revoking the machine also revokes its pending and running runners.</p>
+  <form method="post" action="/machines/{{.Machine.ID}}/revoke">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit" class="ghost">Revoke this machine</button>
+  </form>
+</section>
+{{end}}

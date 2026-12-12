@@ -11,10 +11,14 @@ import (
 )
 
 type fakeControlPlane struct {
-	enrollments int
-	beats       []string
-	token       string
-	enrollErr   error
+	enrollments  int
+	beats        []string
+	token        string
+	enrollErr    error
+	jobs         []Enrollment
+	machineBeats int
+	machineToken string
+	onEmpty      func()
 }
 
 func (f *fakeControlPlane) Enroll(_ context.Context, token string) (Enrollment, error) {
@@ -33,13 +37,26 @@ func (f *fakeControlPlane) Enroll(_ context.Context, token string) (Enrollment, 
 	}, nil
 }
 
+func (f *fakeControlPlane) MachineHeartbeat(_ context.Context, machineToken string) error {
+	f.machineBeats++
+	f.machineToken = machineToken
+	return nil
+}
+
+func (f *fakeControlPlane) ClaimJob(_ context.Context, machineToken string) (Enrollment, bool, error) {
+	f.machineToken = machineToken
+	if len(f.jobs) == 0 {
+		if f.onEmpty != nil {
+			f.onEmpty()
+		}
+		return Enrollment{}, false, nil
+	}
+	job := f.jobs[0]
+	f.jobs = f.jobs[1:]
+	return job, true, nil
+}
+
 func (f *fakeControlPlane) Heartbeat(_ context.Context, runnerID int64, agentToken, state string) error {
-	if runnerID != 7 {
-		return errors.New("unexpected runner id")
-	}
-	if agentToken != "agent-secret-token" {
-		return errors.New("unexpected agent token")
-	}
 	f.beats = append(f.beats, state)
 	return nil
 }
@@ -148,5 +165,42 @@ func TestEnrollFailureStopsEarly(t *testing.T) {
 	}
 	if runner.runs != 0 || len(cp.beats) != 0 {
 		t.Fatal("agent continued after a failed enrollment")
+	}
+}
+
+func machineJob(id int64) Enrollment {
+	return Enrollment{
+		RunnerID:          id,
+		AgentToken:        "agent-token",
+		RegistrationToken: "registration-token",
+		Repository:        "acme/one",
+		RepositoryURL:     "https://github.com/acme/one",
+		Label:             "labic-linux-x64",
+	}
+}
+
+func TestMachineModeRunsQueuedJobs(t *testing.T) {
+	cp := &fakeControlPlane{jobs: []Enrollment{machineJob(1), machineJob(2)}}
+	runner := &fakeRunner{}
+	logs := &bytes.Buffer{}
+	ctx, cancel := context.WithCancel(context.Background())
+	cp.onEmpty = cancel
+	aget := newTestAgent(cp, runner, logs)
+	aget.MachineIdle = time.Millisecond
+
+	if err := aget.RunMachine(ctx, "machine-secret-token"); err != nil {
+		t.Fatalf("run machine: %v", err)
+	}
+	if runner.runs != 2 {
+		t.Fatalf("runs = %d", runner.runs)
+	}
+	if strings.Join(cp.beats, ",") != "running,completed,running,completed" {
+		t.Fatalf("beats = %v", cp.beats)
+	}
+	if cp.machineBeats < 2 || cp.machineToken != "machine-secret-token" {
+		t.Fatalf("machine beats = %d token = %q", cp.machineBeats, cp.machineToken)
+	}
+	if strings.Contains(logs.String(), "machine-secret-token") {
+		t.Fatal("log contains the machine token")
 	}
 }
