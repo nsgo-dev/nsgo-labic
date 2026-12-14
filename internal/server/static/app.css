@@ -207,7 +207,7 @@ form.inline select { background: #0a0f15; color: var(--fg); border: 1px solid va
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); font-weight: 500; padding-bottom: 8px; }
 td { padding-block: 7px; border-top: 1px solid var(--line); color: var(--fg-dim); }
-td.mono { color: var(--fg); white-space: nowrap; }
+td.mono { color: var(--fg); overflow-wrap: anywhere; }
 
 .foot {
   display: flex;
@@ -225,4 +225,109 @@ td.mono { color: var(--fg); white-space: nowrap; }
 @media (max-width: 720px) {
   .grid { grid-template-columns: minmax(0, 1fr); }
   .table-wrap { overflow-x: auto; }
+}
+
+
+/* Platform shell */
+
+body.shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+
+.side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 20px 14px;
+  border-right: 1px solid var(--line);
+  background: #080d13;
+  overflow-y: auto;
+}
+.side .brand { padding-inline: 6px; }
+.side-nav { display: flex; flex-direction: column; gap: 2px; }
+.side-nav a { padding: 8px 10px; border-radius: 8px; color: var(--fg-dim); font-size: 14px; }
+.side-nav a:hover { background: var(--surface); color: var(--fg); text-decoration: none; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 14px 6px 0; border-top: 1px solid var(--line); font-size: 13px; color: var(--fg-dim); }
+.side-foot form { margin: 0; }
+
+.content {
+  min-width: 0;
+  width: 100%;
+  max-width: 1240px;
+  justify-self: center;
+  padding: 32px clamp(16px, 2.5vw, 40px) 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.content .foot { margin-top: auto; padding: 14px 0 0; }
+
+/* Tables */
+
+.table-wrap { overflow-x: auto; }
+
+table.agents { table-layout: fixed; }
+table.agents td, table.agents th { vertical-align: top; padding-right: 14px; }
+table.agents td { padding-block: 10px; }
+table.agents td.mono, table.data-table td.mono { white-space: normal; overflow-wrap: anywhere; }
+table.agents col.col-agent { width: 23%; }
+table.agents col.col-tags { width: 16%; }
+table.agents col.col-usage { width: 27%; }
+table.agents col.col-group { width: 16%; }
+table.agents col.col-state { width: 7%; }
+table.agents col.col-actions { width: 11%; }
+
+.agent-name { display: flex; flex-direction: column; gap: 3px; }
+.agent-name .sub { font-size: 12px; }
+.metric { display: flex; align-items: baseline; gap: 8px; }
+.metric + .metric { margin-top: 5px; }
+.metric .label { flex: 0 0 30px; font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-faint); }
+
+.row-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.row-form select { background: #0a0f15; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 7px; font-family: var(--mono); font-size: 12px; max-width: 100%; }
+
+@media (max-width: 960px) {
+  body.shell { grid-template-columns: minmax(0, 1fr); }
+  .side {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    overflow-x: auto;
+  }
+  .side { flex-wrap: wrap; row-gap: 6px; }
+  .side .brand { flex: 0 0 auto; }
+  .side-nav { order: 3; flex-basis: 100%; flex-direction: row; gap: 2px; overflow-x: auto; }
+  .side-nav a { white-space: nowrap; padding: 7px 9px; }
+  .side-foot { margin: 0 0 0 auto; flex-direction: row; align-items: center; padding: 0; border: 0; flex: 0 0 auto; }
+  .content { padding-top: 24px; }
+}
+
+@media (max-width: 720px) {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  .table-wrap { overflow-x: auto; }
+  table.agents thead, table.agents colgroup { display: none; }
+  table.agents, table.agents tbody, table.agents tr, table.agents td { display: block; width: 100%; }
+  table.agents tr { padding: 12px 0; border-top: 1px solid var(--line); }
+  table.agents tr:first-child { border-top: 0; }
+  table.agents td { padding: 6px 0; border: 0; }
+  table.agents td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 3px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--fg-faint);
+  }
+  table.agents td[data-label="Agent"]::before { content: none; }
+  .metric { justify-content: flex-start; }
+  .row-form select { flex: 1 1 auto; }
+  .side .login { display: none; }
 }

@@ -6,28 +6,48 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <title>{{.Brand}}</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/static/app.css">
 </head>
-<body>
-<header class="bar">
+{{if .User}}
+<body class="shell">
+<aside class="side">
   <a class="brand" href="/dashboard"><span class="mark">{{printf "%.1s" .Brand}}</span><span>{{.Brand}}</span></a>
-  {{if .User}}
-  <div class="who">
+  <nav class="side-nav" aria-label="Sections">
+    <a href="/dashboard#overview">Overview</a>
+    <a href="/dashboard#agents">Agents</a>
+    <a href="/dashboard#groups">Groups</a>
+    <a href="/dashboard#machines">Machines</a>
+    <a href="/dashboard#runners">Runners</a>
+    {{if .CloudEnabled}}<a href="/dashboard#cloud">Cloud accounts</a>{{end}}
+    <a href="/dashboard#audit">Audit</a>
+  </nav>
+  <div class="side-foot">
     <span class="login">{{.User.Login}}</span>
     <form method="post" action="/logout">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <button type="submit" class="ghost small">Sign out</button>
     </form>
   </div>
-  {{end}}
-</header>
+</aside>
+<main class="content">
+  {{template "content" .}}
+  <footer class="foot">
+    <span>{{.Brand}}</span>
+    <span class="muted">{{.Edition}} edition</span>
+  </footer>
+</main>
+</body>
+{{else}}
+<body>
 <main class="wrap">
-{{template "content" .}}
+  {{template "content" .}}
 </main>
 <footer class="foot">
   <span>{{.Brand}}</span>
   <span class="muted">{{.Edition}} edition</span>
 </footer>
 </body>
+{{end}}
 </html>
 {{end}}

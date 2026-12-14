@@ -196,3 +196,10 @@
 - 安全核对：WS 认证先于升级（无 token/坏 token 401 且无 `Upgrade`）；超大 body 413、畸形 JSON 400、越界指标 400、超频 429；连接上限 503 时 metrics 仍可用；慢消费者被关闭；连接反复建立/关闭后 goroutine 回落；`agent.json` 为 0600；平台只存令牌哈希。
 - 风险核对：实际 diff 与 High 定级一致（认证端点、迁移、第三方依赖与长连接攻击面）。
 - 合入: 05a4df2（PR #1）。
+
+## TASK-013 · Platform sidebar layout and agent table fit
+
+- 状态: In Progress
+- 风险: Medium — 登录后所有页面的公共外壳与表格 DOM 改动，无认证/数据/接口变更
+- 验收标准: 见 PR；要点为侧边栏外壳、1024/1440 无横向溢出、390 卡片化、功能与 CSRF 不变、CDP 证据。
+- 回滚: revert 单个提交即恢复旧布局，无数据影响。
