@@ -163,7 +163,7 @@
 
 ## TASK-012 · Agent registry, live presence and groups
 
-- 状态: In Progress
+- 状态: In Review
 - 风险: High — 新增长期 agent 令牌与认证端点、数据库迁移、第三方依赖 `coder/websocket`，并新增长连接攻击面
 - 分支: feature/agent-registry
 - 验收标准:
@@ -186,3 +186,13 @@
   17. 日志与页面全局搜索不出现明文 token（仅哈希入库）
 - 范围外: 任务下发与执行、指标历史/时序库、agent 多组归属、agent 与 machine 自动关联、告警、多租户共享、多副本共享限流
 - 回滚: 回退到 `0cbe973`；新表不被旧代码使用，必要时手工删除 `agent_enroll_tokens`、`agents`、`agent_groups`
+
+## 验收记录
+
+- 第 1 轮（2026-12-14）：全量覆盖，17/17 通过。
+- 门禁：`go build ./...`、`go vet ./...`、`go test -race ./...` 全绿；`npm test` 16/16。
+- 迁移：全新临时 PostgreSQL 上 001–006 连续执行两次通过；store 集成测试通过。
+- 本地实跑：agent 启动后立即 online；指标按 1s 间隔刷新；kill 后 offline；复用 state 重启不产生重复行；撤销后 agent 退出且日志记录错误；服务端无 error 日志。
+- 安全核对：WS 认证先于升级（无 token/坏 token 401 且无 `Upgrade`）；超大 body 413、畸形 JSON 400、越界指标 400、超频 429；连接上限 503 时 metrics 仍可用；慢消费者被关闭；连接反复建立/关闭后 goroutine 回落；`agent.json` 为 0600；平台只存令牌哈希。
+- 风险核对：实际 diff 与 High 定级一致（认证端点、迁移、第三方依赖与长连接攻击面）。
+- 合入: 待 PR。
