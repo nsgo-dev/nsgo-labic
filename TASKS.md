@@ -212,9 +212,10 @@
 
 ## TASK-014 · Host agent runner dispatch
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 新增数据库迁移，改动长期 Agent 认证流并向本机 Agent 交付 GitHub registration token，使其可执行 CI 作业
 - 分支: feature/agent-dispatch
+- 合入: PR #5
 - 范围: 本机主机 Agent 通过认证 WebSocket 流接收并为目标 runner 执行 GitHub Actions 作业；Dashboard 可选择 Agent 目标；串行调度与未确认释放；不包含 GCP/云机器回收、Agent Group 调度、webhook 自动创建或并行作业
 - 验收标准:
   1. `go build ./...`、`go vet ./...`、`go test -race ./...`、`npm test` 全绿
@@ -229,3 +230,15 @@
   10. 文档中的命令与实际 CLI 参数一致；提交与 PR 描述无 token、本机绝对路径、无关改动
 - 边界: 分配后确认前断线释放回 pending；忙碌或离线排队等待；撤销时中止本机作业并撤销 runner；畸形/未知流消息忽略；纯监控 Agent、服务重启后重连、多租户隔离
 - 回滚: 回退本任务合并提交；迁移 007 为增量新增列/索引，旧代码可忽略，必要时手工删除；不涉及云资源
+
+## 验收记录
+
+- 第 1 轮（2026-12-14）：全量覆盖，10/10 通过。
+- 门禁：`go build ./...`、`go vet ./...`、`go test -race -count=1 ./...` 全绿；`npm test` 16/16。
+- 迁移：全新临时 PostgreSQL 连续执行 001–007 两次通过，`schema_migrations` 含 001–007，`runners` 新增 `agent_id`、`dispatched_at`；`TestPostgres*` 全绿。
+- 端到端：真实 WebSocket/HTTP + fake GitHub/Runner 完成创建 → 下发 → 配置 → running → completed；失败作业记为 failed；审计含 runner_dispatched/completed/failed。
+- 调度：同 Agent 串行、并发认领唯一、离线排队、拒绝/断线/超时释放回 pending；跨租户目标返回 403。
+- 撤销：流关闭、未完成 runner 撤销并写审计；重启的已撤销 Agent 返回 ErrAgentRevoked。
+- 安全：注册 token 与 runner agent token 仅经认证流交付，库中只存哈希；页面与日志无明文 token；监控模式 Agent 拒绝作业。
+- 风险核对：实际 diff 与 High 定级一致（增量迁移、认证流凭证交付、Agent 执行能力）；回滚为回退合并提交，迁移列可忽略或手工删除，不涉及云资源。
+- 备注：仓库无代码 CI workflow（仅 GitHub Pages 部署），以本地全量检查为合并门禁。
