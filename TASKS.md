@@ -163,7 +163,7 @@
 
 ## TASK-012 · Agent registry, live presence and groups
 
-- 状态: In Review
+- 状态: Done
 - 风险: High — 新增长期 agent 令牌与认证端点、数据库迁移、第三方依赖 `coder/websocket`，并新增长连接攻击面
 - 分支: feature/agent-registry
 - 验收标准:
@@ -195,4 +195,4 @@
 - 本地实跑：agent 启动后立即 online；指标按 1s 间隔刷新；kill 后 offline；复用 state 重启不产生重复行；撤销后 agent 退出且日志记录错误；服务端无 error 日志。
 - 安全核对：WS 认证先于升级（无 token/坏 token 401 且无 `Upgrade`）；超大 body 413、畸形 JSON 400、越界指标 400、超频 429；连接上限 503 时 metrics 仍可用；慢消费者被关闭；连接反复建立/关闭后 goroutine 回落；`agent.json` 为 0600；平台只存令牌哈希。
 - 风险核对：实际 diff 与 High 定级一致（认证端点、迁移、第三方依赖与长连接攻击面）。
-- 合入: 待 PR。
+- 合入: 05a4df2（PR #1）。
