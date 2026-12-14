@@ -317,3 +317,20 @@
 - Dashboard：Queue 视图显示 pending、`actual / desired`、Agent；Jobs 视图保留；无手动 Create runner 表单；响应式与侧栏测试通过。
 - 本地实跑：真实 server + host agent + fake GitHub + 签名 webhook；job 9903 由 pending 驱动创建 `labic-3-1`，台账 started/finished，completed webhook 后 completed/success，队列清空后 runner 状态 stopped；旧 job 9901/9902 仍可见。
 - 审查发现：无。风险核对：实际 diff 与 High 定级一致（调度协议重写、迁移、runner 生命周期与台账归并）；回滚为回退合并提交，新增表/列可忽略或手工删除，不涉及云资源。
+
+## TASK-014 · Neutral card design system for the platform UI
+
+- 状态: Done
+- 风险: Medium — 所有登录页面的视觉层与主题切换，无认证/数据/接口变更
+- 合入: PR #8
+- 验收标准: 令牌层、托盘卡片、状态 badge、亮暗模式、动效与可访问性、截图证据。
+- 验收记录（2026-12-14，第 1 轮）:
+  1. `make test` 与 `npm test` 16/16 全绿；新增测试覆盖令牌齐备、组件区无裸颜色、主题按钮与脚本、托盘/卡片结构、reduce-motion 与 tabular-nums。
+  2. 浏览器实测（1440/1024/390，亮/暗）：页面与 agents 表格均无横向溢出；侧栏 ≥961 固定、≤960 顶部导航。
+  3. 对比度（亮/暗）：卡片描述 4.74/4.85；online badge 5.41/8.37；offline badge 与中性 pill 5.60/4.66，均 ≥4.5。
+  4. `prefers-reduced-motion: reduce` 下 card/button transition 计算值 0s、tick 动画 none。
+  5. Tab 序：侧栏链接 → 主题切换 → Sign out → 页面主操作 → 行内下拉 → Assign → Revoke；焦点环 2px 可见。
+  6. dashboard / job / agent 注册 / machine / 登录页均截图检查亮暗两模式，无 console 错误与失败请求。
+  7. 功能回归：表单 action、CSRF、接口与后端未改；Go 测试全绿；演示 agent 仍 online。
+  8. 无新依赖、无外部字体/资源请求；代码、文档、提交与 PR 均未出现参考来源。
+  9. 风险核对：实际 diff 仅模板、CSS、两个静态脚本与测试，符合 Medium；回滚为单提交 revert。

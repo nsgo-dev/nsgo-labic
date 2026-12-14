@@ -4,10 +4,18 @@
     return;
   }
 
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   const setText = (row, field, value) => {
     const cell = row.querySelector('[data-field="' + field + '"]');
-    if (cell) {
-      cell.textContent = value;
+    if (!cell || cell.textContent === value) {
+      return;
+    }
+    cell.textContent = value;
+    if (!reduceMotion) {
+      cell.classList.remove("tick");
+      void cell.offsetWidth;
+      cell.classList.add("tick");
     }
   };
 
