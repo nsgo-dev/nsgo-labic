@@ -95,6 +95,62 @@
 {{end}}
 
 <section class="card">
+  <h2>Agents</h2>
+  <p class="muted">Enrolled hosts report hardware once and resource samples every minute. A live WebSocket stream marks the host online.</p>
+  {{if .Agents}}
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Name</th><th>Hardware</th><th>Tags</th><th>CPU</th><th>Memory</th><th>Disk</th><th>Group</th><th>State</th><th>Last seen (UTC)</th><th></th></tr></thead>
+      <tbody id="agent-rows">
+        {{range .Agents}}
+        {{$agent := .}}
+        <tr data-agent-id="{{.ID}}">
+          <td class="mono">{{.Name}}</td>
+          <td class="mono">{{.OS}}/{{.Arch}} · {{.CPUCores}} cores · {{.MemoryType}} · {{.DiskType}}<br>{{.CPUModel}}</td>
+          <td class="mono">{{.Tags}}</td>
+          <td class="mono" data-field="cpu">{{printf "%.1f" .CPUPercent}}% · load {{printf "%.2f" .Load1}}</td>
+          <td class="mono" data-field="memory">{{.MemoryUsage}} ({{printf "%.1f" .MemoryPercent}}%)</td>
+          <td class="mono" data-field="disk">{{.DiskUsage}} ({{printf "%.1f" .DiskPercent}}%)</td>
+          <td>
+            <form method="post" action="/agents/{{.ID}}/group" class="inline">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <select name="group_id">
+                <option value="">none</option>
+                {{range $.AgentGroups}}<option value="{{.ID}}"{{if $agent.HasGroup .ID}} selected{{end}}>{{.Name}}</option>{{end}}
+              </select>
+              <button class="ghost small" type="submit">Assign</button>
+            </form>
+          </td>
+          <td><span class="state state-{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}" data-field="state">{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}</span></td>
+          <td class="mono" data-field="seen">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</td>
+          <td>
+            <form method="post" action="/agents/{{.ID}}/revoke">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <button class="ghost small" type="submit">Revoke</button>
+            </form>
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="muted">No agents yet.</p>
+  {{end}}
+  <form class="create" method="post" action="/agent-tokens">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="primary" type="submit">Generate enrollment token</button>
+  </form>
+  <form class="create" method="post" action="/agent-groups">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Group name
+      <input name="name" placeholder="build-pool" required>
+    </label>
+    <button class="primary" type="submit">Create group</button>
+  </form>
+</section>
+
+<section class="card">
   <h2>Machines</h2>
   {{if .Machines}}
   <div class="table-wrap">
@@ -200,4 +256,6 @@
   <p class="muted">Connect repositories before creating a runner.</p>
   {{end}}
 </section>
+
+<script src="/static/agents.js" defer></script>
 {{end}}

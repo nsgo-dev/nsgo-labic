@@ -1,0 +1,192 @@
+package store
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+)
+
+type agentRow struct {
+	agent     Agent
+	tokenHash string
+}
+
+type agentEnrollRow struct {
+	token     AgentEnrollToken
+	tokenHash string
+}
+
+func (m *Memory) CreateAgentEnrollToken(_ context.Context, userID int64, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	token := &agentEnrollRow{token: AgentEnrollToken{
+		ID:        m.id(),
+		UserID:    userID,
+		ExpiresAt: expiresAt,
+		CreatedAt: time.Now(),
+	}, tokenHash: tokenHash}
+	m.agentEnroll[token.token.ID] = token
+	m.agentEnrollByHash[tokenHash] = token.token.ID
+	return token.token, nil
+}
+
+func (m *Memory) ConsumeAgentEnrollToken(_ context.Context, tokenHash string, now time.Time) (AgentEnrollToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id, ok := m.agentEnrollByHash[tokenHash]
+	if !ok {
+		return AgentEnrollToken{}, ErrNotFound
+	}
+	token := m.agentEnroll[id]
+	if token.token.UsedAt != nil {
+		return AgentEnrollToken{}, ErrUsed
+	}
+	if !token.token.ExpiresAt.After(now) {
+		return AgentEnrollToken{}, ErrExpired
+	}
+	usedAt := now
+	token.token.UsedAt = &usedAt
+	m.agentEnrollByHash[tokenHash] = id
+	return token.token, nil
+}
+
+func (m *Memory) CreateAgent(_ context.Context, agent Agent, tokenHash string) (Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	agent.ID = m.id()
+	agent.CreatedAt = time.Now()
+	if agent.GroupID != nil {
+		group, ok := m.agentGroups[*agent.GroupID]
+		if !ok || group.UserID != agent.UserID {
+			return Agent{}, ErrNotFound
+		}
+		agent.GroupName = group.Name
+	}
+	row := &agentRow{agent: agent, tokenHash: tokenHash}
+	m.agents[agent.ID] = row
+	m.agentsByToken[tokenHash] = agent.ID
+	return agent, nil
+}
+
+func (m *Memory) AgentByTokenHash(_ context.Context, tokenHash string) (Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id, ok := m.agentsByToken[tokenHash]
+	if !ok {
+		return Agent{}, ErrNotFound
+	}
+	row := m.agents[id]
+	if !row.agent.IsOpen() {
+		return Agent{}, ErrNotFound
+	}
+	return row.agent, nil
+}
+
+func (m *Memory) AgentByID(_ context.Context, userID, id int64) (Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[id]
+	if !ok || row.agent.UserID != userID || !row.agent.IsOpen() {
+		return Agent{}, ErrNotFound
+	}
+	return row.agent, nil
+}
+
+func (m *Memory) AgentsByUser(_ context.Context, userID int64) ([]Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Agent{}
+	for _, row := range m.agents {
+		if row.agent.UserID != userID || !row.agent.IsOpen() {
+			continue
+		}
+		agent := row.agent
+		if agent.GroupID != nil {
+			if group, ok := m.agentGroups[*agent.GroupID]; ok {
+				agent.GroupName = group.Name
+			}
+		}
+		out = append(out, agent)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out, nil
+}
+
+func (m *Memory) RevokeAgent(_ context.Context, userID, id int64, now time.Time) (Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[id]
+	if !ok || row.agent.UserID != userID || !row.agent.IsOpen() {
+		return Agent{}, ErrNotFound
+	}
+	row.agent.RevokedAt = &now
+	return row.agent, nil
+}
+
+func (m *Memory) RecordAgentMetrics(_ context.Context, id int64, metrics AgentMetrics, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[id]
+	if !ok || !row.agent.IsOpen() {
+		return ErrNotFound
+	}
+	row.agent.CPUPercent = metrics.CPUPercent
+	row.agent.Load1 = metrics.Load1
+	row.agent.MemoryUsedBytes = metrics.MemoryUsedBytes
+	row.agent.DiskUsedBytes = metrics.DiskUsedBytes
+	metricsAt := now
+	lastSeen := now
+	row.agent.MetricsAt = &metricsAt
+	row.agent.LastSeenAt = &lastSeen
+	return nil
+}
+
+func (m *Memory) AssignAgentGroup(_ context.Context, userID, id int64, groupID *int64) (Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[id]
+	if !ok || row.agent.UserID != userID || !row.agent.IsOpen() {
+		return Agent{}, ErrNotFound
+	}
+	groupName := ""
+	if groupID != nil {
+		group, ok := m.agentGroups[*groupID]
+		if !ok || group.UserID != userID {
+			return Agent{}, ErrNotFound
+		}
+		groupCopy := group.ID
+		row.agent.GroupID = &groupCopy
+		groupName = group.Name
+	} else {
+		row.agent.GroupID = nil
+	}
+	row.agent.GroupName = groupName
+	return row.agent, nil
+}
+
+func (m *Memory) CreateAgentGroup(_ context.Context, userID int64, name string) (AgentGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, group := range m.agentGroups {
+		if group.UserID == userID && strings.EqualFold(group.Name, name) {
+			return AgentGroup{}, ErrConflict
+		}
+	}
+	group := &AgentGroup{ID: m.id(), UserID: userID, Name: name, CreatedAt: time.Now()}
+	m.agentGroups[group.ID] = group
+	return *group, nil
+}
+
+func (m *Memory) AgentGroupsByUser(_ context.Context, userID int64) ([]AgentGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []AgentGroup{}
+	for _, group := range m.agentGroups {
+		if group.UserID == userID {
+			out = append(out, *group)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}

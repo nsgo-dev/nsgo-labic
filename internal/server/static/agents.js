@@ -1,0 +1,65 @@
+(() => {
+  const rows = document.getElementById("agent-rows");
+  if (!rows) {
+    return;
+  }
+
+  const setText = (row, field, value) => {
+    const cell = row.querySelector('[data-field="' + field + '"]');
+    if (cell) {
+      cell.textContent = value;
+    }
+  };
+
+  const setState = (row, online) => {
+    const cell = row.querySelector('[data-field="state"]');
+    if (!cell) {
+      return;
+    }
+    cell.textContent = online ? "online" : "offline";
+    cell.className = "state " + (online ? "state-online" : "state-offline");
+  };
+
+  const formatSeen = (value) => {
+    if (!value) {
+      return "never";
+    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return "never";
+    }
+    return date.toISOString().slice(0, 16).replace("T", " ");
+  };
+
+  const refresh = async () => {
+    try {
+      const response = await fetch("/api/agents", {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin",
+      });
+      if (!response.ok) {
+        return;
+      }
+      const data = await response.json();
+      const agents = new Map((data.agents || []).map((agent) => [String(agent.id), agent]));
+      for (const row of rows.querySelectorAll("tr[data-agent-id]")) {
+        const agent = agents.get(row.dataset.agentId);
+        if (!agent) {
+          continue;
+        }
+        const cpu = Number(agent.cpu_percent) || 0;
+        const load = Number(agent.load1) || 0;
+        setText(row, "cpu", cpu.toFixed(1) + "% · load " + load.toFixed(2));
+        setText(row, "memory", agent.memory_usage + " (" + (Number(agent.memory_percent) || 0).toFixed(1) + "%)");
+        setText(row, "disk", agent.disk_usage + " (" + (Number(agent.disk_percent) || 0).toFixed(1) + "%)");
+        setText(row, "seen", formatSeen(agent.last_seen_at));
+        setState(row, Boolean(agent.online));
+      }
+    } catch (_) {
+      // The next interval retries. The server-rendered values stay visible.
+    }
+  };
+
+  refresh();
+  setInterval(refresh, 20000);
+})();

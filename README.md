@@ -52,6 +52,27 @@ The agent claims runners created for that machine one at a time, runs each job,
 and waits for the next. Revoking the machine also revokes its open runners.
 The token is long lived, stored only as a hash, and can be revoked at any time.
 
+### Register a host agent
+
+The dashboard generates a single-use enrollment token. Start the host agent on
+the machine to register:
+
+```bash
+go build -o bin/labic-agent ./cmd/agent
+bin/labic-agent --url http://localhost:8080 \
+  --register-token <enrollment-token> --state-dir ./agent-state
+```
+
+The agent reports its CPU architecture, CPU model, core count, memory size and
+type, and disk type once. It then posts CPU, memory and disk samples every
+minute and keeps a WebSocket stream open; a live stream marks the host online.
+The state file holds the long-lived agent token, so a restart reuses the same
+host row. The dashboard groups hosts and shows the derived tags, for example
+`linux,x64,mem-16g,disk-nvme`.
+
+Task dispatch over the stream is not implemented yet. The stream carries
+`ping` and `server.disconnect` only.
+
 ### Connect a GCP project (disabled by default)
 
 Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. The platform serves
@@ -109,6 +130,12 @@ once, registers an ephemeral runner, runs a single job, reports `running` and
 | `LABIC_RUNNER_TOKEN_TTL` | no | `24h` | Enrollment token lifetime |
 | `LABIC_AGENT_TOKEN_TTL` | no | `24h` | Agent token lifetime |
 | `LABIC_RUNNER_MAX_ACTIVE` | no | `20` | Open runners per user |
+| `LABIC_AGENT_ENROLL_TTL` | no | `24h` | Host enrollment token lifetime |
+| `LABIC_AGENT_ENROLL_PER_MINUTE` | no | `10` | Enrollment attempts per IP per minute |
+| `LABIC_AGENT_METRICS_PER_MINUTE` | no | `4` | Metric samples per agent token per minute |
+| `LABIC_AGENT_MAX_STREAMS` | no | `1000` | Concurrent host streams |
+| `LABIC_AGENT_PING_INTERVAL` | no | `20s` | Host stream ping interval |
+| `LABIC_AGENT_PONG_TIMEOUT` | no | `15s` | Host stream pong timeout, shorter than the ping interval |
 | `LABIC_AGENT_BOOTSTRAP_URL` | no | - | HTTPS URL of the agent binary for cloud VMs |
 | `LABIC_AGENT_BOOTSTRAP_SHA256` | no | - | Digest checked by the startup script |
 | `LABIC_CREDITS_PER_MINUTE_LINUX` | no | `1` | Platform rate |
@@ -150,7 +177,9 @@ See [`docs/billing.md`](docs/billing.md) for the rules and ledger semantics.
 `labic-server export --out dump.json` and `labic-server import --in dump.json`
 move users, installations, repositories, machine inventory and audit events to
 another deployment. Sessions, tokens and credentials are never exported.
-See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover checklist.
+Host agent enrollments are not exported either; hosts enroll again after the
+move. See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover
+checklist.
 
 ### Phase status
 
@@ -158,8 +187,9 @@ See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover checklist.
 - Phase 2: runner enrollment tokens, registration, lifecycle and the agent.
 - Phase 3: self-hosted machine authorization and organization migration.
 - Phase 4A: GCP project authorization and VM provisioning (BYOK, free).
-- Phase 5A (this phase): credits for runners on platform machines.
-- Next: hosted agent artifacts and idle machine cleanup.
+- Phase 5A: credits for runners on platform machines.
+- Phase 6A (this phase): host agent registry, live presence, groups and metrics.
+- Next: task dispatch over the agent stream and idle machine cleanup.
 
 ## Commands
 

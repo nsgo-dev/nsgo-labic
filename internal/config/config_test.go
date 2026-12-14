@@ -98,6 +98,60 @@ func TestBrandAndURLNormalization(t *testing.T) {
 	}
 }
 
+func TestAgentLimits(t *testing.T) {
+	cfg, err := Load(env(valid(nil)))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Agents != DefaultAgentLimits() {
+		t.Fatalf("agent limits = %+v", cfg.Agents)
+	}
+
+	cfg, err = Load(env(valid(map[string]string{
+		"LABIC_AGENT_ENROLL_TTL":         "2h",
+		"LABIC_AGENT_ENROLL_PER_MINUTE":  "5",
+		"LABIC_AGENT_METRICS_PER_MINUTE": "3",
+		"LABIC_AGENT_MAX_STREAMS":        "7",
+		"LABIC_AGENT_PING_INTERVAL":      "30s",
+		"LABIC_AGENT_PONG_TIMEOUT":       "10s",
+	})))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	want := AgentLimits{
+		EnrollTTL:        2 * time.Hour,
+		EnrollPerMinute:  5,
+		MetricsPerMinute: 3,
+		MaxStreams:       7,
+		PingInterval:     30 * time.Second,
+		PongTimeout:      10 * time.Second,
+	}
+	if cfg.Agents != want {
+		t.Fatalf("agent limits = %+v, want %+v", cfg.Agents, want)
+	}
+}
+
+func TestAgentLimitsRejectBadValues(t *testing.T) {
+	cases := map[string]map[string]string{
+		"zero ttl":         {"LABIC_AGENT_ENROLL_TTL": "0s"},
+		"bad ttl":          {"LABIC_AGENT_ENROLL_TTL": "soon"},
+		"zero enroll rate": {"LABIC_AGENT_ENROLL_PER_MINUTE": "0"},
+		"bad stream limit": {"LABIC_AGENT_MAX_STREAMS": "-1"},
+		"pong not shorter": {"LABIC_AGENT_PING_INTERVAL": "10s", "LABIC_AGENT_PONG_TIMEOUT": "10s"},
+	}
+	for name, values := range cases {
+		t.Run(name, func(t *testing.T) {
+			v := valid(nil)
+			for key, value := range values {
+				v[key] = value
+			}
+			if _, err := Load(env(v)); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
+	}
+}
+
 func TestCloudToggle(t *testing.T) {
 	cfg, err := Load(env(valid(nil)))
 	if err != nil || cfg.CloudEnabled {

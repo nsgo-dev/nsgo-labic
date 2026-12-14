@@ -37,6 +37,29 @@ type GitHub struct {
 	OAuthBaseURL   string
 }
 
+// AgentLimits bounds the resources one agent can consume. The values also
+// shield the platform from a hostile agent binary.
+type AgentLimits struct {
+	EnrollTTL        time.Duration
+	EnrollPerMinute  int
+	MetricsPerMinute int
+	MaxStreams       int
+	PingInterval     time.Duration
+	PongTimeout      time.Duration
+}
+
+// DefaultAgentLimits returns the limits used when the environment sets none.
+func DefaultAgentLimits() AgentLimits {
+	return AgentLimits{
+		EnrollTTL:        24 * time.Hour,
+		EnrollPerMinute:  10,
+		MetricsPerMinute: 4,
+		MaxStreams:       1000,
+		PingInterval:     20 * time.Second,
+		PongTimeout:      15 * time.Second,
+	}
+}
+
 type Config struct {
 	Edition         Edition
 	Brand           string
@@ -53,6 +76,7 @@ type Config struct {
 	GCP             GCP
 	Billing         Billing
 	CloudEnabled    bool
+	Agents          AgentLimits
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -64,6 +88,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Listen:     ":8080",
 		BaseURL:    "http://localhost:8080",
 		SessionTTL: 7 * 24 * time.Hour,
+		Agents:     DefaultAgentLimits(),
 		GitHub: GitHub{
 			APIBaseURL:   "https://api.github.com",
 			OAuthBaseURL: "https://github.com/login/oauth",
@@ -199,6 +224,54 @@ func Load(getenv func(string) string) (Config, error) {
 			return Config{}, fmt.Errorf("LABIC_RUNNER_MAX_ACTIVE must be a positive integer")
 		}
 		cfg.RunnerMaxActive = limit
+	}
+
+	if value := getenv("LABIC_AGENT_ENROLL_TTL"); value != "" {
+		ttl, err := time.ParseDuration(value)
+		if err != nil || ttl <= 0 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_ENROLL_TTL must be a positive duration")
+		}
+		cfg.Agents.EnrollTTL = ttl
+	}
+	if value := getenv("LABIC_AGENT_ENROLL_PER_MINUTE"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit <= 0 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_ENROLL_PER_MINUTE must be a positive integer")
+		}
+		cfg.Agents.EnrollPerMinute = limit
+	}
+	if value := getenv("LABIC_AGENT_METRICS_PER_MINUTE"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit <= 0 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_METRICS_PER_MINUTE must be a positive integer")
+		}
+		cfg.Agents.MetricsPerMinute = limit
+	}
+	if value := getenv("LABIC_AGENT_MAX_STREAMS"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit <= 0 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_MAX_STREAMS must be a positive integer")
+		}
+		cfg.Agents.MaxStreams = limit
+	}
+	if value := getenv("LABIC_AGENT_PING_INTERVAL"); value != "" {
+		interval, err := time.ParseDuration(value)
+		if err != nil || interval <= 0 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_PING_INTERVAL must be a positive duration")
+		}
+		cfg.Agents.PingInterval = interval
+	}
+	if value := getenv("LABIC_AGENT_PONG_TIMEOUT"); value != "" {
+		timeout, err := time.ParseDuration(value)
+		if err != nil || timeout <= 0 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_PONG_TIMEOUT must be a positive duration")
+		}
+		cfg.Agents.PongTimeout = timeout
+	}
+	// A silent peer must drop before the next ping, so the timeout stays
+	// shorter than the interval.
+	if cfg.Agents.PongTimeout >= cfg.Agents.PingInterval {
+		return Config{}, fmt.Errorf("LABIC_AGENT_PONG_TIMEOUT must be shorter than LABIC_AGENT_PING_INTERVAL")
 	}
 
 	if cfg.Edition == Official && len(cfg.SignupAllowlist) == 0 {
