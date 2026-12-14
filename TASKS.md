@@ -284,9 +284,10 @@
 
 ## TASK-016 · Queue-driven agent runner pools
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 重写调度与 Agent 协议，改变 runner 生命周期与执行台账归并
 - 分支: feature/capacity-pools
+- 合入: PR #7
 - 范围: 按 repo+labels 的 pending 数量计算 desired runner；`capacity.request` / `capacity.accepted|rejected`；Agent 可复用 runner 的启动/停止与注册复用；`runner_events` 与 job 台账按 `runner_name` 归并；Queue 视图；移除逐 job offer/accept/confirm；不包含精确 job→runner 绑定、GCP/云、Agent Group、runner 自动注销、日志流
 - 验收标准:
   1. `go build ./...`、`go vet ./...`、`go test -race ./...`、`npm test` 全绿
@@ -302,3 +303,17 @@
   11. 文档写明无法精确绑定、capacity 协议、扩缩容与台账归并
 - 边界: pending 超过容量只启动允许数量；池由多 Agent 服务时部分接受重新分配；队列清空后运行中 job 继续；Agent 重启复用 state 与注册；webhook 与 agent 台账顺序不一致以 webhook 为终态
 - 回滚: 回退本任务合并提交；迁移 009 为增量新表/列，旧代码可忽略；关闭 workflow_job 订阅与 webhook secret 可停用新调度；旧 runner/machine/GCP 路径不变
+
+## 验收记录
+
+- 第 1 轮（2026-12-14）：全量覆盖，11/11 通过。
+- 门禁：`go build ./...`、`go vet ./...`、`go test -race -count=1 ./...` 全绿；`npm test` 16/16。
+- 迁移：全新临时 PostgreSQL 连续执行 001–009 两次通过（9 条迁移记录）；`jobs`、`job_ledger`、`runner_events`、`agent_runners` 均存在；`TestPostgres*` 全绿。
+- 容量：3 个同池 pending + Agent `--max-jobs 3` → desired=3、3 个 runner、3 个 job 消费；队列清空 → desired=0、runner 停止；`--max-jobs 1` 时 desired 不超过 1。
+- 拒绝/重试：Agent 拒绝容量请求后 job 保持 pending，30s 后重试；测试用 50ms 验证接受后 allocation 收敛。
+- 池隔离：池键为仓库+labels；不同仓库相同 labels 不共享 runner；Agent 本地也校验 labels。
+- 台账：Agent 上报 runner started/failed、job started/finished；平台按 webhook 的 `runner_name` 找当前 job；job B 被派到为 A 创建的 runner 时，台账记录 B，A 没有事件。
+- 撤销/隔离：Agent 撤销关闭流、停止 runner、未完成 job 标记 failed 并写 `agent revoked` 台账；跨租户 prepare/ledger 被拒。
+- Dashboard：Queue 视图显示 pending、`actual / desired`、Agent；Jobs 视图保留；无手动 Create runner 表单；响应式与侧栏测试通过。
+- 本地实跑：真实 server + host agent + fake GitHub + 签名 webhook；job 9903 由 pending 驱动创建 `labic-3-1`，台账 started/finished，completed webhook 后 completed/success，队列清空后 runner 状态 stopped；旧 job 9901/9902 仍可见。
+- 审查发现：无。风险核对：实际 diff 与 High 定级一致（调度协议重写、迁移、runner 生命周期与台账归并）；回滚为回退合并提交，新增表/列可忽略或手工删除，不涉及云资源。
