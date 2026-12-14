@@ -173,6 +173,9 @@ p { margin: 0; }
 }
 .state-pending { color: var(--fg-dim); }
 .state-enrolled, .state-running, .state-online { color: var(--accent); border-color: var(--accent); }
+.state-offline { color: var(--fg-faint); }
+form.inline { display: flex; gap: 6px; align-items: center; }
+form.inline select { background: #0a0f15; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font-size: 12px; }
 .state-authorized { color: var(--fg-dim); }
 .state-completed { color: #7ee2a8; border-color: #2a4b3a; }
 .state-failed { color: #e88a8a; border-color: #4a2a2a; }

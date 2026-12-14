@@ -1,0 +1,203 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+const agentSelect = `
+	select a.id, a.user_id, a.group_id, coalesce(g.name, ''), a.name, a.tags, a.os, a.arch,
+	       a.cpu_model, a.cpu_cores, a.memory_total_bytes, a.memory_type, a.disk_type,
+	       a.disk_total_bytes, a.cpu_percent, a.load1, a.memory_used_bytes, a.disk_used_bytes,
+	       a.metrics_at, a.last_seen_at, a.revoked_at, a.created_at
+	from agents a
+	left join agent_groups g on g.id = a.group_id`
+
+func scanAgent(row pgx.Row) (Agent, error) {
+	var a Agent
+	err := row.Scan(&a.ID, &a.UserID, &a.GroupID, &a.GroupName, &a.Name, &a.Tags, &a.OS, &a.Arch,
+		&a.CPUModel, &a.CPUCores, &a.MemoryTotalBytes, &a.MemoryType, &a.DiskType,
+		&a.DiskTotalBytes, &a.CPUPercent, &a.Load1, &a.MemoryUsedBytes, &a.DiskUsedBytes,
+		&a.MetricsAt, &a.LastSeenAt, &a.RevokedAt, &a.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Agent{}, ErrNotFound
+	}
+	if err != nil {
+		return Agent{}, err
+	}
+	return a, nil
+}
+
+func (p *Postgres) CreateAgentEnrollToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error) {
+	var token AgentEnrollToken
+	err := p.pool.QueryRow(ctx, `
+		insert into agent_enroll_tokens (user_id, token_hash, expires_at)
+		values ($1, $2, $3)
+		returning id, user_id, expires_at, used_at, created_at`,
+		userID, tokenHash, expiresAt).
+		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt)
+	return token, err
+}
+
+// ConsumeAgentEnrollToken claims the token in one statement, so two agents
+// cannot enroll with the same token.
+func (p *Postgres) ConsumeAgentEnrollToken(ctx context.Context, tokenHash string, now time.Time) (AgentEnrollToken, error) {
+	var token AgentEnrollToken
+	err := p.pool.QueryRow(ctx, `
+		update agent_enroll_tokens set used_at = $2
+		where token_hash = $1 and used_at is null and expires_at > $2
+		returning id, user_id, expires_at, used_at, created_at`,
+		tokenHash, now).
+		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The update matched no row, so read the row to tell a used token from
+		// an expired one.
+		var usedAt *time.Time
+		var expiresAt time.Time
+		err := p.pool.QueryRow(ctx,
+			`select used_at, expires_at from agent_enroll_tokens where token_hash = $1`,
+			tokenHash).Scan(&usedAt, &expiresAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return AgentEnrollToken{}, ErrNotFound
+		}
+		if err != nil {
+			return AgentEnrollToken{}, err
+		}
+		if usedAt != nil {
+			return AgentEnrollToken{}, ErrUsed
+		}
+		return AgentEnrollToken{}, ErrExpired
+	}
+	return token, err
+}
+
+func (p *Postgres) CreateAgent(ctx context.Context, agent Agent, tokenHash string) (Agent, error) {
+	var id int64
+	err := p.pool.QueryRow(ctx, `
+		insert into agents (user_id, group_id, name, token_hash, tags, os, arch, cpu_model,
+		                    cpu_cores, memory_total_bytes, memory_type, disk_type, disk_total_bytes)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		returning id`,
+		agent.UserID, agent.GroupID, agent.Name, tokenHash, agent.Tags, agent.OS, agent.Arch,
+		agent.CPUModel, agent.CPUCores, agent.MemoryTotalBytes, agent.MemoryType,
+		agent.DiskType, agent.DiskTotalBytes).Scan(&id)
+	if err != nil {
+		return Agent{}, err
+	}
+	return p.agentByID(ctx, id)
+}
+
+func (p *Postgres) agentByID(ctx context.Context, id int64) (Agent, error) {
+	return scanAgent(p.pool.QueryRow(ctx, agentSelect+` where a.id = $1`, id))
+}
+
+func (p *Postgres) AgentByTokenHash(ctx context.Context, tokenHash string) (Agent, error) {
+	return scanAgent(p.pool.QueryRow(ctx,
+		agentSelect+` where a.token_hash = $1 and a.revoked_at is null`, tokenHash))
+}
+
+func (p *Postgres) AgentByID(ctx context.Context, userID, id int64) (Agent, error) {
+	return scanAgent(p.pool.QueryRow(ctx,
+		agentSelect+` where a.id = $1 and a.user_id = $2 and a.revoked_at is null`, id, userID))
+}
+
+func (p *Postgres) AgentsByUser(ctx context.Context, userID int64) ([]Agent, error) {
+	rows, err := p.pool.Query(ctx,
+		agentSelect+` where a.user_id = $1 and a.revoked_at is null order by a.id desc`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Agent{}
+	for rows.Next() {
+		agent, err := scanAgent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, agent)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) RevokeAgent(ctx context.Context, userID, id int64, now time.Time) (Agent, error) {
+	var revoked int64
+	err := p.pool.QueryRow(ctx, `
+		update agents set revoked_at = $3, token_hash = null
+		where id = $1 and user_id = $2 and revoked_at is null
+		returning id`, id, userID, now).Scan(&revoked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Agent{}, ErrNotFound
+	}
+	if err != nil {
+		return Agent{}, err
+	}
+	return p.agentByID(ctx, revoked)
+}
+
+func (p *Postgres) RecordAgentMetrics(ctx context.Context, id int64, metrics AgentMetrics, now time.Time) error {
+	tag, err := p.pool.Exec(ctx, `
+		update agents
+		set cpu_percent = $2, load1 = $3, memory_used_bytes = $4, disk_used_bytes = $5,
+		    metrics_at = $6, last_seen_at = $6
+		where id = $1 and revoked_at is null`,
+		id, metrics.CPUPercent, metrics.Load1, metrics.MemoryUsedBytes, metrics.DiskUsedBytes, now)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *Postgres) AssignAgentGroup(ctx context.Context, userID, id int64, groupID *int64) (Agent, error) {
+	var updated int64
+	err := p.pool.QueryRow(ctx, `
+		update agents set group_id = $3
+		where id = $1 and user_id = $2 and revoked_at is null
+		  and ($3::bigint is null or exists (
+		      select 1 from agent_groups where id = $3 and user_id = $2))
+		returning id`, id, userID, groupID).Scan(&updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Agent{}, ErrNotFound
+	}
+	if err != nil {
+		return Agent{}, err
+	}
+	return p.agentByID(ctx, updated)
+}
+
+func (p *Postgres) CreateAgentGroup(ctx context.Context, userID int64, name string) (AgentGroup, error) {
+	var group AgentGroup
+	err := p.pool.QueryRow(ctx, `
+		insert into agent_groups (user_id, name) values ($1, $2)
+		returning id, user_id, name, created_at`, userID, name).
+		Scan(&group.ID, &group.UserID, &group.Name, &group.CreatedAt)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return AgentGroup{}, ErrConflict
+	}
+	return group, err
+}
+
+func (p *Postgres) AgentGroupsByUser(ctx context.Context, userID int64) ([]AgentGroup, error) {
+	rows, err := p.pool.Query(ctx,
+		`select id, user_id, name, created_at from agent_groups where user_id = $1 order by lower(name)`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AgentGroup{}
+	for rows.Next() {
+		var group AgentGroup
+		if err := rows.Scan(&group.ID, &group.UserID, &group.Name, &group.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, group)
+	}
+	return out, rows.Err()
+}

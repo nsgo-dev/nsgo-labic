@@ -97,6 +97,7 @@ func (f *fakeGCP) DeleteInstance(_ context.Context, _ []byte, _ string, _ string
 
 type harness struct {
 	server *httptest.Server
+	app    *Server
 	store  *store.Memory
 	github *fakeGitHub
 	gcp    *fakeGCP
@@ -116,6 +117,7 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 		AgentTokenTTL:   24 * time.Hour,
 		RunnerMaxActive: 20,
 		CloudEnabled:    true,
+		Agents:          config.DefaultAgentLimits(),
 		Billing: config.Billing{CreditsPerMinute: map[string]int64{
 			"linux": 1, "windows": 2, "macos": 6,
 		}},
@@ -144,6 +146,7 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 	jar, _ := cookiejar.New(nil)
 	return &harness{
 		server: ts,
+		app:    app,
 		store:  st,
 		github: gh,
 		gcp:    cloud,

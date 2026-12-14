@@ -11,6 +11,15 @@ import (
 
 var ErrNotFound = errors.New("store: not found")
 
+// ErrConflict reports a uniqueness violation, such as a duplicate group name.
+var ErrConflict = errors.New("store: conflict")
+
+// ErrExpired reports a credential that passed its lifetime.
+var ErrExpired = errors.New("store: expired")
+
+// ErrUsed reports a one-time credential that was already claimed.
+var ErrUsed = errors.New("store: used")
+
 type User struct {
 	ID        int64
 	GitHubID  int64
@@ -109,6 +118,18 @@ type Store interface {
 	CloudAccountByID(ctx context.Context, userID, id int64) (CloudAccount, error)
 	CloudAccountCredentials(ctx context.Context, userID, id int64) (CloudAccount, []byte, error)
 	RevokeCloudAccount(ctx context.Context, userID, id int64, now time.Time) (CloudAccount, error)
+
+	CreateAgentEnrollToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error)
+	ConsumeAgentEnrollToken(ctx context.Context, tokenHash string, now time.Time) (AgentEnrollToken, error)
+	CreateAgent(ctx context.Context, agent Agent, tokenHash string) (Agent, error)
+	AgentByTokenHash(ctx context.Context, tokenHash string) (Agent, error)
+	AgentByID(ctx context.Context, userID, id int64) (Agent, error)
+	AgentsByUser(ctx context.Context, userID int64) ([]Agent, error)
+	RevokeAgent(ctx context.Context, userID, id int64, now time.Time) (Agent, error)
+	RecordAgentMetrics(ctx context.Context, id int64, metrics AgentMetrics, now time.Time) error
+	CreateAgentGroup(ctx context.Context, userID int64, name string) (AgentGroup, error)
+	AgentGroupsByUser(ctx context.Context, userID int64) ([]AgentGroup, error)
+	AssignAgentGroup(ctx context.Context, userID, id int64, groupID *int64) (Agent, error)
 
 	Ping(ctx context.Context) error
 	Close()

@@ -1,0 +1,21 @@
+{{define "content"}}
+<section class="head">
+  <div>
+    <p class="eyebrow">Agent enrollment</p>
+    <h1>Register a host</h1>
+    <p class="lede">Copy the enrollment token now. Only its hash is stored, so it cannot be shown again.</p>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Enrollment token</h2>
+  <code class="token" id="agent-token">{{.AgentToken}}</code>
+  <p class="muted">The token is single use and expires after the configured enrollment window.</p>
+</section>
+
+<section class="card">
+  <h2>Run the host agent</h2>
+  <pre class="code" id="agent-command">{{.AgentCommand}}</pre>
+  <p class="muted">The agent reports its hardware once, sends CPU, memory and disk samples every minute, and keeps a WebSocket stream open. Revoke the agent from the dashboard to stop it.</p>
+</section>
+{{end}}

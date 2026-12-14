@@ -38,14 +38,17 @@ const (
 )
 
 type Server struct {
-	cfg     config.Config
-	store   store.Store
-	github  githubclient.Client
-	gcp     gcp.Client
-	box     *secretbox.Box
-	now     func() time.Time
-	pages   map[string]*template.Template
-	handler http.Handler
+	cfg            config.Config
+	store          store.Store
+	github         githubclient.Client
+	gcp            gcp.Client
+	box            *secretbox.Box
+	now            func() time.Time
+	pages          map[string]*template.Template
+	handler        http.Handler
+	agents         *agentHub
+	enrollLimiter  *rateLimiter
+	metricsLimiter *rateLimiter
 }
 
 func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Client, box *secretbox.Box) (*Server, error) {
@@ -53,16 +56,29 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{
-		cfg:    cfg,
-		store:  st,
-		github: gh,
-		gcp:    cloud,
-		box:    box,
-		now:    time.Now,
-		pages:  map[string]*template.Template{},
+	limits := cfg.Agents
+	if limits.MaxStreams <= 0 {
+		limits.MaxStreams = config.DefaultAgentLimits().MaxStreams
 	}
-	for _, name := range []string{"login", "dashboard", "runner", "machine", "error"} {
+	if limits.EnrollPerMinute <= 0 {
+		limits.EnrollPerMinute = config.DefaultAgentLimits().EnrollPerMinute
+	}
+	if limits.MetricsPerMinute <= 0 {
+		limits.MetricsPerMinute = config.DefaultAgentLimits().MetricsPerMinute
+	}
+	s := &Server{
+		cfg:            cfg,
+		store:          st,
+		github:         gh,
+		gcp:            cloud,
+		box:            box,
+		now:            time.Now,
+		pages:          map[string]*template.Template{},
+		agents:         newAgentHub(limits.MaxStreams),
+		enrollLimiter:  newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),
+		metricsLimiter: newRateLimiter(limits.MetricsPerMinute, agentBurst(limits.MetricsPerMinute), 4096),
+	}
+	for _, name := range []string{"login", "dashboard", "runner", "machine", "agent", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -85,6 +101,14 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /runners", s.handleCreateRunner)
 	mux.HandleFunc("POST /machines", s.handleCreateMachine)
 	mux.HandleFunc("POST /machines/{id}/revoke", s.handleRevokeMachine)
+	mux.HandleFunc("POST /agent-tokens", s.handleCreateAgentToken)
+	mux.HandleFunc("POST /agent-groups", s.handleCreateAgentGroup)
+	mux.HandleFunc("POST /agents/{id}/revoke", s.handleRevokeAgent)
+	mux.HandleFunc("POST /agents/{id}/group", s.handleAssignAgentGroup)
+	mux.HandleFunc("GET /api/agents", s.handleAgentsAPI)
+	mux.HandleFunc("POST /api/v1/agent-enroll", s.handleAgentEnroll)
+	mux.HandleFunc("POST /api/v1/agents/metrics", s.handleAgentMetrics)
+	mux.HandleFunc("GET /api/v1/agents/stream", s.handleAgentStream)
 	mux.HandleFunc("POST /api/v1/machines/heartbeat", s.handleMachineHeartbeat)
 	mux.HandleFunc("POST /api/v1/machines/jobs", s.handleMachineClaim)
 	if cfg.CloudEnabled {
@@ -102,6 +126,15 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 }
 
 func (s *Server) Handler() http.Handler { return s.handler }
+
+// agentBurst keeps a burst of two for low rates and scales it with high rates,
+// so a high configured limit does not behave like a low one.
+func agentBurst(perMinute int) int {
+	if perMinute > 4 {
+		return perMinute / 2
+	}
+	return 2
+}
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +158,11 @@ type pageData struct {
 	Runners        []store.Runner
 	Runner         *store.Runner
 	Machines       []store.Machine
+	Agents         []store.Agent
+	AgentGroups    []store.AgentGroup
+	AgentOnline    map[int64]bool
+	AgentToken     string
+	AgentCommand   string
 	CloudAccounts  []store.CloudAccount
 	CloudEnabled   bool
 	Balance        int64
@@ -133,7 +171,6 @@ type pageData struct {
 	MachineToken   string
 	MachineCommand string
 	Token          string
-	AgentCommand   string
 	MaxActive      int
 	CSRF           string
 	Message        string

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -26,7 +27,7 @@ func testStore(t *testing.T) *Postgres {
 	if err := Migrate(ctx, pg.pool); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if _, err := pg.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, machines, runners restart identity cascade`); err != nil {
+	if _, err := pg.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, machines, runners, agent_enroll_tokens, agents, agent_groups restart identity cascade`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	t.Cleanup(pg.Close)
@@ -429,5 +430,104 @@ func TestPostgresBilling(t *testing.T) {
 	}
 	if found, err := st.UserByLogin(ctx, "GINA"); err != nil || found.ID != user.ID {
 		t.Fatalf("user by login = %+v %v", found, err)
+	}
+}
+
+func TestPostgresAgentLifecycle(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+
+	alice, err := st.UpsertUser(ctx, 30, "alice", "Alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := st.UpsertUser(ctx, 31, "bob", "Bob", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+
+	if _, err := st.CreateAgentEnrollToken(ctx, alice.ID, "enroll-hash", now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ConsumeAgentEnrollToken(ctx, "enroll-hash", now); err != nil {
+		t.Fatalf("consume: %v", err)
+	}
+	if _, err := st.ConsumeAgentEnrollToken(ctx, "enroll-hash", now); !errors.Is(err, ErrUsed) {
+		t.Fatalf("second consume = %v, want ErrUsed", err)
+	}
+	if _, err := st.CreateAgentEnrollToken(ctx, alice.ID, "expired-hash", now.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ConsumeAgentEnrollToken(ctx, "expired-hash", now); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired consume = %v, want ErrExpired", err)
+	}
+
+	group, err := st.CreateAgentGroup(ctx, alice.ID, "build-pool")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateAgentGroup(ctx, alice.ID, "BUILD-POOL"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("duplicate group = %v, want ErrConflict", err)
+	}
+	bobGroup, err := st.CreateAgentGroup(ctx, bob.ID, "build-pool")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	agent, err := st.CreateAgent(ctx, Agent{
+		UserID:           alice.ID,
+		GroupID:          &group.ID,
+		Name:             "alice-box",
+		Tags:             AgentTags("linux", "amd64", "nvme", 16*(1<<30)),
+		OS:               "linux",
+		Arch:             "x64",
+		CPUCores:         8,
+		MemoryTotalBytes: 16 * (1 << 30),
+		DiskTotalBytes:   500 * (1 << 30),
+	}, "agent-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if agent.GroupName != "build-pool" {
+		t.Fatalf("group name = %q", agent.GroupName)
+	}
+	if _, err := st.AgentByID(ctx, bob.ID, agent.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bob read alice's agent: %v", err)
+	}
+	loaded, err := st.AgentByTokenHash(ctx, "agent-hash")
+	if err != nil || loaded.ID != agent.ID {
+		t.Fatalf("token lookup: %+v %v", loaded, err)
+	}
+
+	if err := st.RecordAgentMetrics(ctx, agent.ID, AgentMetrics{
+		CPUPercent: 12.5, Load1: 1.2, MemoryUsedBytes: 4 << 30, DiskUsedBytes: 100 << 30,
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _ = st.AgentByID(ctx, alice.ID, agent.ID)
+	if loaded.CPUPercent != 12.5 || loaded.MetricsAt == nil {
+		t.Fatalf("metrics not recorded: %+v", loaded)
+	}
+
+	if _, err := st.AssignAgentGroup(ctx, alice.ID, agent.ID, &bobGroup.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-user group assignment = %v", err)
+	}
+	if _, err := st.AssignAgentGroup(ctx, alice.ID, agent.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	loaded, _ = st.AgentByID(ctx, alice.ID, agent.ID)
+	if loaded.GroupID != nil {
+		t.Fatalf("group not cleared: %+v", loaded)
+	}
+
+	if _, err := st.RevokeAgent(ctx, alice.ID, agent.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AgentByTokenHash(ctx, "agent-hash"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked token still works: %v", err)
+	}
+	if agents, _ := st.AgentsByUser(ctx, alice.ID); len(agents) != 0 {
+		t.Fatalf("revoked agent listed: %+v", agents)
 	}
 }
