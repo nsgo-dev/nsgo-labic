@@ -78,6 +78,7 @@ type agentJSON struct {
 	GroupID          *int64  `json:"group_id,omitempty"`
 	GroupName        string  `json:"group_name"`
 	Online           bool    `json:"online"`
+	Busy             bool    `json:"busy"`
 	MetricsAt        string  `json:"metrics_at,omitempty"`
 	LastSeenAt       string  `json:"last_seen_at,omitempty"`
 	CreatedAt        string  `json:"created_at"`
@@ -207,7 +208,7 @@ func (s *Server) handleCreateAgentToken(w http.ResponseWriter, r *http.Request) 
 	if err := s.store.AddAudit(ctx, user.ID, "agent_token_created", fmt.Sprintf("agent-token:%d", token.ID)); err != nil {
 		slog.Warn("audit agent token failed", "error", err)
 	}
-	command := fmt.Sprintf("labic-agent --url %s --register-token %s --state-dir ./agent-state", s.cfg.BaseURL, raw)
+	command := fmt.Sprintf("labic-agent --url %s --register-token %s --state-dir ./agent-state --runner-dir ./actions-runner", s.cfg.BaseURL, raw)
 	s.render(w, "agent", pageData{
 		Status:       http.StatusOK,
 		User:         &user,
@@ -488,10 +489,16 @@ func (s *Server) handleAgentsAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "could not load agent groups")
 		return
 	}
+	runners, err := s.store.RunnersByUser(ctx, user.ID)
+	if err != nil {
+		writeJSONError(w, http.StatusInternalServerError, "could not load runners")
+		return
+	}
 	online := s.agents.onlineIDs()
+	busy := busyAgentIDs(runners)
 	out := make([]agentJSON, 0, len(agents))
 	for _, agent := range agents {
-		out = append(out, agentToJSON(agent, online[agent.ID]))
+		out = append(out, agentToJSON(agent, online[agent.ID], busy[agent.ID]))
 	}
 	groupOut := make([]agentGroupJSON, 0, len(groups))
 	for _, group := range groups {
@@ -500,7 +507,20 @@ func (s *Server) handleAgentsAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"agents": out, "groups": groupOut})
 }
 
-func agentToJSON(agent store.Agent, online bool) agentJSON {
+func busyAgentIDs(runners []store.Runner) map[int64]bool {
+	busy := map[int64]bool{}
+	for _, runner := range runners {
+		if runner.AgentID == nil {
+			continue
+		}
+		if runner.State == store.RunnerEnrolled || runner.State == store.RunnerRunning {
+			busy[*runner.AgentID] = true
+		}
+	}
+	return busy
+}
+
+func agentToJSON(agent store.Agent, online, busy bool) agentJSON {
 	row := agentJSON{
 		ID:               agent.ID,
 		Name:             agent.Name,
@@ -524,6 +544,7 @@ func agentToJSON(agent store.Agent, online bool) agentJSON {
 		GroupID:          agent.GroupID,
 		GroupName:        agent.GroupName,
 		Online:           online,
+		Busy:             busy,
 		CreatedAt:        agent.CreatedAt.UTC().Format(time.RFC3339),
 	}
 	if agent.MetricsAt != nil {

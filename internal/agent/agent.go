@@ -47,6 +47,11 @@ func (a *Agent) logger() *slog.Logger {
 	return slog.Default()
 }
 
+// RunEnrollment runs one runner assignment and reports each transition.
+func (a *Agent) RunEnrollment(ctx context.Context, enrollment Enrollment) error {
+	return a.runJob(ctx, enrollment)
+}
+
 // Run enrolls a one-off token, runs exactly one job, and reports each transition.
 func (a *Agent) Run(ctx context.Context, token string) error {
 	enrollment, err := a.ControlPlane.Enroll(ctx, token)

@@ -72,6 +72,35 @@ func (s *Server) handleCreateRunner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := strings.TrimSpace(r.PostFormValue("machine_id"))
+	if strings.HasPrefix(target, "agent:") {
+		agentID, err := strconv.ParseInt(strings.TrimPrefix(target, "agent:"), 10, 64)
+		if err != nil {
+			s.fail(w, r, http.StatusBadRequest, "Choose a valid agent.")
+			return
+		}
+		agent, err := s.store.AgentByID(r.Context(), user.ID, agentID)
+		if errors.Is(err, store.ErrNotFound) {
+			s.fail(w, r, http.StatusForbidden, "That agent is not authorized.")
+			return
+		}
+		if err != nil {
+			slog.Error("load agent failed", "error", err)
+			s.fail(w, r, http.StatusInternalServerError, "Could not load the agent.")
+			return
+		}
+		runner, err := s.store.CreateAgentRunner(r.Context(), user.ID, repo.ID, agent.ID, label, now.Add(s.cfg.RunnerTokenTTL))
+		if err != nil {
+			slog.Error("create agent runner failed", "error", err)
+			s.fail(w, r, http.StatusInternalServerError, "Could not create the runner.")
+			return
+		}
+		if err := s.store.AddAudit(r.Context(), user.ID, "runner_created", subjectFor(runner.ID)); err != nil {
+			slog.Warn("audit runner creation failed", "error", err)
+		}
+		s.agents.wake(agent.ID)
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		return
+	}
 	if strings.HasPrefix(target, "platform:") {
 		s.createPlatformRunner(w, r, user, repo, strings.TrimPrefix(target, "platform:"), label)
 		return
@@ -167,6 +196,9 @@ func (s *Server) handleRevokeRunner(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.AddAudit(r.Context(), user.ID, "runner_revoked", subjectFor(runner.ID)); err != nil {
 		slog.Warn("audit runner revoke failed", "error", err)
+	}
+	if runner.AgentID != nil {
+		s.agents.wake(*runner.AgentID)
 	}
 	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }
@@ -302,6 +334,9 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		if err := s.store.AddAudit(r.Context(), runner.UserID, action, subjectFor(runner.ID)); err != nil {
 			slog.Warn("audit heartbeat failed", "error", err)
 		}
+	}
+	if changed && runner.AgentID != nil && (next == store.RunnerCompleted || next == store.RunnerFailed) {
+		s.agents.wake(*runner.AgentID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

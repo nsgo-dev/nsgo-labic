@@ -38,7 +38,7 @@
 
 <section class="card" id="agents">
   <h2>Agents</h2>
-  <p class="muted">Enrolled hosts report hardware once and resource samples every minute. A live WebSocket stream marks the host online.</p>
+  <p class="muted">Enrolled hosts report hardware once and resource samples every minute. A live WebSocket stream marks the host online and delivers assigned runners to hosts started with a runner directory.</p>
   {{if .Agents}}
   <div class="table-wrap">
     <table class="agents">
@@ -79,7 +79,7 @@
               <button class="ghost small" type="submit">Assign</button>
             </form>
           </td>
-          <td data-label="State"><span class="state state-{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}" data-field="state">{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}</span></td>
+          <td data-label="State"><span class="state state-{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}" data-field="state">{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}</span> <span class="pill" data-field="busy"{{if not (index $.AgentBusy .ID)}} hidden{{end}}>busy</span></td>
           <td data-label="Actions">
             <form method="post" action="/agents/{{.ID}}/revoke">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
@@ -178,7 +178,7 @@
         {{range .Runners}}
         <tr>
           <td class="mono" data-label="Repository">{{.RepositoryFullName}}</td>
-          <td class="mono" data-label="Target">{{if .MachineName}}{{.MachineName}}{{else}}one-off{{end}}</td>
+          <td class="mono" data-label="Target">{{if .AgentName}}agent · {{.AgentName}}{{else if .MachineName}}{{.MachineName}}{{else}}one-off{{end}}</td>
           <td class="mono" data-label="Label">{{.Label}}</td>
           <td data-label="State"><span class="state state-{{.State}}">{{.State}}</span></td>
           <td class="mono" data-label="Billed">{{if eq .ComputeSource "platform"}}{{.BilledMinutes}}m · {{.BilledCredits}} credits{{else}}free{{end}}</td>
@@ -211,6 +211,7 @@
     <label>Target
       <select name="machine_id">
         <option value="">one-off token</option>
+        {{range .Agents}}<option value="agent:{{.ID}}">Agent · {{.Name}}{{if not (index $.AgentOnline .ID)}} (offline){{else if index $.AgentBusy .ID}} (busy){{end}}</option>{{end}}
         {{range .Machines}}{{if .IsOpen}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
         {{if .CloudEnabled}}{{range .CloudAccounts}}{{if .IsOpen}}<option value="gcp:{{.ID}}">GCP · {{.Name}}</option>{{end}}{{end}}{{end}}
         {{range .PlatformOS}}<option value="platform:{{.}}">Platform · {{.}}</option>{{end}}

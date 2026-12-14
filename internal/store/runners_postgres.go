@@ -10,24 +10,30 @@ import (
 
 const runnerSelect = `
 	select r.id, r.user_id, r.repository_id, r.label, r.state, r.created_at, r.expires_at,
-	       r.enrolled_at, r.last_seen_at, r.finished_at, r.revoked_at,
-	       p.full_name, i.github_id, m.id, m.name,
+	       r.enrolled_at, r.dispatched_at, r.last_seen_at, r.finished_at, r.revoked_at,
+	       p.full_name, i.github_id, m.id, m.name, r.agent_id, a.name,
 	       r.compute_source, r.os, r.credits_per_minute, r.billed_minutes, r.billed_credits
 	from runners r
 	join repositories p on p.id = r.repository_id
 	join installations i on i.id = p.installation_id
-	left join machines m on m.id = r.machine_id`
+	left join machines m on m.id = r.machine_id
+	left join agents a on a.id = r.agent_id`
 
 func scanRunner(row pgx.Row) (Runner, error) {
 	var r Runner
 	var state string
 	var machineName *string
+	var agentName *string
 	err := row.Scan(&r.ID, &r.UserID, &r.RepositoryID, &r.Label, &state, &r.CreatedAt, &r.ExpiresAt,
-		&r.EnrolledAt, &r.LastSeenAt, &r.FinishedAt, &r.RevokedAt,
+		&r.EnrolledAt, &r.DispatchedAt, &r.LastSeenAt, &r.FinishedAt, &r.RevokedAt,
 		&r.RepositoryFullName, &r.InstallationGitHubID, &r.MachineID, &machineName,
+		&r.AgentID, &agentName,
 		&r.ComputeSource, &r.OS, &r.CreditsPerMinute, &r.BilledMinutes, &r.BilledCredits)
 	if machineName != nil {
 		r.MachineName = *machineName
+	}
+	if agentName != nil {
+		r.AgentName = *agentName
 	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Runner{}, ErrNotFound
@@ -59,6 +65,54 @@ func (p *Postgres) CreateRunner(ctx context.Context, userID, repositoryID int64,
 		return Runner{}, err
 	}
 	return p.runnerByID(ctx, id)
+}
+
+func (p *Postgres) CreateAgentRunner(ctx context.Context, userID, repositoryID, agentID int64, label string, expiresAt time.Time) (Runner, error) {
+	var id int64
+	err := p.pool.QueryRow(ctx, `
+		insert into runners (user_id, repository_id, agent_id, label, expires_at,
+		                     compute_source, os, credits_per_minute)
+		values ($1, $2, $3, $4, $5, 'user', 'linux', 0)
+		returning id`, userID, repositoryID, agentID, label, expiresAt).Scan(&id)
+	if err != nil {
+		return Runner{}, err
+	}
+	return p.runnerByID(ctx, id)
+}
+
+// ClaimAgentRunner moves the oldest pending runner for an agent to enrolled.
+func (p *Postgres) ClaimAgentRunner(ctx context.Context, agentID int64, agentTokenHash string, now time.Time) (Runner, bool, error) {
+	var id int64
+	err := p.pool.QueryRow(ctx, `
+		update runners
+		set state = 'enrolled', agent_token_hash = $2, enrolled_at = $3,
+		    dispatched_at = $3, last_seen_at = $3
+		where id = (
+			select id from runners
+			where agent_id = $1 and state = 'pending' and expires_at > $3
+			order by id
+			limit 1
+			for update skip locked
+		)
+		returning id`, agentID, agentTokenHash, now).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Runner{}, false, nil
+	}
+	if err != nil {
+		return Runner{}, false, err
+	}
+	runner, err := p.runnerByID(ctx, id)
+	return runner, true, err
+}
+
+func (p *Postgres) ActiveAgentRunner(ctx context.Context, agentID int64) (bool, error) {
+	var active bool
+	err := p.pool.QueryRow(ctx, `
+		select exists (
+			select 1 from runners
+			where agent_id = $1 and state in ('enrolled', 'running')
+		)`, agentID).Scan(&active)
+	return active, err
 }
 
 func (p *Postgres) RunnerByTokenHash(ctx context.Context, tokenHash string) (Runner, error) {
@@ -146,8 +200,20 @@ func (p *Postgres) RevokeRunner(ctx context.Context, userID, id int64, now time.
 func (p *Postgres) ReleaseRunner(ctx context.Context, id int64, _ time.Time) error {
 	_, err := p.pool.Exec(ctx, `
 		update runners
-		set state = 'pending', agent_token_hash = null, enrolled_at = null, last_seen_at = null
+		set state = 'pending', agent_token_hash = null, enrolled_at = null,
+		    dispatched_at = null, last_seen_at = null
 		where id = $1 and state = 'enrolled'`, id)
+	return err
+}
+
+// ReleaseAgentRunner clears only the assignment that still owns the token, so
+// an older stream closing cannot release a newer dispatch of the same runner.
+func (p *Postgres) ReleaseAgentRunner(ctx context.Context, id int64, agentTokenHash string, _ time.Time) error {
+	_, err := p.pool.Exec(ctx, `
+		update runners
+		set state = 'pending', agent_token_hash = null, enrolled_at = null,
+		    dispatched_at = null, last_seen_at = null
+		where id = $1 and state = 'enrolled' and agent_token_hash = $2`, id, agentTokenHash)
 	return err
 }
 

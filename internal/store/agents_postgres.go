@@ -124,8 +124,14 @@ func (p *Postgres) AgentsByUser(ctx context.Context, userID int64) ([]Agent, err
 }
 
 func (p *Postgres) RevokeAgent(ctx context.Context, userID, id int64, now time.Time) (Agent, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return Agent{}, err
+	}
+	defer tx.Rollback(ctx)
+
 	var revoked int64
-	err := p.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		update agents set revoked_at = $3, token_hash = null
 		where id = $1 and user_id = $2 and revoked_at is null
 		returning id`, id, userID, now).Scan(&revoked)
@@ -133,6 +139,14 @@ func (p *Postgres) RevokeAgent(ctx context.Context, userID, id int64, now time.T
 		return Agent{}, ErrNotFound
 	}
 	if err != nil {
+		return Agent{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		update runners set state = 'revoked', revoked_at = $2
+		where agent_id = $1 and state in ('pending', 'enrolled', 'running')`, id, now); err != nil {
+		return Agent{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Agent{}, err
 	}
 	return p.agentByID(ctx, revoked)

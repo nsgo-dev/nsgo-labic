@@ -16,6 +16,6 @@
 <section class="card">
   <h2>Run the host agent</h2>
   <pre class="code" id="agent-command">{{.AgentCommand}}</pre>
-  <p class="muted">The agent reports its hardware once, sends CPU, memory and disk samples every minute, and keeps a WebSocket stream open. Revoke the agent from the dashboard to stop it.</p>
+  <p class="muted">The agent reports its hardware once, sends CPU, memory and disk samples every minute, keeps a WebSocket stream open, and runs assigned runner jobs from the runner directory. Omit --runner-dir for monitoring only. Revoke the agent from the dashboard to stop it.</p>
 </section>
 {{end}}

@@ -1,10 +1,21 @@
 package agent
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 )
 
 func TestParseCPUInfo(t *testing.T) {
@@ -118,6 +129,167 @@ func TestSanitizeAgentName(t *testing.T) {
 	for input, want := range cases {
 		if got := sanitizeAgentName(input); got != want {
 			t.Errorf("sanitizeAgentName(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+type syncLogBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncLogBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncLogBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+type hostConfigureCall struct {
+	repositoryURL     string
+	registrationToken string
+	labels            string
+}
+
+type hostTestRunner struct {
+	configured chan hostConfigureCall
+	result     chan error
+}
+
+func (r *hostTestRunner) Configure(_ context.Context, repositoryURL, registrationToken, labels string) error {
+	r.configured <- hostConfigureCall{repositoryURL, registrationToken, labels}
+	return nil
+}
+
+func (r *hostTestRunner) Run(ctx context.Context) error {
+	select {
+	case err := <-r.result:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestHostRunnerExecutesAssignmentWithoutLoggingTokens(t *testing.T) {
+	stateDir := t.TempDir()
+	state := HostState{AgentID: 1, AgentToken: "agent-secret-token", Name: "box"}
+	if err := SaveHostState(stateDir, state); err != nil {
+		t.Fatal(err)
+	}
+	runner := &hostTestRunner{configured: make(chan hostConfigureCall, 1), result: make(chan error, 1)}
+	runner.result <- nil
+	heartbeats := make(chan string, 4)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/v1/agents/metrics", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /api/v1/runners/7/heartbeat", func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			State string `json:"state"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer runner-agent-secret" {
+			http.Error(w, "bad token", http.StatusUnauthorized)
+			return
+		}
+		heartbeats <- request.State
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /api/v1/agents/stream", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer agent-secret-token" {
+			http.Error(w, "bad token", http.StatusUnauthorized)
+			return
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.CloseNow()
+		payload, _ := json.Marshal(Enrollment{
+			RunnerID:          7,
+			AgentToken:        "runner-agent-secret",
+			RegistrationToken: "registration-secret-token",
+			Repository:        "acme/one",
+			RepositoryURL:     "https://github.com/acme/one",
+			Label:             "labic-linux-x64",
+		})
+		body, _ := json.Marshal(struct {
+			Version int             `json:"v"`
+			Type    string          `json:"type"`
+			ID      string          `json:"id"`
+			Payload json.RawMessage `json:"payload"`
+		}{Version: 1, Type: "runner.assign", ID: "runner:7", Payload: payload})
+		if err := conn.Write(r.Context(), websocket.MessageText, body); err != nil {
+			return
+		}
+		for {
+			if _, _, err := conn.Read(r.Context()); err != nil {
+				return
+			}
+		}
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	logs := &syncLogBuffer{}
+	host := &HostRunner{
+		Client:       &HostClient{BaseURL: ts.URL},
+		StateDir:     stateDir,
+		MetricsEvery: time.Hour,
+		RunnerDir:    t.TempDir(),
+		Runner:       runner,
+		Log:          slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		collectMetrics: func(sample cpuSample) (HostMetrics, cpuSample) {
+			return HostMetrics{}, sample
+		},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- host.Run(ctx) }()
+
+	select {
+	case call := <-runner.configured:
+		if call.repositoryURL != "https://github.com/acme/one" ||
+			call.registrationToken != "registration-secret-token" ||
+			call.labels != "labic-linux-x64" {
+			t.Fatalf("configure = %+v", call)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("runner was not configured")
+	}
+	for _, want := range []string{"running", "completed"} {
+		select {
+		case got := <-heartbeats:
+			if got != want {
+				t.Fatalf("heartbeat = %q, want %q", got, want)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("missing heartbeat %q", want)
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("host stopped with %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("host did not stop")
+	}
+	logText := logs.String()
+	for _, secret := range []string{"agent-secret-token", "runner-agent-secret", "registration-secret-token"} {
+		if strings.Contains(logText, secret) {
+			t.Fatalf("host log contains %q", secret)
 		}
 	}
 }

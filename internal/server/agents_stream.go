@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,9 +17,10 @@ import (
 )
 
 const (
-	agentStreamReadLimit = 64 << 10
-	agentStreamQueue     = 8
-	agentStreamWriteWait = 5 * time.Second
+	agentStreamReadLimit  = 64 << 10
+	agentStreamQueue      = 8
+	agentStreamWriteWait  = 5 * time.Second
+	agentAssignAckTimeout = 10 * time.Second
 )
 
 // agentHub tracks live agent streams. A stream is the only presence signal:
@@ -29,10 +31,17 @@ type agentHub struct {
 	conns map[int64]*agentConn
 }
 
+type dispatchAck struct {
+	runnerID int64
+	accepted bool
+}
+
 type agentConn struct {
 	id   int64
 	ws   *websocket.Conn
 	send chan []byte
+	wake chan struct{}
+	ack  chan dispatchAck
 	done chan struct{}
 	once sync.Once
 
@@ -84,6 +93,8 @@ func (h *agentHub) register(id int64, c *websocket.Conn) *agentConn {
 		id:   id,
 		ws:   c,
 		send: make(chan []byte, agentStreamQueue),
+		wake: make(chan struct{}, 1),
+		ack:  make(chan dispatchAck, 4),
 		done: make(chan struct{}),
 		slot: true,
 	}
@@ -128,6 +139,33 @@ func (h *agentHub) onlineIDs() map[int64]bool {
 		out[id] = true
 	}
 	return out
+}
+
+// wake asks an agent connection to look for pending work again.
+func (h *agentHub) wake(id int64) {
+	h.mu.Lock()
+	conn := h.conns[id]
+	h.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	select {
+	case conn.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (h *agentHub) deliverAck(id int64, ack dispatchAck) {
+	h.mu.Lock()
+	conn := h.conns[id]
+	h.mu.Unlock()
+	if conn == nil {
+		return
+	}
+	select {
+	case conn.ack <- ack:
+	default:
+	}
 }
 
 // disconnect tells one agent why the platform closed the stream.
@@ -228,6 +266,15 @@ func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 		s.writeAgentStream(ctx, conn)
 		c.CloseNow()
 	}()
+	go func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				slog.Error("agent dispatch panic", "agent", agent.ID, "panic", recovered)
+				c.CloseNow()
+			}
+		}()
+		s.dispatchLoop(ctx, agent, conn)
+	}()
 
 	readErr := s.readAgentStream(ctx, conn)
 	cancel()
@@ -297,8 +344,141 @@ func (s *Server) readAgentStream(ctx context.Context, conn *agentConn) (err erro
 			if !s.agents.enqueue(conn.id, body) {
 				return nil
 			}
+		case "runner.accepted", "runner.rejected":
+			var ack struct {
+				RunnerID int64  `json:"runner_id"`
+				Reason   string `json:"reason"`
+			}
+			if err := json.Unmarshal(envelope.Payload, &ack); err != nil || ack.RunnerID <= 0 {
+				slog.Debug("agent stream ignored bad runner ack", "agent", conn.id, "error", err)
+				continue
+			}
+			accepted := envelope.Type == "runner.accepted"
+			if !accepted {
+				slog.Info("agent rejected runner assignment", "agent", conn.id, "runner", ack.RunnerID, "reason", ack.Reason)
+			}
+			s.agents.deliverAck(conn.id, dispatchAck{runnerID: ack.RunnerID, accepted: accepted})
 		default:
 			slog.Debug("agent stream ignored message", "agent", conn.id, "type", envelope.Type)
+		}
+	}
+}
+
+func (s *Server) dispatchLoop(ctx context.Context, agent store.Agent, conn *agentConn) {
+	for {
+		if err := s.dispatchNext(ctx, agent, conn); err != nil && ctx.Err() == nil {
+			slog.Warn("dispatch runner failed", "agent", agent.ID, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-conn.wake:
+		}
+	}
+}
+
+// dispatchNext assigns one pending runner to an idle agent and waits for its
+// acknowledgement. A missing acknowledgement releases the runner to pending.
+func (s *Server) dispatchNext(ctx context.Context, agent store.Agent, conn *agentConn) error {
+	opCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	busy, err := s.store.ActiveAgentRunner(opCtx, agent.ID)
+	cancel()
+	if err != nil {
+		return err
+	}
+	if busy {
+		return nil
+	}
+	rawAgentToken, err := randomToken()
+	if err != nil {
+		return err
+	}
+	tokenHash := hashToken(rawAgentToken)
+	claimCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	runner, claimed, err := s.store.ClaimAgentRunner(claimCtx, agent.ID, tokenHash, s.now())
+	cancel()
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		return nil
+	}
+	release := func(reason string) {
+		releaseCtx, releaseCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer releaseCancel()
+		if err := s.store.ReleaseAgentRunner(releaseCtx, runner.ID, tokenHash, s.now()); err != nil {
+			slog.Warn("release runner failed", "runner", runner.ID, "reason", reason, "error", err)
+		}
+	}
+	owner, name, ok := strings.Cut(runner.RepositoryFullName, "/")
+	if !ok {
+		release("malformed repository")
+		return errors.New("repository name is malformed")
+	}
+	githubCtx, githubCancel := context.WithTimeout(ctx, 10*time.Second)
+	registrationToken, err := s.github.RegistrationToken(githubCtx, runner.InstallationGitHubID, owner, name)
+	githubCancel()
+	if err != nil {
+		release("registration token failed")
+		return fmt.Errorf("registration token: %w", err)
+	}
+	payload, err := json.Marshal(enrollResponse{
+		RunnerID:          runner.ID,
+		AgentToken:        rawAgentToken,
+		RegistrationToken: registrationToken,
+		Repository:        runner.RepositoryFullName,
+		RepositoryURL:     "https://github.com/" + runner.RepositoryFullName,
+		Label:             runner.Label,
+		ExpiresAt:         runner.ExpiresAt.UTC().Format(time.RFC3339),
+	})
+	if err != nil {
+		release("encode failed")
+		return err
+	}
+	body, err := json.Marshal(agentEnvelope{
+		Version: 1,
+		Type:    "runner.assign",
+		ID:      fmt.Sprintf("runner:%d", runner.ID),
+		Payload: payload,
+	})
+	if err != nil {
+		release("encode failed")
+		return err
+	}
+	if !s.agents.enqueue(agent.ID, body) {
+		release("stream unavailable")
+		return errors.New("agent stream unavailable")
+	}
+
+	timeout := s.assignAckTimeout
+	if timeout <= 0 {
+		timeout = agentAssignAckTimeout
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			release("stream closed")
+			s.agents.wake(agent.ID)
+			return ctx.Err()
+		case result := <-conn.ack:
+			if result.runnerID != runner.ID {
+				continue
+			}
+			if !result.accepted {
+				release("agent rejected")
+				return nil
+			}
+			auditCtx, auditCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if err := s.store.AddAudit(auditCtx, runner.UserID, "runner_dispatched", subjectFor(runner.ID)); err != nil {
+				slog.Warn("audit dispatch failed", "error", err)
+			}
+			auditCancel()
+			return nil
+		case <-timer.C:
+			release("assignment timeout")
+			return nil
 		}
 	}
 }
