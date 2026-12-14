@@ -36,8 +36,8 @@ func main() {
 	hostMode := *registerToken != "" || *stateDir != "" || (*runnerDir == "" && *token == "" && *machineTok == "")
 	var err error
 	if hostMode {
-		if *runnerDir != "" || *token != "" || *machineTok != "" {
-			fmt.Fprintln(os.Stderr, "agent: host mode takes --register-token and --state-dir, not --token, --machine-token or --runner-dir")
+		if *token != "" || *machineTok != "" {
+			fmt.Fprintln(os.Stderr, "agent: host mode takes --register-token, --state-dir and optional --runner-dir, not --token or --machine-token")
 			os.Exit(2)
 		}
 		if *stateDir == "" {
@@ -45,11 +45,16 @@ func main() {
 			os.Exit(2)
 		}
 		host := &agent.HostRunner{
-			Client:        &agent.HostClient{BaseURL: *baseURL},
-			StateDir:      *stateDir,
-			RegisterToken: *registerToken,
-			MetricsEvery:  *metricsInterval,
-			Log:           logger,
+			Client:         &agent.HostClient{BaseURL: *baseURL},
+			StateDir:       *stateDir,
+			RegisterToken:  *registerToken,
+			MetricsEvery:   *metricsInterval,
+			RunnerDir:      *runnerDir,
+			WorkDir:        *workDir,
+			RunnerName:     *name,
+			HeartbeatEvery: *heartbeat,
+			Out:            os.Stdout,
+			Log:            logger,
 		}
 		err = host.Run(ctx)
 	} else {

@@ -209,3 +209,36 @@
   3. 390 视口 agents 行为卡片，字段标签可见；1440/1024/390 无 console 错误与失败请求。
   4. 建组/改组/撤销/建机器/建 runner 的 action 与 CSRF 未改；相关 Go 测试全绿。
   5. 风险核对：实际 diff 仅模板、CSS、favicon 与测试，符合 Medium；回滚为单提交 revert，无数据影响。
+
+## TASK-014 · Host agent runner dispatch
+
+- 状态: Done
+- 风险: High — 新增数据库迁移，改动长期 Agent 认证流并向本机 Agent 交付 GitHub registration token，使其可执行 CI 作业
+- 分支: feature/agent-dispatch
+- 合入: PR #5
+- 范围: 本机主机 Agent 通过认证 WebSocket 流接收并为目标 runner 执行 GitHub Actions 作业；Dashboard 可选择 Agent 目标；串行调度与未确认释放；不包含 GCP/云机器回收、Agent Group 调度、webhook 自动创建或并行作业
+- 验收标准:
+  1. `go build ./...`、`go vet ./...`、`go test -race ./...`、`npm test` 全绿
+  2. 全新 PostgreSQL 连续执行 001–007 两次成功；既有迁移与存储测试通过
+  3. 端到端测试（真实 WebSocket/HTTP，fake GitHub 与 fake Runner）：创建 agent 目标 runner → 下发 → 配置 → `running` → `completed`；执行失败时为 `failed`
+  4. 同一 Agent 串行：第一作业运行中，第二个目标 runner 保持 `pending`；第一作业结束后才下发；并发调度下同一 runner 不重复分配
+  5. Agent 离线时 runner 保持 `pending`；Agent 上线后自动收到下发；发送失败或未确认的分配回到 `pending`，不会卡在 `enrolled`
+  6. 撤销 Agent：流被关闭，其未完成 runner 被撤销并写审计；已撤销 Agent 重连直接退出
+  7. GitHub registration token 与 runner agent token 只经认证流交付给目标 Agent，日志与页面不出现明文，数据库只存哈希；跨用户指定 Agent 返回 403/404
+  8. 无 `--runner-dir` 时仍可作为纯监控 Agent 使用，不接收作业；Agent 作业失败后仍可继续接收下一个作业
+  9. Dashboard 渲染测试覆盖 Agent 目标选项、忙碌状态与 runner 目标列；响应式布局测试不回归
+  10. 文档中的命令与实际 CLI 参数一致；提交与 PR 描述无 token、本机绝对路径、无关改动
+- 边界: 分配后确认前断线释放回 pending；忙碌或离线排队等待；撤销时中止本机作业并撤销 runner；畸形/未知流消息忽略；纯监控 Agent、服务重启后重连、多租户隔离
+- 回滚: 回退本任务合并提交；迁移 007 为增量新增列/索引，旧代码可忽略，必要时手工删除；不涉及云资源
+
+## 验收记录
+
+- 第 1 轮（2026-12-14）：全量覆盖，10/10 通过。
+- 门禁：`go build ./...`、`go vet ./...`、`go test -race -count=1 ./...` 全绿；`npm test` 16/16。
+- 迁移：全新临时 PostgreSQL 连续执行 001–007 两次通过，`schema_migrations` 含 001–007，`runners` 新增 `agent_id`、`dispatched_at`；`TestPostgres*` 全绿。
+- 端到端：真实 WebSocket/HTTP + fake GitHub/Runner 完成创建 → 下发 → 配置 → running → completed；失败作业记为 failed；审计含 runner_dispatched/completed/failed。
+- 调度：同 Agent 串行、并发认领唯一、离线排队、拒绝/断线/超时释放回 pending；跨租户目标返回 403。
+- 撤销：流关闭、未完成 runner 撤销并写审计；重启的已撤销 Agent 返回 ErrAgentRevoked。
+- 安全：注册 token 与 runner agent token 仅经认证流交付，库中只存哈希；页面与日志无明文 token；监控模式 Agent 拒绝作业。
+- 风险核对：实际 diff 与 High 定级一致（增量迁移、认证流凭证交付、Agent 执行能力）；回滚为回退合并提交，迁移列可忽略或手工删除，不涉及云资源。
+- 备注：仓库无代码 CI workflow（仅 GitHub Pages 部署），以本地全量检查为合并门禁。

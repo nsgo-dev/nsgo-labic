@@ -11,13 +11,16 @@
     }
   };
 
-  const setState = (row, online) => {
+  const setState = (row, online, busy) => {
     const cell = row.querySelector('[data-field="state"]');
-    if (!cell) {
-      return;
+    if (cell) {
+      cell.textContent = online ? "online" : "offline";
+      cell.className = "state " + (online ? "state-online" : "state-offline");
     }
-    cell.textContent = online ? "online" : "offline";
-    cell.className = "state " + (online ? "state-online" : "state-offline");
+    const busyCell = row.querySelector('[data-field="busy"]');
+    if (busyCell) {
+      busyCell.hidden = !busy;
+    }
   };
 
   const formatSeen = (value) => {
@@ -53,7 +56,7 @@
         setText(row, "memory", agent.memory_usage + " (" + (Number(agent.memory_percent) || 0).toFixed(1) + "%)");
         setText(row, "disk", agent.disk_usage + " (" + (Number(agent.disk_percent) || 0).toFixed(1) + "%)");
         setText(row, "seen", formatSeen(agent.last_seen_at));
-        setState(row, Boolean(agent.online));
+        setState(row, Boolean(agent.online), Boolean(agent.busy));
       }
     } catch (_) {
       // The next interval retries. The server-rendered values stay visible.

@@ -7,12 +7,12 @@ The page is one static file with inline CSS and JavaScript. There is no build
 step and there are no npm dependencies. The tests use node's built-in test
 runner and drive the local Chrome installation through the DevTools protocol.
 
-## Platform control plane (Phase 1)
+## Platform control plane
 
 The repository also hosts the control plane: a Go service that signs users in
-with GitHub, keeps accounts in PostgreSQL, and mirrors the repositories the user
-selected when installing the GitHub App. Runner enrollment and cloud resources
-arrive in later phases.
+with GitHub, keeps accounts in PostgreSQL, mirrors the repositories the user
+selected when installing the GitHub App, and runs runners on host agents and
+authorized machines.
 
 One binary serves both editions. `LABIC_EDITION=community` allows any GitHub
 account; `LABIC_EDITION=official` requires `LABIC_SIGNUP_ALLOWLIST`. Everything
@@ -52,15 +52,16 @@ The agent claims runners created for that machine one at a time, runs each job,
 and waits for the next. Revoking the machine also revokes its open runners.
 The token is long lived, stored only as a hash, and can be revoked at any time.
 
-### Register a host agent
+### Register and run a host agent
 
 The dashboard generates a single-use enrollment token. Start the host agent on
-the machine to register:
+the machine to register and execute runner jobs:
 
 ```bash
 go build -o bin/labic-agent ./cmd/agent
 bin/labic-agent --url http://localhost:8080 \
-  --register-token <enrollment-token> --state-dir ./agent-state
+  --register-token <enrollment-token> --state-dir ./agent-state \
+  --runner-dir ./actions-runner
 ```
 
 The agent reports its CPU architecture, CPU model, core count, memory size and
@@ -70,8 +71,21 @@ The state file holds the long-lived agent token, so a restart reuses the same
 host row. The dashboard groups hosts and shows the derived tags, for example
 `linux,x64,mem-16g,disk-nvme`.
 
-Task dispatch over the stream is not implemented yet. The stream carries
-`ping` and `server.disconnect` only.
+With `--runner-dir`, the agent accepts pending runners assigned to it from the
+dashboard. The platform sends `runner.assign` over the authenticated stream,
+and the agent replies with `runner.accepted` or `runner.rejected`. The agent
+configures an ephemeral actions runner with the supplied repository, token and
+label, reports `running`, `completed` or `failed` over the runner heartbeat
+endpoint, and waits for the next assignment. One agent runs one job at a time;
+runners created while it is offline or busy stay `pending` until it is free.
+Omit `--runner-dir` to keep the host as a metrics-only monitoring agent.
+
+Revoking an agent closes its stream, stops its local job, and revokes its open
+runners. The agent exits with an error instead of reconnecting with a dead
+token.
+
+[`docs/agent-dispatch.md`](docs/agent-dispatch.md) describes the stream messages
+and failure handling.
 
 ### Connect a GCP project (disabled by default)
 
@@ -91,7 +105,7 @@ LABIC_AGENT_BOOTSTRAP_URL=https://<host>/labic-agent   # optional artifact
 LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 ```
 
-### Run a runner
+### Run a one-off or machine runner
 
 Build the agent, create a runner from the dashboard, and run the agent on the
 machine that should execute the job:
@@ -103,7 +117,8 @@ bin/labic-agent --url http://localhost:8080 --token <enrollment-token> \
 ```
 
 The directory must contain an unpacked GitHub Actions runner. Use
-`--machine-token` instead of `--token` for long-running machine mode. The agent enrolls
+`--machine-token` instead of `--token` for long-running machine mode, or choose
+an enrolled host agent as the runner target in the dashboard. The agent enrolls
 once, registers an ephemeral runner, runs a single job, reports `running` and
 `completed`, then exits. The enrollment token is single use and expires after
 `LABIC_RUNNER_TOKEN_TTL`.
@@ -188,8 +203,9 @@ checklist.
 - Phase 3: self-hosted machine authorization and organization migration.
 - Phase 4A: GCP project authorization and VM provisioning (BYOK, free).
 - Phase 5A: credits for runners on platform machines.
-- Phase 6A (this phase): host agent registry, live presence, groups and metrics.
-- Next: task dispatch over the agent stream and idle machine cleanup.
+- Phase 6A: host agent registry, live presence, groups and metrics.
+- Phase 7A (this phase): host agent runner dispatch over the authenticated stream.
+- Next: GitHub `workflow_job` webhook auto-provisioning and multi-job hosts.
 
 ## Commands
 

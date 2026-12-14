@@ -170,6 +170,12 @@ type HostRunner struct {
 	StateDir       string
 	RegisterToken  string
 	MetricsEvery   time.Duration
+	RunnerDir      string
+	WorkDir        string
+	RunnerName     string
+	HeartbeatEvery time.Duration
+	Out            io.Writer
+	Runner         Runner
 	Log            *slog.Logger
 	profile        HostProfile
 	collectMetrics func(cpuSample) (HostMetrics, cpuSample)
@@ -219,9 +225,16 @@ func (r *HostRunner) Run(ctx context.Context) error {
 	}
 	r.logger().Info("agent connected", "agent", state.AgentID, "name", state.Name)
 
+	jobCtx, cancelJobs := context.WithCancel(ctx)
+	defer cancelJobs()
+	jobs := make(chan Enrollment, 1)
+	if r.RunnerDir != "" {
+		go r.jobWorker(jobCtx, jobs)
+	}
+
 	backoff := time.Second
 	for {
-		err := r.runOnce(ctx, state)
+		err := r.runOnce(ctx, state, jobs)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -245,7 +258,7 @@ func (r *HostRunner) Run(ctx context.Context) error {
 	}
 }
 
-func (r *HostRunner) runOnce(ctx context.Context, state HostState) error {
+func (r *HostRunner) runOnce(ctx context.Context, state HostState, jobs chan<- Enrollment) error {
 	conn, _, err := r.Client.Stream(ctx, state.AgentToken)
 	if err != nil {
 		return err
@@ -270,7 +283,7 @@ func (r *HostRunner) runOnce(ctx context.Context, state HostState) error {
 				readErr <- fmt.Errorf("stream loop panic: %v", recovered)
 			}
 		}()
-		readErr <- r.readStream(runCtx, conn)
+		readErr <- r.readStream(runCtx, conn, jobs)
 	}()
 	select {
 	case err := <-metricsErr:
@@ -283,6 +296,46 @@ func (r *HostRunner) runOnce(ctx context.Context, state HostState) error {
 	case <-runCtx.Done():
 		return nil
 	}
+}
+
+func (r *HostRunner) jobWorker(ctx context.Context, jobs <-chan Enrollment) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case job := <-jobs:
+			err := func() (err error) {
+				defer func() {
+					if recovered := recover(); recovered != nil {
+						err = fmt.Errorf("runner worker panic: %v", recovered)
+					}
+				}()
+				return r.executeJob(ctx, job)
+			}()
+			if err != nil {
+				r.logger().Warn("runner job failed", "runner", job.RunnerID, "error", err)
+			}
+		}
+	}
+}
+
+func (r *HostRunner) executeJob(ctx context.Context, job Enrollment) error {
+	runner := r.Runner
+	if runner == nil {
+		runner = &ShellRunner{Dir: r.RunnerDir, WorkDir: r.WorkDir, Name: r.RunnerName, Out: r.Out}
+	}
+	control := &HTTPControlPlane{BaseURL: r.Client.BaseURL, Client: r.Client.apiClient()}
+	worker := &Agent{
+		ControlPlane:   control,
+		Runner:         runner,
+		HeartbeatEvery: r.HeartbeatEvery,
+		Log:            r.logger(),
+	}
+	if err := worker.RunEnrollment(ctx, job); err != nil {
+		return err
+	}
+	r.logger().Info("runner finished", "runner", job.RunnerID)
+	return nil
 }
 
 func (r *HostRunner) metricsLoop(ctx context.Context, token string) error {
@@ -314,7 +367,7 @@ func (r *HostRunner) metricsLoop(ctx context.Context, token string) error {
 	}
 }
 
-func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn) error {
+func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn, jobs chan<- Enrollment) error {
 	for {
 		typ, body, err := conn.Read(ctx)
 		if err != nil {
@@ -329,13 +382,66 @@ func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn) error
 		var message struct {
 			Version int             `json:"v"`
 			Type    string          `json:"type"`
+			ID      string          `json:"id"`
 			Payload json.RawMessage `json:"payload"`
 		}
 		if err := json.Unmarshal(body, &message); err != nil {
 			continue
 		}
-		if message.Type == "server.disconnect" {
+		switch message.Type {
+		case "server.disconnect":
 			return ErrAgentRevoked
+		case "runner.assign":
+			var enrollment Enrollment
+			if err := json.Unmarshal(message.Payload, &enrollment); err != nil {
+				continue
+			}
+			if enrollment.RunnerID <= 0 || enrollment.AgentToken == "" || enrollment.RegistrationToken == "" || enrollment.RepositoryURL == "" {
+				continue
+			}
+			if r.RunnerDir == "" {
+				if err := r.writeStreamMessage(ctx, conn, "runner.rejected", message.ID, map[string]any{
+					"runner_id": enrollment.RunnerID,
+					"reason":    "runner directory is not configured",
+				}); err != nil {
+					return err
+				}
+				continue
+			}
+			select {
+			case jobs <- enrollment:
+				if err := r.writeStreamMessage(ctx, conn, "runner.accepted", message.ID, map[string]any{
+					"runner_id": enrollment.RunnerID,
+				}); err != nil {
+					return err
+				}
+			default:
+				if err := r.writeStreamMessage(ctx, conn, "runner.rejected", message.ID, map[string]any{
+					"runner_id": enrollment.RunnerID,
+					"reason":    "agent is busy",
+				}); err != nil {
+					return err
+				}
+			}
 		}
 	}
+}
+
+func (r *HostRunner) writeStreamMessage(ctx context.Context, conn *websocket.Conn, typ, id string, payload any) error {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	body, err := json.Marshal(struct {
+		Version int             `json:"v"`
+		Type    string          `json:"type"`
+		ID      string          `json:"id,omitempty"`
+		Payload json.RawMessage `json:"payload"`
+	}{Version: 1, Type: typ, ID: id, Payload: raw})
+	if err != nil {
+		return err
+	}
+	writeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return conn.Write(writeCtx, websocket.MessageText, body)
 }

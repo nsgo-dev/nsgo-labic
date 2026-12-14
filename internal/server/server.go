@@ -38,17 +38,18 @@ const (
 )
 
 type Server struct {
-	cfg            config.Config
-	store          store.Store
-	github         githubclient.Client
-	gcp            gcp.Client
-	box            *secretbox.Box
-	now            func() time.Time
-	pages          map[string]*template.Template
-	handler        http.Handler
-	agents         *agentHub
-	enrollLimiter  *rateLimiter
-	metricsLimiter *rateLimiter
+	cfg              config.Config
+	store            store.Store
+	github           githubclient.Client
+	gcp              gcp.Client
+	box              *secretbox.Box
+	now              func() time.Time
+	pages            map[string]*template.Template
+	handler          http.Handler
+	agents           *agentHub
+	enrollLimiter    *rateLimiter
+	metricsLimiter   *rateLimiter
+	assignAckTimeout time.Duration
 }
 
 func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Client, box *secretbox.Box) (*Server, error) {
@@ -67,16 +68,17 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		limits.MetricsPerMinute = config.DefaultAgentLimits().MetricsPerMinute
 	}
 	s := &Server{
-		cfg:            cfg,
-		store:          st,
-		github:         gh,
-		gcp:            cloud,
-		box:            box,
-		now:            time.Now,
-		pages:          map[string]*template.Template{},
-		agents:         newAgentHub(limits.MaxStreams),
-		enrollLimiter:  newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),
-		metricsLimiter: newRateLimiter(limits.MetricsPerMinute, agentBurst(limits.MetricsPerMinute), 4096),
+		cfg:              cfg,
+		store:            st,
+		github:           gh,
+		gcp:              cloud,
+		box:              box,
+		now:              time.Now,
+		pages:            map[string]*template.Template{},
+		agents:           newAgentHub(limits.MaxStreams),
+		enrollLimiter:    newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),
+		metricsLimiter:   newRateLimiter(limits.MetricsPerMinute, agentBurst(limits.MetricsPerMinute), 4096),
+		assignAckTimeout: agentAssignAckTimeout,
 	}
 	for _, name := range []string{"login", "dashboard", "runner", "machine", "agent", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
@@ -161,6 +163,7 @@ type pageData struct {
 	Agents         []store.Agent
 	AgentGroups    []store.AgentGroup
 	AgentOnline    map[int64]bool
+	AgentBusy      map[int64]bool
 	AgentToken     string
 	AgentCommand   string
 	CloudAccounts  []store.CloudAccount

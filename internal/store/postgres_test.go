@@ -531,3 +531,88 @@ func TestPostgresAgentLifecycle(t *testing.T) {
 		t.Fatalf("revoked agent listed: %+v", agents)
 	}
 }
+
+func TestPostgresAgentRunnerDispatch(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+
+	user, err := st.UpsertUser(ctx, 60, "helen", "Helen", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation, err := st.UpsertInstallation(ctx, user.ID, 700, "helen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{{GitHubID: 7001, FullName: "helen/one"}}); err != nil {
+		t.Fatal(err)
+	}
+	repos, _ := st.RepositoriesByUser(ctx, user.ID)
+	agent, err := st.CreateAgent(ctx, Agent{
+		UserID: user.ID, Name: "helen-box", Tags: "linux,x64", OS: "linux", Arch: "x64",
+	}, "agent-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	runner, err := st.CreateAgentRunner(ctx, user.ID, repos[0].ID, agent.ID, "labic-linux-x64", now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.AgentID == nil || *runner.AgentID != agent.ID || runner.AgentName != "helen-box" {
+		t.Fatalf("created runner = %+v", runner)
+	}
+
+	claimed, ok, err := st.ClaimAgentRunner(ctx, agent.ID, "agent-token-hash", now)
+	if err != nil || !ok || claimed.ID != runner.ID || claimed.State != RunnerEnrolled || claimed.DispatchedAt == nil {
+		t.Fatalf("claim = %+v %v %v", claimed, ok, err)
+	}
+	if active, err := st.ActiveAgentRunner(ctx, agent.ID); err != nil || !active {
+		t.Fatalf("active = %v %v", active, err)
+	}
+	if _, ok, err := st.ClaimAgentRunner(ctx, agent.ID, "agent-token-hash-2", now); err != nil || ok {
+		t.Fatalf("second claim = %v %v", ok, err)
+	}
+	if err := st.ReleaseAgentRunner(ctx, runner.ID, "wrong-agent-token-hash", now); err != nil {
+		t.Fatal(err)
+	}
+	if still, _ := st.RunnerByID(ctx, user.ID, runner.ID); still.State != RunnerEnrolled {
+		t.Fatalf("wrong release token changed runner: %+v", still)
+	}
+	if err := st.ReleaseAgentRunner(ctx, runner.ID, "agent-token-hash", now); err != nil {
+		t.Fatal(err)
+	}
+	released, err := st.RunnerByID(ctx, user.ID, runner.ID)
+	if err != nil || released.State != RunnerPending || released.DispatchedAt != nil {
+		t.Fatalf("released runner = %+v %v", released, err)
+	}
+
+	claimed, ok, err = st.ClaimAgentRunner(ctx, agent.ID, "agent-token-hash-3", now)
+	if err != nil || !ok {
+		t.Fatalf("reclaim = %+v %v %v", claimed, ok, err)
+	}
+	if _, changed, err := st.Heartbeat(ctx, claimed.ID, "agent-token-hash-3", RunnerRunning, now); err != nil || !changed {
+		t.Fatalf("running = %v %v", changed, err)
+	}
+	if _, changed, err := st.Heartbeat(ctx, claimed.ID, "agent-token-hash-3", RunnerCompleted, now); err != nil || !changed {
+		t.Fatalf("completed = %v %v", changed, err)
+	}
+
+	second, err := st.CreateAgentRunner(ctx, user.ID, repos[0].ID, agent.ID, "labic-linux-x64", now.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := st.ClaimAgentRunner(ctx, agent.ID, "agent-token-hash-4", now); err != nil || !ok {
+		t.Fatalf("claim second = %v %v", ok, err)
+	}
+	if _, err := st.RevokeAgent(ctx, user.ID, agent.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := st.RunnerByID(ctx, user.ID, second.ID)
+	if err != nil || revoked.State != RunnerRevoked {
+		t.Fatalf("runner after revoke = %+v %v", revoked, err)
+	}
+	if active, _ := st.ActiveAgentRunner(ctx, agent.ID); active {
+		t.Fatal("revoked agent kept an active runner")
+	}
+}

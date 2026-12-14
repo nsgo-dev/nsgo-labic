@@ -228,6 +228,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Agents:        agents,
 		AgentGroups:   agentGroups,
 		AgentOnline:   s.agents.onlineIDs(),
+		AgentBusy:     busyAgentIDs(runners),
 		CloudAccounts: cloudAccounts,
 		Balance:       balance,
 		PlatformOS:    platformOS,

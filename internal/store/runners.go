@@ -24,6 +24,8 @@ type Runner struct {
 	InstallationGitHubID int64
 	MachineID            *int64
 	MachineName          string
+	AgentID              *int64
+	AgentName            string
 	ComputeSource        string
 	OS                   string
 	CreditsPerMinute     int64
@@ -34,6 +36,7 @@ type Runner struct {
 	CreatedAt            time.Time
 	ExpiresAt            time.Time
 	EnrolledAt           *time.Time
+	DispatchedAt         *time.Time
 	LastSeenAt           *time.Time
 	FinishedAt           *time.Time
 	RevokedAt            *time.Time

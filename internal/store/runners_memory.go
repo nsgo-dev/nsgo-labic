@@ -15,10 +15,12 @@ func (m *Memory) runnerOut(r *runnerRow) Runner {
 		CreatedAt:    r.runner.CreatedAt,
 		ExpiresAt:    r.runner.ExpiresAt,
 		EnrolledAt:   r.runner.EnrolledAt,
+		DispatchedAt: r.runner.DispatchedAt,
 		LastSeenAt:   r.runner.LastSeenAt,
 		FinishedAt:   r.runner.FinishedAt,
 		RevokedAt:    r.runner.RevokedAt,
 		MachineID:    r.runner.MachineID,
+		AgentID:      r.runner.AgentID,
 
 		ComputeSource:    r.runner.ComputeSource,
 		OS:               r.runner.OS,
@@ -29,6 +31,11 @@ func (m *Memory) runnerOut(r *runnerRow) Runner {
 	if r.runner.MachineID != nil {
 		if machine, ok := m.machines[*r.runner.MachineID]; ok {
 			out.MachineName = machine.Name
+		}
+	}
+	if r.runner.AgentID != nil {
+		if agent, ok := m.agents[*r.runner.AgentID]; ok {
+			out.AgentName = agent.agent.Name
 		}
 	}
 	if repo, ok := m.repos[r.runner.RepositoryID]; ok {
@@ -59,6 +66,71 @@ func (m *Memory) CreateRunner(_ context.Context, userID, repositoryID int64, mac
 	m.runners[row.runner.ID] = row
 	m.runnersByToken[tokenHash] = row.runner.ID
 	return m.runnerOut(row), nil
+}
+
+func (m *Memory) CreateAgentRunner(_ context.Context, userID, repositoryID, agentID int64, label string, expiresAt time.Time) (Runner, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	agentIDCopy := agentID
+	row := &runnerRow{runner: Runner{
+		ID:               m.id(),
+		UserID:           userID,
+		RepositoryID:     repositoryID,
+		AgentID:          &agentIDCopy,
+		Label:            label,
+		State:            RunnerPending,
+		ComputeSource:    "user",
+		OS:               "linux",
+		CreditsPerMinute: 0,
+		CreatedAt:        time.Now(),
+		ExpiresAt:        expiresAt,
+	}}
+	m.runners[row.runner.ID] = row
+	return m.runnerOut(row), nil
+}
+
+func (m *Memory) ClaimAgentRunner(_ context.Context, agentID int64, agentTokenHash string, now time.Time) (Runner, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var selected *runnerRow
+	for _, row := range m.runners {
+		if row.runner.AgentID == nil || *row.runner.AgentID != agentID {
+			continue
+		}
+		if row.runner.State != RunnerPending || !row.runner.ExpiresAt.After(now) {
+			continue
+		}
+		if selected == nil || row.runner.ID < selected.runner.ID {
+			selected = row
+		}
+	}
+	if selected == nil {
+		return Runner{}, false, nil
+	}
+	if selected.agentTokenHash != "" {
+		delete(m.runnersByAgent, selected.agentTokenHash)
+	}
+	selected.runner.State = RunnerEnrolled
+	selected.runner.EnrolledAt = &now
+	selected.runner.DispatchedAt = &now
+	selected.runner.LastSeenAt = &now
+	selected.agentTokenHash = agentTokenHash
+	m.runnersByAgent[agentTokenHash] = selected.runner.ID
+	return m.runnerOut(selected), true, nil
+}
+
+func (m *Memory) ActiveAgentRunner(_ context.Context, agentID int64) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, row := range m.runners {
+		if row.runner.AgentID == nil || *row.runner.AgentID != agentID {
+			continue
+		}
+		if row.runner.State == RunnerEnrolled || row.runner.State == RunnerRunning {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (m *Memory) RunnerByTokenHash(_ context.Context, tokenHash string) (Runner, error) {
@@ -156,6 +228,25 @@ func (m *Memory) ReleaseRunner(_ context.Context, id int64, _ time.Time) error {
 	row.agentTokenHash = ""
 	row.runner.State = RunnerPending
 	row.runner.EnrolledAt = nil
+	row.runner.DispatchedAt = nil
+	row.runner.LastSeenAt = nil
+	return nil
+}
+
+func (m *Memory) ReleaseAgentRunner(_ context.Context, id int64, agentTokenHash string, _ time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.runners[id]
+	if !ok || row.runner.State != RunnerEnrolled || row.agentTokenHash != agentTokenHash {
+		return nil
+	}
+	if row.agentTokenHash != "" {
+		delete(m.runnersByAgent, row.agentTokenHash)
+	}
+	row.agentTokenHash = ""
+	row.runner.State = RunnerPending
+	row.runner.EnrolledAt = nil
+	row.runner.DispatchedAt = nil
 	row.runner.LastSeenAt = nil
 	return nil
 }
