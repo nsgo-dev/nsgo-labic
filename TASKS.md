@@ -196,3 +196,16 @@
 - 安全核对：WS 认证先于升级（无 token/坏 token 401 且无 `Upgrade`）；超大 body 413、畸形 JSON 400、越界指标 400、超频 429；连接上限 503 时 metrics 仍可用；慢消费者被关闭；连接反复建立/关闭后 goroutine 回落；`agent.json` 为 0600；平台只存令牌哈希。
 - 风险核对：实际 diff 与 High 定级一致（认证端点、迁移、第三方依赖与长连接攻击面）。
 - 合入: 05a4df2（PR #1）。
+
+## TASK-013 · Platform sidebar layout and agent table fit
+
+- 状态: Done
+- 风险: Medium — 登录后所有页面的公共外壳与表格 DOM 改动，无认证/数据/接口变更
+- 合入: PR #4
+- 验收标准: 侧边栏外壳与锚点、1024/1440 无横向溢出、390 卡片化、功能与 CSRF 不变、CDP 证据。
+- 验收记录（2026-12-14，第 1 轮）:
+  1. `make test` 与 `npm test` 16/16 全绿；新增布局测试覆盖侧边栏链接与 section id、未登录页无侧栏、agent 页外壳、响应式样式表与 favicon。
+  2. 1440/1280/1024/961/768/390/360 视口实测：页面 `scrollWidth == clientWidth`；agents 表格 `scrollWidth` 等于容器宽；侧栏 ≥961 为 sticky 列，≤960 为顶部两行导航。
+  3. 390 视口 agents 行为卡片，字段标签可见；1440/1024/390 无 console 错误与失败请求。
+  4. 建组/改组/撤销/建机器/建 runner 的 action 与 CSRF 未改；相关 Go 测试全绿。
+  5. 风险核对：实际 diff 仅模板、CSS、favicon 与测试，符合 Medium；回滚为单提交 revert，无数据影响。

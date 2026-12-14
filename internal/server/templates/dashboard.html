@@ -1,5 +1,5 @@
 {{define "content"}}
-<section class="head">
+<section class="head" id="overview">
   <div>
     <p class="eyebrow">Control plane</p>
     <h1>{{.User.Login}}</h1>
@@ -36,83 +36,41 @@
   </div>
 </section>
 
-<section class="card">
-  <h2>Audit</h2>
-  {{if .Events}}
-  <table>
-    <thead><tr><th>When (UTC)</th><th>Action</th><th>Subject</th></tr></thead>
-    <tbody>
-      {{range .Events}}
-      <tr>
-        <td class="mono">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
-        <td>{{.Action}}</td>
-        <td>{{.Subject}}</td>
-      </tr>
-      {{end}}
-    </tbody>
-  </table>
-  {{else}}
-  <p class="muted">No events yet.</p>
-  {{end}}
-</section>
-
-{{if .CloudEnabled}}
-<section class="card">
-  <h2>Cloud accounts</h2>
-  {{if .CloudAccounts}}
-  <ul class="list">
-    {{range .CloudAccounts}}
-    <li>
-      <span class="mono">{{.Name}} · {{.Project}} / {{.Zone}}</span>
-      {{if .IsOpen}}
-      <form method="post" action="/cloud/gcp/{{.ID}}/revoke">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <button class="ghost small" type="submit">Revoke</button>
-      </form>
-      {{else}}
-      <span class="state state-revoked">revoked</span>
-      {{end}}
-    </li>
-    {{end}}
-  </ul>
-  {{else}}
-  <p class="muted">No cloud accounts yet.</p>
-  {{end}}
-  <form class="create" method="post" action="/cloud/gcp">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>Name <input name="name" placeholder="gcp-builder" required></label>
-    <label>Project <input name="project" placeholder="my-project" required></label>
-    <label>Zone <input name="zone" value="us-central1-a" required></label>
-    <label>Machine type <input name="machine_type" value="e2-standard-4" required></label>
-    <label>Image <input name="image" placeholder="projects/my-images/global/images/labic-runner" required></label>
-    <label class="wide">Service account JSON
-      <textarea name="credentials" rows="4" required placeholder='{"type":"service_account", ...}'></textarea>
-    </label>
-    <button class="primary" type="submit">Connect GCP</button>
-  </form>
-  <p class="muted">The key is encrypted at rest, used only to validate and provision, and never shown again.</p>
-</section>
-{{end}}
-
-<section class="card">
+<section class="card" id="agents">
   <h2>Agents</h2>
   <p class="muted">Enrolled hosts report hardware once and resource samples every minute. A live WebSocket stream marks the host online.</p>
   {{if .Agents}}
   <div class="table-wrap">
-    <table>
-      <thead><tr><th>Name</th><th>Hardware</th><th>Tags</th><th>CPU</th><th>Memory</th><th>Disk</th><th>Group</th><th>State</th><th>Last seen (UTC)</th><th></th></tr></thead>
+    <table class="agents">
+      <colgroup>
+        <col class="col-agent">
+        <col class="col-tags">
+        <col class="col-usage">
+        <col class="col-group">
+        <col class="col-state">
+        <col class="col-actions">
+      </colgroup>
+      <thead><tr><th>Agent</th><th>Tags</th><th>Usage</th><th>Group</th><th>State</th><th></th></tr></thead>
       <tbody id="agent-rows">
         {{range .Agents}}
         {{$agent := .}}
         <tr data-agent-id="{{.ID}}">
-          <td class="mono">{{.Name}}</td>
-          <td class="mono">{{.OS}}/{{.Arch}} · {{.CPUCores}} cores · {{.MemoryType}} · {{.DiskType}}<br>{{.CPUModel}}</td>
-          <td class="mono">{{.Tags}}</td>
-          <td class="mono" data-field="cpu">{{printf "%.1f" .CPUPercent}}% · load {{printf "%.2f" .Load1}}</td>
-          <td class="mono" data-field="memory">{{.MemoryUsage}} ({{printf "%.1f" .MemoryPercent}}%)</td>
-          <td class="mono" data-field="disk">{{.DiskUsage}} ({{printf "%.1f" .DiskPercent}}%)</td>
-          <td>
-            <form method="post" action="/agents/{{.ID}}/group" class="inline">
+          <td data-label="Agent">
+            <div class="agent-name">
+              <span class="mono">{{.Name}}</span>
+              <span class="sub muted">{{.OS}}/{{.Arch}} · {{.CPUCores}} cores · {{.MemoryType}} · {{.DiskType}}</span>
+              {{if .CPUModel}}<span class="sub muted">{{.CPUModel}}</span>{{end}}
+              <span class="sub muted">seen <span data-field="seen">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</span></span>
+            </div>
+          </td>
+          <td class="mono" data-label="Tags">{{.Tags}}</td>
+          <td data-label="Usage">
+            <div class="metric"><span class="label">CPU</span><span class="mono" data-field="cpu">{{printf "%.1f" .CPUPercent}}% · load {{printf "%.2f" .Load1}}</span></div>
+            <div class="metric"><span class="label">Mem</span><span class="mono" data-field="memory">{{.MemoryUsage}} ({{printf "%.1f" .MemoryPercent}}%)</span></div>
+            <div class="metric"><span class="label">Disk</span><span class="mono" data-field="disk">{{.DiskUsage}} ({{printf "%.1f" .DiskPercent}}%)</span></div>
+          </td>
+          <td data-label="Group">
+            <form class="row-form" method="post" action="/agents/{{.ID}}/group">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <select name="group_id">
                 <option value="">none</option>
@@ -121,9 +79,8 @@
               <button class="ghost small" type="submit">Assign</button>
             </form>
           </td>
-          <td><span class="state state-{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}" data-field="state">{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}</span></td>
-          <td class="mono" data-field="seen">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</td>
-          <td>
+          <td data-label="State"><span class="state state-{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}" data-field="state">{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}</span></td>
+          <td data-label="Actions">
             <form method="post" action="/agents/{{.ID}}/revoke">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <button class="ghost small" type="submit">Revoke</button>
@@ -135,12 +92,25 @@
     </table>
   </div>
   {{else}}
-  <p class="muted">No agents yet.</p>
+  <p class="muted">No agents yet. Generate an enrollment token, then run the host agent.</p>
   {{end}}
   <form class="create" method="post" action="/agent-tokens">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <button class="primary" type="submit">Generate enrollment token</button>
   </form>
+</section>
+
+<section class="card" id="groups">
+  <h2>Groups</h2>
+  {{if .AgentGroups}}
+  <ul class="list">
+    {{range .AgentGroups}}
+    <li><span class="mono">{{.Name}}</span><span class="muted">group #{{.ID}}</span></li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted">No groups yet.</p>
+  {{end}}
   <form class="create" method="post" action="/agent-groups">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     <label>Group name
@@ -150,20 +120,20 @@
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="machines">
   <h2>Machines</h2>
   {{if .Machines}}
   <div class="table-wrap">
-    <table>
+    <table class="data-table">
       <thead><tr><th>Name</th><th>Target</th><th>Labels</th><th>State</th><th>Last seen (UTC)</th><th></th></tr></thead>
       <tbody>
         {{range .Machines}}
         <tr>
-          <td class="mono">{{.Name}}</td>
-          <td class="mono">{{if .CloudAccountName}}{{.CloudAccountName}}{{if .InstanceName}} · {{.InstanceName}}{{end}}{{else}}local{{end}}</td>
-          <td class="mono">{{.Labels}}</td>
-          <td><span class="state state-{{.State}}">{{.State}}</span></td>
-          <td class="mono">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</td>
+          <td class="mono" data-label="Name">{{.Name}}</td>
+          <td class="mono" data-label="Target">{{if .CloudAccountName}}{{.CloudAccountName}}{{if .InstanceName}} · {{.InstanceName}}{{end}}{{else}}local{{end}}</td>
+          <td class="mono" data-label="Labels">{{.Labels}}</td>
+          <td data-label="State"><span class="state state-{{.State}}">{{.State}}</span></td>
+          <td class="mono" data-label="Last seen (UTC)">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</td>
           <td>
             {{if .IsOpen}}
             <form method="post" action="/machines/{{.ID}}/revoke">
@@ -198,21 +168,21 @@
   </form>
 </section>
 
-<section class="card">
+<section class="card" id="runners">
   <h2>Runners</h2>
   {{if .Runners}}
   <div class="table-wrap">
-    <table>
+    <table class="data-table">
       <thead><tr><th>Repository</th><th>Target</th><th>Label</th><th>State</th><th>Billed</th><th>Created (UTC)</th><th></th></tr></thead>
       <tbody>
         {{range .Runners}}
         <tr>
-          <td class="mono">{{.RepositoryFullName}}</td>
-          <td class="mono">{{if .MachineName}}{{.MachineName}}{{else}}one-off{{end}}</td>
-          <td class="mono">{{.Label}}</td>
-          <td><span class="state state-{{.State}}">{{.State}}</span></td>
-          <td class="mono">{{if eq .ComputeSource "platform"}}{{.BilledMinutes}}m · {{.BilledCredits}} credits{{else}}free{{end}}</td>
-          <td class="mono">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
+          <td class="mono" data-label="Repository">{{.RepositoryFullName}}</td>
+          <td class="mono" data-label="Target">{{if .MachineName}}{{.MachineName}}{{else}}one-off{{end}}</td>
+          <td class="mono" data-label="Label">{{.Label}}</td>
+          <td data-label="State"><span class="state state-{{.State}}">{{.State}}</span></td>
+          <td class="mono" data-label="Billed">{{if eq .ComputeSource "platform"}}{{.BilledMinutes}}m · {{.BilledCredits}} credits{{else}}free{{end}}</td>
+          <td class="mono" data-label="Created (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
           <td>
             {{if .IsOpen}}
             <form method="post" action="/runners/{{.ID}}/revoke">
@@ -254,6 +224,66 @@
   <p class="muted">{{len .Runners}} of {{.MaxActive}} open runners allowed.</p>
   {{else}}
   <p class="muted">Connect repositories before creating a runner.</p>
+  {{end}}
+</section>
+
+{{if .CloudEnabled}}
+<section class="card" id="cloud">
+  <h2>Cloud accounts</h2>
+  {{if .CloudAccounts}}
+  <ul class="list">
+    {{range .CloudAccounts}}
+    <li>
+      <span class="mono">{{.Name}} · {{.Project}} / {{.Zone}}</span>
+      {{if .IsOpen}}
+      <form method="post" action="/cloud/gcp/{{.ID}}/revoke">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <button class="ghost small" type="submit">Revoke</button>
+      </form>
+      {{else}}
+      <span class="state state-revoked">revoked</span>
+      {{end}}
+    </li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted">No cloud accounts yet.</p>
+  {{end}}
+  <form class="create" method="post" action="/cloud/gcp">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Name <input name="name" placeholder="gcp-builder" required></label>
+    <label>Project <input name="project" placeholder="my-project" required></label>
+    <label>Zone <input name="zone" value="us-central1-a" required></label>
+    <label>Machine type <input name="machine_type" value="e2-standard-4" required></label>
+    <label>Image <input name="image" placeholder="projects/my-images/global/images/labic-runner" required></label>
+    <label class="wide">Service account JSON
+      <textarea name="credentials" rows="4" required placeholder='{"type":"service_account", ...}'></textarea>
+    </label>
+    <button class="primary" type="submit">Connect GCP</button>
+  </form>
+  <p class="muted">The key is encrypted at rest, used only to validate and provision, and never shown again.</p>
+</section>
+{{end}}
+
+<section class="card" id="audit">
+  <h2>Audit</h2>
+  {{if .Events}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>When (UTC)</th><th>Action</th><th>Subject</th></tr></thead>
+      <tbody>
+        {{range .Events}}
+        <tr>
+          <td class="mono" data-label="When (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
+          <td data-label="Action">{{.Action}}</td>
+          <td data-label="Subject">{{.Subject}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="muted">No events yet.</p>
   {{end}}
 </section>
 
