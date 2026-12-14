@@ -34,7 +34,8 @@ type Memory struct {
 	jobs              map[int64]*Job
 	jobsByGitHub      map[int64]int64
 	jobLedger         []JobLedgerEntry
-	agentRunners      map[string]int64
+	agentRunners      map[string]*AgentRunner
+	runnerEvents      []RunnerEvent
 	webhookDeliveries map[string]bool
 }
 
@@ -67,7 +68,7 @@ func NewMemory() *Memory {
 		agentEnrollByHash: map[string]int64{},
 		jobs:              map[int64]*Job{},
 		jobsByGitHub:      map[int64]int64{},
-		agentRunners:      map[string]int64{},
+		agentRunners:      map[string]*AgentRunner{},
 		webhookDeliveries: map[string]bool{},
 	}
 }

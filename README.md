@@ -46,9 +46,10 @@ bin/labic-agent --url https://<host> \
 
 `--labels` must cover the `runs-on` labels of your workflows. The platform adds
 `self-hosted`, the operating system and the architecture from the reported host
-profile. `--max-jobs` is the number of concurrent jobs the host accepts. With
-`--max-jobs` above one, `--runner-dir` must contain one unpacked runner per
-slot in numbered subdirectories, for example `1/` and `2/`.
+profile. `--max-jobs` is the total number of runner slots on the host. With
+`--max-jobs` above one, `--runner-dir` must contain one unpacked runner per slot
+in numbered subdirectories, for example `1/` and `2/`. A slot binds to the first
+repository and label set it serves; use more slots to serve more pools.
 
 The agent reports its CPU architecture, CPU model, core count, memory size and
 type, and disk type once. It then posts CPU, memory and disk samples every
@@ -56,19 +57,23 @@ minute and keeps a WebSocket stream open; a live stream marks the host online.
 The state file holds the long-lived agent token, so a restart reuses the same
 host row and runner slots.
 
-No runner is created by hand. When GitHub queues a self-hosted job, the platform
-matches its labels to online agents and offers it over the stream. The agent
-accepts while it has capacity; if it is busy or offline the job stays pending.
-After acceptance the agent uses a one-time registration token to configure a
-reusable runner for the repository and label set, starts it for the job, and
-reports `accepted`, `prepared`, `started` and `finished` events to the job
-ledger. The runner reports the result to GitHub itself. The next job for the
-same repository and labels reuses the same runner registration and name.
+No runner is created by hand. The platform counts pending jobs per repository
+and label set and sends a capacity request to matching online agents. The agent
+starts that many reusable runners; GitHub assigns the queued jobs to matching
+runners. The dashboard shows `actual / desired` runners for each pool. When the
+queue empties, the agent stops extra runners and keeps their registrations for
+the next job.
+
+The runner reports the result to GitHub itself. The agent reports runner
+started/stopped events and the local job start/finish it reads from
+`_diag/Runner_*.log`; the platform joins those events to the job by the
+`runner_name` in the GitHub webhook. The platform does not choose which queued
+job a runner takes; GitHub does that.
 
 Omit `--runner-dir` to keep the host as a metrics-only monitoring agent. The
-dashboard shows the jobs, their labels, the assigned agent and runner, and the
-execution ledger. Revoking an agent closes its stream, stops its local runner,
-and marks its open jobs failed.
+dashboard shows the queue, jobs, labels, the assigned runner, and the execution
+ledger. Revoking an agent closes its stream, stops its runners, and marks its
+open jobs failed.
 
 See [`docs/jobs.md`](docs/jobs.md) for the webhook, label and ledger contract.
 
@@ -194,10 +199,11 @@ checklist.
 - Phase 5A: credits for runners on platform machines.
 - Phase 6A: host agent registry, live presence, groups and metrics.
 - Phase 7A: host agent runner dispatch over the authenticated stream.
-- Phase 8A (this phase): GitHub `workflow_job` jobs, label matching, reusable
-  agent runners and the execution ledger.
-- Next: runner log streaming, automatic runner unregistration and multi-repo
-  slot affinity.
+- Phase 8A: GitHub `workflow_job` jobs, label matching, reusable agent runners
+  and the execution ledger.
+- Phase 9A (this phase): queue-driven runner pools and capacity reconciliation.
+- Next: runner log streaming, automatic runner unregistration and slot
+  rebalancing across repositories.
 
 ## Commands
 

@@ -132,16 +132,21 @@ type Store interface {
 	RevokeAgent(ctx context.Context, userID, id int64, now time.Time) (Agent, error)
 	RecordAgentMetrics(ctx context.Context, id int64, metrics AgentMetrics, now time.Time) error
 	UpdateAgentCapabilities(ctx context.Context, id int64, labels string, maxJobs int) error
-	UpsertAgentRunner(ctx context.Context, agentID int64, runnerName string) error
+	UpsertAgentRunner(ctx context.Context, agentID int64, runnerName, repository, labels, state string) error
+	AgentRunnersByUser(ctx context.Context, userID int64) ([]AgentRunner, error)
 	AgentIDByRunnerName(ctx context.Context, runnerName string) (int64, error)
+	RecordRunnerEvent(ctx context.Context, event RunnerEvent) error
+	RunnerEventsByUser(ctx context.Context, userID int64, limit int) ([]RunnerEvent, error)
 	AgentActiveJobs(ctx context.Context, agentID int64) (int, error)
 	CreateAgentGroup(ctx context.Context, userID int64, name string) (AgentGroup, error)
 	AgentGroupsByUser(ctx context.Context, userID int64) ([]AgentGroup, error)
 	AssignAgentGroup(ctx context.Context, userID, id int64, groupID *int64) (Agent, error)
 
 	RepositoryOwner(ctx context.Context, fullName string, installationGitHubID int64) (Repository, int64, error)
+	RepositoryForUser(ctx context.Context, userID int64, fullName string) (Repository, int64, error)
 	UpsertJob(ctx context.Context, job Job, now time.Time) (Job, error)
 	JobByGitHubID(ctx context.Context, githubJobID int64) (Job, error)
+	JobByRunnerName(ctx context.Context, runnerName string) (Job, error)
 	JobByID(ctx context.Context, userID, id int64) (Job, error)
 	JobsByUser(ctx context.Context, userID int64, limit int) ([]Job, error)
 	PendingJobs(ctx context.Context, userID int64) ([]Job, error)

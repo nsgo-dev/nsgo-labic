@@ -52,13 +52,10 @@ type Server struct {
 	metricsLimiter   *rateLimiter
 	assignAckTimeout time.Duration
 
-	jobMu         sync.Mutex
-	offers        map[int64]map[int64]*jobOffer
-	jobOffers     map[int64]int64
-	declined      map[int64]map[int64]time.Time
-	offerTimeout  time.Duration
-	retryDelay    time.Duration
-	acceptTimeout time.Duration
+	jobMu            sync.Mutex
+	allocations      map[int64]map[string]int
+	capacityDeclined map[int64]map[string]time.Time
+	capacityRetry    time.Duration
 }
 
 func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Client, box *secretbox.Box) (*Server, error) {
@@ -88,12 +85,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		enrollLimiter:    newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),
 		metricsLimiter:   newRateLimiter(limits.MetricsPerMinute, agentBurst(limits.MetricsPerMinute), 4096),
 		assignAckTimeout: agentAssignAckTimeout,
-		offers:           map[int64]map[int64]*jobOffer{},
-		jobOffers:        map[int64]int64{},
-		declined:         map[int64]map[int64]time.Time{},
-		offerTimeout:     jobOfferTimeout,
-		retryDelay:       jobRetryDelay,
-		acceptTimeout:    jobAcceptTimeout,
+		allocations:      map[int64]map[string]int{},
+		capacityDeclined: map[int64]map[string]time.Time{},
+		capacityRetry:    30 * time.Second,
 	}
 	for _, name := range []string{"login", "dashboard", "runner", "machine", "agent", "job", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
@@ -127,8 +121,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /api/v1/agent-enroll", s.handleAgentEnroll)
 	mux.HandleFunc("POST /api/v1/agents/metrics", s.handleAgentMetrics)
 	mux.HandleFunc("GET /api/v1/agents/stream", s.handleAgentStream)
-	mux.HandleFunc("POST /api/v1/agents/jobs/{id}/prepare", s.handleJobPrepare)
-	mux.HandleFunc("POST /api/v1/agents/jobs/{id}/events", s.handleJobLedgerEvent)
+	mux.HandleFunc("POST /api/v1/agents/runners/prepare", s.handleRunnerPrepare)
+	mux.HandleFunc("POST /api/v1/agents/runners/events", s.handleRunnerEvent)
+	mux.HandleFunc("POST /api/v1/agents/runners/jobs", s.handleRunnerJobEvent)
 	mux.HandleFunc("POST /api/v1/github/webhook", s.handleGitHubWebhook)
 	mux.HandleFunc("POST /api/v1/machines/heartbeat", s.handleMachineHeartbeat)
 	mux.HandleFunc("POST /api/v1/machines/jobs", s.handleMachineClaim)
@@ -184,6 +179,7 @@ type pageData struct {
 	AgentOnline    map[int64]bool
 	AgentBusy      map[int64]bool
 	AgentActive    map[int64]int
+	Pools          []poolView
 	Jobs           []store.Job
 	Job            *store.Job
 	JobLedger      []store.JobLedgerEntry

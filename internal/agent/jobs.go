@@ -14,34 +14,39 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 )
 
 const (
-	defaultJobPollInterval  = 250 * time.Millisecond
-	defaultJobStartTimeout  = 5 * time.Minute
-	defaultOfferConfirmTime = 15 * time.Second
-	runnerSlotsFile         = "runner_slots.json"
+	defaultJobPollInterval = 250 * time.Millisecond
+	runnerSlotsFile        = "runner_slots.json"
+	jobEventRetryDelay     = time.Second
+	jobEventRetries        = 10
 )
 
-// JobOffer is one queued GitHub Actions job offered by the platform.
-type JobOffer struct {
-	JobID         int64    `json:"job_id"`
-	GitHubJobID   int64    `json:"github_job_id"`
-	RunID         int64    `json:"run_id"`
+// CapacityRequest asks an agent to provide a number of runners for one
+// repository and label set.
+type CapacityRequest struct {
 	Repository    string   `json:"repository"`
 	RepositoryURL string   `json:"repository_url"`
-	WorkflowName  string   `json:"workflow_name"`
-	JobName       string   `json:"job_name"`
 	Labels        []string `json:"labels"`
+	Desired       int      `json:"desired"`
 }
 
-// JobPrepare is the registration material returned after an agent accepts.
-type JobPrepare struct {
-	JobID             int64    `json:"job_id"`
-	GitHubJobID       int64    `json:"github_job_id"`
+// CapacityAck reports the number of runners the agent can serve.
+type CapacityAck struct {
+	Repository string   `json:"repository"`
+	Labels     []string `json:"labels"`
+	Count      int      `json:"count"`
+	Runners    []string `json:"runners,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
+}
+
+// RunnerPrepare is the registration material for one runner.
+type RunnerPrepare struct {
 	Repository        string   `json:"repository"`
 	RepositoryURL     string   `json:"repository_url"`
 	Labels            []string `json:"labels"`
@@ -49,52 +54,73 @@ type JobPrepare struct {
 	ExpiresAt         string   `json:"expires_at"`
 }
 
-// JobLedgerEvent is one execution event reported to the platform.
-type JobLedgerEvent struct {
-	Event      string `json:"event"`
+// RunnerEvent reports a runner lifecycle change to the platform.
+type RunnerEvent struct {
+	RunnerName string   `json:"runner_name"`
+	Repository string   `json:"repository"`
+	Labels     []string `json:"labels"`
+	Event      string   `json:"event"`
+	Message    string   `json:"message,omitempty"`
+}
+
+// RunnerJobEvent reports a local job start or finish for a runner.
+type RunnerJobEvent struct {
 	RunnerName string `json:"runner_name"`
+	Event      string `json:"event"`
 	Result     string `json:"result,omitempty"`
 	Message    string `json:"message,omitempty"`
-	OccurredAt string `json:"occurred_at,omitempty"`
+	OccurredAt string `json:"occurred_at"`
 	EventKey   string `json:"event_key"`
 }
 
-func (c *HostClient) PrepareJob(ctx context.Context, token string, jobID int64) (JobPrepare, error) {
-	endpoint := c.endpoint("/api/v1/agents/jobs/" + strconv.FormatInt(jobID, 10) + "/prepare")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
+func (c *HostClient) PrepareRunner(ctx context.Context, token, repository string, labels []string) (RunnerPrepare, error) {
+	body, err := json.Marshal(map[string]any{"repository": repository, "labels": labels})
 	if err != nil {
-		return JobPrepare{}, err
+		return RunnerPrepare{}, err
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		c.endpoint("/api/v1/agents/runners/prepare"), bytes.NewReader(body))
+	if err != nil {
+		return RunnerPrepare{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.apiClient().Do(req)
 	if err != nil {
-		return JobPrepare{}, err
+		return RunnerPrepare{}, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized {
-		return JobPrepare{}, ErrAgentRevoked
+		return RunnerPrepare{}, ErrAgentRevoked
 	}
 	if resp.StatusCode != http.StatusOK {
 		message, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return JobPrepare{}, statusError{status: resp.StatusCode, message: strings.TrimSpace(string(message))}
+		return RunnerPrepare{}, statusError{status: resp.StatusCode, message: strings.TrimSpace(string(message))}
 	}
-	var prepare JobPrepare
+	var prepare RunnerPrepare
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&prepare); err != nil {
-		return JobPrepare{}, err
+		return RunnerPrepare{}, err
 	}
-	if prepare.JobID != jobID || prepare.RegistrationToken == "" || prepare.RepositoryURL == "" {
-		return JobPrepare{}, errors.New("prepare: incomplete response")
+	if prepare.RepositoryURL == "" || prepare.RegistrationToken == "" {
+		return RunnerPrepare{}, errors.New("prepare: incomplete response")
 	}
 	return prepare, nil
 }
 
-func (c *HostClient) ReportJobEvent(ctx context.Context, token string, jobID int64, event JobLedgerEvent) error {
-	body, err := json.Marshal(event)
+func (c *HostClient) ReportRunnerEvent(ctx context.Context, token string, event RunnerEvent) error {
+	return c.postRunnerJSON(ctx, token, "/api/v1/agents/runners/events", event)
+}
+
+func (c *HostClient) ReportRunnerJob(ctx context.Context, token string, event RunnerJobEvent) error {
+	return c.postRunnerJSON(ctx, token, "/api/v1/agents/runners/jobs", event)
+}
+
+func (c *HostClient) postRunnerJSON(ctx context.Context, token, path string, payload any) error {
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	endpoint := c.endpoint("/api/v1/agents/jobs/" + strconv.FormatInt(jobID, 10) + "/events")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint(path), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -120,9 +146,24 @@ type runnerSlot struct {
 	Dir        string
 	Name       string
 	Key        string
+	Repository string
+	Labels     []string
 	Configured bool
-	active     bool
-	runner     Runner
+
+	mu           sync.Mutex
+	running      bool
+	stopping     bool
+	jobActive    bool
+	stopAfterJob bool
+	cancel       context.CancelFunc
+	runner       Runner
+}
+
+type runnerPool struct {
+	Key        string
+	Repository string
+	Labels     []string
+	Slots      []*runnerSlot
 }
 
 type slotState struct {
@@ -133,14 +174,9 @@ type slotStateEntry struct {
 	Index      int    `json:"index"`
 	Name       string `json:"name"`
 	Key        string `json:"key"`
+	Repository string `json:"repository"`
+	Labels     string `json:"labels"`
 	Configured bool   `json:"configured"`
-}
-
-type pendingJob struct {
-	offer    JobOffer
-	slot     *runnerSlot
-	timer    *time.Timer
-	released bool
 }
 
 func (r *HostRunner) maxJobs() int {
@@ -160,13 +196,6 @@ func (r *HostRunner) jobPollInterval() time.Duration {
 	return defaultJobPollInterval
 }
 
-func (r *HostRunner) jobStartTimeout() time.Duration {
-	if r.JobStartTimeout > 0 {
-		return r.JobStartTimeout
-	}
-	return defaultJobStartTimeout
-}
-
 func (r *HostRunner) slotDir(index int) string {
 	if r.maxJobs() == 1 {
 		return r.RunnerDir
@@ -178,6 +207,7 @@ func (r *HostRunner) initJobPool(agentID int64) error {
 	r.slotsMu.Lock()
 	defer r.slotsMu.Unlock()
 	r.jobSlots = make([]*runnerSlot, 0, r.maxJobs())
+	r.pools = map[string]*runnerPool{}
 	for i := 0; i < r.maxJobs(); i++ {
 		r.jobSlots = append(r.jobSlots, &runnerSlot{
 			Index: i,
@@ -206,13 +236,34 @@ func (r *HostRunner) initJobPool(agentID int64) error {
 				slot.Name = entry.Name
 			}
 			slot.Key = entry.Key
+			slot.Repository = entry.Repository
+			slot.Labels = splitLabels(entry.Labels)
 			slot.Configured = entry.Configured
+			if slot.Key == "" && slot.Repository != "" {
+				slot.Key = poolKeyAgent(slot.Repository, slot.Labels)
+			}
+			if slot.Repository == "" && slot.Key != "" {
+				repository, labelsText, _ := strings.Cut(slot.Key, "|")
+				slot.Repository = repository
+				if len(slot.Labels) == 0 {
+					slot.Labels = splitLabels(labelsText)
+				}
+			}
+			if slot.Key != "" {
+				r.poolLocked(slot.Key, slot.Repository, slot.Labels)
+			}
 		}
 	}
-	if r.pending == nil {
-		r.pending = map[int64]*pendingJob{}
-	}
 	return r.saveSlotsLocked()
+}
+
+func (r *HostRunner) poolLocked(key, repository string, labels []string) *runnerPool {
+	pool := r.pools[key]
+	if pool == nil {
+		pool = &runnerPool{Key: key, Repository: repository, Labels: labels}
+		r.pools[key] = pool
+	}
+	return pool
 }
 
 func (r *HostRunner) saveSlotsLocked() error {
@@ -222,7 +273,9 @@ func (r *HostRunner) saveSlotsLocked() error {
 	state := slotState{Slots: make([]slotStateEntry, 0, len(r.jobSlots))}
 	for _, slot := range r.jobSlots {
 		state.Slots = append(state.Slots, slotStateEntry{
-			Index: slot.Index, Name: slot.Name, Key: slot.Key, Configured: slot.Configured,
+			Index: slot.Index, Name: slot.Name, Key: slot.Key,
+			Repository: slot.Repository, Labels: strings.Join(slot.Labels, ","),
+			Configured: slot.Configured,
 		})
 	}
 	raw, err := json.Marshal(state)
@@ -240,16 +293,6 @@ func (r *HostRunner) saveSlotsLocked() error {
 	return os.Rename(tmp, path)
 }
 
-func (r *HostRunner) slotNames() []string {
-	r.slotsMu.Lock()
-	defer r.slotsMu.Unlock()
-	names := make([]string, 0, len(r.jobSlots))
-	for _, slot := range r.jobSlots {
-		names = append(names, slot.Name)
-	}
-	return names
-}
-
 func (r *HostRunner) runnerFor(slot *runnerSlot) Runner {
 	if slot.runner != nil {
 		return slot.runner
@@ -262,33 +305,8 @@ func (r *HostRunner) runnerFor(slot *runnerSlot) Runner {
 	return slot.runner
 }
 
-// acceptOffer reserves one slot for the offered job. It returns false with the
-// reason when the agent is busy or no slot can serve the repository.
-func (r *HostRunner) acceptOffer(offer JobOffer) (bool, string) {
-	if r.RunnerDir == "" {
-		return false, "runner directory is not configured"
-	}
-	if !r.servesLabels(offer.Labels) {
-		return false, "labels are not served by this agent"
-	}
-	key := offer.Repository + "|" + strings.Join(offer.Labels, ",")
-	r.jobMu.Lock()
-	defer r.jobMu.Unlock()
-	if r.pending == nil {
-		r.pending = map[int64]*pendingJob{}
-	}
-	if len(r.pending)+r.activeJobs >= r.maxJobs() {
-		return false, "agent is busy"
-	}
-	slot := r.reserveSlotLocked(key)
-	if slot == nil {
-		return false, "no runner slot is available for these labels"
-	}
-	r.pending[offer.JobID] = &pendingJob{offer: offer, slot: slot}
-	r.pending[offer.JobID].timer = time.AfterFunc(defaultOfferConfirmTime, func() {
-		r.withdrawOffer(offer.JobID)
-	})
-	return true, ""
+func poolKeyAgent(repository string, labels []string) string {
+	return repository + "|" + strings.Join(labels, ",")
 }
 
 func (r *HostRunner) servesLabels(labels []string) bool {
@@ -327,198 +345,278 @@ func normalizeRunnerLabel(value string) string {
 	return b.String()
 }
 
-func (r *HostRunner) reserveSlotLocked(key string) *runnerSlot {
+// applyCapacity reconciles the runner count for one repository and label set.
+// The agent never binds a runner to a specific job; GitHub assigns the queued
+// job to a matching runner.
+func (r *HostRunner) applyCapacity(runCtx context.Context, req CapacityRequest) CapacityAck {
+	labels := normalizeLabels(req.Labels)
+	ack := CapacityAck{Repository: req.Repository, Labels: labels}
+	if r.RunnerDir == "" {
+		ack.Reason = "runner directory is not configured"
+		return ack
+	}
+	if !r.servesLabels(labels) {
+		ack.Reason = "labels are not served by this agent"
+		return ack
+	}
+	target := req.Desired
+	if target < 0 {
+		target = 0
+	}
+	if target > r.maxJobs() {
+		target = r.maxJobs()
+	}
+	key := poolKeyAgent(req.Repository, labels)
+	start := []*runnerSlot{}
+	var stop []*runnerSlot
+
 	r.slotsMu.Lock()
-	defer r.slotsMu.Unlock()
-	for _, slot := range r.jobSlots {
-		if slot.Key == key && !slot.active {
-			slot.active = true
-			return slot
+	pool := r.poolLocked(key, req.Repository, labels)
+	active := pool.Slots
+	if target > len(active) {
+		for _, slot := range r.jobSlots {
+			if len(active) >= target {
+				break
+			}
+			if slot.Key == key && !containsSlot(active, slot) {
+				active = append(active, slot)
+				continue
+			}
+			if slot.Key == "" {
+				slot.Key = key
+				slot.Repository = req.Repository
+				slot.Labels = labels
+				active = append(active, slot)
+			}
 		}
 	}
-	for _, slot := range r.jobSlots {
-		if slot.Key == "" {
-			slot.Key = key
-			slot.active = true
-			_ = r.saveSlotsLocked()
-			return slot
+	if target < len(active) {
+		stop = append(stop, active[target:]...)
+		active = active[:target]
+	}
+	pool.Slots = active
+	_ = r.saveSlotsLocked()
+	r.slotsMu.Unlock()
+
+	for _, slot := range active {
+		if slotRunning(slot) {
+			continue
+		}
+		if len(start) < target {
+			start = append(start, slot)
 		}
 	}
+	for _, slot := range start {
+		if err := r.startSlot(runCtx, slot); err != nil {
+			ack.Reason = err.Error()
+			r.slotsMu.Lock()
+			pool.Slots = removeSlot(pool.Slots, slot)
+			r.slotsMu.Unlock()
+		}
+	}
+	for _, slot := range stop {
+		r.stopSlot(slot, false)
+	}
+
+	r.slotsMu.Lock()
+	active = pool.Slots
+	r.slotsMu.Unlock()
+	ack.Count = len(active)
+	for _, slot := range active {
+		ack.Runners = append(ack.Runners, slot.Name)
+	}
+	return ack
+}
+
+func containsSlot(slots []*runnerSlot, want *runnerSlot) bool {
+	for _, slot := range slots {
+		if slot == want {
+			return true
+		}
+	}
+	return false
+}
+
+func removeSlot(slots []*runnerSlot, want *runnerSlot) []*runnerSlot {
+	out := slots[:0]
+	for _, slot := range slots {
+		if slot != want {
+			out = append(out, slot)
+		}
+	}
+	return out
+}
+
+func slotRunning(slot *runnerSlot) bool {
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	return slot.running
+}
+
+func (r *HostRunner) startSlot(runCtx context.Context, slot *runnerSlot) error {
+	slot.mu.Lock()
+	if slot.running {
+		slot.mu.Unlock()
+		return nil
+	}
+	repository := slot.Repository
+	labels := slot.Labels
+	slot.mu.Unlock()
+
+	if !slot.Configured {
+		prepareCtx, cancel := context.WithTimeout(runCtx, 30*time.Second)
+		prepare, err := r.Client.PrepareRunner(prepareCtx, r.agentToken, repository, labels)
+		cancel()
+		if err != nil {
+			r.reportRunnerEvent(runCtx, slot, "failed", "prepare failed: "+err.Error())
+			return err
+		}
+		configureCtx, cancel := context.WithTimeout(runCtx, 5*time.Minute)
+		err = r.runnerFor(slot).Configure(configureCtx, prepare.RepositoryURL, prepare.RegistrationToken, strings.Join(labels, ","))
+		cancel()
+		if err != nil {
+			r.reportRunnerEvent(runCtx, slot, "failed", "configure failed: "+err.Error())
+			return err
+		}
+		r.slotsMu.Lock()
+		slot.Configured = true
+		_ = r.saveSlotsLocked()
+		r.slotsMu.Unlock()
+	}
+
+	cursor := r.runnerLogCursor(slot.Dir)
+	slotCtx, cancel := context.WithCancel(runCtx)
+	slot.mu.Lock()
+	slot.cancel = cancel
+	slot.running = true
+	slot.stopping = false
+	slot.mu.Unlock()
+	r.reportRunnerEvent(runCtx, slot, "started", "")
+	go r.watchSlot(slotCtx, slot, cursor)
+	go func() {
+		err := r.runnerFor(slot).Run(slotCtx)
+		slot.mu.Lock()
+		slot.running = false
+		stopping := slot.stopping
+		slot.stopping = false
+		slot.mu.Unlock()
+		if err != nil && !stopping && slotCtx.Err() == nil {
+			r.reportRunnerEvent(runCtx, slot, "failed", "runner exited: "+err.Error())
+		} else {
+			r.reportRunnerEvent(runCtx, slot, "stopped", "")
+		}
+	}()
 	return nil
 }
 
-func (r *HostRunner) withdrawOffer(jobID int64) {
-	r.jobMu.Lock()
-	pending, ok := r.pending[jobID]
-	if ok {
-		delete(r.pending, jobID)
-		if pending.timer != nil {
-			pending.timer.Stop()
-		}
-	}
-	r.jobMu.Unlock()
-	if ok {
-		r.releaseSlot(pending.slot)
-	}
-}
-
-func (r *HostRunner) confirmOffer(jobID int64) bool {
-	r.jobMu.Lock()
-	pending, ok := r.pending[jobID]
-	if ok {
-		delete(r.pending, jobID)
-		if pending.timer != nil {
-			pending.timer.Stop()
-		}
-		r.activeJobs++
-	}
-	r.jobMu.Unlock()
-	if !ok {
-		return false
-	}
-	select {
-	case r.work <- pending:
-		return true
-	default:
-		r.activeJobs--
-		r.releaseSlot(pending.slot)
-		return false
-	}
-}
-
-func (r *HostRunner) releasePendingOffers() {
-	r.jobMu.Lock()
-	pending := make([]*pendingJob, 0, len(r.pending))
-	for jobID, job := range r.pending {
-		if job.timer != nil {
-			job.timer.Stop()
-		}
-		pending = append(pending, job)
-		delete(r.pending, jobID)
-	}
-	r.jobMu.Unlock()
-	for _, job := range pending {
-		r.releaseSlot(job.slot)
-	}
-}
-
-func (r *HostRunner) releaseSlot(slot *runnerSlot) {
-	if slot == nil {
+func (r *HostRunner) stopSlot(slot *runnerSlot, immediate bool) {
+	slot.mu.Lock()
+	if !slot.running && !slot.jobActive {
+		slot.mu.Unlock()
 		return
 	}
-	r.slotsMu.Lock()
-	slot.active = false
-	r.slotsMu.Unlock()
+	if slot.jobActive && !immediate {
+		slot.stopAfterJob = true
+		slot.mu.Unlock()
+		return
+	}
+	slot.stopping = true
+	cancel := slot.cancel
+	slot.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 }
 
-func (r *HostRunner) consumeJobs(ctx context.Context) {
+func (r *HostRunner) stopAllSlots() {
+	r.slotsMu.Lock()
+	slots := append([]*runnerSlot(nil), r.jobSlots...)
+	r.slotsMu.Unlock()
+	for _, slot := range slots {
+		r.stopSlot(slot, true)
+	}
+}
+
+func (r *HostRunner) watchSlot(ctx context.Context, slot *runnerSlot, cursor runnerLogCursor) {
+	ticker := time.NewTicker(r.jobPollInterval())
+	defer ticker.Stop()
 	for {
+		lines := readRunnerLogLines(slot.Dir, &cursor.offset, &cursor.partial, &cursor.path)
+		for _, line := range lines {
+			if name, ok := runnerJobStarted(line); ok {
+				slot.mu.Lock()
+				slot.jobActive = true
+				slot.mu.Unlock()
+				r.reportRunnerJob(ctx, slot, "started", "", name)
+				continue
+			}
+			if result, ok := runnerJobFinished(line); ok {
+				slot.mu.Lock()
+				slot.jobActive = false
+				stopAfter := slot.stopAfterJob
+				slot.stopAfterJob = false
+				slot.mu.Unlock()
+				r.reportRunnerJob(ctx, slot, "finished", result, "")
+				if stopAfter {
+					r.stopSlot(slot, true)
+					return
+				}
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case pending := <-r.work:
-			go r.runOfferedJob(ctx, pending)
+		case <-ticker.C:
 		}
 	}
 }
 
-func (r *HostRunner) finishPendingJob(pending *pendingJob) {
-	r.jobMu.Lock()
-	if pending.released {
-		r.jobMu.Unlock()
-		return
+func (r *HostRunner) reportRunnerJob(ctx context.Context, slot *runnerSlot, event, result, jobName string) {
+	eventKey := fmt.Sprintf("%s:%s:%d", slot.Name, event, time.Now().UnixNano())
+	payload := RunnerJobEvent{
+		RunnerName: slot.Name,
+		Event:      event,
+		Result:     result,
+		Message:    jobName,
+		OccurredAt: time.Now().UTC().Format(time.RFC3339),
+		EventKey:   eventKey,
 	}
-	pending.released = true
-	if r.activeJobs > 0 {
-		r.activeJobs--
-	}
-	r.jobMu.Unlock()
-	r.releaseSlot(pending.slot)
-}
-
-func (r *HostRunner) runOfferedJob(ctx context.Context, pending *pendingJob) {
-	defer r.finishPendingJob(pending)
-	offer := pending.offer
-	slot := pending.slot
-	prepareCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	prepare, err := r.Client.PrepareJob(prepareCtx, r.agentToken, offer.JobID)
-	cancel()
-	if err != nil {
-		r.reportJobEvent(ctx, offer.JobID, JobLedgerEvent{
-			Event: "failed", RunnerName: slot.Name, Message: "prepare failed: " + err.Error(),
-			EventKey: jobEventKey(offer.JobID, "failed"), OccurredAt: time.Now().UTC().Format(time.RFC3339),
-		})
-		return
-	}
-	if !slot.Configured {
-		configureCtx, configureCancel := context.WithTimeout(ctx, 5*time.Minute)
-		err = r.configureSlot(configureCtx, slot, prepare)
-		configureCancel()
-		if err != nil {
-			r.reportJobEvent(ctx, offer.JobID, JobLedgerEvent{
-				Event: "failed", RunnerName: slot.Name, Message: "configure failed: " + err.Error(),
-				EventKey: jobEventKey(offer.JobID, "failed"), OccurredAt: time.Now().UTC().Format(time.RFC3339),
-			})
+	for attempt := 0; attempt < jobEventRetries; attempt++ {
+		err := r.Client.ReportRunnerJob(ctx, r.agentToken, payload)
+		if err == nil || errors.Is(err, ErrAgentRevoked) {
 			return
 		}
+		var status statusError
+		if !errors.As(err, &status) || status.status != http.StatusNotFound {
+			r.logger().Warn("runner job event failed", "runner", slot.Name, "event", event, "error", err)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(jobEventRetryDelay):
+		}
 	}
-	r.reportJobEvent(ctx, offer.JobID, JobLedgerEvent{
-		Event: "prepared", RunnerName: slot.Name,
-		EventKey: jobEventKey(offer.JobID, "prepared"), OccurredAt: time.Now().UTC().Format(time.RFC3339),
-	})
+	r.logger().Warn("runner job event was not accepted", "runner", slot.Name, "event", event)
+}
 
-	jobCtx, jobCancel := context.WithCancel(ctx)
-	defer jobCancel()
-	cursor := r.runnerLogCursor(slot.Dir)
-	runnerDone := make(chan error, 1)
-	go func() {
-		defer func() {
-			if recovered := recover(); recovered != nil {
-				runnerDone <- fmt.Errorf("runner panic: %v", recovered)
-			}
-		}()
-		runnerDone <- r.runnerFor(slot).Run(jobCtx)
-	}()
-
-	result, err := r.watchRunner(jobCtx, slot, offer, runnerDone, cursor)
-	if err != nil {
-		r.reportJobEvent(ctx, offer.JobID, JobLedgerEvent{
-			Event: "failed", RunnerName: slot.Name, Message: err.Error(),
-			EventKey: jobEventKey(offer.JobID, "failed"), OccurredAt: time.Now().UTC().Format(time.RFC3339),
-		})
+func (r *HostRunner) reportRunnerEvent(_ context.Context, slot *runnerSlot, event, message string) {
+	if r.Client == nil || r.agentToken == "" {
 		return
 	}
-	jobCancel()
-	r.finishPendingJob(pending)
-	r.reportJobEvent(ctx, offer.JobID, JobLedgerEvent{
-		Event: "finished", RunnerName: slot.Name, Result: result,
-		EventKey: jobEventKey(offer.JobID, "finished"), OccurredAt: time.Now().UTC().Format(time.RFC3339),
-	})
-}
-
-func (r *HostRunner) configureSlot(ctx context.Context, slot *runnerSlot, prepare JobPrepare) error {
-	labels := r.Labels
-	if len(labels) == 0 {
-		labels = prepare.Labels
+	reportCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := r.Client.ReportRunnerEvent(reportCtx, r.agentToken, RunnerEvent{
+		RunnerName: slot.Name,
+		Repository: slot.Repository,
+		Labels:     slot.Labels,
+		Event:      event,
+		Message:    message,
+	}); err != nil {
+		r.logger().Warn("runner event failed", "runner", slot.Name, "event", event, "error", err)
 	}
-	if err := r.runnerFor(slot).Configure(ctx, prepare.RepositoryURL, prepare.RegistrationToken, strings.Join(labels, ",")); err != nil {
-		return err
-	}
-	r.slotsMu.Lock()
-	slot.Configured = true
-	_ = r.saveSlotsLocked()
-	r.slotsMu.Unlock()
-	return nil
 }
 
-type runnerLogCursor struct {
-	path    string
-	offset  int64
-	partial string
-}
-
-// runnerLogCursor records the current end of the newest runner log, so the
-// watcher ignores completion lines from earlier jobs.
 func (r *HostRunner) runnerLogCursor(dir string) runnerLogCursor {
 	matches, err := filepath.Glob(filepath.Join(dir, "_diag", "Runner_*.log"))
 	if err != nil || len(matches) == 0 {
@@ -533,57 +631,10 @@ func (r *HostRunner) runnerLogCursor(dir string) runnerLogCursor {
 	return runnerLogCursor{path: path, offset: info.Size()}
 }
 
-func (r *HostRunner) watchRunner(ctx context.Context, slot *runnerSlot, offer JobOffer, runnerDone <-chan error, cursor runnerLogCursor) (string, error) {
-	deadline := time.Now().Add(r.jobStartTimeout())
-	started := false
-	ticker := time.NewTicker(r.jobPollInterval())
-	defer ticker.Stop()
-	for {
-		lines := readRunnerLogLines(slot.Dir, &cursor.offset, &cursor.partial, &cursor.path)
-		for _, line := range lines {
-			if name, ok := runnerJobStarted(line); ok {
-				if !started {
-					started = true
-					r.reportJobEvent(ctx, offer.JobID, JobLedgerEvent{
-						Event: "started", RunnerName: slot.Name, Message: name,
-						EventKey: jobEventKey(offer.JobID, "started"), OccurredAt: time.Now().UTC().Format(time.RFC3339),
-					})
-				}
-				continue
-			}
-			if result, ok := runnerJobFinished(line); ok {
-				return result, nil
-			}
-		}
-		if !started && time.Now().After(deadline) {
-			return "", errors.New("job did not start in the runner log")
-		}
-		select {
-		case <-ctx.Done():
-			return "", ctx.Err()
-		case err := <-runnerDone:
-			if err != nil {
-				return "", fmt.Errorf("runner exited: %w", err)
-			}
-			return "", errors.New("runner exited before reporting the job")
-		case <-ticker.C:
-		}
-	}
-}
-
-func (r *HostRunner) reportJobEvent(ctx context.Context, jobID int64, event JobLedgerEvent) {
-	if r.Client == nil || r.agentToken == "" {
-		return
-	}
-	reportCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := r.Client.ReportJobEvent(reportCtx, r.agentToken, jobID, event); err != nil {
-		r.logger().Warn("job ledger report failed", "job", jobID, "event", event.Event, "error", err)
-	}
-}
-
-func jobEventKey(jobID int64, event string) string {
-	return fmt.Sprintf("%d:%s", jobID, event)
+type runnerLogCursor struct {
+	path    string
+	offset  int64
+	partial string
 }
 
 func runnerJobStarted(line string) (string, bool) {
@@ -664,11 +715,58 @@ func readRunnerLogLines(dir string, offset *int64, partial *string, current *str
 	return parts
 }
 
+func normalizeLabels(values []string) []string {
+	out := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		label := normalizeRunnerLabel(value)
+		if label == "" || seen[label] {
+			continue
+		}
+		seen[label] = true
+		out = append(out, label)
+	}
+	return out
+}
+
+func splitLabels(value string) []string {
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
 func (r *HostRunner) sendHello(ctx context.Context, conn *websocket.Conn) error {
+	type helloRunner struct {
+		Name       string   `json:"name"`
+		Repository string   `json:"repository"`
+		Labels     []string `json:"labels"`
+		State      string   `json:"state"`
+	}
+	r.slotsMu.Lock()
+	runners := make([]helloRunner, 0, len(r.jobSlots))
+	for _, slot := range r.jobSlots {
+		if slot.Key == "" {
+			continue
+		}
+		state := "stopped"
+		if slotRunning(slot) {
+			state = "running"
+		}
+		runners = append(runners, helloRunner{
+			Name: slot.Name, Repository: slot.Repository, Labels: slot.Labels, State: state,
+		})
+	}
+	r.slotsMu.Unlock()
 	payload := map[string]any{
 		"labels":   r.Labels,
 		"max_jobs": r.maxJobs(),
-		"runners":  r.slotNames(),
+		"runners":  runners,
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {

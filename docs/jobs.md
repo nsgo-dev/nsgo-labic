@@ -1,8 +1,9 @@
 # GitHub jobs, agents and the execution ledger
 
-Labic turns a queued GitHub Actions job into work for a host agent. No runner is
-created by hand. GitHub stays the scheduler; the platform decides which agent
-adds capacity, and the agent reports its local execution ledger.
+Labic turns queued GitHub Actions jobs into runner capacity on host agents. No
+runner is created by hand. The platform counts the pending queue and asks agents
+to provide enough matching runners; GitHub still assigns each queued job to a
+runner.
 
 ## GitHub App setup
 
@@ -34,6 +35,30 @@ provides:
 A job for `runs-on: [self-hosted, linux, x64, labic-linux-x64]` needs all four
 labels. A job without `self-hosted` never reaches an agent.
 
+## Pools
+
+A pool is one repository plus one label set, for example `acme/one` with
+`self-hosted,linux,x64,labic-linux-x64`.
+
+1. A queued webhook creates a `pending` job.
+2. The platform counts pending jobs per pool. That count is the desired runner
+   count, capped by the total capacity of matching online agents.
+3. The platform sends `capacity.request` to agents. An agent accepts a count up
+   to its free slots and `--max-jobs`.
+4. The agent prepares that many reusable runners for the repository and labels,
+   then keeps them running.
+5. GitHub assigns queued jobs to matching runners. One runner runs one job at a
+   time.
+6. When the pending count drops, the platform lowers the desired count and the
+   agent stops extra runners. It keeps the runner registration for the next job
+   in that pool.
+7. When the pending count reaches zero, the desired count is zero and no runner
+   process stays idle.
+
+The platform does not bind a specific job to a specific runner. It provides the
+right amount of matching capacity; the `runner_name` in the webhook is the
+source of truth for which runner executed which job.
+
 ## Agent
 
 ```bash
@@ -44,14 +69,12 @@ labic-agent --url https://<host> --register-token <enrollment-token> \
 
 - `--runner-dir` is the unpacked actions runner. With `--max-jobs` above one,
   put one unpacked runner per slot in numbered subdirectories (`1/`, `2/`).
-- `--max-jobs` bounds concurrent jobs. The agent rejects an offer with
-  `agent is busy` when the limit is reached.
-- A slot is bound to the first repository and label set it serves. The runner
-  registration, name and directory are reused for later jobs of the same
-  repository and labels. The runner process runs for the accepted job and stops
-  after it, so GitHub cannot assign an unexpected job to an idle runner.
+- `--max-jobs` is the total number of runner slots on the host.
+- A slot binds to the first repository and label set it serves. The registration,
+  name and directory are reused for that pool. Use more slots to serve more
+  pools.
 - Omitting `--runner-dir` keeps the agent in monitoring mode. It reports
-  metrics and rejects every offer.
+  metrics but rejects capacity requests.
 
 The state directory stores the agent identity and `runner_slots.json`. A restart
 reuses the same agent row, runner names and configured runner directories.
@@ -63,52 +86,57 @@ a `payload`.
 
 | Direction | Type | Payload |
 |-----------|------|---------|
-| server → agent | `job.offer` | `job_id`, `github_job_id`, `run_id`, `repository`, `repository_url`, `workflow_name`, `job_name`, `labels` |
-| agent → server | `job.accepted` | `job_id` |
-| agent → server | `job.rejected` | `job_id`, `reason` |
-| server → agent | `job.confirmed` | `job_id` |
-| server → agent | `job.withdrawn` | `job_id`, `reason` |
-| agent → server | `agent.hello` | `labels`, `max_jobs`, `runners` |
+| server → agent | `capacity.request` | `repository`, `repository_url`, `labels`, `desired` |
+| agent → server | `capacity.accepted` | `repository`, `labels`, `count`, `runners` |
+| agent → server | `capacity.rejected` | `repository`, `labels`, `reason` |
+| agent → server | `agent.hello` | `labels`, `max_jobs`, `runners` (each with `name`, `repository`, `labels`, `state`) |
 | server → agent | `server.disconnect` | `reason` |
 
-An offer is valid until the platform withdraws it. The agent may accept one
-offer per free slot. A rejection, a timeout or a disconnect returns the job to
-`pending`; the platform excludes that agent for a short backoff and retries.
+`capacity.request` asks one agent for a target count in one pool. The agent
+replies with the count it actually serves. A rejection sets that agent's target
+to zero and the platform backs off for 30 seconds before retrying.
 
-After `job.confirmed`, the agent calls the prepare endpoint and reports ledger
-events over HTTP. These operations survive a stream reconnect.
+The agent hello restores runner names and pool assignments after a reconnect.
+The platform seeds its allocation from running runners in the hello.
 
 ## HTTP endpoints
 
-`POST /api/v1/agents/jobs/{id}/prepare` with `Authorization: Bearer <agent
-token>` returns the repository URL, labels and a one-time registration token.
-Only the assigned agent can call it.
+All use `Authorization: Bearer <agent token>`.
 
-`POST /api/v1/agents/jobs/{id}/events` with the same token records a ledger
-event:
+`POST /api/v1/agents/runners/prepare` with `repository` and `labels` returns the
+repository URL, labels and a one-time registration token for a new runner.
+
+`POST /api/v1/agents/runners/events` records runner lifecycle events:
+`started`, `stopped`, `configured` or `failed` with `runner_name`, `repository`,
+`labels` and an optional message.
+
+`POST /api/v1/agents/runners/jobs` records a local job event:
 
 ```json
 {
-  "event": "finished",
   "runner_name": "labic-9-1",
+  "event": "finished",
   "result": "success",
-  "message": "",
+  "message": "build",
   "occurred_at": "2026-12-14T14:29:08Z",
-  "event_key": "11:finished"
+  "event_key": "labic-9-1:finished:1765722548"
 }
 ```
 
-Events: `accepted`, `prepared`, `started`, `finished`, `failed`. `event_key` is
-unique per agent and job event, so retries are idempotent. The platform records
-`accepted` itself when the agent accepts. The agent reports the rest.
+The platform finds the open job by `runner_name` and attaches the event to its
+ledger. If the webhook for the job has not arrived yet, the endpoint returns 404
+and the agent retries for a short window. `event_key` is unique per agent and
+event, so retries are idempotent.
+
+The agent reads `Running job:` and `Job ... completed with result:` from the
+runner `_diag/Runner_*.log` file. It ignores lines from earlier jobs.
 
 ## Job states
 
-`pending` → `accepted` → `running` → `completed`, `failed` or `cancelled`.
+`pending` → `running` → `completed`, `failed` or `cancelled`.
 
-- `pending`: queued by GitHub, or waiting for an agent with capacity.
-- `accepted`: an agent accepted; the registration token was issued.
-- `running`: the agent reported `started` or GitHub sent `in_progress`.
+- `pending`: queued by GitHub and waiting for a runner or for capacity.
+- `running`: GitHub sent `in_progress`, or the agent reported a started event.
 - `completed`, `failed`, `cancelled`: the authoritative GitHub
   `workflow_job.completed` conclusion.
 
@@ -118,24 +146,26 @@ the ledger still shows the local result.
 
 ## Dashboard
 
-The Jobs view lists each job with its repository, labels, agent, runner, state
-and ledger summary. The job page shows the full ledger. The Agents view shows
-the declared labels, the job limit and the current job count. There is no
-manual runner form.
+The Queue view lists every pool with its pending count, `actual / desired`
+runners and assigned agents. The Jobs view lists each job with its repository,
+labels, runner, state and ledger summary. The job page shows the full ledger.
+The Agents view shows the declared labels, the slot limit and the current job
+count. There is no manual runner form.
 
 ## Failure handling
 
-- The agent is offline or busy: the job stays `pending` and is offered later.
-- The offer is not acknowledged: the platform withdraws it and retries.
-- The agent accepts but never reports `prepared` or `started` within 15 minutes:
-  the job returns to `pending` so another agent can take it.
-- The agent rejects the offer because it is busy or does not serve the labels:
-  the job stays `pending`; the same agent is not offered again immediately.
-- Runner configuration fails: the agent reports `failed` and frees the slot.
-  The next job can still be accepted.
-- The agent is revoked: its stream closes, its local runner stops, and its
-  accepted or running jobs are marked `failed` with conclusion `agent_revoked`.
-- GitHub cancels or times out the job: the `completed` webhook sets the terminal
+- No matching agent or no free slot: the job stays `pending`; the platform keeps
+  the desired count and retries when capacity changes.
+- An agent rejects a capacity request: the platform backs off for that agent and
+  pool, then retries; other agents can take the capacity.
+- A runner fails to start or exits unexpectedly: the agent reports `failed`; the
+  platform reduces that allocation and re-evaluates the queue.
+- The agent is offline: its allocation is removed; jobs stay pending.
+- The agent is revoked: its stream closes, its runners stop, and its accepted or
+  running jobs are marked `failed` with conclusion `agent_revoked`.
+- The queue empties: the platform lowers the desired count; the agent stops
+  idle runners and keeps registrations for the next job.
+- GitHub cancels or times out a job: the `completed` webhook sets the terminal
   state even if the agent already stopped its runner.
 
 ## Security
@@ -145,14 +175,16 @@ manual runner form.
 - Agent tokens and runner registration tokens are never rendered in HTML or
   logged.
 - The platform stores only the agent token hash. Registration tokens are minted
-  on demand and returned only to the assigned agent.
-- Every job, ledger event and dashboard query is scoped by user id.
+  on demand and returned only to the authenticated agent.
+- Every job, runner, ledger event and dashboard query is scoped by user id.
 
 ## Known gaps
 
 - The platform cannot force GitHub to assign a specific job to a specific
-  runner. It controls which agent adds a matching runner; GitHub assigns the
+  runner. It controls the amount of matching capacity; GitHub assigns the
   queued job.
+- A slot stays bound to its first repository and label set. Rebalancing bound
+  slots to a different pool is not implemented.
 - Revoking an agent stops the local runner but does not unregister it on GitHub.
   Unregistering needs a removal token and is not implemented yet.
 - Runner logs are not streamed. The ledger uses the runner `_diag/Runner_*.log`

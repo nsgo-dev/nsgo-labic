@@ -174,6 +174,31 @@
   </form>
 </section>
 
+<section class="card" id="queue">
+  <h2>Runner queue</h2>
+  <p class="muted">The platform sizes runner capacity from the pending queue. One repository and label set is one pool. GitHub assigns each queued job to a matching runner.</p>
+  {{if .Pools}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Repository</th><th>Labels</th><th>Pending</th><th>Runners</th><th>Agents</th></tr></thead>
+      <tbody>
+        {{range .Pools}}
+        <tr>
+          <td class="mono" data-label="Repository">{{.Repository}}</td>
+          <td class="mono" data-label="Labels">{{.Labels}}</td>
+          <td class="mono" data-label="Pending">{{.Pending}}</td>
+          <td class="mono" data-label="Runners">{{.Actual}} / {{.Desired}}</td>
+          <td class="mono" data-label="Agents">{{if .Agents}}{{.Agents}}{{else}}—{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="muted">No pending jobs. No runner capacity is requested.</p>
+  {{end}}
+</section>
+
 <section class="card" id="jobs">
   <h2>Jobs</h2>
   <p class="muted">GitHub queues self-hosted jobs here. The platform offers each job to a matching agent; the agent accepts when it has capacity, then GitHub assigns the job to one of its runners. The agent reports the execution ledger.</p>

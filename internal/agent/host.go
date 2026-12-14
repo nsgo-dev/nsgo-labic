@@ -171,33 +171,30 @@ func (e statusError) Error() string {
 // HostRunner keeps one host enrolled and connected. It reuses the state file
 // so a restart never creates a duplicate agent row.
 type HostRunner struct {
-	Client          *HostClient
-	StateDir        string
-	RegisterToken   string
-	MetricsEvery    time.Duration
-	RunnerDir       string
-	WorkDir         string
-	RunnerName      string
-	HeartbeatEvery  time.Duration
-	Out             io.Writer
-	Runner          Runner
-	RunnerFactory   func(dir string) Runner
-	Labels          []string
-	MaxJobs         int
-	JobPoll         time.Duration
-	JobStartTimeout time.Duration
-	Log             *slog.Logger
-	profile         HostProfile
-	collectMetrics  func(cpuSample) (HostMetrics, cpuSample)
+	Client         *HostClient
+	StateDir       string
+	RegisterToken  string
+	MetricsEvery   time.Duration
+	RunnerDir      string
+	WorkDir        string
+	RunnerName     string
+	HeartbeatEvery time.Duration
+	Out            io.Writer
+	Runner         Runner
+	RunnerFactory  func(dir string) Runner
+	Labels         []string
+	MaxJobs        int
+	JobPoll        time.Duration
+	Log            *slog.Logger
+	profile        HostProfile
+	collectMetrics func(cpuSample) (HostMetrics, cpuSample)
 
 	agentToken string
 	writeMu    sync.Mutex
-	jobMu      sync.Mutex
 	slotsMu    sync.Mutex
-	pending    map[int64]*pendingJob
-	activeJobs int
 	jobSlots   []*runnerSlot
-	work       chan *pendingJob
+	pools      map[string]*runnerPool
+	runCtx     context.Context
 }
 
 func (r *HostRunner) logger() *slog.Logger {
@@ -256,12 +253,12 @@ func (r *HostRunner) Run(ctx context.Context) error {
 
 	jobCtx, cancelJobs := context.WithCancel(ctx)
 	defer cancelJobs()
+	r.runCtx = jobCtx
+	defer r.stopAllSlots()
 	jobs := make(chan Enrollment, 1)
 	if r.RunnerDir != "" {
 		go r.jobWorker(jobCtx, jobs)
 	}
-	r.work = make(chan *pendingJob, r.maxJobs())
-	go r.consumeJobs(jobCtx)
 
 	backoff := time.Second
 	for {
@@ -295,7 +292,6 @@ func (r *HostRunner) runOnce(ctx context.Context, state HostState, jobs chan<- E
 		return err
 	}
 	defer conn.CloseNow()
-	defer r.releasePendingOffers()
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -425,7 +421,21 @@ func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn, jobs 
 		}
 		switch message.Type {
 		case "server.disconnect":
+			r.stopAllSlots()
 			return ErrAgentRevoked
+		case "capacity.request":
+			var req CapacityRequest
+			if err := json.Unmarshal(message.Payload, &req); err != nil {
+				continue
+			}
+			ack := r.applyCapacity(r.runCtx, req)
+			replyType := "capacity.accepted"
+			if ack.Count == 0 && ack.Reason != "" {
+				replyType = "capacity.rejected"
+			}
+			if err := r.writeStreamMessage(ctx, conn, replyType, message.ID, ack); err != nil {
+				return err
+			}
 		case "runner.assign":
 			var enrollment Enrollment
 			if err := json.Unmarshal(message.Payload, &enrollment); err != nil {
@@ -458,44 +468,6 @@ func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn, jobs 
 					return err
 				}
 			}
-		case "job.offer":
-			var offer JobOffer
-			if err := json.Unmarshal(message.Payload, &offer); err != nil || offer.JobID <= 0 {
-				continue
-			}
-			if ok, reason := r.acceptOffer(offer); ok {
-				if err := r.writeStreamMessage(ctx, conn, "job.accepted", message.ID, map[string]any{
-					"job_id": offer.JobID,
-				}); err != nil {
-					r.withdrawOffer(offer.JobID)
-					return err
-				}
-			} else {
-				if err := r.writeStreamMessage(ctx, conn, "job.rejected", message.ID, map[string]any{
-					"job_id": offer.JobID,
-					"reason": reason,
-				}); err != nil {
-					return err
-				}
-			}
-		case "job.confirmed":
-			var ack struct {
-				JobID int64 `json:"job_id"`
-			}
-			if err := json.Unmarshal(message.Payload, &ack); err != nil || ack.JobID <= 0 {
-				continue
-			}
-			if !r.confirmOffer(ack.JobID) {
-				r.logger().Warn("job confirmation arrived too late", "job", ack.JobID)
-			}
-		case "job.withdrawn":
-			var ack struct {
-				JobID int64 `json:"job_id"`
-			}
-			if err := json.Unmarshal(message.Payload, &ack); err != nil || ack.JobID <= 0 {
-				continue
-			}
-			r.withdrawOffer(ack.JobID)
 		}
 	}
 }

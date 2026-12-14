@@ -205,6 +205,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your jobs.")
 		return
 	}
+	pendingJobs, err := s.store.PendingJobs(r.Context(), user.ID)
+	if err != nil {
+		slog.Warn("load pending jobs failed", "error", err)
+	}
 	agents, err := s.store.AgentsByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load agents failed", "error", err)
@@ -230,6 +234,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		AgentOnline:   s.agents.onlineIDs(),
 		AgentBusy:     busyAgentIDs(jobs),
 		AgentActive:   activeAgentJobs(jobs),
+		Pools:         s.poolViews(pendingJobs, agents),
 		CloudAccounts: cloudAccounts,
 		Balance:       balance,
 		PlatformOS:    platformOS,

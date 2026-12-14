@@ -57,6 +57,28 @@ func (p *Postgres) RepositoryOwner(ctx context.Context, fullName string, install
 	return repo, userID, err
 }
 
+func (p *Postgres) RepositoryForUser(ctx context.Context, userID int64, fullName string) (Repository, int64, error) {
+	var repo Repository
+	var installationGitHubID int64
+	err := p.pool.QueryRow(ctx, `
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, i.github_id
+		from repositories r
+		join installations i on i.id = r.installation_id
+		where r.full_name = $1 and i.user_id = $2`,
+		fullName, userID).
+		Scan(&repo.ID, &repo.InstallationID, &repo.GitHubID, &repo.FullName, &repo.Private, &installationGitHubID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Repository{}, 0, ErrNotFound
+	}
+	return repo, installationGitHubID, err
+}
+
+func (p *Postgres) JobByRunnerName(ctx context.Context, runnerName string) (Job, error) {
+	return scanJob(p.pool.QueryRow(ctx,
+		jobSelect+` where j.runner_name = $1 and j.status in ('accepted', 'running')
+		order by j.id desc limit 1`, runnerName))
+}
+
 func (p *Postgres) UpsertJob(ctx context.Context, job Job, now time.Time) (Job, error) {
 	var id int64
 	err := p.pool.QueryRow(ctx, `
