@@ -38,19 +38,19 @@
 
 <section class="card" id="agents">
   <h2>Agents</h2>
-  <p class="muted">Enrolled hosts report hardware once and resource samples every minute. A live WebSocket stream marks the host online and delivers assigned runners to hosts started with a runner directory.</p>
+  <p class="muted">Enrolled hosts report hardware and metrics, keep a WebSocket stream open, and run the GitHub jobs whose labels they serve. Each agent runs up to its job limit.</p>
   {{if .Agents}}
   <div class="table-wrap">
     <table class="agents">
       <colgroup>
         <col class="col-agent">
-        <col class="col-tags">
+        <col class="col-pool">
         <col class="col-usage">
         <col class="col-group">
         <col class="col-state">
         <col class="col-actions">
       </colgroup>
-      <thead><tr><th>Agent</th><th>Tags</th><th>Usage</th><th>Group</th><th>State</th><th></th></tr></thead>
+      <thead><tr><th>Agent</th><th>Pool</th><th>Usage</th><th>Group</th><th>State</th><th></th></tr></thead>
       <tbody id="agent-rows">
         {{range .Agents}}
         {{$agent := .}}
@@ -63,7 +63,13 @@
               <span class="sub muted">seen <span data-field="seen">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</span></span>
             </div>
           </td>
-          <td class="mono" data-label="Tags">{{.Tags}}</td>
+          <td data-label="Pool">
+            <div class="agent-name">
+              <span class="mono" data-field="labels">{{if .Labels}}{{.Labels}}{{else}}self-hosted,{{.OS}},{{.Arch}}{{end}}</span>
+              <span class="sub muted"><span data-field="active">{{index $.AgentActive .ID}}/{{if .MaxJobs}}{{.MaxJobs}}{{else}}1{{end}}</span> jobs</span>
+              <span class="sub muted">{{.Tags}}</span>
+            </div>
+          </td>
           <td data-label="Usage">
             <div class="metric"><span class="label">CPU</span><span class="mono" data-field="cpu">{{printf "%.1f" .CPUPercent}}% · load {{printf "%.2f" .Load1}}</span></div>
             <div class="metric"><span class="label">Mem</span><span class="mono" data-field="memory">{{.MemoryUsage}} ({{printf "%.1f" .MemoryPercent}}%)</span></div>
@@ -168,64 +174,36 @@
   </form>
 </section>
 
-<section class="card" id="runners">
-  <h2>Runners</h2>
-  {{if .Runners}}
+<section class="card" id="jobs">
+  <h2>Jobs</h2>
+  <p class="muted">GitHub queues self-hosted jobs here. The platform offers each job to a matching agent; the agent accepts when it has capacity, then GitHub assigns the job to one of its runners. The agent reports the execution ledger.</p>
+  {{if .Jobs}}
   <div class="table-wrap">
     <table class="data-table">
-      <thead><tr><th>Repository</th><th>Target</th><th>Label</th><th>State</th><th>Billed</th><th>Created (UTC)</th><th></th></tr></thead>
+      <thead><tr><th>Job</th><th>Repository</th><th>Labels</th><th>Agent</th><th>Runner</th><th>State</th><th>Updated (UTC)</th></tr></thead>
       <tbody>
-        {{range .Runners}}
+        {{range .Jobs}}
         <tr>
-          <td class="mono" data-label="Repository">{{.RepositoryFullName}}</td>
-          <td class="mono" data-label="Target">{{if .AgentName}}agent · {{.AgentName}}{{else if .MachineName}}{{.MachineName}}{{else}}one-off{{end}}</td>
-          <td class="mono" data-label="Label">{{.Label}}</td>
-          <td data-label="State"><span class="state state-{{.State}}">{{.State}}</span></td>
-          <td class="mono" data-label="Billed">{{if eq .ComputeSource "platform"}}{{.BilledMinutes}}m · {{.BilledCredits}} credits{{else}}free{{end}}</td>
-          <td class="mono" data-label="Created (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
-          <td>
-            {{if .IsOpen}}
-            <form method="post" action="/runners/{{.ID}}/revoke">
-              <input type="hidden" name="csrf" value="{{$.CSRF}}">
-              <button class="ghost small" type="submit">Revoke</button>
-            </form>
-            {{end}}
+          <td data-label="Job">
+            <a href="/jobs/{{.ID}}">{{if .JobName}}{{.JobName}}{{else}}job {{.GitHubJobID}}{{end}}</a>
+            {{if .WorkflowName}}<div class="sub muted">{{.WorkflowName}}</div>{{end}}
+            {{if .LedgerCount}}<div class="sub muted">{{.LedgerCount}} ledger events · last {{.LastLedger}}</div>{{end}}
           </td>
+          <td class="mono" data-label="Repository">{{.RepositoryFullName}}</td>
+          <td class="mono" data-label="Labels">{{.Labels}}</td>
+          <td class="mono" data-label="Agent">{{if .AgentName}}{{.AgentName}}{{else}}—{{end}}</td>
+          <td class="mono" data-label="Runner">{{if .RunnerName}}{{.RunnerName}}{{else}}—{{end}}</td>
+          <td data-label="State"><span class="state state-{{.State}}">{{.State}}</span>{{if .Conclusion}}<div class="sub muted">{{.Conclusion}}</div>{{end}}</td>
+          <td class="mono" data-label="Updated (UTC)">{{.UpdatedAt.UTC.Format "2006-01-02 15:04"}}</td>
         </tr>
         {{end}}
       </tbody>
     </table>
   </div>
   {{else}}
-  <p class="muted">No runners yet.</p>
+  <p class="muted">No jobs yet. A queued self-hosted workflow job appears here automatically.</p>
   {{end}}
-
-  {{if .Repos}}
-  <form class="create" method="post" action="/runners">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>Repository
-      <select name="repository_id">
-        {{range .Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}
-      </select>
-    </label>
-    <label>Target
-      <select name="machine_id">
-        <option value="">one-off token</option>
-        {{range .Agents}}<option value="agent:{{.ID}}">Agent · {{.Name}}{{if not (index $.AgentOnline .ID)}} (offline){{else if index $.AgentBusy .ID}} (busy){{end}}</option>{{end}}
-        {{range .Machines}}{{if .IsOpen}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}
-        {{if .CloudEnabled}}{{range .CloudAccounts}}{{if .IsOpen}}<option value="gcp:{{.ID}}">GCP · {{.Name}}</option>{{end}}{{end}}{{end}}
-        {{range .PlatformOS}}<option value="platform:{{.}}">Platform · {{.}}</option>{{end}}
-      </select>
-    </label>
-    <label>Label
-      <input name="label" value="labic-linux-x64" pattern="[a-z0-9][a-z0-9-]{0,38}" required>
-    </label>
-    <button class="primary" type="submit">Create runner</button>
-  </form>
-  <p class="muted">{{len .Runners}} of {{.MaxActive}} open runners allowed.</p>
-  {{else}}
-  <p class="muted">Connect repositories before creating a runner.</p>
-  {{end}}
+  <p class="muted">Job labels must match an agent pool. Start the agent with <span class="mono">--labels</span> and <span class="mono">--max-jobs</span>; no manual runner creation is needed.</p>
 </section>
 
 {{if .CloudEnabled}}

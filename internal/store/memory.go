@@ -31,6 +31,11 @@ type Memory struct {
 	agentGroups       map[int64]*AgentGroup
 	agentEnroll       map[int64]*agentEnrollRow
 	agentEnrollByHash map[string]int64
+	jobs              map[int64]*Job
+	jobsByGitHub      map[int64]int64
+	jobLedger         []JobLedgerEntry
+	agentRunners      map[string]int64
+	webhookDeliveries map[string]bool
 }
 
 type runnerRow struct {
@@ -60,6 +65,10 @@ func NewMemory() *Memory {
 		agentGroups:       map[int64]*AgentGroup{},
 		agentEnroll:       map[int64]*agentEnrollRow{},
 		agentEnrollByHash: map[string]int64{},
+		jobs:              map[int64]*Job{},
+		jobsByGitHub:      map[int64]int64{},
+		agentRunners:      map[string]int64{},
+		webhookDeliveries: map[string]bool{},
 	}
 }
 

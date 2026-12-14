@@ -23,9 +23,11 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
 ## Steps
 
 1. **Create a GitHub App in the target organization.** Use the new deployment
-   hostname for the callback URL (`/auth/callback`) and the setup URL
-   (`/setup`, with "Redirect on update"). Repository permissions: Metadata
-   read, plus Administration read and write. Save the private key.
+   hostname for the callback URL (`/auth/callback`), the setup URL
+   (`/setup`, with "Redirect on update"), and the webhook URL
+   (`/api/v1/github/webhook`). Subscribe to `workflow_job`. Repository
+   permissions: Metadata read, Administration read and write, and Actions read.
+   Save the private key and set the webhook secret.
 2. **Export the old deployment.**
 
    ```bash
@@ -42,6 +44,7 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
    LABIC_GITHUB_CLIENT_ID   = <new client id>
    LABIC_GITHUB_CLIENT_SECRET = <new client secret>
    LABIC_GITHUB_PRIVATE_KEY_FILE = <new private key path>
+   LABIC_GITHUB_WEBHOOK_SECRET   = <new webhook secret>
    LABIC_BASE_URL           = https://<new host>
    LABIC_DATABASE_URL       = <new database>
    ```

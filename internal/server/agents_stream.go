@@ -252,7 +252,11 @@ func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		s.agents.remove(agent.ID, conn)
 		c.CloseNow()
+		if userID := s.clearAgentOffers(agent.ID); userID != 0 {
+			go s.scheduleUserJobs(userID)
+		}
 	}()
+	go s.scheduleUserJobs(agent.UserID)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -276,7 +280,7 @@ func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 		s.dispatchLoop(ctx, agent, conn)
 	}()
 
-	readErr := s.readAgentStream(ctx, conn)
+	readErr := s.readAgentStream(ctx, conn, agent)
 	cancel()
 	if readErr != nil && ctx.Err() == nil {
 		slog.Debug("agent stream closed", "agent", agent.ID, "error", readErr)
@@ -316,7 +320,7 @@ func (s *Server) writeAgentStream(ctx context.Context, conn *agentConn) {
 	}
 }
 
-func (s *Server) readAgentStream(ctx context.Context, conn *agentConn) (err error) {
+func (s *Server) readAgentStream(ctx context.Context, conn *agentConn, agent store.Agent) (err error) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			err = fmt.Errorf("agent stream reader panic: %v", recovered)
@@ -358,6 +362,73 @@ func (s *Server) readAgentStream(ctx context.Context, conn *agentConn) (err erro
 				slog.Info("agent rejected runner assignment", "agent", conn.id, "runner", ack.RunnerID, "reason", ack.Reason)
 			}
 			s.agents.deliverAck(conn.id, dispatchAck{runnerID: ack.RunnerID, accepted: accepted})
+		case "agent.hello":
+			var hello struct {
+				Labels  []string `json:"labels"`
+				MaxJobs int      `json:"max_jobs"`
+				Runners []string `json:"runners"`
+			}
+			if err := json.Unmarshal(envelope.Payload, &hello); err != nil {
+				slog.Debug("agent stream ignored bad hello", "agent", conn.id, "error", err)
+				continue
+			}
+			if hello.MaxJobs <= 0 {
+				hello.MaxJobs = 1
+			}
+			if hello.MaxJobs > 64 {
+				hello.MaxJobs = 64
+			}
+			opCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			labels := agent.Labels
+			if len(hello.Labels) > 0 {
+				labels = strings.Join(normalizeDispatchLabels(hello.Labels), ",")
+			} else if current, err := s.store.AgentByID(opCtx, agent.UserID, conn.id); err == nil {
+				labels = current.Labels
+			}
+			if err := s.store.UpdateAgentCapabilities(opCtx, conn.id, labels, hello.MaxJobs); err != nil {
+				slog.Warn("update agent capabilities failed", "agent", conn.id, "error", err)
+			}
+			for _, runnerName := range hello.Runners {
+				if !runnerNamePattern.MatchString(runnerName) {
+					continue
+				}
+				if err := s.store.UpsertAgentRunner(opCtx, conn.id, runnerName); err != nil {
+					slog.Warn("record agent runner failed", "agent", conn.id, "error", err)
+				}
+			}
+			cancel()
+			go s.scheduleUserJobs(agent.UserID)
+		case "job.accepted":
+			var ack struct {
+				JobID int64 `json:"job_id"`
+			}
+			if err := json.Unmarshal(envelope.Payload, &ack); err != nil || ack.JobID <= 0 {
+				slog.Debug("agent stream ignored bad job accept", "agent", conn.id, "error", err)
+				continue
+			}
+			replyType := "job.withdrawn"
+			payload := map[string]any{"job_id": ack.JobID, "reason": "job is no longer available"}
+			if s.acceptJobOffer(conn.id, ack.JobID) {
+				replyType = "job.confirmed"
+				payload = map[string]any{"job_id": ack.JobID}
+			} else {
+				slog.Debug("agent accepted a stale job offer", "agent", conn.id, "job", ack.JobID)
+			}
+			raw, _ := json.Marshal(payload)
+			body, _ := json.Marshal(agentEnvelope{Version: 1, Type: replyType, ID: envelope.ID, Payload: raw})
+			if !s.agents.enqueue(conn.id, body) {
+				return nil
+			}
+		case "job.rejected":
+			var ack struct {
+				JobID  int64  `json:"job_id"`
+				Reason string `json:"reason"`
+			}
+			if err := json.Unmarshal(envelope.Payload, &ack); err != nil || ack.JobID <= 0 {
+				slog.Debug("agent stream ignored bad job reject", "agent", conn.id, "error", err)
+				continue
+			}
+			s.rejectJobOffer(conn.id, ack.JobID, ack.Reason, agent.UserID)
 		default:
 			slog.Debug("agent stream ignored message", "agent", conn.id, "type", envelope.Type)
 		}

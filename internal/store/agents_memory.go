@@ -56,6 +56,9 @@ func (m *Memory) CreateAgent(_ context.Context, agent Agent, tokenHash string) (
 	defer m.mu.Unlock()
 	agent.ID = m.id()
 	agent.CreatedAt = time.Now()
+	if agent.MaxJobs <= 0 {
+		agent.MaxJobs = 1
+	}
 	if agent.GroupID != nil {
 		group, ok := m.agentGroups[*agent.GroupID]
 		if !ok || group.UserID != agent.UserID {
@@ -146,6 +149,59 @@ func (m *Memory) RecordAgentMetrics(_ context.Context, id int64, metrics AgentMe
 	row.agent.MetricsAt = &metricsAt
 	row.agent.LastSeenAt = &lastSeen
 	return nil
+}
+
+func (m *Memory) UpdateAgentCapabilities(_ context.Context, id int64, labels string, maxJobs int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[id]
+	if !ok || !row.agent.IsOpen() {
+		return ErrNotFound
+	}
+	row.agent.Labels = labels
+	row.agent.MaxJobs = maxJobs
+	return nil
+}
+
+func (m *Memory) UpsertAgentRunner(_ context.Context, agentID int64, runnerName string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[agentID]
+	if !ok || !row.agent.IsOpen() {
+		return ErrNotFound
+	}
+	if m.agentRunners == nil {
+		m.agentRunners = map[string]int64{}
+	}
+	m.agentRunners[runnerName] = agentID
+	return nil
+}
+
+func (m *Memory) AgentIDByRunnerName(_ context.Context, runnerName string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	id, ok := m.agentRunners[runnerName]
+	if !ok {
+		return 0, ErrNotFound
+	}
+	agent, ok := m.agents[id]
+	if !ok || !agent.agent.IsOpen() {
+		return 0, ErrNotFound
+	}
+	return id, nil
+}
+
+func (m *Memory) AgentActiveJobs(_ context.Context, agentID int64) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	count := 0
+	for _, job := range m.jobs {
+		if job.AgentID != nil && *job.AgentID == agentID &&
+			(job.State == JobAccepted || job.State == JobRunning) {
+			count++
+		}
+	}
+	return count, nil
 }
 
 func (m *Memory) AssignAgentGroup(_ context.Context, userID, id int64, groupID *int64) (Agent, error) {

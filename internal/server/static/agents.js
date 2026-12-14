@@ -56,6 +56,8 @@
         setText(row, "memory", agent.memory_usage + " (" + (Number(agent.memory_percent) || 0).toFixed(1) + "%)");
         setText(row, "disk", agent.disk_usage + " (" + (Number(agent.disk_percent) || 0).toFixed(1) + "%)");
         setText(row, "seen", formatSeen(agent.last_seen_at));
+        setText(row, "labels", agent.labels || ("self-hosted," + agent.os + "," + agent.arch));
+        setText(row, "active", String(Number(agent.active_jobs) || 0) + "/" + String(Number(agent.max_jobs) || 1));
         setState(row, Boolean(agent.online), Boolean(agent.busy));
       }
     } catch (_) {

@@ -10,7 +10,8 @@ import (
 )
 
 const agentSelect = `
-	select a.id, a.user_id, a.group_id, coalesce(g.name, ''), a.name, a.tags, a.os, a.arch,
+	select a.id, a.user_id, a.group_id, coalesce(g.name, ''), a.name, a.tags, a.labels, a.max_jobs,
+	       a.os, a.arch,
 	       a.cpu_model, a.cpu_cores, a.memory_total_bytes, a.memory_type, a.disk_type,
 	       a.disk_total_bytes, a.cpu_percent, a.load1, a.memory_used_bytes, a.disk_used_bytes,
 	       a.metrics_at, a.last_seen_at, a.revoked_at, a.created_at
@@ -19,7 +20,8 @@ const agentSelect = `
 
 func scanAgent(row pgx.Row) (Agent, error) {
 	var a Agent
-	err := row.Scan(&a.ID, &a.UserID, &a.GroupID, &a.GroupName, &a.Name, &a.Tags, &a.OS, &a.Arch,
+	err := row.Scan(&a.ID, &a.UserID, &a.GroupID, &a.GroupName, &a.Name, &a.Tags, &a.Labels, &a.MaxJobs,
+		&a.OS, &a.Arch,
 		&a.CPUModel, &a.CPUCores, &a.MemoryTotalBytes, &a.MemoryType, &a.DiskType,
 		&a.DiskTotalBytes, &a.CPUPercent, &a.Load1, &a.MemoryUsedBytes, &a.DiskUsedBytes,
 		&a.MetricsAt, &a.LastSeenAt, &a.RevokedAt, &a.CreatedAt)
@@ -76,15 +78,19 @@ func (p *Postgres) ConsumeAgentEnrollToken(ctx context.Context, tokenHash string
 }
 
 func (p *Postgres) CreateAgent(ctx context.Context, agent Agent, tokenHash string) (Agent, error) {
+	if agent.MaxJobs <= 0 {
+		agent.MaxJobs = 1
+	}
 	var id int64
 	err := p.pool.QueryRow(ctx, `
-		insert into agents (user_id, group_id, name, token_hash, tags, os, arch, cpu_model,
-		                    cpu_cores, memory_total_bytes, memory_type, disk_type, disk_total_bytes)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		insert into agents (user_id, group_id, name, token_hash, tags, labels, max_jobs,
+		                    os, arch, cpu_model, cpu_cores, memory_total_bytes, memory_type,
+		                    disk_type, disk_total_bytes)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		returning id`,
-		agent.UserID, agent.GroupID, agent.Name, tokenHash, agent.Tags, agent.OS, agent.Arch,
-		agent.CPUModel, agent.CPUCores, agent.MemoryTotalBytes, agent.MemoryType,
-		agent.DiskType, agent.DiskTotalBytes).Scan(&id)
+		agent.UserID, agent.GroupID, agent.Name, tokenHash, agent.Tags, agent.Labels, agent.MaxJobs,
+		agent.OS, agent.Arch, agent.CPUModel, agent.CPUCores, agent.MemoryTotalBytes,
+		agent.MemoryType, agent.DiskType, agent.DiskTotalBytes).Scan(&id)
 	if err != nil {
 		return Agent{}, err
 	}
@@ -166,6 +172,47 @@ func (p *Postgres) RecordAgentMetrics(ctx context.Context, id int64, metrics Age
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (p *Postgres) UpdateAgentCapabilities(ctx context.Context, id int64, labels string, maxJobs int) error {
+	tag, err := p.pool.Exec(ctx, `
+		update agents set labels = $2, max_jobs = $3
+		where id = $1 and revoked_at is null`, id, labels, maxJobs)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *Postgres) UpsertAgentRunner(ctx context.Context, agentID int64, runnerName string) error {
+	_, err := p.pool.Exec(ctx, `
+		insert into agent_runners (agent_id, runner_name) values ($1, $2)
+		on conflict (agent_id, runner_name) do update set updated_at = now()`, agentID, runnerName)
+	return err
+}
+
+func (p *Postgres) AgentIDByRunnerName(ctx context.Context, runnerName string) (int64, error) {
+	var id int64
+	err := p.pool.QueryRow(ctx, `
+		select ar.agent_id from agent_runners ar
+		join agents a on a.id = ar.agent_id
+		where ar.runner_name = $1 and a.revoked_at is null
+		order by ar.updated_at desc limit 1`, runnerName).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return id, err
+}
+
+func (p *Postgres) AgentActiveJobs(ctx context.Context, agentID int64) (int, error) {
+	var count int
+	err := p.pool.QueryRow(ctx, `
+		select count(*) from jobs
+		where agent_id = $1 and status in ('accepted', 'running')`, agentID).Scan(&count)
+	return count, err
 }
 
 func (p *Postgres) AssignAgentGroup(ctx context.Context, userID, id int64, groupID *int64) (Agent, error) {

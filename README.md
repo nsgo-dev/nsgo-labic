@@ -26,68 +26,74 @@ createdb labic      # or: docker compose -f deploy/docker-compose.yml up -d db
 export LABIC_DATABASE_URL='postgres://localhost/labic?sslmode=disable'
 export LABIC_SECRET_KEY="$(openssl rand -base64 32)"
 export LABIC_GITHUB_CLIENT_ID=... LABIC_GITHUB_CLIENT_SECRET=... LABIC_GITHUB_APP_SLUG=...
+export LABIC_GITHUB_WEBHOOK_SECRET=...   # enables workflow_job dispatch
 make run            # http://localhost:8080
 make test           # unit and handler tests; no network, no database
 make test-db        # migrations and store tests against LABIC_TEST_DATABASE_URL
 ```
 
-Register a GitHub App with the user authorization callback `<base-url>/auth/callback`
-and the setup URL `<base-url>/setup`. Repository permissions: Metadata read, plus
-Administration read and write to mint runner registration tokens. No webhook is
-needed. Save the App private key and point `LABIC_GITHUB_PRIVATE_KEY_FILE` at it.
-
-### Authorize a machine
-
-A machine is authorized once and then serves runners continuously:
-
-1. Dashboard → "Authorize machine" → copy the machine token from the page.
-2. On the machine:
-
-   ```bash
-   bin/labic-agent --url https://<host> --machine-token <machine-token> \
-     --runner-dir ~/actions-runner
-   ```
-
-The agent claims runners created for that machine one at a time, runs each job,
-and waits for the next. Revoking the machine also revokes its open runners.
-The token is long lived, stored only as a hash, and can be revoked at any time.
-
-### Register and run a host agent
+### Run a host agent
 
 The dashboard generates a single-use enrollment token. Start the host agent on
-the machine to register and execute runner jobs:
+each machine that should run CI jobs:
 
 ```bash
 go build -o bin/labic-agent ./cmd/agent
-bin/labic-agent --url http://localhost:8080 \
+bin/labic-agent --url https://<host> \
   --register-token <enrollment-token> --state-dir ./agent-state \
-  --runner-dir ./actions-runner
+  --runner-dir ./actions-runner --labels <comma-separated-labels> --max-jobs 1
 ```
+
+`--labels` must cover the `runs-on` labels of your workflows. The platform adds
+`self-hosted`, the operating system and the architecture from the reported host
+profile. `--max-jobs` is the number of concurrent jobs the host accepts. With
+`--max-jobs` above one, `--runner-dir` must contain one unpacked runner per
+slot in numbered subdirectories, for example `1/` and `2/`.
 
 The agent reports its CPU architecture, CPU model, core count, memory size and
 type, and disk type once. It then posts CPU, memory and disk samples every
 minute and keeps a WebSocket stream open; a live stream marks the host online.
 The state file holds the long-lived agent token, so a restart reuses the same
-host row. The dashboard groups hosts and shows the derived tags, for example
-`linux,x64,mem-16g,disk-nvme`.
+host row and runner slots.
 
-With `--runner-dir`, the agent accepts pending runners assigned to it from the
-dashboard. The platform sends `runner.assign` over the authenticated stream,
-and the agent replies with `runner.accepted` or `runner.rejected`. The agent
-configures an ephemeral actions runner with the supplied repository, token and
-label, reports `running`, `completed` or `failed` over the runner heartbeat
-endpoint, and waits for the next assignment. One agent runs one job at a time;
-runners created while it is offline or busy stay `pending` until it is free.
-Omit `--runner-dir` to keep the host as a metrics-only monitoring agent.
+No runner is created by hand. When GitHub queues a self-hosted job, the platform
+matches its labels to online agents and offers it over the stream. The agent
+accepts while it has capacity; if it is busy or offline the job stays pending.
+After acceptance the agent uses a one-time registration token to configure a
+reusable runner for the repository and label set, starts it for the job, and
+reports `accepted`, `prepared`, `started` and `finished` events to the job
+ledger. The runner reports the result to GitHub itself. The next job for the
+same repository and labels reuses the same runner registration and name.
 
-Revoking an agent closes its stream, stops its local job, and revokes its open
-runners. The agent exits with an error instead of reconnecting with a dead
-token.
+Omit `--runner-dir` to keep the host as a metrics-only monitoring agent. The
+dashboard shows the jobs, their labels, the assigned agent and runner, and the
+execution ledger. Revoking an agent closes its stream, stops its local runner,
+and marks its open jobs failed.
 
-[`docs/agent-dispatch.md`](docs/agent-dispatch.md) describes the stream messages
-and failure handling.
+See [`docs/jobs.md`](docs/jobs.md) for the webhook, label and ledger contract.
 
-### Connect a GCP project (disabled by default)
+### Webhook
+
+Add the webhook URL `<base-url>/api/v1/github/webhook` to the GitHub App,
+subscribe to `workflow_job`, and set `LABIC_GITHUB_WEBHOOK_SECRET` to the same
+secret. Repository permissions:
+
+- Metadata: read
+- Administration: read and write (runner registration tokens)
+- Actions: read (`workflow_job` events)
+
+The webhook endpoint verifies `X-Hub-Signature-256` and rejects unsigned
+requests. Without `LABIC_GITHUB_WEBHOOK_SECRET` the endpoint returns 503 and job
+dispatch stays off.
+
+### Legacy runner paths
+
+The machine token, one-off enrollment token, platform machine and GCP paths
+remain for existing deployments, but the dashboard no longer creates runners by
+hand. Use the host agent flow above for new work. Their backend endpoints and
+billing behavior are unchanged.
+
+### Connect a GCP project (legacy, disabled by default)
 
 Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. The platform serves
 its own machines first; GCP stays as bring-your-own-key.
@@ -105,24 +111,6 @@ LABIC_AGENT_BOOTSTRAP_URL=https://<host>/labic-agent   # optional artifact
 LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 ```
 
-### Run a one-off or machine runner
-
-Build the agent, create a runner from the dashboard, and run the agent on the
-machine that should execute the job:
-
-```bash
-go build -o bin/labic-agent ./cmd/agent
-bin/labic-agent --url http://localhost:8080 --token <enrollment-token> \
-  --runner-dir ~/actions-runner
-```
-
-The directory must contain an unpacked GitHub Actions runner. Use
-`--machine-token` instead of `--token` for long-running machine mode, or choose
-an enrolled host agent as the runner target in the dashboard. The agent enrolls
-once, registers an ephemeral runner, runs a single job, reports `running` and
-`completed`, then exits. The enrollment token is single use and expires after
-`LABIC_RUNNER_TOKEN_TTL`.
-
 ### Configuration
 
 | Variable | Required | Default | Purpose |
@@ -139,6 +127,7 @@ once, registers an ephemeral runner, runs a single job, reports `running` and
 | `LABIC_GITHUB_CLIENT_ID` | yes | - | GitHub App client id |
 | `LABIC_GITHUB_CLIENT_SECRET` | yes | - | GitHub App client secret |
 | `LABIC_GITHUB_APP_SLUG` | yes | - | GitHub App slug for the install URL |
+| `LABIC_GITHUB_WEBHOOK_SECRET` | for jobs | - | GitHub webhook secret; without it job dispatch is off |
 | `LABIC_SIGNUP_ALLOWLIST` | official | - | Comma-separated GitHub logins |
 | `LABIC_GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override for tests |
 | `LABIC_GITHUB_OAUTH_BASE_URL` | no | `https://github.com/login/oauth` | Override for tests |
@@ -204,8 +193,11 @@ checklist.
 - Phase 4A: GCP project authorization and VM provisioning (BYOK, free).
 - Phase 5A: credits for runners on platform machines.
 - Phase 6A: host agent registry, live presence, groups and metrics.
-- Phase 7A (this phase): host agent runner dispatch over the authenticated stream.
-- Next: GitHub `workflow_job` webhook auto-provisioning and multi-job hosts.
+- Phase 7A: host agent runner dispatch over the authenticated stream.
+- Phase 8A (this phase): GitHub `workflow_job` jobs, label matching, reusable
+  agent runners and the execution ledger.
+- Next: runner log streaming, automatic runner unregistration and multi-repo
+  slot affinity.
 
 ## Commands
 
@@ -237,6 +229,8 @@ allowed to fail; the page falls back to system fonts.
 | `tests/cdp.mjs` | Minimal DevTools protocol client used by the browser checks |
 | `scripts/shoot.mjs` | Preview renderer |
 | `scripts/build-preview.mjs` | Builds the artifact preview fragment |
+| `docs/jobs.md` | Webhook, label matching and ledger contract |
+| `docs/agent-dispatch.md` | Legacy stream runner assignment |
 | `TASKS.md` | Task record |
 
 ## Accessibility

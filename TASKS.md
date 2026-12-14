@@ -242,3 +242,42 @@
 - 安全：注册 token 与 runner agent token 仅经认证流交付，库中只存哈希；页面与日志无明文 token；监控模式 Agent 拒绝作业。
 - 风险核对：实际 diff 与 High 定级一致（增量迁移、认证流凭证交付、Agent 执行能力）；回滚为回退合并提交，迁移列可忽略或手工删除，不涉及云资源。
 - 备注：仓库无代码 CI workflow（仅 GitHub Pages 部署），以本地全量检查为合并门禁。
+
+## TASK-015 · GitHub job-driven agent runner pool
+
+- 状态: Done
+- 风险: High — 新增外部 webhook 认证面与数据库迁移，改变 CI 作业调度模型，Agent 长期持有并复用 runner
+- 分支: feature/job-dispatch
+- 合入: PR #6
+- 范围: `workflow_job` webhook 接收与验签；job 落库与状态机；label 匹配与 offer/accept/reject；Agent 可复用 runner 池与负载决策；执行台账上报；Jobs/Agent 视图；移除手动 runner 创建入口；不包含 GCP/云机器、旧 machine/one-off 路径删除、Agent Group 调度、runner 自动注销、日志实时流
+- 验收标准:
+  1. `go build ./...`、`go vet ./...`、`go test -race ./...`、`npm test` 全绿
+  2. 全新 PostgreSQL 连续执行 001–008 两次成功；既有迁移与存储测试不变
+  3. Webhook 安全：正确签名 202 并落库；缺失/错误签名 401；重复 delivery 不重复建 job；超大 body 413；非 `workflow_job` 事件 202 忽略；密钥与 payload 不入日志
+  4. 事件过滤：非 `self-hosted` 作业不建 job；未知仓库/安装不建 job；同一 job 的 `queued → in_progress → completed` 只更新一行
+  5. Label 匹配：作业 labels 为 Agent labels 子集时才 offer；不匹配或离线的 Agent 不 offer
+  6. 接受与执行：Agent accept 后领取 registration token，配置/复用 runner；`in_progress` 后 job 为 `running`，`completed` 后为 `completed`；台账含 accepted/prepared/started/finished
+  7. 拒绝与负载：`--max-jobs 1` 时第二个作业被拒绝并保持 `pending`；第一个作业结束后第二个作业重新 offer 并被接受；拒绝不会立刻重复 offer 给同一 Agent
+  8. 超时与断线：offer 未确认超时后 job 回到 `pending`；Agent 断线不丢 job；重连后可再次收到 offer；不会卡在 `accepted`
+  9. Runner 复用：同一仓库+labels 的两个顺序作业只配置一次 runner，使用同一 runner 名；台账两条；不产生重复注册
+  10. 撤销与隔离：撤销 Agent 关闭流、停止本地 runner、其未完成 job 标记失败/中止并写台账；跨租户 Agent 不能接受或上报他人 job；跨用户 Dashboard 不可见
+  11. Dashboard：无「Create runner」表单；Jobs 表显示 job/仓库/labels/Agent/runner/状态/结论/台账；Agent 表显示 labels、max jobs、当前作业数；响应式布局测试不回归
+  12. 文档：GitHub App 订阅 `workflow_job`、增加 `Actions: read`、配置 webhook secret；Agent 命令含 `--labels`、`--max-jobs`；台账字段与失败处理可复现
+  13. 提交与 PR 描述无 token、本机绝对路径、真实业务数据或无关改动
+- 边界: 仓库同步前到达的作业忽略；取消/超时由 webhook 终态覆盖；配置失败不影响后续作业；registration token 过期后重领；Agent 重启复用 state 与 runner；多租户隔离；旧 machine/one-off/GCP 路径保留但不参与新调度
+- 回滚: 回退本任务合并提交；迁移 008 为纯增量新表，旧代码可忽略，必要时手工删除 `jobs`、`job_ledger`、`webhook_deliveries`、`agent_runners`；GitHub App 取消 `workflow_job` 订阅并删除 webhook secret 即可停用新流程
+
+## 验收记录
+
+- 第 1 轮（2026-12-14）：全量覆盖，13/13 通过。
+- 门禁：`go build ./...`、`go vet ./...`、`go test -race -count=1 ./...` 全绿；`npm test` 16/16。
+- 迁移：全新临时 PostgreSQL 连续执行 001–008 两次通过（8 条迁移记录）；`jobs`、`job_ledger`、`webhook_deliveries`、`agent_runners` 均存在；`TestPostgres*` 全绿。
+- Webhook：错误/缺失签名 401；超大 body 413；重复 delivery 不重复建 job；非 `workflow_job`、非 `self-hosted`、未知仓库均忽略；同一 job 的 queued/in_progress/completed 只更新一行。
+- 调度：label 子集匹配；不匹配或离线 Agent 不 offer；第二个 job 在 `--max-jobs 1` 时保持 pending，前一个完成后重新 offer；拒绝、超时、断线、接受后未 prepare 均回到 pending；同一 job 并发认领唯一。
+- Agent/runner：真实 WebSocket/HTTP + fake runner 完成 accept → prepare → 配置 → running → completed；同一仓库+labels 的两个顺序 job 只配置一次，runner 名一致；重启复用 `runner_slots.json`；监控模式 Agent 拒绝作业；Agent 本地也校验 labels。
+- 台账：平台记录 accepted，Agent 上报 prepared/started/finished；`finished` 结果只入台账，GitHub webhook 为终态权威；撤销 Agent 时未完成 job 标记 failed，写 `agent revoked` 台账并审计。
+- 撤销/隔离：Agent 撤销关闭流、停止本地 runner；跨租户 prepare/ledger 返回 404；Dashboard 按用户隔离。
+- Dashboard：无手动 Create runner 表单；Jobs 表显示仓库/labels/Agent/runner/状态/台账；Agent 表显示 labels、`active/max`；响应式测试通过。
+- 本地实跑：真实 server + host agent + fake GitHub + 签名 webhook；job 9901 在 `labic-3-1` 执行，台账 accepted/prepared/started/finished(success)，completed webhook 后状态 completed；Dashboard 与 job 页可见。
+- 审查发现并修复：接受后未 prepare 的陈旧 job 回 pending；撤销 job 补充 failed 台账；撤销 Agent 的 runner 映射不再可附加；Agent 侧增加 label 校验。
+- 风险核对：实际 diff 与 High 定级一致（webhook 认证面、增量迁移、远程作业执行与台账）；回滚为回退合并提交，新增表/列可忽略或手工删除，不涉及云资源。

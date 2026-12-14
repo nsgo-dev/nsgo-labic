@@ -532,6 +532,137 @@ func TestPostgresAgentLifecycle(t *testing.T) {
 	}
 }
 
+func TestPostgresJobs(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+
+	user, err := st.UpsertUser(ctx, 70, "iris", "Iris", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	installation, err := st.UpsertInstallation(ctx, user.ID, 800, "iris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{{GitHubID: 8001, FullName: "iris/one"}}); err != nil {
+		t.Fatal(err)
+	}
+	repos, _ := st.RepositoriesByUser(ctx, user.ID)
+	agent, err := st.CreateAgent(ctx, Agent{
+		UserID: user.ID, Name: "iris-box", Tags: "linux,x64", Labels: "labic-linux-x64",
+		MaxJobs: 2, OS: "linux", Arch: "x64",
+	}, "agent-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+
+	repo, owner, err := st.RepositoryOwner(ctx, "iris/one", 800)
+	if err != nil || owner != user.ID || repo.ID != repos[0].ID {
+		t.Fatalf("owner = %+v %d %v", repo, owner, err)
+	}
+	job, err := st.UpsertJob(ctx, Job{
+		GitHubJobID: 9100, RunID: 5100, UserID: user.ID, RepositoryID: repos[0].ID,
+		InstallationGitHubID: 800, WorkflowName: "CI", JobName: "build",
+		Labels: "self-hosted,linux,x64,labic-linux-x64",
+	}, now)
+	if err != nil || job.State != JobPending || job.RepositoryFullName != "iris/one" {
+		t.Fatalf("job = %+v %v", job, err)
+	}
+	if _, err := st.UpsertJob(ctx, Job{
+		GitHubJobID: 9100, RunID: 5100, UserID: user.ID, RepositoryID: repos[0].ID,
+		InstallationGitHubID: 800, WorkflowName: "CI", JobName: "build",
+		Labels: "self-hosted,linux",
+	}, now); err != nil {
+		t.Fatal(err)
+	}
+	if pending, _ := st.PendingJobs(ctx, user.ID); len(pending) != 1 {
+		t.Fatalf("pending = %+v", pending)
+	}
+	accepted, ok, err := st.AcceptJob(ctx, job.ID, agent.ID, now)
+	if err != nil || !ok || accepted.State != JobAccepted || accepted.AgentName != "iris-box" {
+		t.Fatalf("accept = %+v %v %v", accepted, ok, err)
+	}
+	if _, ok, _ := st.AcceptJob(ctx, job.ID, agent.ID, now); ok {
+		t.Fatal("job accepted twice")
+	}
+	if err := st.SetJobRunner(ctx, job.ID, "labic-1-1"); err != nil {
+		t.Fatal(err)
+	}
+	running, err := st.StartJob(ctx, 9100, "labic-1-1", now)
+	if err != nil || running.State != JobRunning || running.StartedAt == nil {
+		t.Fatalf("start = %+v %v", running, err)
+	}
+	if active, _ := st.AgentActiveJobs(ctx, agent.ID); active != 1 {
+		t.Fatalf("active = %d", active)
+	}
+	for _, event := range []JobLedgerEntry{
+		{JobID: job.ID, AgentID: agent.ID, Event: "prepared", RunnerName: "labic-1-1", EventKey: "1:prepared", OccurredAt: now},
+		{JobID: job.ID, AgentID: agent.ID, Event: "started", RunnerName: "labic-1-1", EventKey: "1:started", OccurredAt: now},
+		{JobID: job.ID, AgentID: agent.ID, Event: "finished", RunnerName: "labic-1-1", Result: "success", EventKey: "1:finished", OccurredAt: now},
+	} {
+		if inserted, err := st.AddJobLedger(ctx, event); err != nil || !inserted {
+			t.Fatalf("ledger %s = %v %v", event.Event, inserted, err)
+		}
+	}
+	if inserted, _ := st.AddJobLedger(ctx, JobLedgerEntry{
+		JobID: job.ID, AgentID: agent.ID, Event: "finished", EventKey: "1:finished", OccurredAt: now,
+	}); inserted {
+		t.Fatal("duplicate ledger event inserted")
+	}
+	finished, err := st.FinishJob(ctx, 9100, JobCompleted, "success", now)
+	if err != nil || finished.State != JobCompleted || finished.Conclusion != "success" {
+		t.Fatalf("finish = %+v %v", finished, err)
+	}
+	listed, err := st.JobsByUser(ctx, user.ID, 10)
+	if err != nil || len(listed) != 1 || listed[0].LedgerCount != 3 || listed[0].LastLedger != "finished" {
+		t.Fatalf("listed = %+v %v", listed, err)
+	}
+	if ledger, err := st.JobLedger(ctx, job.ID); err != nil || len(ledger) != 3 {
+		t.Fatalf("ledger = %+v %v", ledger, err)
+	}
+
+	if err := st.UpdateAgentCapabilities(ctx, agent.ID, "labic-linux-x64,linux", 4); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, _ := st.AgentByID(ctx, user.ID, agent.ID); loaded.Labels != "labic-linux-x64,linux" || loaded.MaxJobs != 4 {
+		t.Fatalf("capabilities = %+v", loaded)
+	}
+	if err := st.UpsertAgentRunner(ctx, agent.ID, "labic-1-1"); err != nil {
+		t.Fatal(err)
+	}
+	if id, err := st.AgentIDByRunnerName(ctx, "labic-1-1"); err != nil || id != agent.ID {
+		t.Fatalf("runner owner = %d %v", id, err)
+	}
+	if inserted, err := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job"); err != nil || !inserted {
+		t.Fatalf("delivery = %v %v", inserted, err)
+	}
+	if inserted, _ := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job"); inserted {
+		t.Fatal("duplicate delivery inserted")
+	}
+
+	second, err := st.UpsertJob(ctx, Job{
+		GitHubJobID: 9101, RunID: 5101, UserID: user.ID, RepositoryID: repos[0].ID,
+		InstallationGitHubID: 800, JobName: "test", Labels: "self-hosted,linux",
+	}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := st.AcceptJob(ctx, second.ID, agent.ID, now); !ok {
+		t.Fatal("second job not accepted")
+	}
+	if _, err := st.RevokeAgent(ctx, user.ID, agent.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if failed, err := st.FailAgentJobs(ctx, agent.ID, now); err != nil || len(failed) != 1 {
+		t.Fatalf("fail agent jobs = %v %v", failed, err)
+	}
+	loaded, err := st.JobByID(ctx, user.ID, second.ID)
+	if err != nil || loaded.State != JobFailed || loaded.Conclusion != "agent_revoked" {
+		t.Fatalf("job after revoke = %+v %v", loaded, err)
+	}
+}
+
 func TestPostgresAgentRunnerDispatch(t *testing.T) {
 	st := testStore(t)
 	ctx := context.Background()

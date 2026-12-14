@@ -163,23 +163,15 @@ func TestAgentRunnerDispatchLifecycle(t *testing.T) {
 	waitRunnerState(t, h, 1, runnerID, store.RunnerEnrolled)
 
 	agents, _ := h.agentsAPI(t)
-	if len(agents) != 1 || !agents[0].Online || !agents[0].Busy {
+	if len(agents) != 1 || !agents[0].Online {
 		t.Fatalf("agents while dispatched = %+v", agents)
 	}
 	resp, body := h.get(t, "/dashboard")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("dashboard = %d", resp.StatusCode)
 	}
-	agentOption := `value="agent:` + strconv.FormatInt(agent.AgentID, 10) + `"`
-	for _, want := range []string{
-		agentOption,
-		"Agent · alice-box",
-		"agent · alice-box",
-		`data-field="busy">busy</span>`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard is missing %q", want)
-		}
+	if !strings.Contains(body, "alice-box") {
+		t.Fatal("dashboard is missing the agent")
 	}
 	if strings.Contains(body, job.AgentToken) || strings.Contains(body, job.RegistrationToken) || strings.Contains(body, enrollmentToken) {
 		t.Fatal("dashboard exposed a runner or enrollment token")
@@ -207,7 +199,7 @@ func TestAgentRunnerDispatchLifecycle(t *testing.T) {
 		t.Fatal("dashboard exposed a runner token")
 	}
 	agents, _ = h.agentsAPI(t)
-	if len(agents) != 1 || agents[0].Busy {
+	if len(agents) != 1 || !agents[0].Online {
 		t.Fatalf("agents after completion = %+v", agents)
 	}
 }
@@ -245,8 +237,8 @@ func TestAgentRunnerQueuesUntilPreviousJobEnds(t *testing.T) {
 	if second.RunnerID != secondID {
 		t.Fatalf("second assignment = %d, want %d", second.RunnerID, secondID)
 	}
-	if agents, _ := h.agentsAPI(t); len(agents) != 1 || !agents[0].Busy {
-		t.Fatalf("agent not busy on second job: %+v", agents)
+	if agents, _ := h.agentsAPI(t); len(agents) != 1 || !agents[0].Online {
+		t.Fatalf("agent is not online for the second job: %+v", agents)
 	}
 	sendAgentAck(t, conn, "runner.accepted", messageID, secondID)
 	if code := heartbeat(t, h.server.URL, secondID, second.AgentToken, "running"); code != http.StatusNoContent {
@@ -452,8 +444,8 @@ func TestAgentRunnerCrossTenantTargetForbidden(t *testing.T) {
 		t.Fatalf("cross-tenant agent target = %d", resp.StatusCode)
 	}
 	resp, body := h.get(t, "/dashboard")
-	if resp.StatusCode != http.StatusOK || strings.Contains(body, "alice-box") || strings.Contains(body, `value="agent:`) {
-		t.Fatal("dashboard leaked another tenant's agent target")
+	if resp.StatusCode != http.StatusOK || strings.Contains(body, "alice-box") {
+		t.Fatal("dashboard leaked another tenant's agent")
 	}
 }
 

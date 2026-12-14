@@ -1,0 +1,260 @@
+package server
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
+)
+
+const maxWebhookBody = 1 << 20
+
+type workflowJobEvent struct {
+	Action      string `json:"action"`
+	WorkflowJob struct {
+		ID           int64    `json:"id"`
+		RunID        int64    `json:"run_id"`
+		Name         string   `json:"name"`
+		Labels       []string `json:"labels"`
+		Status       string   `json:"status"`
+		Conclusion   string   `json:"conclusion"`
+		RunnerID     int64    `json:"runner_id"`
+		RunnerName   string   `json:"runner_name"`
+		StartedAt    string   `json:"started_at"`
+		CompletedAt  string   `json:"completed_at"`
+		WorkflowName string   `json:"workflow_name"`
+	} `json:"workflow_job"`
+	Repository struct {
+		FullName string `json:"full_name"`
+	} `json:"repository"`
+	Installation struct {
+		ID int64 `json:"id"`
+	} `json:"installation"`
+}
+
+// validWebhookSignature checks the GitHub HMAC-SHA256 signature.
+func validWebhookSignature(secret string, body []byte, header string) bool {
+	const prefix = "sha256="
+	if secret == "" || !strings.HasPrefix(header, prefix) {
+		return false
+	}
+	sum := hmac.New(sha256.New, []byte(secret))
+	sum.Write(body)
+	expected := hex.EncodeToString(sum.Sum(nil))
+	return hmac.Equal([]byte(expected), []byte(strings.TrimPrefix(header, prefix)))
+}
+
+func normalizeDispatchLabels(values []string) []string {
+	out := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		label := labelValue(value)
+		if label == "" || label == "unknown" || seen[label] {
+			continue
+		}
+		seen[label] = true
+		out = append(out, label)
+	}
+	return out
+}
+
+func hasLabel(labels []string, want string) bool {
+	for _, label := range labels {
+		if label == want {
+			return true
+		}
+	}
+	return false
+}
+
+func parseWebhookTime(value string) *time.Time {
+	if value == "" {
+		return nil
+	}
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return nil
+	}
+	return &parsed
+}
+
+func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.GitHub.WebhookSecret == "" {
+		http.Error(w, "webhook is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			http.Error(w, "webhook body is too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		http.Error(w, "could not read webhook body", http.StatusBadRequest)
+		return
+	}
+	if !validWebhookSignature(s.cfg.GitHub.WebhookSecret, body, r.Header.Get("X-Hub-Signature-256")) {
+		http.Error(w, "signature is not valid", http.StatusUnauthorized)
+		return
+	}
+	event := r.Header.Get("X-GitHub-Event")
+	delivery := r.Header.Get("X-GitHub-Delivery")
+	if delivery == "" {
+		http.Error(w, "delivery id is required", http.StatusBadRequest)
+		return
+	}
+	inserted, err := s.store.InsertWebhookDelivery(r.Context(), delivery, event)
+	if err != nil {
+		slog.Error("record webhook delivery failed", "error", err)
+		http.Error(w, "could not record webhook", http.StatusInternalServerError)
+		return
+	}
+	if !inserted {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	if event != "workflow_job" {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	var payload workflowJobEvent
+	if err := json.Unmarshal(body, &payload); err != nil {
+		slog.Warn("ignored malformed workflow_job webhook", "error", err)
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	if payload.WorkflowJob.ID == 0 || payload.Repository.FullName == "" {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+	switch payload.Action {
+	case "queued":
+		s.handleQueuedWebhook(r, payload)
+	case "in_progress":
+		s.handleStartedWebhook(r, payload)
+	case "completed":
+		s.handleCompletedWebhook(r, payload)
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) handleQueuedWebhook(r *http.Request, payload workflowJobEvent) {
+	labels := normalizeDispatchLabels(payload.WorkflowJob.Labels)
+	if !hasLabel(labels, "self-hosted") {
+		return
+	}
+	repo, userID, err := s.store.RepositoryOwner(r.Context(), payload.Repository.FullName, payload.Installation.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		slog.Debug("ignored job for an unknown repository", "job", payload.WorkflowJob.ID)
+		return
+	}
+	if err != nil {
+		slog.Error("resolve webhook repository failed", "error", err)
+		return
+	}
+	job, err := s.store.UpsertJob(r.Context(), store.Job{
+		GitHubJobID:          payload.WorkflowJob.ID,
+		RunID:                payload.WorkflowJob.RunID,
+		UserID:               userID,
+		RepositoryID:         repo.ID,
+		InstallationGitHubID: payload.Installation.ID,
+		WorkflowName:         payload.WorkflowJob.WorkflowName,
+		JobName:              payload.WorkflowJob.Name,
+		Labels:               strings.Join(labels, ","),
+	}, s.now())
+	if err != nil {
+		slog.Error("store queued job failed", "error", err)
+		return
+	}
+	if err := s.store.AddAudit(r.Context(), userID, "job_queued", fmtJobSubject(job.ID)); err != nil {
+		slog.Warn("audit queued job failed", "error", err)
+	}
+	go s.scheduleUserJobs(userID)
+}
+
+func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent) {
+	job, err := s.store.JobByGitHubID(r.Context(), payload.WorkflowJob.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		slog.Error("load started job failed", "error", err)
+		return
+	}
+	runnerName := strings.TrimSpace(payload.WorkflowJob.RunnerName)
+	if job.AgentID == nil && runnerName != "" {
+		if agentID, err := s.store.AgentIDByRunnerName(r.Context(), runnerName); err == nil {
+			if err := s.store.SetJobAgent(r.Context(), job.ID, agentID); err != nil {
+				slog.Warn("attach job agent failed", "error", err)
+			}
+		}
+	}
+	started := s.now()
+	if parsed := parseWebhookTime(payload.WorkflowJob.StartedAt); parsed != nil {
+		started = *parsed
+	}
+	updated, err := s.store.StartJob(r.Context(), payload.WorkflowJob.ID, runnerName, started)
+	if errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		slog.Error("start job failed", "error", err)
+		return
+	}
+	if job.State != store.JobRunning {
+		if err := s.store.AddAudit(r.Context(), updated.UserID, "job_started", fmtJobSubject(updated.ID)); err != nil {
+			slog.Warn("audit started job failed", "error", err)
+		}
+	}
+}
+
+func (s *Server) handleCompletedWebhook(r *http.Request, payload workflowJobEvent) {
+	if _, err := s.store.JobByGitHubID(r.Context(), payload.WorkflowJob.ID); errors.Is(err, store.ErrNotFound) {
+		return
+	} else if err != nil {
+		slog.Error("load completed job failed", "error", err)
+		return
+	}
+	state, action := jobTerminalState(payload.WorkflowJob.Conclusion)
+	finished := s.now()
+	if parsed := parseWebhookTime(payload.WorkflowJob.CompletedAt); parsed != nil {
+		finished = *parsed
+	}
+	updated, err := s.store.FinishJob(r.Context(), payload.WorkflowJob.ID, state, payload.WorkflowJob.Conclusion, finished)
+	if errors.Is(err, store.ErrNotFound) {
+		return
+	}
+	if err != nil {
+		slog.Error("finish job failed", "error", err)
+		return
+	}
+	if err := s.store.AddAudit(r.Context(), updated.UserID, action, fmtJobSubject(updated.ID)); err != nil {
+		slog.Warn("audit finished job failed", "error", err)
+	}
+	go s.scheduleUserJobs(updated.UserID)
+}
+
+func jobTerminalState(conclusion string) (store.JobState, string) {
+	switch strings.ToLower(conclusion) {
+	case "success":
+		return store.JobCompleted, "job_completed"
+	case "cancelled":
+		return store.JobCancelled, "job_cancelled"
+	default:
+		return store.JobFailed, "job_failed"
+	}
+}
+
+func fmtJobSubject(id int64) string {
+	return "job:" + strconv.FormatInt(id, 10)
+}

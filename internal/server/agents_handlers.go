@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ const maxAgentJSONBody = 16 << 10
 
 var errUnsupportedMedia = errors.New("unsupported media type")
 
+var runnerNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$`)
+
 // agentEnvelope is the WebSocket message shape. Version 1 is the only version
 // this build speaks.
 type agentEnvelope struct {
@@ -31,16 +34,18 @@ type agentEnvelope struct {
 }
 
 type agentEnrollRequest struct {
-	Token            string `json:"token"`
-	Name             string `json:"name"`
-	OS               string `json:"os"`
-	Arch             string `json:"arch"`
-	CPUModel         string `json:"cpu_model"`
-	CPUCores         int    `json:"cpu_cores"`
-	MemoryTotalBytes int64  `json:"memory_total_bytes"`
-	MemoryType       string `json:"memory_type"`
-	DiskType         string `json:"disk_type"`
-	DiskTotalBytes   int64  `json:"disk_total_bytes"`
+	Token            string   `json:"token"`
+	Name             string   `json:"name"`
+	OS               string   `json:"os"`
+	Arch             string   `json:"arch"`
+	CPUModel         string   `json:"cpu_model"`
+	CPUCores         int      `json:"cpu_cores"`
+	MemoryTotalBytes int64    `json:"memory_total_bytes"`
+	MemoryType       string   `json:"memory_type"`
+	DiskType         string   `json:"disk_type"`
+	DiskTotalBytes   int64    `json:"disk_total_bytes"`
+	Labels           []string `json:"labels"`
+	MaxJobs          int      `json:"max_jobs"`
 }
 
 type agentEnrollResponse struct {
@@ -79,6 +84,9 @@ type agentJSON struct {
 	GroupName        string  `json:"group_name"`
 	Online           bool    `json:"online"`
 	Busy             bool    `json:"busy"`
+	Labels           string  `json:"labels"`
+	MaxJobs          int     `json:"max_jobs"`
+	ActiveJobs       int     `json:"active_jobs"`
 	MetricsAt        string  `json:"metrics_at,omitempty"`
 	LastSeenAt       string  `json:"last_seen_at,omitempty"`
 	CreatedAt        string  `json:"created_at"`
@@ -208,7 +216,7 @@ func (s *Server) handleCreateAgentToken(w http.ResponseWriter, r *http.Request) 
 	if err := s.store.AddAudit(ctx, user.ID, "agent_token_created", fmt.Sprintf("agent-token:%d", token.ID)); err != nil {
 		slog.Warn("audit agent token failed", "error", err)
 	}
-	command := fmt.Sprintf("labic-agent --url %s --register-token %s --state-dir ./agent-state --runner-dir ./actions-runner", s.cfg.BaseURL, raw)
+	command := fmt.Sprintf("labic-agent --url %s --register-token %s --state-dir ./agent-state --runner-dir ./actions-runner --labels labic-linux-x64 --max-jobs 1", s.cfg.BaseURL, raw)
 	s.render(w, "agent", pageData{
 		Status:       http.StatusOK,
 		User:         &user,
@@ -270,10 +278,20 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 	if diskType == "" {
 		diskType = "unknown"
 	}
+	maxJobs := req.MaxJobs
+	if maxJobs <= 0 {
+		maxJobs = 1
+	}
+	if maxJobs > 64 {
+		writeJSONError(w, http.StatusBadRequest, "max_jobs must be between 1 and 64")
+		return
+	}
 	agent := store.Agent{
 		UserID:           token.UserID,
 		Name:             name,
 		Tags:             store.AgentTags(req.OS, req.Arch, diskType, req.MemoryTotalBytes),
+		Labels:           strings.Join(normalizeDispatchLabels(req.Labels), ","),
+		MaxJobs:          maxJobs,
 		OS:               strings.ToLower(strings.TrimSpace(req.OS)),
 		Arch:             store.NormalizeArch(req.Arch),
 		CPUModel:         strings.TrimSpace(req.CPUModel),
@@ -392,7 +410,31 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.AddAudit(ctx, user.ID, "agent_revoked", fmt.Sprintf("agent:%d", agent.ID)); err != nil {
 		slog.Warn("audit agent revoke failed", "error", err)
 	}
-	s.agents.disconnect(agent.ID, "agent revoked")
+	failedIDs, err := s.store.FailAgentJobs(ctx, agent.ID, s.now())
+	if err != nil {
+		slog.Warn("fail agent jobs failed", "error", err)
+	}
+	for _, jobID := range failedIDs {
+		if _, err := s.store.AddJobLedger(ctx, store.JobLedgerEntry{
+			JobID:      jobID,
+			AgentID:    agent.ID,
+			Event:      "failed",
+			Message:    "agent revoked",
+			EventKey:   fmt.Sprintf("%d:failed", jobID),
+			OccurredAt: s.now(),
+		}); err != nil {
+			slog.Warn("record aborted job ledger failed", "job", jobID, "error", err)
+		}
+	}
+	if len(failedIDs) > 0 {
+		if err := s.store.AddAudit(ctx, user.ID, "jobs_aborted", fmt.Sprintf("agent:%d", agent.ID)); err != nil {
+			slog.Warn("audit aborted jobs failed", "error", err)
+		}
+	}
+	if userID := s.clearAgentOffers(agent.ID); userID != 0 {
+		go s.scheduleUserJobs(userID)
+	}
+	go s.agents.disconnect(agent.ID, "agent revoked")
 	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }
 
@@ -489,16 +531,16 @@ func (s *Server) handleAgentsAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "could not load agent groups")
 		return
 	}
-	runners, err := s.store.RunnersByUser(ctx, user.ID)
+	jobs, err := s.store.JobsByUser(ctx, user.ID, 200)
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, "could not load runners")
+		writeJSONError(w, http.StatusInternalServerError, "could not load jobs")
 		return
 	}
 	online := s.agents.onlineIDs()
-	busy := busyAgentIDs(runners)
+	active := activeAgentJobs(jobs)
 	out := make([]agentJSON, 0, len(agents))
 	for _, agent := range agents {
-		out = append(out, agentToJSON(agent, online[agent.ID], busy[agent.ID]))
+		out = append(out, agentToJSON(agent, online[agent.ID], active[agent.ID]))
 	}
 	groupOut := make([]agentGroupJSON, 0, len(groups))
 	for _, group := range groups {
@@ -507,20 +549,28 @@ func (s *Server) handleAgentsAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"agents": out, "groups": groupOut})
 }
 
-func busyAgentIDs(runners []store.Runner) map[int64]bool {
-	busy := map[int64]bool{}
-	for _, runner := range runners {
-		if runner.AgentID == nil {
+func activeAgentJobs(jobs []store.Job) map[int64]int {
+	active := map[int64]int{}
+	for _, job := range jobs {
+		if job.AgentID == nil {
 			continue
 		}
-		if runner.State == store.RunnerEnrolled || runner.State == store.RunnerRunning {
-			busy[*runner.AgentID] = true
+		if job.State == store.JobAccepted || job.State == store.JobRunning {
+			active[*job.AgentID]++
 		}
+	}
+	return active
+}
+
+func busyAgentIDs(jobs []store.Job) map[int64]bool {
+	busy := map[int64]bool{}
+	for id, count := range activeAgentJobs(jobs) {
+		busy[id] = count > 0
 	}
 	return busy
 }
 
-func agentToJSON(agent store.Agent, online, busy bool) agentJSON {
+func agentToJSON(agent store.Agent, online bool, activeJobs int) agentJSON {
 	row := agentJSON{
 		ID:               agent.ID,
 		Name:             agent.Name,
@@ -544,7 +594,10 @@ func agentToJSON(agent store.Agent, online, busy bool) agentJSON {
 		GroupID:          agent.GroupID,
 		GroupName:        agent.GroupName,
 		Online:           online,
-		Busy:             busy,
+		Busy:             activeJobs > 0,
+		Labels:           agent.Labels,
+		MaxJobs:          agent.MaxJobs,
+		ActiveJobs:       activeJobs,
 		CreatedAt:        agent.CreatedAt.UTC().Format(time.RFC3339),
 	}
 	if agent.MetricsAt != nil {

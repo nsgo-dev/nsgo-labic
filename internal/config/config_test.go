@@ -98,6 +98,30 @@ func TestBrandAndURLNormalization(t *testing.T) {
 	}
 }
 
+func TestWebhookSecret(t *testing.T) {
+	cfg, err := Load(env(valid(nil)))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.GitHub.WebhookSecret != "" {
+		t.Fatalf("webhook secret = %q", cfg.GitHub.WebhookSecret)
+	}
+	cfg, err = Load(env(valid(map[string]string{
+		"LABIC_GITHUB_WEBHOOK_SECRET": "0123456789abcdef",
+	})))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.GitHub.WebhookSecret != "0123456789abcdef" {
+		t.Fatalf("webhook secret = %q", cfg.GitHub.WebhookSecret)
+	}
+	if _, err := Load(env(valid(map[string]string{
+		"LABIC_GITHUB_WEBHOOK_SECRET": "short",
+	}))); err == nil {
+		t.Fatal("short webhook secret accepted")
+	}
+}
+
 func TestAgentLimits(t *testing.T) {
 	cfg, err := Load(env(valid(nil)))
 	if err != nil {
