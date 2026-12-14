@@ -187,6 +187,9 @@ type enrollResponse struct {
 }
 
 func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
+	if !s.authBudget(w, r) {
+		return
+	}
 	var req enrollRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, maxJSONBody)).Decode(&req); err != nil || req.Token == "" {
 		writeJSONError(w, http.StatusBadRequest, "token is required")
@@ -199,6 +202,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	runner, err := s.store.EnrollRunner(r.Context(), hashToken(req.Token), hashToken(agentToken), s.now())
 	if errors.Is(err, store.ErrNotFound) {
+		s.chargeAuthFailure(r)
 		s.rejectEnrollment(w, r, req.Token)
 		return
 	}
@@ -259,8 +263,12 @@ type heartbeatRequest struct {
 }
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if !s.authBudget(w, r) {
+		return
+	}
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if token == "" || token == r.Header.Get("Authorization") {
+		s.chargeAuthFailure(r)
 		writeJSONError(w, http.StatusUnauthorized, "agent token is required")
 		return
 	}
@@ -283,6 +291,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	runner, changed, err := s.store.Heartbeat(r.Context(), id, hashToken(token), next, s.now())
 	if errors.Is(err, store.ErrNotFound) {
+		s.chargeAuthFailure(r)
 		writeJSONError(w, http.StatusUnauthorized, "runner or token is not valid")
 		return
 	}

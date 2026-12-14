@@ -120,14 +120,11 @@ func (s *Server) handleRevokeMachine(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) machineFromToken(w http.ResponseWriter, r *http.Request) (store.Machine, string, bool) {
-	ip := s.clientIP(r)
-	if s.authFailures.blocked(ip) || s.globalFailures.blocked("global") {
-		writeJSONError(w, http.StatusTooManyRequests, "too many failed attempts")
+	if !s.authBudget(w, r) {
 		return store.Machine{}, "", false
 	}
 	failed := func(message string) (store.Machine, string, bool) {
-		s.authFailures.hit(ip)
-		s.globalFailures.hit("global")
+		s.chargeAuthFailure(r)
 		writeJSONError(w, http.StatusUnauthorized, message)
 		return store.Machine{}, "", false
 	}

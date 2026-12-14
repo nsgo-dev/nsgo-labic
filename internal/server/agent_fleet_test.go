@@ -494,3 +494,19 @@ func TestFleetLabelsOnDashboard(t *testing.T) {
 		t.Fatal("the x86 label is missing")
 	}
 }
+
+func TestEnrollShareTheAuthFailureBudget(t *testing.T) {
+	h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
+		singleUser(t, gh)
+		cfg.Limits.AuthFailuresPerMinute = 2
+	})
+	for i := 0; i < 2; i++ {
+		resp := agentPost(t, h, "/api/v1/enroll", "", `{"token":"bogus"}`, nil)
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("enroll %d = %d", i+1, resp.StatusCode)
+		}
+	}
+	if resp := agentPost(t, h, "/api/v1/enroll", "", `{"token":"bogus"}`, nil); resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("third enroll = %d", resp.StatusCode)
+	}
+}

@@ -39,6 +39,24 @@ type machineTelemetryRequest struct {
 	DiskUsedBytes int64   `json:"disk_used_bytes"`
 }
 
+// authBudget reports whether this address may attempt token authentication.
+// Callers check it before touching the database.
+func (s *Server) authBudget(w http.ResponseWriter, r *http.Request) bool {
+	ip := s.clientIP(r)
+	if s.authFailures.blocked(ip) || s.globalFailures.blocked("global") {
+		writeJSONError(w, http.StatusTooManyRequests, "too many failed attempts")
+		return false
+	}
+	return true
+}
+
+// chargeAuthFailure records a rejected token in the per-address and global
+// budgets.
+func (s *Server) chargeAuthFailure(r *http.Request) {
+	s.authFailures.hit(s.clientIP(r))
+	s.globalFailures.hit("global")
+}
+
 // decodeAgentJSON reads one bounded JSON body. It rejects a body above the
 // configured limit before decoding, so an attacker cannot spend memory here.
 func (s *Server) decodeAgentJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
