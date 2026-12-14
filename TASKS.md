@@ -281,3 +281,24 @@
 - 本地实跑：真实 server + host agent + fake GitHub + 签名 webhook；job 9901 在 `labic-3-1` 执行，台账 accepted/prepared/started/finished(success)，completed webhook 后状态 completed；Dashboard 与 job 页可见。
 - 审查发现并修复：接受后未 prepare 的陈旧 job 回 pending；撤销 job 补充 failed 台账；撤销 Agent 的 runner 映射不再可附加；Agent 侧增加 label 校验。
 - 风险核对：实际 diff 与 High 定级一致（webhook 认证面、增量迁移、远程作业执行与台账）；回滚为回退合并提交，新增表/列可忽略或手工删除，不涉及云资源。
+
+## TASK-016 · Queue-driven agent runner pools
+
+- 状态: In Progress
+- 风险: High — 重写调度与 Agent 协议，改变 runner 生命周期与执行台账归并
+- 分支: feature/capacity-pools
+- 范围: 按 repo+labels 的 pending 数量计算 desired runner；`capacity.request` / `capacity.accepted|rejected`；Agent 可复用 runner 的启动/停止与注册复用；`runner_events` 与 job 台账按 `runner_name` 归并；Queue 视图；移除逐 job offer/accept/confirm；不包含精确 job→runner 绑定、GCP/云、Agent Group、runner 自动注销、日志流
+- 验收标准:
+  1. `go build ./...`、`go vet ./...`、`go test -race ./...`、`npm test` 全绿
+  2. 全新 PostgreSQL 连续执行 001–009 两次通过；旧路径测试不变
+  3. 同一 repo+labels 3 个 pending、Agent `--max-jobs 3` → desired=3、3 个 runner、3 个 job 消费、台账 3 条
+  4. 队列清空 → desired=0、停止多余 runner；新 job 到来 → 复用注册重启，不重复 config
+  5. Agent `--max-jobs 1`、3 个 pending → 同时 1 个 runner，顺序完成，不超过 1
+  6. 两个 Agent 按容量分配；部分接受/拒绝后剩余 pending 等待；不重复请求同一容量
+  7. 不同仓库相同 labels → 独立池；runner 不跨仓库
+  8. Agent 离线/上线/撤销：pending 保持、上线收敛、撤销停 runner 并失败未完成 job
+  9. GitHub 将 job B 派给为 A 创建的 runner 时，台账记录 B，不误记 A
+  10. Dashboard 显示每个池 pending/desired/actual 与 Agent 分配；无手动 runner 表单；响应式测试通过
+  11. 文档写明无法精确绑定、capacity 协议、扩缩容与台账归并
+- 边界: pending 超过容量只启动允许数量；池由多 Agent 服务时部分接受重新分配；队列清空后运行中 job 继续；Agent 重启复用 state 与注册；webhook 与 agent 台账顺序不一致以 webhook 为终态
+- 回滚: 回退本任务合并提交；迁移 009 为增量新表/列，旧代码可忽略；关闭 workflow_job 订阅与 webhook secret 可停用新调度；旧 runner/machine/GCP 路径不变
