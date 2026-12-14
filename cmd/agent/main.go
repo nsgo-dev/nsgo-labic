@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,6 +27,8 @@ func main() {
 		workDir         = flag.String("work", "_work", "runner work directory")
 		name            = flag.String("name", "labic-runner", "runner name")
 		heartbeat       = flag.Duration("heartbeat", 30*time.Second, "heartbeat interval")
+		labels          = flag.String("labels", "", "comma separated runner labels this host serves")
+		maxJobs         = flag.Int("max-jobs", 1, "concurrent runner jobs this host accepts")
 	)
 	flag.Parse()
 
@@ -44,6 +47,10 @@ func main() {
 			fmt.Fprintln(os.Stderr, "agent: host mode requires --state-dir")
 			os.Exit(2)
 		}
+		if *maxJobs <= 0 || *maxJobs > 64 {
+			fmt.Fprintln(os.Stderr, "agent: --max-jobs must be between 1 and 64")
+			os.Exit(2)
+		}
 		host := &agent.HostRunner{
 			Client:         &agent.HostClient{BaseURL: *baseURL},
 			StateDir:       *stateDir,
@@ -54,6 +61,8 @@ func main() {
 			RunnerName:     *name,
 			HeartbeatEvery: *heartbeat,
 			Out:            os.Stdout,
+			Labels:         splitLabels(*labels),
+			MaxJobs:        *maxJobs,
 			Log:            logger,
 		}
 		err = host.Run(ctx)
@@ -78,4 +87,16 @@ func main() {
 		logger.Error("agent stopped", "error", err)
 		os.Exit(1)
 	}
+}
+
+func splitLabels(value string) []string {
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }

@@ -199,10 +199,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your machines.")
 		return
 	}
-	runners, err := s.store.RunnersByUser(r.Context(), user.ID)
+	jobs, err := s.store.JobsByUser(r.Context(), user.ID, 50)
 	if err != nil {
-		slog.Error("load runners failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your runners.")
+		slog.Error("load jobs failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not load your jobs.")
 		return
 	}
 	agents, err := s.store.AgentsByUser(r.Context(), user.ID)
@@ -223,12 +223,13 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Installations: installations,
 		Repos:         repos,
 		Events:        events,
-		Runners:       runners,
+		Jobs:          jobs,
 		Machines:      machines,
 		Agents:        agents,
 		AgentGroups:   agentGroups,
 		AgentOnline:   s.agents.onlineIDs(),
-		AgentBusy:     busyAgentIDs(runners),
+		AgentBusy:     busyAgentIDs(jobs),
+		AgentActive:   activeAgentJobs(jobs),
 		CloudAccounts: cloudAccounts,
 		Balance:       balance,
 		PlatformOS:    platformOS,

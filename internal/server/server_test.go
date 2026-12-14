@@ -118,6 +118,7 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 		RunnerMaxActive: 20,
 		CloudEnabled:    true,
 		Agents:          config.DefaultAgentLimits(),
+		GitHub:          config.GitHub{WebhookSecret: "test-webhook-secret"},
 		Billing: config.Billing{CreditsPerMinute: map[string]int64{
 			"linux": 1, "windows": 2, "macos": 6,
 		}},

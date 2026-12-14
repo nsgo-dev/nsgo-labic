@@ -1,0 +1,57 @@
+{{define "content"}}
+<section class="head" id="job">
+  <div>
+    <p class="eyebrow">Job</p>
+    <h1>{{if .Job.JobName}}{{.Job.JobName}}{{else}}Job {{.Job.GitHubJobID}}{{end}}</h1>
+    <p class="lede">{{.Job.RepositoryFullName}}{{if .Job.WorkflowName}} · {{.Job.WorkflowName}}{{end}}</p>
+  </div>
+  <span class="state state-{{.Job.State}}">{{.Job.State}}</span>
+</section>
+
+<section class="grid">
+  <div class="card">
+    <h2>Assignment</h2>
+    <ul class="list">
+      <li><span class="muted">Labels</span><span class="mono">{{.Job.Labels}}</span></li>
+      <li><span class="muted">Agent</span><span class="mono">{{if .Job.AgentName}}{{.Job.AgentName}}{{else}}—{{end}}</span></li>
+      <li><span class="muted">Runner</span><span class="mono">{{if .Job.RunnerName}}{{.Job.RunnerName}}{{else}}—{{end}}</span></li>
+      <li><span class="muted">GitHub job</span><span class="mono">{{.Job.GitHubJobID}}</span></li>
+      <li><span class="muted">GitHub run</span><span class="mono">{{.Job.RunID}}</span></li>
+      <li><span class="muted">Conclusion</span><span class="mono">{{if .Job.Conclusion}}{{.Job.Conclusion}}{{else}}—{{end}}</span></li>
+    </ul>
+  </div>
+  <div class="card">
+    <h2>Timeline (UTC)</h2>
+    <ul class="list">
+      <li><span class="muted">Queued</span><span class="mono">{{.Job.CreatedAt.UTC.Format "2006-01-02 15:04"}}</span></li>
+      <li><span class="muted">Accepted</span><span class="mono">{{if .Job.AcceptedAt}}{{.Job.AcceptedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>
+      <li><span class="muted">Started</span><span class="mono">{{if .Job.StartedAt}}{{.Job.StartedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>
+      <li><span class="muted">Finished</span><span class="mono">{{if .Job.FinishedAt}}{{.Job.FinishedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Execution ledger</h2>
+  {{if .JobLedger}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>When (UTC)</th><th>Event</th><th>Runner</th><th>Result</th><th>Message</th></tr></thead>
+      <tbody>
+        {{range .JobLedger}}
+        <tr>
+          <td class="mono" data-label="When (UTC)">{{.OccurredAt.UTC.Format "2006-01-02 15:04:05"}}</td>
+          <td data-label="Event"><span class="state state-{{.Event}}">{{.Event}}</span></td>
+          <td class="mono" data-label="Runner">{{if .RunnerName}}{{.RunnerName}}{{else}}—{{end}}</td>
+          <td class="mono" data-label="Result">{{if .Result}}{{.Result}}{{else}}—{{end}}</td>
+          <td data-label="Message">{{if .Message}}{{.Message}}{{else}}—{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{else}}
+  <p class="muted">No ledger events yet. The agent reports them after it accepts the job.</p>
+  {{end}}
+</section>
+{{end}}

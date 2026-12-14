@@ -35,6 +35,7 @@ type GitHub struct {
 	PrivateKeyFile string
 	APIBaseURL     string
 	OAuthBaseURL   string
+	WebhookSecret  string
 }
 
 // AgentLimits bounds the resources one agent can consume. The values also
@@ -151,6 +152,10 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.GitHub.ClientID = getenv("LABIC_GITHUB_CLIENT_ID")
 	cfg.GitHub.ClientSecret = getenv("LABIC_GITHUB_CLIENT_SECRET")
 	cfg.GitHub.AppSlug = getenv("LABIC_GITHUB_APP_SLUG")
+	cfg.GitHub.WebhookSecret = getenv("LABIC_GITHUB_WEBHOOK_SECRET")
+	if cfg.GitHub.WebhookSecret != "" && len(cfg.GitHub.WebhookSecret) < 16 {
+		return Config{}, fmt.Errorf("LABIC_GITHUB_WEBHOOK_SECRET must be at least 16 characters")
+	}
 	if value := getenv("LABIC_GITHUB_API_BASE_URL"); value != "" {
 		cfg.GitHub.APIBaseURL = strings.TrimRight(value, "/")
 	}

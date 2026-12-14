@@ -172,8 +172,11 @@ p { margin: 0; }
   color: var(--fg-faint);
 }
 .state-pending { color: var(--fg-dim); }
-.state-enrolled, .state-running, .state-online { color: var(--accent); border-color: var(--accent); }
+.state-enrolled, .state-accepted, .state-running, .state-online, .state-started { color: var(--accent); border-color: var(--accent); }
 .state-offline { color: var(--fg-faint); }
+.state-prepared { color: var(--fg-dim); }
+.state-finished { color: #7ee2a8; border-color: #2a4b3a; }
+.state-cancelled { color: var(--fg-faint); }
 form.inline { display: flex; gap: 6px; align-items: center; }
 form.inline select { background: #0a0f15; color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font-size: 12px; }
 .state-authorized { color: var(--fg-dim); }
@@ -272,7 +275,7 @@ table.agents td, table.agents th { vertical-align: top; padding-right: 14px; }
 table.agents td { padding-block: 10px; }
 table.agents td.mono, table.data-table td.mono { white-space: normal; overflow-wrap: anywhere; }
 table.agents col.col-agent { width: 23%; }
-table.agents col.col-tags { width: 16%; }
+table.agents col.col-pool { width: 16%; }
 table.agents col.col-usage { width: 27%; }
 table.agents col.col-group { width: 16%; }
 table.agents col.col-state { width: 7%; }

@@ -16,6 +16,8 @@ type Agent struct {
 	GroupName        string
 	Name             string
 	Tags             string
+	Labels           string
+	MaxJobs          int
 	OS               string
 	Arch             string
 	CPUModel         string

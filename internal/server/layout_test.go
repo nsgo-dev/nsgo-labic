@@ -57,16 +57,17 @@ func TestDashboardUsesSidebarAndSections(t *testing.T) {
 		`href="/dashboard#agents"`,
 		`href="/dashboard#groups"`,
 		`href="/dashboard#machines"`,
-		`href="/dashboard#runners"`,
+		`href="/dashboard#jobs"`,
 		`href="/dashboard#audit"`,
 		`id="overview"`,
 		`id="agents"`,
 		`id="groups"`,
 		`id="machines"`,
-		`id="runners"`,
+		`id="jobs"`,
 		`id="audit"`,
 		`class="agents"`,
 		`data-label="Usage"`,
+		`data-label="Pool"`,
 		`data-field="cpu"`,
 		`data-field="memory"`,
 		`data-field="disk"`,
@@ -75,6 +76,24 @@ func TestDashboardUsesSidebarAndSections(t *testing.T) {
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard is missing %s", want)
+		}
+	}
+}
+
+func TestDashboardHasNoManualRunnerCreation(t *testing.T) {
+	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	resp, body := h.get(t, "/dashboard")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("dashboard = %d", resp.StatusCode)
+	}
+	for _, banned := range []string{`action="/runners"`, "Create runner", "one-off token"} {
+		if strings.Contains(body, banned) {
+			t.Fatalf("dashboard still offers manual runner creation: %q", banned)
+		}
+	}
+	for _, want := range []string{`id="jobs"`, "No jobs yet", "--labels", "--max-jobs"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("dashboard is missing %q", want)
 		}
 	}
 }
