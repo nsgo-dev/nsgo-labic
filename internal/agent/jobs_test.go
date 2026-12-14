@@ -247,6 +247,22 @@ func TestRunnerSlotStatePersists(t *testing.T) {
 	}
 }
 
+func TestRunnerSlotStateReadsLegacyKey(t *testing.T) {
+	stateDir := t.TempDir()
+	body := `{"slots":[{"index":0,"name":"labic-7-1","key":"acme/one|self-hosted,linux","configured":true}]}`
+	if err := os.WriteFile(filepath.Join(stateDir, "runner_slots.json"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host := &HostRunner{StateDir: stateDir, RunnerDir: t.TempDir(), MaxJobs: 1}
+	if err := host.initJobPool(7); err != nil {
+		t.Fatal(err)
+	}
+	slot := host.jobSlots[0]
+	if slot.Repository != "acme/one" || len(slot.Labels) != 2 || slot.Labels[0] != "self-hosted" {
+		t.Fatalf("legacy slot = %+v", slot)
+	}
+}
+
 func TestNormalizeLabels(t *testing.T) {
 	labels := normalizeLabels([]string{"Self Hosted", "self-hosted", "UBUNTU.24.04"})
 	if len(labels) != 2 || labels[0] != "self-hosted" || labels[1] != "ubuntu-24-04" {
