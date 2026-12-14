@@ -163,8 +163,22 @@
 
 ## TASK-012 · Phase 5B: agent fleet inventory, long connection, labels and groups
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 数据库迁移、新增公开 WebSocket 与机器鉴权端点、agent 协议扩展、两个新依赖
+- 合入: PR #3
+- 验收记录（2026-12-14，第 1 轮）:
+  1. `make test` 8 个包全绿；`npm test` 16/16；`make test-db` 在全新库上 001–006 连跑两次通过。
+  2. 无 token / 伪造 token / 已撤销机器：specs、telemetry、stream 均 401 且不写库；enroll 与心跳共享同一失败预算。
+  3. 9 KB body → 413；负数、cpu>100、未知 OS → 400，且不写库。
+  4. 同机 5s 内二次 telemetry → 429，存储保持第一次的值。
+  5. 单 IP 失败预算耗尽 → 429，换地址的合法请求成功，窗口后恢复；运行时实测 401×10 → 429。
+  6. WS 单机、全局、单 IP 上限拒绝新连接，已建立的连接不受影响。
+  7. 客户端发送超过 4 KiB 的消息 → 该连接被关闭，进程与其它连接正常。
+  8. 关服时全部 WS 1s 内关闭、进程退出；不回 pong 的死连接 60s 内回收。
+  9. 100 并发伪造 WS + 100 伪造 POST 烟测：全部 4xx、无 panic、`/healthz` 200、限速表有界。
+  10. 标签纯函数：amd64/8GiB→x86,8g；arm64/16GiB→arm,16g；12GiB→8g；<4GiB 无内存标签；darwin→macos。分组建/改/退、重名拒绝、跨账号 404、缺 CSRF 403 均通过。
+  11. agent 单测：specs 恰好一次、telemetry 按间隔上报、断开后退避重连、`--mem-type/--disk-type` 原样上报；本机真实采集冒烟通过（内存/磁盘 >0、cpu ∈ [0,100]）。
+  12. 本地联调（Postgres + platform + agent）：dashboard 显示 online、darwin/arm64、8 线程、CPU/内存/磁盘用量、macos/arm/16g 标签、分组与上报时间；长连接跨过 30s 服务端写超时且无重连；伪造 token 洪泛后 `/healthz` 仍 200、agent 保持在线，窗口后恢复。
 - 验收标准:
   1. `make test`（vet + go test）与 `npm test` 16/16 全绿；`make test-db` 全新库 001–006 连跑两次通过
   2. specs / telemetry / WS 在无 token、伪造 token、已撤销机器三种情况下均 401，不升级、不写库
