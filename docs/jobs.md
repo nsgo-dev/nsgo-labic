@@ -127,6 +127,8 @@ manual runner form.
 
 - The agent is offline or busy: the job stays `pending` and is offered later.
 - The offer is not acknowledged: the platform withdraws it and retries.
+- The agent accepts but never reports `prepared` or `started` within 15 minutes:
+  the job returns to `pending` so another agent can take it.
 - The agent rejects the offer: the job stays `pending`; the same agent is not
   offered again immediately.
 - Runner configuration fails: the agent reports `failed` and frees the slot.

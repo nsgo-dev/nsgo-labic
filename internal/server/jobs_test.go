@@ -379,6 +379,28 @@ func TestQueuedJobWaitsForAgentAndOffersOnConnect(t *testing.T) {
 	}
 }
 
+func TestAcceptedJobWithoutPrepareReturnsToPending(t *testing.T) {
+	h := jobHarness(t)
+	h.app.acceptTimeout = 80 * time.Millisecond
+	agent := h.enrollDispatchAgent(t, []string{"labic-linux-x64"}, 1)
+	conn, _, err := h.dialAgent(t, agent.AgentToken)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.CloseNow()
+	if resp, _ := h.postWebhook(t, "workflow_job", "queued-accept-timeout",
+		webhookJob("queued", 9031, []string{"self-hosted", "linux", "labic-linux-x64"}, "", "")); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("queued = %d", resp.StatusCode)
+	}
+	offer := readJobOffer(t, conn)
+	sendAgentMessage(t, conn, "job.accepted", map[string]any{"job_id": offer.JobID})
+	readAgentMessageType(t, conn, "job.confirmed")
+	released := waitJobState(t, h, 1, offer.JobID, store.JobPending)
+	if released.AgentID != nil || released.AcceptedAt != nil {
+		t.Fatalf("released job = %+v", released)
+	}
+}
+
 func TestLabelMismatchIsNotOffered(t *testing.T) {
 	h := jobHarness(t)
 	agent := h.enrollDispatchAgent(t, []string{"labic-linux-x64"}, 1)

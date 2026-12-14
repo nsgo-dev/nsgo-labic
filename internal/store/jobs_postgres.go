@@ -141,6 +141,17 @@ func (p *Postgres) AcceptJob(ctx context.Context, id, agentID int64, now time.Ti
 	return job, true, err
 }
 
+func (p *Postgres) ReleaseJobIfAccepted(ctx context.Context, id int64, now time.Time) (bool, error) {
+	tag, err := p.pool.Exec(ctx, `
+		update jobs
+		set status = 'pending', agent_id = null, accepted_at = null, runner_name = '', updated_at = $2
+		where id = $1 and status = 'accepted'`, id, now)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
 func (p *Postgres) SetJobAgent(ctx context.Context, id, agentID int64) error {
 	_, err := p.pool.Exec(ctx,
 		`update jobs set agent_id = $2, updated_at = now() where id = $1 and agent_id is null`,

@@ -52,12 +52,13 @@ type Server struct {
 	metricsLimiter   *rateLimiter
 	assignAckTimeout time.Duration
 
-	jobMu        sync.Mutex
-	offers       map[int64]map[int64]*jobOffer
-	jobOffers    map[int64]int64
-	declined     map[int64]map[int64]time.Time
-	offerTimeout time.Duration
-	retryDelay   time.Duration
+	jobMu         sync.Mutex
+	offers        map[int64]map[int64]*jobOffer
+	jobOffers     map[int64]int64
+	declined      map[int64]map[int64]time.Time
+	offerTimeout  time.Duration
+	retryDelay    time.Duration
+	acceptTimeout time.Duration
 }
 
 func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Client, box *secretbox.Box) (*Server, error) {
@@ -92,6 +93,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		declined:         map[int64]map[int64]time.Time{},
 		offerTimeout:     jobOfferTimeout,
 		retryDelay:       jobRetryDelay,
+		acceptTimeout:    jobAcceptTimeout,
 	}
 	for _, name := range []string{"login", "dashboard", "runner", "machine", "agent", "job", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")

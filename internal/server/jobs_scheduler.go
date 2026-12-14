@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	jobOfferTimeout = 10 * time.Second
-	jobRetryDelay   = 30 * time.Second
+	jobOfferTimeout  = 10 * time.Second
+	jobRetryDelay    = 30 * time.Second
+	jobAcceptTimeout = 15 * time.Minute
 )
 
 // jobOffer is an outstanding offer held in memory. The job stays pending in
@@ -221,7 +222,44 @@ func (s *Server) acceptJobOffer(agentID, jobID int64) bool {
 	}); err != nil {
 		slog.Warn("record accepted ledger failed", "error", err)
 	}
+	if s.acceptTimeout > 0 {
+		time.AfterFunc(s.acceptTimeout, func() { s.releaseStaleAccepted(job.ID, job.UserID) })
+	}
 	return true
+}
+
+// releaseStaleAccepted returns an accepted job to pending when the agent never
+// reports that it prepared or started the runner. The delay keeps a slow but
+// healthy agent from being preempted.
+func (s *Server) releaseStaleAccepted(jobID, userID int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	job, err := s.store.JobByID(ctx, userID, jobID)
+	if err != nil || job.State != store.JobAccepted {
+		return
+	}
+	ledger, err := s.store.JobLedger(ctx, jobID)
+	if err != nil {
+		return
+	}
+	for _, entry := range ledger {
+		switch entry.Event {
+		case "prepared", "started", "finished", "failed":
+			return
+		}
+	}
+	released, err := s.store.ReleaseJobIfAccepted(ctx, jobID, s.now())
+	if err != nil {
+		slog.Warn("release stale accepted job failed", "job", jobID, "error", err)
+		return
+	}
+	if !released {
+		return
+	}
+	if err := s.store.AddAudit(ctx, userID, "job_released", fmtJobSubject(jobID)); err != nil {
+		slog.Warn("audit released job failed", "error", err)
+	}
+	go s.scheduleUserJobs(userID)
 }
 
 func (s *Server) rejectJobOffer(agentID, jobID int64, reason string, userID int64) {

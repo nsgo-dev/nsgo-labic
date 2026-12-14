@@ -146,6 +146,21 @@ func (m *Memory) AcceptJob(_ context.Context, id, agentID int64, now time.Time) 
 	return m.jobOut(job), true, nil
 }
 
+func (m *Memory) ReleaseJobIfAccepted(_ context.Context, id int64, now time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	job, ok := m.jobs[id]
+	if !ok || job.State != JobAccepted {
+		return false, nil
+	}
+	job.State = JobPending
+	job.AgentID = nil
+	job.AcceptedAt = nil
+	job.RunnerName = ""
+	job.UpdatedAt = now
+	return true, nil
+}
+
 func (m *Memory) SetJobAgent(_ context.Context, id, agentID int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -146,6 +146,7 @@ type Store interface {
 	JobsByUser(ctx context.Context, userID int64, limit int) ([]Job, error)
 	PendingJobs(ctx context.Context, userID int64) ([]Job, error)
 	AcceptJob(ctx context.Context, id, agentID int64, now time.Time) (Job, bool, error)
+	ReleaseJobIfAccepted(ctx context.Context, id int64, now time.Time) (bool, error)
 	SetJobAgent(ctx context.Context, id, agentID int64) error
 	SetJobRunner(ctx context.Context, id int64, runnerName string) error
 	StartJob(ctx context.Context, githubJobID int64, runnerName string, now time.Time) (Job, error)
