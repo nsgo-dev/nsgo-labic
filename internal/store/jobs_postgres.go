@@ -201,15 +201,25 @@ func (p *Postgres) FinishJob(ctx context.Context, githubJobID int64, state JobSt
 	return p.jobByID(ctx, id)
 }
 
-func (p *Postgres) FailAgentJobs(ctx context.Context, agentID int64, now time.Time) (int, error) {
-	tag, err := p.pool.Exec(ctx, `
+func (p *Postgres) FailAgentJobs(ctx context.Context, agentID int64, now time.Time) ([]int64, error) {
+	rows, err := p.pool.Query(ctx, `
 		update jobs
 		set status = 'failed', conclusion = 'agent_revoked', finished_at = $2, updated_at = $2
-		where agent_id = $1 and status in ('accepted', 'running')`, agentID, now)
+		where agent_id = $1 and status in ('accepted', 'running')
+		returning id`, agentID, now)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return int(tag.RowsAffected()), nil
+	defer rows.Close()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 func (p *Postgres) AddJobLedger(ctx context.Context, entry JobLedgerEntry) (bool, error) {

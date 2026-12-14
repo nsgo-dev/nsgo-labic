@@ -226,11 +226,11 @@ func (m *Memory) FinishJob(_ context.Context, githubJobID int64, state JobState,
 	return m.jobOut(job), nil
 }
 
-func (m *Memory) FailAgentJobs(_ context.Context, agentID int64, now time.Time) (int, error) {
+func (m *Memory) FailAgentJobs(_ context.Context, agentID int64, now time.Time) ([]int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	count := 0
-	for _, job := range m.jobs {
+	ids := []int64{}
+	for id, job := range m.jobs {
 		if job.AgentID == nil || *job.AgentID != agentID {
 			continue
 		}
@@ -239,10 +239,10 @@ func (m *Memory) FailAgentJobs(_ context.Context, agentID int64, now time.Time) 
 			job.Conclusion = "agent_revoked"
 			job.FinishedAt = &now
 			job.UpdatedAt = now
-			count++
+			ids = append(ids, id)
 		}
 	}
-	return count, nil
+	return ids, nil
 }
 
 func (m *Memory) AddJobLedger(_ context.Context, entry JobLedgerEntry) (bool, error) {

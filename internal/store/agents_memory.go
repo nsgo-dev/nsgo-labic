@@ -184,6 +184,10 @@ func (m *Memory) AgentIDByRunnerName(_ context.Context, runnerName string) (int6
 	if !ok {
 		return 0, ErrNotFound
 	}
+	agent, ok := m.agents[id]
+	if !ok || !agent.agent.IsOpen() {
+		return 0, ErrNotFound
+	}
 	return id, nil
 }
 

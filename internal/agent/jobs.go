@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -267,6 +268,9 @@ func (r *HostRunner) acceptOffer(offer JobOffer) (bool, string) {
 	if r.RunnerDir == "" {
 		return false, "runner directory is not configured"
 	}
+	if !r.servesLabels(offer.Labels) {
+		return false, "labels are not served by this agent"
+	}
 	key := offer.Repository + "|" + strings.Join(offer.Labels, ",")
 	r.jobMu.Lock()
 	defer r.jobMu.Unlock()
@@ -285,6 +289,42 @@ func (r *HostRunner) acceptOffer(offer JobOffer) (bool, string) {
 		r.withdrawOffer(offer.JobID)
 	})
 	return true, ""
+}
+
+func (r *HostRunner) servesLabels(labels []string) bool {
+	available := map[string]bool{"self-hosted": true}
+	available[normalizeRunnerLabel(runtime.GOOS)] = true
+	arch := runtime.GOARCH
+	switch arch {
+	case "amd64":
+		arch = "x64"
+	case "aarch64":
+		arch = "arm64"
+	}
+	available[normalizeRunnerLabel(arch)] = true
+	for _, label := range r.Labels {
+		available[normalizeRunnerLabel(label)] = true
+	}
+	for _, label := range labels {
+		if !available[normalizeRunnerLabel(label)] {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeRunnerLabel(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var b strings.Builder
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-':
+			b.WriteRune(r)
+		case r == ' ' || r == '_' || r == '.':
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
 }
 
 func (r *HostRunner) reserveSlotLocked(key string) *runnerSlot {

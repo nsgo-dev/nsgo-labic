@@ -38,11 +38,11 @@ func TestHostRunnerOfferCapacity(t *testing.T) {
 	if err := host.initJobPool(7); err != nil {
 		t.Fatal(err)
 	}
-	first := JobOffer{JobID: 1, Repository: "acme/one", Labels: []string{"self-hosted", "linux"}}
+	first := JobOffer{JobID: 1, Repository: "acme/one", Labels: []string{"self-hosted"}}
 	if ok, reason := host.acceptOffer(first); !ok {
 		t.Fatalf("first offer rejected: %s", reason)
 	}
-	second := JobOffer{JobID: 2, Repository: "acme/one", Labels: []string{"self-hosted", "linux"}}
+	second := JobOffer{JobID: 2, Repository: "acme/one", Labels: []string{"self-hosted"}}
 	if ok, reason := host.acceptOffer(second); ok || reason == "" {
 		t.Fatalf("second offer = %v %q, want busy", ok, reason)
 	}
@@ -62,9 +62,9 @@ func TestHostRunnerBindsSlotsToRepositories(t *testing.T) {
 	if err := host.initJobPool(7); err != nil {
 		t.Fatal(err)
 	}
-	first := JobOffer{JobID: 1, Repository: "acme/one", Labels: []string{"self-hosted", "linux"}}
-	second := JobOffer{JobID: 2, Repository: "acme/two", Labels: []string{"self-hosted", "linux"}}
-	third := JobOffer{JobID: 3, Repository: "acme/three", Labels: []string{"self-hosted", "linux"}}
+	first := JobOffer{JobID: 1, Repository: "acme/one", Labels: []string{"self-hosted"}}
+	second := JobOffer{JobID: 2, Repository: "acme/two", Labels: []string{"self-hosted"}}
+	third := JobOffer{JobID: 3, Repository: "acme/three", Labels: []string{"self-hosted"}}
 	if ok, reason := host.acceptOffer(first); !ok {
 		t.Fatalf("first offer rejected: %s", reason)
 	}
@@ -76,6 +76,26 @@ func TestHostRunnerBindsSlotsToRepositories(t *testing.T) {
 	}
 	if host.jobSlots[0].Key == host.jobSlots[1].Key {
 		t.Fatalf("slots share a key: %+v", host.jobSlots)
+	}
+}
+
+func TestHostRunnerRejectsUnservedLabels(t *testing.T) {
+	host := &HostRunner{
+		StateDir:  t.TempDir(),
+		RunnerDir: t.TempDir(),
+		MaxJobs:   1,
+		Labels:    []string{"labic-linux-x64"},
+	}
+	if err := host.initJobPool(7); err != nil {
+		t.Fatal(err)
+	}
+	offer := JobOffer{JobID: 1, Repository: "acme/one", Labels: []string{"self-hosted", "gpu"}}
+	if ok, reason := host.acceptOffer(offer); ok || reason == "" {
+		t.Fatalf("offer with an unserved label = %v %q", ok, reason)
+	}
+	offer.Labels = []string{"self-hosted", "labic-linux-x64"}
+	if ok, reason := host.acceptOffer(offer); !ok {
+		t.Fatalf("served offer rejected: %s", reason)
 	}
 }
 
@@ -155,7 +175,7 @@ func TestRunnerSlotStatePersists(t *testing.T) {
 		t.Fatal(err)
 	}
 	if ok, reason := first.acceptOffer(JobOffer{
-		JobID: 1, Repository: "acme/one", Labels: []string{"self-hosted", "linux"},
+		JobID: 1, Repository: "acme/one", Labels: []string{"self-hosted"},
 	}); !ok {
 		t.Fatalf("offer rejected: %s", reason)
 	}
@@ -166,7 +186,7 @@ func TestRunnerSlotStatePersists(t *testing.T) {
 	if err := second.initJobPool(7); err != nil {
 		t.Fatal(err)
 	}
-	if second.jobSlots[0].Key != "acme/one|self-hosted,linux" {
+	if second.jobSlots[0].Key != "acme/one|self-hosted" {
 		t.Fatalf("slot key = %q", second.jobSlots[0].Key)
 	}
 	if second.jobSlots[0].Name != "labic-7-1" {

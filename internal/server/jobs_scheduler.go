@@ -20,9 +20,7 @@ const (
 // jobOffer is an outstanding offer held in memory. The job stays pending in
 // the store until an agent accepts it.
 type jobOffer struct {
-	jobID   int64
-	agentID int64
-	userID  int64
+	userID int64
 }
 
 type jobOfferPayload struct {
@@ -104,7 +102,7 @@ func (s *Server) scheduleUserJobs(userID int64) {
 			if s.offers[agent.ID] == nil {
 				s.offers[agent.ID] = map[int64]*jobOffer{}
 			}
-			s.offers[agent.ID][job.ID] = &jobOffer{jobID: job.ID, agentID: agent.ID, userID: userID}
+			s.offers[agent.ID][job.ID] = &jobOffer{userID: userID}
 			s.jobOffers[job.ID] = agent.ID
 			offers = append(offers, match{job: job, agent: agent})
 			break

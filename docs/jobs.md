@@ -129,8 +129,8 @@ manual runner form.
 - The offer is not acknowledged: the platform withdraws it and retries.
 - The agent accepts but never reports `prepared` or `started` within 15 minutes:
   the job returns to `pending` so another agent can take it.
-- The agent rejects the offer: the job stays `pending`; the same agent is not
-  offered again immediately.
+- The agent rejects the offer because it is busy or does not serve the labels:
+  the job stays `pending`; the same agent is not offered again immediately.
 - Runner configuration fails: the agent reports `failed` and frees the slot.
   The next job can still be accepted.
 - The agent is revoked: its stream closes, its local runner stops, and its
@@ -159,3 +159,5 @@ manual runner form.
   markers and GitHub webhooks.
 - A job that arrives before its repository is synced is ignored; rerun the
   workflow after connecting the repository.
+- `webhook_deliveries` is not pruned automatically. Prune it periodically on
+  long-running deployments.

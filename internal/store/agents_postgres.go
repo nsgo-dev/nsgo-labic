@@ -196,9 +196,11 @@ func (p *Postgres) UpsertAgentRunner(ctx context.Context, agentID int64, runnerN
 
 func (p *Postgres) AgentIDByRunnerName(ctx context.Context, runnerName string) (int64, error) {
 	var id int64
-	err := p.pool.QueryRow(ctx,
-		`select agent_id from agent_runners where runner_name = $1 order by updated_at desc limit 1`,
-		runnerName).Scan(&id)
+	err := p.pool.QueryRow(ctx, `
+		select ar.agent_id from agent_runners ar
+		join agents a on a.id = ar.agent_id
+		where ar.runner_name = $1 and a.revoked_at is null
+		order by ar.updated_at desc limit 1`, runnerName).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrNotFound
 	}

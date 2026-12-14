@@ -654,8 +654,8 @@ func TestPostgresJobs(t *testing.T) {
 	if _, err := st.RevokeAgent(ctx, user.ID, agent.ID, now); err != nil {
 		t.Fatal(err)
 	}
-	if failed, err := st.FailAgentJobs(ctx, agent.ID, now); err != nil || failed != 1 {
-		t.Fatalf("fail agent jobs = %d %v", failed, err)
+	if failed, err := st.FailAgentJobs(ctx, agent.ID, now); err != nil || len(failed) != 1 {
+		t.Fatalf("fail agent jobs = %v %v", failed, err)
 	}
 	loaded, err := st.JobByID(ctx, user.ID, second.ID)
 	if err != nil || loaded.State != JobFailed || loaded.Conclusion != "agent_revoked" {

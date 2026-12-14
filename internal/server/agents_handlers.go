@@ -410,9 +410,23 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.AddAudit(ctx, user.ID, "agent_revoked", fmt.Sprintf("agent:%d", agent.ID)); err != nil {
 		slog.Warn("audit agent revoke failed", "error", err)
 	}
-	if failed, err := s.store.FailAgentJobs(ctx, agent.ID, s.now()); err != nil {
+	failedIDs, err := s.store.FailAgentJobs(ctx, agent.ID, s.now())
+	if err != nil {
 		slog.Warn("fail agent jobs failed", "error", err)
-	} else if failed > 0 {
+	}
+	for _, jobID := range failedIDs {
+		if _, err := s.store.AddJobLedger(ctx, store.JobLedgerEntry{
+			JobID:      jobID,
+			AgentID:    agent.ID,
+			Event:      "failed",
+			Message:    "agent revoked",
+			EventKey:   fmt.Sprintf("%d:failed", jobID),
+			OccurredAt: s.now(),
+		}); err != nil {
+			slog.Warn("record aborted job ledger failed", "job", jobID, "error", err)
+		}
+	}
+	if len(failedIDs) > 0 {
 		if err := s.store.AddAudit(ctx, user.ID, "jobs_aborted", fmt.Sprintf("agent:%d", agent.ID)); err != nil {
 			slog.Warn("audit aborted jobs failed", "error", err)
 		}

@@ -552,6 +552,19 @@ func TestAgentRevokeAbortsJob(t *testing.T) {
 	if aborted.Conclusion != "agent_revoked" {
 		t.Fatalf("aborted job = %+v", aborted)
 	}
+	ledger, err := h.store.JobLedger(context.Background(), offer.JobID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abortedLedger := false
+	for _, entry := range ledger {
+		if entry.Event == "failed" && entry.Message == "agent revoked" {
+			abortedLedger = true
+		}
+	}
+	if !abortedLedger {
+		t.Fatalf("aborted job ledger = %+v", ledger)
+	}
 	events, _ := h.store.AuditByUser(context.Background(), 1, 50)
 	found := false
 	for _, event := range events {

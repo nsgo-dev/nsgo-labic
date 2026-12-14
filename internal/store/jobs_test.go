@@ -151,8 +151,8 @@ func TestMemoryJobAgentRevokeAndCapabilities(t *testing.T) {
 	if _, err := st.RevokeAgent(ctx, user.ID, agent.ID, now); err != nil {
 		t.Fatal(err)
 	}
-	if failed, err := st.FailAgentJobs(ctx, agent.ID, now); err != nil || failed != 1 {
-		t.Fatalf("fail agent jobs = %d %v", failed, err)
+	if failed, err := st.FailAgentJobs(ctx, agent.ID, now); err != nil || len(failed) != 1 {
+		t.Fatalf("fail agent jobs = %v %v", failed, err)
 	}
 	loadedJob, err := st.JobByID(ctx, user.ID, job.ID)
 	if err != nil || loadedJob.State != JobFailed || loadedJob.Conclusion != "agent_revoked" {
@@ -161,8 +161,8 @@ func TestMemoryJobAgentRevokeAndCapabilities(t *testing.T) {
 	if active, _ := st.AgentActiveJobs(ctx, agent.ID); active != 0 {
 		t.Fatalf("active after revoke = %d", active)
 	}
-	if _, err := st.AgentIDByRunnerName(ctx, "labic-1-1"); err != nil {
-		t.Fatalf("runner mapping after revoke = %v", err)
+	if _, err := st.AgentIDByRunnerName(ctx, "labic-1-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("revoked agent runner mapping = %v", err)
 	}
 }
 

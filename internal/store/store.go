@@ -151,7 +151,7 @@ type Store interface {
 	SetJobRunner(ctx context.Context, id int64, runnerName string) error
 	StartJob(ctx context.Context, githubJobID int64, runnerName string, now time.Time) (Job, error)
 	FinishJob(ctx context.Context, githubJobID int64, state JobState, conclusion string, now time.Time) (Job, error)
-	FailAgentJobs(ctx context.Context, agentID int64, now time.Time) (int, error)
+	FailAgentJobs(ctx context.Context, agentID int64, now time.Time) ([]int64, error)
 	AddJobLedger(ctx context.Context, entry JobLedgerEntry) (bool, error)
 	JobLedger(ctx context.Context, jobID int64) ([]JobLedgerEntry, error)
 	InsertWebhookDelivery(ctx context.Context, deliveryID, event string) (bool, error)
