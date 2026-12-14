@@ -160,3 +160,21 @@
 - 状态: Done
 - 风险: Low — 配置开关与 UI 隐藏，无数据变化
 - 验收记录: 第 1 轮通过。默认关闭：dashboard 无 Cloud accounts / Connect GCP / gcp 目标，`POST /cloud/gcp` 404；平台机器创建与计费测试照常通过。`LABIC_CLOUD_ENABLED=true` 时原有云测试全绿。`npm test` 16/16。
+
+## TASK-012 · Phase 5B: agent fleet inventory, long connection, labels and groups
+
+- 状态: In Progress
+- 风险: High — 数据库迁移、新增公开 WebSocket 与机器鉴权端点、agent 协议扩展、两个新依赖
+- 验收标准:
+  1. `make test`（vet + go test）与 `npm test` 16/16 全绿；`make test-db` 全新库 001–006 连跑两次通过
+  2. specs / telemetry / WS 在无 token、伪造 token、已撤销机器三种情况下均 401，不升级、不写库
+  3. POST body 超 8 KiB → 413 且不写库；非 JSON、负数、cpu>100 → 400 且不写库
+  4. 单机器 5s 内第二次 telemetry → 429，存储保持第一次的值
+  5. 同一 IP 每分钟失败 10 次后第 11 次 → 429；换 IP 的合法请求仍成功；窗口后恢复
+  6. WS 连接上限：同机器第 3 条、超全局上限、超单 IP 上限 → 被拒；已建立的连接不受影响
+  7. WS 发送超过 4 KiB 的消息 → 该连接被正常关闭，进程存活，其他连接正常
+  8. 客户端不回 pong → 60s 内服务端关闭；关服时全部 WS 1s 内关闭，进程 2s 内退出
+  9. 攻击烟测：并发 100 个随机 token 的 WS 升级 + 100 个伪造 token 的 POST → 全部 4xx、无 panic、`/healthz` 仍 200、结束后连接与限速表回落到基线
+  10. 功能：specs 幂等覆盖；dashboard 渲染与存储一致；标签纯函数单测覆盖 x86/arm、8g/16g、12GiB→8g、<4GiB 无标签；分组建/改/退、重名拒绝、跨账号组 404、缺 CSRF 拒绝
+  11. agent：假控制面断言 specs 恰好一次、telemetry 60s 节奏、断开后带抖动退避重连、`--mem-type/--disk-type` 原样上报；本机真实采集冒烟断言内存/磁盘 >0、cpu 在 [0,100]
+  12. 本地联调：Postgres + platform + agent 三进程起在本机，agent 显示 online、规格完整、约 1 分钟后用量刷新、标签与分组可见；命令写入 README 并附证据
