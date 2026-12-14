@@ -49,6 +49,31 @@ type Job struct {
 	LastLedger           string
 }
 
+// AgentRunner is a runner registered to GitHub by an agent for one pool.
+type AgentRunner struct {
+	AgentID    int64
+	AgentName  string
+	RunnerName string
+	Repository string
+	Labels     string
+	State      string
+	UpdatedAt  time.Time
+}
+
+// RunnerEvent is one agent-reported runner lifecycle event.
+type RunnerEvent struct {
+	ID         int64
+	UserID     int64
+	AgentID    int64
+	RunnerName string
+	Repository string
+	Labels     string
+	Event      string
+	Message    string
+	OccurredAt time.Time
+	CreatedAt  time.Time
+}
+
 // JobLedgerEntry is one local execution event reported by an agent.
 type JobLedgerEntry struct {
 	ID         int64

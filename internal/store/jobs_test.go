@@ -131,11 +131,31 @@ func TestMemoryJobAgentRevokeAndCapabilities(t *testing.T) {
 	if err != nil || loaded.Labels != "labic-linux-x64,linux" || loaded.MaxJobs != 4 {
 		t.Fatalf("capabilities = %+v %v", loaded, err)
 	}
-	if err := st.UpsertAgentRunner(ctx, agent.ID, "labic-1-1"); err != nil {
+	if err := st.UpsertAgentRunner(ctx, agent.ID, "labic-1-1", "acme/one", "labic-linux-x64", "running"); err != nil {
 		t.Fatal(err)
 	}
 	if id, err := st.AgentIDByRunnerName(ctx, "labic-1-1"); err != nil || id != agent.ID {
 		t.Fatalf("runner owner = %d %v", id, err)
+	}
+	runners, err := st.AgentRunnersByUser(ctx, user.ID)
+	if err != nil || len(runners) != 1 || runners[0].Repository != "acme/one" || runners[0].State != "running" {
+		t.Fatalf("agent runners = %+v %v", runners, err)
+	}
+	if err := st.RecordRunnerEvent(ctx, RunnerEvent{
+		UserID: user.ID, AgentID: agent.ID, RunnerName: "labic-1-1",
+		Repository: "acme/one", Labels: "labic-linux-x64", Event: "started", OccurredAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	events, err := st.RunnerEventsByUser(ctx, user.ID, 10)
+	if err != nil || len(events) != 1 || events[0].Event != "started" {
+		t.Fatalf("runner events = %+v %v", events, err)
+	}
+	if _, owner, err := st.RepositoryForUser(ctx, user.ID, "acme/one"); err != nil || owner != 10 {
+		t.Fatalf("repository owner = %d %v", owner, err)
+	}
+	if _, _, err := st.RepositoryForUser(ctx, 99, "acme/one"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("cross-user repository = %v", err)
 	}
 
 	job, err := st.UpsertJob(ctx, Job{
@@ -147,6 +167,12 @@ func TestMemoryJobAgentRevokeAndCapabilities(t *testing.T) {
 	}
 	if _, ok, err := st.AcceptJob(ctx, job.ID, agent.ID, now); err != nil || !ok {
 		t.Fatalf("accept = %v %v", ok, err)
+	}
+	if err := st.SetJobRunner(ctx, job.ID, "labic-1-1"); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := st.JobByRunnerName(ctx, "labic-1-1"); err != nil || current.ID != job.ID {
+		t.Fatalf("job by runner = %+v %v", current, err)
 	}
 	if _, err := st.RevokeAgent(ctx, user.ID, agent.ID, now); err != nil {
 		t.Fatal(err)

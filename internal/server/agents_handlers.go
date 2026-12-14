@@ -431,9 +431,8 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("audit aborted jobs failed", "error", err)
 		}
 	}
-	if userID := s.clearAgentOffers(agent.ID); userID != 0 {
-		go s.scheduleUserJobs(userID)
-	}
+	s.clearAgentAllocations(agent.ID)
+	go s.scheduleUserJobs(user.ID)
 	go s.agents.disconnect(agent.ID, "agent revoked")
 	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }

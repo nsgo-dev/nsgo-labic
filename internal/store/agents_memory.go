@@ -163,7 +163,7 @@ func (m *Memory) UpdateAgentCapabilities(_ context.Context, id int64, labels str
 	return nil
 }
 
-func (m *Memory) UpsertAgentRunner(_ context.Context, agentID int64, runnerName string) error {
+func (m *Memory) UpsertAgentRunner(_ context.Context, agentID int64, runnerName, repository, labels, state string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	row, ok := m.agents[agentID]
@@ -171,24 +171,66 @@ func (m *Memory) UpsertAgentRunner(_ context.Context, agentID int64, runnerName 
 		return ErrNotFound
 	}
 	if m.agentRunners == nil {
-		m.agentRunners = map[string]int64{}
+		m.agentRunners = map[string]*AgentRunner{}
 	}
-	m.agentRunners[runnerName] = agentID
+	m.agentRunners[runnerName] = &AgentRunner{
+		AgentID: agentID, AgentName: row.agent.Name, RunnerName: runnerName,
+		Repository: repository, Labels: labels, State: state, UpdatedAt: time.Now(),
+	}
 	return nil
+}
+
+func (m *Memory) AgentRunnersByUser(_ context.Context, userID int64) ([]AgentRunner, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []AgentRunner{}
+	for _, runner := range m.agentRunners {
+		agent, ok := m.agents[runner.AgentID]
+		if !ok || agent.agent.UserID != userID || !agent.agent.IsOpen() {
+			continue
+		}
+		out = append(out, *runner)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RunnerName < out[j].RunnerName })
+	return out, nil
 }
 
 func (m *Memory) AgentIDByRunnerName(_ context.Context, runnerName string) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	id, ok := m.agentRunners[runnerName]
+	runner, ok := m.agentRunners[runnerName]
 	if !ok {
 		return 0, ErrNotFound
 	}
-	agent, ok := m.agents[id]
+	agent, ok := m.agents[runner.AgentID]
 	if !ok || !agent.agent.IsOpen() {
 		return 0, ErrNotFound
 	}
-	return id, nil
+	return runner.AgentID, nil
+}
+
+func (m *Memory) RecordRunnerEvent(_ context.Context, event RunnerEvent) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	event.ID = m.id()
+	event.CreatedAt = time.Now()
+	m.runnerEvents = append(m.runnerEvents, event)
+	return nil
+}
+
+func (m *Memory) RunnerEventsByUser(_ context.Context, userID int64, limit int) ([]RunnerEvent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if limit <= 0 {
+		limit = 50
+	}
+	out := []RunnerEvent{}
+	for i := len(m.runnerEvents) - 1; i >= 0 && len(out) < limit; i-- {
+		if m.runnerEvents[i].UserID == userID {
+			out = append(out, m.runnerEvents[i])
+		}
+	}
+	return out, nil
 }
 
 func (m *Memory) AgentActiveJobs(_ context.Context, agentID int64) (int, error) {

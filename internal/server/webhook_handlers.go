@@ -194,8 +194,10 @@ func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent)
 	runnerName := strings.TrimSpace(payload.WorkflowJob.RunnerName)
 	if job.AgentID == nil && runnerName != "" {
 		if agentID, err := s.store.AgentIDByRunnerName(r.Context(), runnerName); err == nil {
-			if err := s.store.SetJobAgent(r.Context(), job.ID, agentID); err != nil {
-				slog.Warn("attach job agent failed", "error", err)
+			if _, err := s.store.AgentByID(r.Context(), job.UserID, agentID); err == nil {
+				if err := s.store.SetJobAgent(r.Context(), job.ID, agentID); err != nil {
+					slog.Warn("attach job agent failed", "error", err)
+				}
 			}
 		}
 	}

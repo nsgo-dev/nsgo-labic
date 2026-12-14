@@ -3,40 +3,56 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
-const (
-	jobOfferTimeout  = 10 * time.Second
-	jobRetryDelay    = 30 * time.Second
-	jobAcceptTimeout = 15 * time.Minute
-)
-
-// jobOffer is an outstanding offer held in memory. The job stays pending in
-// the store until an agent accepts it.
-type jobOffer struct {
-	userID int64
-}
-
-type jobOfferPayload struct {
-	JobID         int64    `json:"job_id"`
-	GitHubJobID   int64    `json:"github_job_id"`
-	RunID         int64    `json:"run_id"`
+type capacityRequestPayload struct {
 	Repository    string   `json:"repository"`
 	RepositoryURL string   `json:"repository_url"`
-	WorkflowName  string   `json:"workflow_name"`
-	JobName       string   `json:"job_name"`
 	Labels        []string `json:"labels"`
+	Desired       int      `json:"desired"`
 }
 
-// scheduleUserJobs matches pending jobs to online agents and sends offers.
-// A job is offered to one agent at a time; the job remains pending until an
-// agent accepts it.
+type capacityAckPayload struct {
+	Repository string   `json:"repository"`
+	Labels     []string `json:"labels"`
+	Count      int      `json:"count"`
+	Reason     string   `json:"reason,omitempty"`
+}
+
+type poolDemand struct {
+	Repository string
+	Labels     []string
+	Count      int
+}
+
+type capacityChange struct {
+	agent   store.Agent
+	payload capacityRequestPayload
+	key     string
+}
+
+type poolView struct {
+	Repository string
+	Labels     string
+	Pending    int
+	Desired    int
+	Actual     int
+	Agents     string
+}
+
+func poolKey(repository string, labels []string) string {
+	return repository + "|" + strings.Join(labels, ",")
+}
+
+// scheduleUserJobs reconciles the desired runner count with the pending job
+// queue. The platform does not choose which job a runner runs; it only provides
+// enough matching capacity for the queue.
 func (s *Server) scheduleUserJobs(userID int64) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -44,9 +60,6 @@ func (s *Server) scheduleUserJobs(userID int64) {
 	pending, err := s.store.PendingJobs(ctx, userID)
 	if err != nil {
 		slog.Warn("load pending jobs failed", "error", err)
-		return
-	}
-	if len(pending) == 0 {
 		return
 	}
 	agents, err := s.store.AgentsByUser(ctx, userID)
@@ -57,90 +70,247 @@ func (s *Server) scheduleUserJobs(userID int64) {
 	online := s.agents.onlineIDs()
 	now := s.now()
 
-	type match struct {
-		job   store.Job
-		agent store.Agent
-	}
-	offers := []match{}
-
-	s.jobMu.Lock()
-	for jobID, declinedBy := range s.declined {
-		for agentID, until := range declinedBy {
-			if !until.After(now) {
-				delete(declinedBy, agentID)
-			}
-		}
-		if len(declinedBy) == 0 {
-			delete(s.declined, jobID)
-		}
-	}
+	demand := map[string]*poolDemand{}
 	for _, job := range pending {
-		if _, offered := s.jobOffers[job.ID]; offered {
+		labels := splitLabels(job.Labels)
+		key := poolKey(job.RepositoryFullName, labels)
+		pool := demand[key]
+		if pool == nil {
+			pool = &poolDemand{Repository: job.RepositoryFullName, Labels: labels}
+			demand[key] = pool
+		}
+		pool.Count++
+	}
+
+	agentsByID := map[int64]store.Agent{}
+	for _, agent := range agents {
+		if online[agent.ID] {
+			agentsByID[agent.ID] = agent
+		}
+	}
+
+	changes := []capacityChange{}
+	s.jobMu.Lock()
+	if s.allocations == nil {
+		s.allocations = map[int64]map[string]int{}
+	}
+	// Drop allocations for offline agents and pools that no longer have work.
+	for agentID, byPool := range s.allocations {
+		agent, ok := agentsByID[agentID]
+		if !ok {
+			delete(s.allocations, agentID)
 			continue
 		}
-		for _, agent := range agents {
-			if !online[agent.ID] {
+		for key, count := range byPool {
+			if _, ok := demand[key]; ok {
 				continue
 			}
-			if until, ok := s.declined[job.ID][agent.ID]; ok && until.After(now) {
+			repository, labelsText, _ := strings.Cut(key, "|")
+			if count != 0 {
+				changes = append(changes, capacityChange{
+					agent: agent,
+					payload: capacityRequestPayload{
+						Repository: repository, RepositoryURL: "https://github.com/" + repository,
+						Labels: splitLabels(labelsText), Desired: 0,
+					},
+					key: key,
+				})
+			}
+			byPool[key] = 0
+		}
+	}
+
+	for key, pool := range demand {
+		current := 0
+		for agentID, byPool := range s.allocations {
+			if _, ok := agentsByID[agentID]; ok {
+				current += byPool[key]
+			}
+		}
+		// Release capacity held by agents that no longer match the labels.
+		for agentID, byPool := range s.allocations {
+			count := byPool[key]
+			if count == 0 {
 				continue
+			}
+			agent, ok := agentsByID[agentID]
+			if !ok || labelsMatchAgent(pool.Labels, agent) {
+				continue
+			}
+			byPool[key] = 0
+			current -= count
+			changes = append(changes, capacityChange{
+				agent: agent,
+				payload: capacityRequestPayload{
+					Repository: pool.Repository, RepositoryURL: "https://github.com/" + pool.Repository,
+					Labels: pool.Labels, Desired: 0,
+				},
+				key: key,
+			})
+		}
+		if current > pool.Count {
+			// Reduce excess, preferring agents that no longer serve the labels.
+			for agentID, byPool := range s.allocations {
+				count := byPool[key]
+				if count == 0 {
+					continue
+				}
+				agent := agentsByID[agentID]
+				excess := current - pool.Count
+				if excess <= 0 {
+					break
+				}
+				remove := count
+				if remove > excess {
+					remove = excess
+				}
+				if !labelsMatchAgent(pool.Labels, agent) {
+					remove = count
+				}
+				target := count - remove
+				byPool[key] = target
+				current -= remove
+				changes = append(changes, capacityChange{
+					agent: agent,
+					payload: capacityRequestPayload{
+						Repository: pool.Repository, RepositoryURL: "https://github.com/" + pool.Repository,
+						Labels: pool.Labels, Desired: target,
+					},
+					key: key,
+				})
+			}
+			continue
+		}
+		if current >= pool.Count {
+			continue
+		}
+		want := pool.Count
+		for _, agent := range agentsByID {
+			if want <= 0 {
+				break
+			}
+			if !labelsMatchAgent(pool.Labels, agent) {
+				continue
+			}
+			if until, ok := s.capacityDeclined[agent.ID][key]; ok && until.After(now) {
+				continue
+			}
+			used := 0
+			for _, count := range s.allocations[agent.ID] {
+				used += count
 			}
 			maxJobs := agent.MaxJobs
 			if maxJobs <= 0 {
 				maxJobs = 1
 			}
-			active, err := s.store.AgentActiveJobs(ctx, agent.ID)
-			if err != nil {
+			free := maxJobs - used
+			if free <= 0 {
 				continue
 			}
-			if active+len(s.offers[agent.ID]) >= maxJobs {
+			add := free
+			if add > want-current {
+				add = want - current
+			}
+			if add <= 0 {
 				continue
 			}
-			if !jobMatchesAgent(job, agent) {
-				continue
+			if s.allocations[agent.ID] == nil {
+				s.allocations[agent.ID] = map[string]int{}
 			}
-			if s.offers[agent.ID] == nil {
-				s.offers[agent.ID] = map[int64]*jobOffer{}
-			}
-			s.offers[agent.ID][job.ID] = &jobOffer{userID: userID}
-			s.jobOffers[job.ID] = agent.ID
-			offers = append(offers, match{job: job, agent: agent})
-			break
+			target := s.allocations[agent.ID][key] + add
+			s.allocations[agent.ID][key] = target
+			current += add
+			changes = append(changes, capacityChange{
+				agent: agent,
+				payload: capacityRequestPayload{
+					Repository: pool.Repository, RepositoryURL: "https://github.com/" + pool.Repository,
+					Labels: pool.Labels, Desired: target,
+				},
+				key: key,
+			})
 		}
 	}
 	s.jobMu.Unlock()
 
-	for _, merge := range offers {
-		if !s.sendJobOffer(merge.job, merge.agent) {
-			s.dropOffer(merge.agent.ID, merge.job.ID)
-			s.markDeclined(merge.job.ID, merge.agent.ID)
+	for _, change := range changes {
+		if !s.sendCapacityRequest(change.agent, change.payload) {
+			s.setAllocation(change.agent.ID, change.key, 0)
 			go s.scheduleUserJobs(userID)
-			continue
 		}
-		go s.expireJobOffer(merge.agent.ID, merge.job.ID)
 	}
 }
 
-func (s *Server) sendJobOffer(job store.Job, agent store.Agent) bool {
-	payload, err := json.Marshal(jobOfferPayload{
-		JobID:         job.ID,
-		GitHubJobID:   job.GitHubJobID,
-		RunID:         job.RunID,
-		Repository:    job.RepositoryFullName,
-		RepositoryURL: "https://github.com/" + job.RepositoryFullName,
-		WorkflowName:  job.WorkflowName,
-		JobName:       job.JobName,
-		Labels:        splitLabels(job.Labels),
+// poolViews summarizes the pending queue and the allocated runners.
+func (s *Server) poolViews(jobs []store.Job, agents []store.Agent) []poolView {
+	pending := map[string]int{}
+	repository := map[string]string{}
+	labels := map[string]string{}
+	for _, job := range jobs {
+		if job.State != store.JobPending {
+			continue
+		}
+		key := poolKey(job.RepositoryFullName, splitLabels(job.Labels))
+		pending[key]++
+		repository[key] = job.RepositoryFullName
+		labels[key] = job.Labels
+	}
+	names := map[int64]string{}
+	for _, agent := range agents {
+		names[agent.ID] = agent.Name
+	}
+	s.jobMu.Lock()
+	defer s.jobMu.Unlock()
+	actual := map[string]int{}
+	agentsFor := map[string][]string{}
+	for agentID, byPool := range s.allocations {
+		for key, count := range byPool {
+			if count <= 0 {
+				continue
+			}
+			actual[key] += count
+			if name, ok := names[agentID]; ok {
+				agentsFor[key] = append(agentsFor[key], name)
+			}
+		}
+	}
+	keys := map[string]bool{}
+	for key := range pending {
+		keys[key] = true
+	}
+	for key := range actual {
+		keys[key] = true
+	}
+	out := make([]poolView, 0, len(keys))
+	for key := range keys {
+		pool := poolView{
+			Repository: repository[key], Labels: labels[key],
+			Pending: pending[key], Desired: pending[key], Actual: actual[key],
+		}
+		if pool.Repository == "" {
+			pool.Repository, pool.Labels, _ = strings.Cut(key, "|")
+		}
+		sort.Strings(agentsFor[key])
+		pool.Agents = strings.Join(agentsFor[key], ", ")
+		out = append(out, pool)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Repository == out[j].Repository {
+			return out[i].Labels < out[j].Labels
+		}
+		return out[i].Repository < out[j].Repository
 	})
+	return out
+}
+
+func (s *Server) sendCapacityRequest(agent store.Agent, payload capacityRequestPayload) bool {
+	raw, err := json.Marshal(payload)
 	if err != nil {
-		slog.Error("encode job offer failed", "error", err)
 		return false
 	}
 	body, err := json.Marshal(agentEnvelope{
 		Version: 1,
-		Type:    "job.offer",
-		ID:      fmt.Sprintf("job:%d", job.ID),
-		Payload: payload,
+		Type:    "capacity.request",
+		Payload: raw,
 	})
 	if err != nil {
 		return false
@@ -148,175 +318,82 @@ func (s *Server) sendJobOffer(job store.Job, agent store.Agent) bool {
 	return s.agents.enqueue(agent.ID, body)
 }
 
-func (s *Server) expireJobOffer(agentID, jobID int64) {
-	time.Sleep(s.offerTimeout)
+func (s *Server) handleCapacityAccepted(agentID, userID int64, ack capacityAckPayload) {
+	labels := normalizeDispatchLabels(ack.Labels)
+	if ack.Repository == "" || ack.Count < 0 {
+		return
+	}
 	s.jobMu.Lock()
-	agentOffers := s.offers[agentID]
-	offer := agentOffers[jobID]
-	if offer == nil {
-		s.jobMu.Unlock()
-		return
+	if s.capacityDeclined[agentID] != nil {
+		delete(s.capacityDeclined[agentID], poolKey(ack.Repository, labels))
 	}
-	delete(agentOffers, jobID)
-	if len(agentOffers) == 0 {
-		delete(s.offers, agentID)
-	}
-	delete(s.jobOffers, jobID)
 	s.jobMu.Unlock()
-	s.sendJobWithdrawn(agentID, jobID, "offer expired")
-	s.markDeclined(jobID, agentID)
-	slog.Debug("job offer expired", "job", jobID, "agent", agentID)
-	go s.scheduleUserJobs(offer.userID)
-	s.retryLater(offer.userID)
-}
-
-func (s *Server) sendJobWithdrawn(agentID, jobID int64, reason string) {
-	payload, _ := json.Marshal(map[string]any{"job_id": jobID, "reason": reason})
-	body, _ := json.Marshal(agentEnvelope{
-		Version: 1,
-		Type:    "job.withdrawn",
-		ID:      fmt.Sprintf("job:%d", jobID),
-		Payload: payload,
-	})
-	s.agents.enqueue(agentID, body)
-}
-
-func (s *Server) acceptJobOffer(agentID, jobID int64) bool {
-	s.jobMu.Lock()
-	agentOffers := s.offers[agentID]
-	offer := agentOffers[jobID]
-	if offer == nil {
-		s.jobMu.Unlock()
-		return false
+	maxJobs := 1
+	if agent, err := s.store.AgentByID(context.Background(), userID, agentID); err == nil && agent.MaxJobs > 0 {
+		maxJobs = agent.MaxJobs
 	}
-	delete(agentOffers, jobID)
-	if len(agentOffers) == 0 {
-		delete(s.offers, agentID)
+	if ack.Count > maxJobs {
+		ack.Count = maxJobs
 	}
-	delete(s.jobOffers, jobID)
-	s.jobMu.Unlock()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	job, ok, err := s.store.AcceptJob(ctx, jobID, agentID, s.now())
-	if err != nil {
-		slog.Error("accept job failed", "error", err)
-		go s.scheduleUserJobs(offer.userID)
-		return false
-	}
-	if !ok {
-		go s.scheduleUserJobs(offer.userID)
-		return false
-	}
-	if err := s.store.AddAudit(ctx, job.UserID, "job_accepted", fmtJobSubject(job.ID)); err != nil {
-		slog.Warn("audit accepted job failed", "error", err)
-	}
-	if _, err := s.store.AddJobLedger(ctx, store.JobLedgerEntry{
-		JobID:      job.ID,
-		AgentID:    agentID,
-		Event:      "accepted",
-		EventKey:   fmt.Sprintf("%d:accepted", job.ID),
-		OccurredAt: s.now(),
-	}); err != nil {
-		slog.Warn("record accepted ledger failed", "error", err)
-	}
-	if s.acceptTimeout > 0 {
-		time.AfterFunc(s.acceptTimeout, func() { s.releaseStaleAccepted(job.ID, job.UserID) })
-	}
-	return true
-}
-
-// releaseStaleAccepted returns an accepted job to pending when the agent never
-// reports that it prepared or started the runner. The delay keeps a slow but
-// healthy agent from being preempted.
-func (s *Server) releaseStaleAccepted(jobID, userID int64) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	job, err := s.store.JobByID(ctx, userID, jobID)
-	if err != nil || job.State != store.JobAccepted {
-		return
-	}
-	ledger, err := s.store.JobLedger(ctx, jobID)
-	if err != nil {
-		return
-	}
-	for _, entry := range ledger {
-		switch entry.Event {
-		case "prepared", "started", "finished", "failed":
-			return
-		}
-	}
-	released, err := s.store.ReleaseJobIfAccepted(ctx, jobID, s.now())
-	if err != nil {
-		slog.Warn("release stale accepted job failed", "job", jobID, "error", err)
-		return
-	}
-	if !released {
-		return
-	}
-	if err := s.store.AddAudit(ctx, userID, "job_released", fmtJobSubject(jobID)); err != nil {
-		slog.Warn("audit released job failed", "error", err)
-	}
+	key := poolKey(ack.Repository, labels)
+	s.setAllocation(agentID, key, ack.Count)
 	go s.scheduleUserJobs(userID)
 }
 
-func (s *Server) rejectJobOffer(agentID, jobID int64, reason string, userID int64) {
-	s.dropOffer(agentID, jobID)
-	s.markDeclined(jobID, agentID)
-	slog.Debug("agent rejected job offer", "agent", agentID, "job", jobID, "reason", reason)
+func (s *Server) handleCapacityRejected(agentID, userID int64, ack capacityAckPayload) {
+	labels := normalizeDispatchLabels(ack.Labels)
+	if ack.Repository == "" {
+		return
+	}
+	key := poolKey(ack.Repository, labels)
+	s.setAllocation(agentID, key, 0)
+	s.jobMu.Lock()
+	if s.capacityDeclined[agentID] == nil {
+		s.capacityDeclined[agentID] = map[string]time.Time{}
+	}
+	s.capacityDeclined[agentID][key] = s.now().Add(s.capacityRetry)
+	s.jobMu.Unlock()
 	go s.scheduleUserJobs(userID)
-	s.retryLater(userID)
+	if s.capacityRetry > 0 {
+		time.AfterFunc(s.capacityRetry, func() { s.scheduleUserJobs(userID) })
+	}
 }
 
-func (s *Server) retryLater(userID int64) {
-	if s.retryDelay <= 0 {
+func (s *Server) decrementAllocation(agentID int64, key string) {
+	s.jobMu.Lock()
+	defer s.jobMu.Unlock()
+	if s.allocations == nil || s.allocations[agentID] == nil {
 		return
 	}
-	time.AfterFunc(s.retryDelay, func() { s.scheduleUserJobs(userID) })
+	if s.allocations[agentID][key] > 0 {
+		s.allocations[agentID][key]--
+	}
 }
 
-func (s *Server) dropOffer(agentID, jobID int64) {
+func (s *Server) setAllocation(agentID int64, key string, count int) {
 	s.jobMu.Lock()
 	defer s.jobMu.Unlock()
-	agentOffers := s.offers[agentID]
-	if _, ok := agentOffers[jobID]; !ok {
+	if s.allocations == nil {
+		s.allocations = map[int64]map[string]int{}
+	}
+	if s.allocations[agentID] == nil {
+		s.allocations[agentID] = map[string]int{}
+	}
+	s.allocations[agentID][key] = count
+}
+
+// clearAgentAllocations removes pool targets when an agent disconnects.
+func (s *Server) clearAgentAllocations(agentID int64) {
+	s.jobMu.Lock()
+	defer s.jobMu.Unlock()
+	if s.allocations == nil {
 		return
 	}
-	delete(agentOffers, jobID)
-	if len(agentOffers) == 0 {
-		delete(s.offers, agentID)
-	}
-	delete(s.jobOffers, jobID)
+	delete(s.allocations, agentID)
 }
 
-func (s *Server) markDeclined(jobID, agentID int64) {
-	s.jobMu.Lock()
-	defer s.jobMu.Unlock()
-	if s.declined[jobID] == nil {
-		s.declined[jobID] = map[int64]time.Time{}
-	}
-	s.declined[jobID][agentID] = s.now().Add(s.retryDelay)
-}
-
-// clearAgentOffers removes pending offers when an agent disconnects.
-func (s *Server) clearAgentOffers(agentID int64) (userID int64) {
-	s.jobMu.Lock()
-	defer s.jobMu.Unlock()
-	offers := s.offers[agentID]
-	if len(offers) == 0 {
-		return 0
-	}
-	for jobID, offer := range offers {
-		delete(s.jobOffers, jobID)
-		userID = offer.userID
-	}
-	delete(s.offers, agentID)
-	return userID
-}
-
-func jobMatchesAgent(job store.Job, agent store.Agent) bool {
-	jobLabels := splitLabels(job.Labels)
-	if !hasLabel(jobLabels, "self-hosted") {
+func labelsMatchAgent(labels []string, agent store.Agent) bool {
+	if !hasLabel(labels, "self-hosted") {
 		return false
 	}
 	available := map[string]bool{"self-hosted": true}
@@ -325,7 +402,7 @@ func jobMatchesAgent(job store.Job, agent store.Agent) bool {
 	}
 	available[labelValue(agent.OS)] = true
 	available[store.NormalizeArch(agent.Arch)] = true
-	for _, label := range jobLabels {
+	for _, label := range labels {
 		if !available[label] {
 			return false
 		}

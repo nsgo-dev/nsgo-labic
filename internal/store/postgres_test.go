@@ -628,11 +628,27 @@ func TestPostgresJobs(t *testing.T) {
 	if loaded, _ := st.AgentByID(ctx, user.ID, agent.ID); loaded.Labels != "labic-linux-x64,linux" || loaded.MaxJobs != 4 {
 		t.Fatalf("capabilities = %+v", loaded)
 	}
-	if err := st.UpsertAgentRunner(ctx, agent.ID, "labic-1-1"); err != nil {
+	if err := st.UpsertAgentRunner(ctx, agent.ID, "labic-1-1", "iris/one", "labic-linux-x64", "running"); err != nil {
 		t.Fatal(err)
 	}
 	if id, err := st.AgentIDByRunnerName(ctx, "labic-1-1"); err != nil || id != agent.ID {
 		t.Fatalf("runner owner = %d %v", id, err)
+	}
+	runners, err := st.AgentRunnersByUser(ctx, user.ID)
+	if err != nil || len(runners) != 1 || runners[0].Repository != "iris/one" {
+		t.Fatalf("agent runners = %+v %v", runners, err)
+	}
+	if err := st.RecordRunnerEvent(ctx, RunnerEvent{
+		UserID: user.ID, AgentID: agent.ID, RunnerName: "labic-1-1",
+		Repository: "iris/one", Labels: "labic-linux-x64", Event: "started", OccurredAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if events, err := st.RunnerEventsByUser(ctx, user.ID, 10); err != nil || len(events) != 1 {
+		t.Fatalf("runner events = %+v %v", events, err)
+	}
+	if _, owner, err := st.RepositoryForUser(ctx, user.ID, "iris/one"); err != nil || owner != 800 {
+		t.Fatalf("repository owner = %d %v", owner, err)
 	}
 	if inserted, err := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job"); err != nil || !inserted {
 		t.Fatalf("delivery = %v %v", inserted, err)
@@ -650,6 +666,12 @@ func TestPostgresJobs(t *testing.T) {
 	}
 	if _, ok, _ := st.AcceptJob(ctx, second.ID, agent.ID, now); !ok {
 		t.Fatal("second job not accepted")
+	}
+	if err := st.SetJobRunner(ctx, second.ID, "labic-1-1"); err != nil {
+		t.Fatal(err)
+	}
+	if current, err := st.JobByRunnerName(ctx, "labic-1-1"); err != nil || current.ID != second.ID {
+		t.Fatalf("job by runner = %+v %v", current, err)
 	}
 	if _, err := st.RevokeAgent(ctx, user.ID, agent.ID, now); err != nil {
 		t.Fatal(err)

@@ -11,9 +11,12 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
-type jobPrepareResponse struct {
-	JobID             int64    `json:"job_id"`
-	GitHubJobID       int64    `json:"github_job_id"`
+type runnerPrepareRequest struct {
+	Repository string   `json:"repository"`
+	Labels     []string `json:"labels"`
+}
+
+type runnerPrepareResponse struct {
 	Repository        string   `json:"repository"`
 	RepositoryURL     string   `json:"repository_url"`
 	Labels            []string `json:"labels"`
@@ -21,92 +24,156 @@ type jobPrepareResponse struct {
 	ExpiresAt         string   `json:"expires_at"`
 }
 
-type jobLedgerRequest struct {
-	Event      string `json:"event"`
+type runnerEventRequest struct {
+	RunnerName string   `json:"runner_name"`
+	Repository string   `json:"repository"`
+	Labels     []string `json:"labels"`
+	Event      string   `json:"event"`
+	Message    string   `json:"message"`
+}
+
+type runnerJobEventRequest struct {
 	RunnerName string `json:"runner_name"`
+	Event      string `json:"event"`
 	Result     string `json:"result"`
 	Message    string `json:"message"`
 	OccurredAt string `json:"occurred_at"`
 	EventKey   string `json:"event_key"`
 }
 
-func (s *Server) handleJobPrepare(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRunnerPrepare(w http.ResponseWriter, r *http.Request) {
 	agent, _, ok := s.agentFromToken(w, r)
 	if !ok {
 		return
 	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "unknown job")
+	var req runnerPrepareRequest
+	if err := decodeAgentJSON(w, r, &req); err != nil {
+		writeAgentDecodeError(w, err)
 		return
 	}
-	job, err := s.store.JobByID(r.Context(), agent.UserID, id)
+	req.Repository = strings.TrimSpace(req.Repository)
+	owner, name, split := strings.Cut(req.Repository, "/")
+	if !split || owner == "" || name == "" {
+		writeJSONError(w, http.StatusBadRequest, "repository must look like owner/name")
+		return
+	}
+	repo, installationID, err := s.store.RepositoryForUser(r.Context(), agent.UserID, req.Repository)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSONError(w, http.StatusNotFound, "job is not available")
+		writeJSONError(w, http.StatusForbidden, "repository is not authorized")
 		return
 	}
 	if err != nil {
-		slog.Error("load job for prepare failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "could not load the job")
+		slog.Error("load repository for runner failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "could not load the repository")
 		return
 	}
-	if job.AgentID == nil || *job.AgentID != agent.ID {
-		writeJSONError(w, http.StatusForbidden, "job is assigned to another agent")
-		return
-	}
-	if job.State.Terminal() {
-		writeJSONError(w, http.StatusConflict, "job is already finished")
-		return
-	}
-	owner, name, split := strings.Cut(job.RepositoryFullName, "/")
-	if !split {
-		writeJSONError(w, http.StatusInternalServerError, "repository name is malformed")
-		return
-	}
-	registrationToken, err := s.github.RegistrationToken(r.Context(), job.InstallationGitHubID, owner, name)
+	labels := normalizeDispatchLabels(req.Labels)
+	registrationToken, err := s.github.RegistrationToken(r.Context(), installationID, owner, name)
 	if err != nil {
-		slog.Warn("job registration token failed", "error", err, "job", job.ID)
+		slog.Warn("runner registration token failed", "error", err, "repository", repo.ID)
 		writeJSONError(w, http.StatusBadGateway, "github did not issue a registration token")
 		return
 	}
-	writeJSON(w, http.StatusOK, jobPrepareResponse{
-		JobID:             job.ID,
-		GitHubJobID:       job.GitHubJobID,
-		Repository:        job.RepositoryFullName,
-		RepositoryURL:     "https://github.com/" + job.RepositoryFullName,
-		Labels:            splitLabels(job.Labels),
+	writeJSON(w, http.StatusOK, runnerPrepareResponse{
+		Repository:        repo.FullName,
+		RepositoryURL:     "https://github.com/" + repo.FullName,
+		Labels:            labels,
 		RegistrationToken: registrationToken,
 		ExpiresAt:         s.now().Add(time.Hour).UTC().Format(time.RFC3339),
 	})
 }
 
-func (s *Server) handleJobLedgerEvent(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleRunnerEvent(w http.ResponseWriter, r *http.Request) {
 	agent, _, ok := s.agentFromToken(w, r)
 	if !ok {
 		return
 	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, "unknown job")
-		return
-	}
-	var req jobLedgerRequest
+	var req runnerEventRequest
 	if err := decodeAgentJSON(w, r, &req); err != nil {
 		writeAgentDecodeError(w, err)
 		return
 	}
 	switch req.Event {
-	case "accepted", "prepared", "started", "finished", "failed":
+	case "started", "stopped", "configured", "failed":
 	default:
-		writeJSONError(w, http.StatusBadRequest, "unknown ledger event")
+		writeJSONError(w, http.StatusBadRequest, "unknown runner event")
 		return
 	}
-	if req.EventKey == "" || len(req.EventKey) > 128 {
+	if !runnerNamePattern.MatchString(req.RunnerName) || len(req.Message) > 500 {
+		writeJSONError(w, http.StatusBadRequest, "runner name or message is not valid")
+		return
+	}
+	repository := strings.TrimSpace(req.Repository)
+	if owner, name, split := strings.Cut(repository, "/"); !split || owner == "" || name == "" {
+		writeJSONError(w, http.StatusBadRequest, "repository must look like owner/name")
+		return
+	}
+	labels := normalizeDispatchLabels(req.Labels)
+	if err := s.store.UpsertAgentRunner(r.Context(), agent.ID, req.RunnerName, repository,
+		strings.Join(labels, ","), req.Event); err != nil {
+		slog.Error("record runner event failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "could not record the runner event")
+		return
+	}
+	if err := s.store.RecordRunnerEvent(r.Context(), store.RunnerEvent{
+		UserID:     agent.UserID,
+		AgentID:    agent.ID,
+		RunnerName: req.RunnerName,
+		Repository: repository,
+		Labels:     strings.Join(labels, ","),
+		Event:      req.Event,
+		Message:    req.Message,
+		OccurredAt: s.now(),
+	}); err != nil {
+		slog.Warn("record runner event log failed", "error", err)
+	}
+	if req.Event == "failed" {
+		s.decrementAllocation(agent.ID, poolKey(repository, labels))
+		go s.scheduleUserJobs(agent.UserID)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleRunnerJobEvent(w http.ResponseWriter, r *http.Request) {
+	agent, _, ok := s.agentFromToken(w, r)
+	if !ok {
+		return
+	}
+	var req runnerJobEventRequest
+	if err := decodeAgentJSON(w, r, &req); err != nil {
+		writeAgentDecodeError(w, err)
+		return
+	}
+	if req.Event != "started" && req.Event != "finished" {
+		writeJSONError(w, http.StatusBadRequest, "unknown job event")
+		return
+	}
+	if req.EventKey == "" || len(req.EventKey) > 128 || len(req.Message) > 500 || len(req.Result) > 64 {
 		writeJSONError(w, http.StatusBadRequest, "event_key is required")
 		return
 	}
-	if len(req.RunnerName) > 128 || len(req.Result) > 64 || len(req.Message) > 500 {
-		writeJSONError(w, http.StatusBadRequest, "ledger text is too long")
+	runnerAgentID, err := s.store.AgentIDByRunnerName(r.Context(), req.RunnerName)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && runnerAgentID != agent.ID) {
+		writeJSONError(w, http.StatusForbidden, "runner belongs to another agent")
+		return
+	}
+	if err != nil {
+		slog.Error("load runner owner failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "could not load the runner")
+		return
+	}
+	job, err := s.store.JobByRunnerName(r.Context(), req.RunnerName)
+	if errors.Is(err, store.ErrNotFound) {
+		writeJSONError(w, http.StatusNotFound, "no open job for this runner")
+		return
+	}
+	if err != nil {
+		slog.Error("load job for runner failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "could not load the job")
+		return
+	}
+	if job.UserID != agent.UserID {
+		writeJSONError(w, http.StatusForbidden, "job belongs to another user")
 		return
 	}
 	occurred := s.now()
@@ -117,20 +184,6 @@ func (s *Server) handleJobLedgerEvent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		occurred = parsed
-	}
-	job, err := s.store.JobByID(r.Context(), agent.UserID, id)
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSONError(w, http.StatusNotFound, "job is not available")
-		return
-	}
-	if err != nil {
-		slog.Error("load job for ledger failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "could not load the job")
-		return
-	}
-	if job.AgentID == nil || *job.AgentID != agent.ID {
-		writeJSONError(w, http.StatusForbidden, "job is assigned to another agent")
-		return
 	}
 	inserted, err := s.store.AddJobLedger(r.Context(), store.JobLedgerEntry{
 		JobID:      job.ID,
@@ -143,20 +196,11 @@ func (s *Server) handleJobLedgerEvent(w http.ResponseWriter, r *http.Request) {
 		OccurredAt: occurred,
 	})
 	if err != nil {
-		slog.Error("record job ledger failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "could not record the ledger event")
+		slog.Error("record runner job event failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "could not record the job event")
 		return
 	}
-	if !inserted {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	if req.RunnerName != "" {
-		if err := s.store.SetJobRunner(r.Context(), job.ID, req.RunnerName); err != nil {
-			slog.Warn("record job runner failed", "error", err)
-		}
-	}
-	if req.Event == "started" {
+	if inserted && req.Event == "started" {
 		if _, err := s.store.StartJob(r.Context(), job.GitHubJobID, req.RunnerName, occurred); err != nil &&
 			!errors.Is(err, store.ErrNotFound) {
 			slog.Warn("mark job running failed", "error", err)

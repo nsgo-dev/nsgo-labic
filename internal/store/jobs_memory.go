@@ -41,6 +41,40 @@ func (m *Memory) RepositoryOwner(_ context.Context, fullName string, installatio
 	return Repository{}, 0, ErrNotFound
 }
 
+func (m *Memory) RepositoryForUser(_ context.Context, userID int64, fullName string) (Repository, int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, repo := range m.repos {
+		if repo.FullName != fullName {
+			continue
+		}
+		inst, ok := m.installations[repo.InstallationID]
+		if !ok || inst.UserID != userID {
+			continue
+		}
+		return *repo, inst.GitHubID, nil
+	}
+	return Repository{}, 0, ErrNotFound
+}
+
+func (m *Memory) JobByRunnerName(_ context.Context, runnerName string) (Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var selected *Job
+	for _, job := range m.jobs {
+		if job.RunnerName != runnerName || (job.State != JobAccepted && job.State != JobRunning) {
+			continue
+		}
+		if selected == nil || job.ID > selected.ID {
+			selected = job
+		}
+	}
+	if selected == nil {
+		return Job{}, ErrNotFound
+	}
+	return m.jobOut(selected), nil
+}
+
 func (m *Memory) UpsertJob(_ context.Context, job Job, now time.Time) (Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

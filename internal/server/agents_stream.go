@@ -252,9 +252,8 @@ func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		s.agents.remove(agent.ID, conn)
 		c.CloseNow()
-		if userID := s.clearAgentOffers(agent.ID); userID != 0 {
-			go s.scheduleUserJobs(userID)
-		}
+		s.clearAgentAllocations(agent.ID)
+		go s.scheduleUserJobs(agent.UserID)
 	}()
 	go s.scheduleUserJobs(agent.UserID)
 
@@ -366,7 +365,12 @@ func (s *Server) readAgentStream(ctx context.Context, conn *agentConn, agent sto
 			var hello struct {
 				Labels  []string `json:"labels"`
 				MaxJobs int      `json:"max_jobs"`
-				Runners []string `json:"runners"`
+				Runners []struct {
+					Name       string   `json:"name"`
+					Repository string   `json:"repository"`
+					Labels     []string `json:"labels"`
+					State      string   `json:"state"`
+				} `json:"runners"`
 			}
 			if err := json.Unmarshal(envelope.Payload, &hello); err != nil {
 				slog.Debug("agent stream ignored bad hello", "agent", conn.id, "error", err)
@@ -388,47 +392,40 @@ func (s *Server) readAgentStream(ctx context.Context, conn *agentConn, agent sto
 			if err := s.store.UpdateAgentCapabilities(opCtx, conn.id, labels, hello.MaxJobs); err != nil {
 				slog.Warn("update agent capabilities failed", "agent", conn.id, "error", err)
 			}
-			for _, runnerName := range hello.Runners {
-				if !runnerNamePattern.MatchString(runnerName) {
+			running := map[string]int{}
+			for _, runner := range hello.Runners {
+				if !runnerNamePattern.MatchString(runner.Name) {
 					continue
 				}
-				if err := s.store.UpsertAgentRunner(opCtx, conn.id, runnerName); err != nil {
+				runnerLabels := normalizeDispatchLabels(runner.Labels)
+				if err := s.store.UpsertAgentRunner(opCtx, conn.id, runner.Name, runner.Repository,
+					strings.Join(runnerLabels, ","), runner.State); err != nil {
 					slog.Warn("record agent runner failed", "agent", conn.id, "error", err)
 				}
+				if runner.State == "running" {
+					running[poolKey(runner.Repository, runnerLabels)]++
+				}
 			}
+			s.jobMu.Lock()
+			s.allocations[conn.id] = running
+			delete(s.capacityDeclined, conn.id)
+			s.jobMu.Unlock()
 			cancel()
 			go s.scheduleUserJobs(agent.UserID)
-		case "job.accepted":
-			var ack struct {
-				JobID int64 `json:"job_id"`
-			}
-			if err := json.Unmarshal(envelope.Payload, &ack); err != nil || ack.JobID <= 0 {
-				slog.Debug("agent stream ignored bad job accept", "agent", conn.id, "error", err)
+		case "capacity.accepted":
+			var ack capacityAckPayload
+			if err := json.Unmarshal(envelope.Payload, &ack); err != nil {
+				slog.Debug("agent stream ignored bad capacity accept", "agent", conn.id, "error", err)
 				continue
 			}
-			replyType := "job.withdrawn"
-			payload := map[string]any{"job_id": ack.JobID, "reason": "job is no longer available"}
-			if s.acceptJobOffer(conn.id, ack.JobID) {
-				replyType = "job.confirmed"
-				payload = map[string]any{"job_id": ack.JobID}
-			} else {
-				slog.Debug("agent accepted a stale job offer", "agent", conn.id, "job", ack.JobID)
-			}
-			raw, _ := json.Marshal(payload)
-			body, _ := json.Marshal(agentEnvelope{Version: 1, Type: replyType, ID: envelope.ID, Payload: raw})
-			if !s.agents.enqueue(conn.id, body) {
-				return nil
-			}
-		case "job.rejected":
-			var ack struct {
-				JobID  int64  `json:"job_id"`
-				Reason string `json:"reason"`
-			}
-			if err := json.Unmarshal(envelope.Payload, &ack); err != nil || ack.JobID <= 0 {
-				slog.Debug("agent stream ignored bad job reject", "agent", conn.id, "error", err)
+			s.handleCapacityAccepted(conn.id, agent.UserID, ack)
+		case "capacity.rejected":
+			var ack capacityAckPayload
+			if err := json.Unmarshal(envelope.Payload, &ack); err != nil {
+				slog.Debug("agent stream ignored bad capacity reject", "agent", conn.id, "error", err)
 				continue
 			}
-			s.rejectJobOffer(conn.id, ack.JobID, ack.Reason, agent.UserID)
+			s.handleCapacityRejected(conn.id, agent.UserID, ack)
 		default:
 			slog.Debug("agent stream ignored message", "agent", conn.id, "type", envelope.Type)
 		}

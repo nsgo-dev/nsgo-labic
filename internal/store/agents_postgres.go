@@ -187,11 +187,72 @@ func (p *Postgres) UpdateAgentCapabilities(ctx context.Context, id int64, labels
 	return nil
 }
 
-func (p *Postgres) UpsertAgentRunner(ctx context.Context, agentID int64, runnerName string) error {
+func (p *Postgres) UpsertAgentRunner(ctx context.Context, agentID int64, runnerName, repository, labels, state string) error {
 	_, err := p.pool.Exec(ctx, `
-		insert into agent_runners (agent_id, runner_name) values ($1, $2)
-		on conflict (agent_id, runner_name) do update set updated_at = now()`, agentID, runnerName)
+		insert into agent_runners (agent_id, runner_name, repository, labels, state)
+		values ($1, $2, $3, $4, $5)
+		on conflict (agent_id, runner_name) do update
+		set repository = excluded.repository, labels = excluded.labels,
+		    state = excluded.state, updated_at = now()`,
+		agentID, runnerName, repository, labels, state)
 	return err
+}
+
+func (p *Postgres) AgentRunnersByUser(ctx context.Context, userID int64) ([]AgentRunner, error) {
+	rows, err := p.pool.Query(ctx, `
+		select ar.agent_id, a.name, ar.runner_name, ar.repository, ar.labels, ar.state, ar.updated_at
+		from agent_runners ar
+		join agents a on a.id = ar.agent_id
+		where a.user_id = $1 and a.revoked_at is null
+		order by ar.runner_name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AgentRunner{}
+	for rows.Next() {
+		var runner AgentRunner
+		if err := rows.Scan(&runner.AgentID, &runner.AgentName, &runner.RunnerName,
+			&runner.Repository, &runner.Labels, &runner.State, &runner.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, runner)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) RecordRunnerEvent(ctx context.Context, event RunnerEvent) error {
+	_, err := p.pool.Exec(ctx, `
+		insert into runner_events (user_id, agent_id, runner_name, repository, labels, event, message, occurred_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		event.UserID, event.AgentID, event.RunnerName, event.Repository, event.Labels,
+		event.Event, event.Message, event.OccurredAt)
+	return err
+}
+
+func (p *Postgres) RunnerEventsByUser(ctx context.Context, userID int64, limit int) ([]RunnerEvent, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := p.pool.Query(ctx, `
+		select id, user_id, agent_id, runner_name, repository, labels, event, message,
+		       occurred_at, created_at
+		from runner_events where user_id = $1 order by id desc limit $2`, userID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RunnerEvent{}
+	for rows.Next() {
+		var event RunnerEvent
+		if err := rows.Scan(&event.ID, &event.UserID, &event.AgentID, &event.RunnerName,
+			&event.Repository, &event.Labels, &event.Event, &event.Message,
+			&event.OccurredAt, &event.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, event)
+	}
+	return out, rows.Err()
 }
 
 func (p *Postgres) AgentIDByRunnerName(ctx context.Context, runnerName string) (int64, error) {
