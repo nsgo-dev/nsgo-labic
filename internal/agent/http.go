@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/coder/websocket"
 )
 
 type HTTPControlPlane struct {
@@ -125,4 +128,75 @@ func (c *HTTPControlPlane) Heartbeat(ctx context.Context, runnerID int64, agentT
 		return fmt.Errorf("heartbeat: %s", resp.Status)
 	}
 	return nil
+}
+
+// ReportSpecs sends the inventory once at startup.
+func (c *HTTPControlPlane) ReportSpecs(ctx context.Context, machineToken string, specs Specs) error {
+	body, err := json.Marshal(specs)
+	if err != nil {
+		return err
+	}
+	return c.postAgent(ctx, "/api/v1/machines/specs", machineToken, body)
+}
+
+// ReportUsage sends one usage snapshot.
+func (c *HTTPControlPlane) ReportUsage(ctx context.Context, machineToken string, usage Usage) error {
+	body, err := json.Marshal(usage)
+	if err != nil {
+		return err
+	}
+	return c.postAgent(ctx, "/api/v1/machines/telemetry", machineToken, body)
+}
+
+func (c *HTTPControlPlane) postAgent(ctx context.Context, path, machineToken string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimRight(c.BaseURL, "/")+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+machineToken)
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("%s: %s", path, resp.Status)
+	}
+	return nil
+}
+
+// Stream keeps one WebSocket open. It returns when the connection drops, and
+// the caller reconnects with backoff.
+func (c *HTTPControlPlane) Stream(ctx context.Context, machineToken string, onJob func()) error {
+	endpoint, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/api/v1/machines/stream")
+	if err != nil {
+		return err
+	}
+	switch endpoint.Scheme {
+	case "http":
+		endpoint.Scheme = "ws"
+	case "https":
+		endpoint.Scheme = "wss"
+	}
+	conn, _, err := websocket.Dial(ctx, endpoint.String(), &websocket.DialOptions{
+		HTTPHeader: http.Header{"Authorization": {"Bearer " + machineToken}},
+		HTTPClient: c.httpClient(),
+	})
+	if err != nil {
+		return err
+	}
+	defer conn.Close(websocket.StatusNormalClosure, "")
+	conn.SetReadLimit(4096)
+	for {
+		_, data, err := conn.Read(ctx)
+		if err != nil {
+			return err
+		}
+		if bytes.Contains(data, []byte(`"job"`)) {
+			onJob()
+		}
+	}
 }

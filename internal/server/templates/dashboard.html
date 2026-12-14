@@ -95,28 +95,52 @@
 {{end}}
 
 <section class="card">
-  <h2>Machines</h2>
-  {{if .Machines}}
+  <h2>Agents</h2>
+  {{if .Agents}}
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Name</th><th>Target</th><th>Labels</th><th>State</th><th>Last seen (UTC)</th><th></th></tr></thead>
+      <thead><tr><th>Name</th><th>State</th><th>Specs</th><th>CPU</th><th>Memory</th><th>Disk</th><th>Labels</th><th>Group</th><th>Last report (UTC)</th><th></th></tr></thead>
       <tbody>
-        {{range .Machines}}
+        {{range .Agents}}
+        {{$agent := .}}
         <tr>
-          <td class="mono">{{.Name}}</td>
-          <td class="mono">{{if .CloudAccountName}}{{.CloudAccountName}}{{if .InstanceName}} · {{.InstanceName}}{{end}}{{else}}local{{end}}</td>
-          <td class="mono">{{.Labels}}</td>
-          <td><span class="state state-{{.State}}">{{.State}}</span></td>
-          <td class="mono">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</td>
+          <td class="mono">{{.Machine.Name}}</td>
           <td>
-            {{if .IsOpen}}
-            <form method="post" action="/machines/{{.ID}}/revoke">
+            {{if .Online}}<span class="state state-online">online</span>
+            {{else if .Machine.IsRevoked}}<span class="state state-revoked">revoked</span>
+            {{else}}<span class="state state-offline">offline</span>{{end}}
+          </td>
+          <td class="mono">
+            {{if .Machine.Arch}}{{.Machine.OS}}/{{.Machine.Arch}}{{else}}—{{end}}
+            {{if .Machine.CPUThreads}} · {{.Machine.CPUThreads}} threads{{end}}
+            {{if .Machine.CPUModel}}<br><span class="muted">{{.Machine.CPUModel}}</span>{{end}}
+          </td>
+          <td class="mono">{{.CPUPercent}}%</td>
+          <td class="mono">{{.MemUsed}} / {{.MemTotal}}{{if .Machine.MemType}} · {{.Machine.MemType}}{{end}} ({{.MemPercent}}%)</td>
+          <td class="mono">{{.DiskUsed}} / {{.DiskTotal}}{{if .Machine.DiskType}} · {{.Machine.DiskType}}{{end}} ({{.DiskPercent}}%)</td>
+          <td>{{if .Labels}}{{range .Labels}}<span class="pill">{{.}}</span> {{end}}{{else}}<span class="muted">—</span>{{end}}</td>
+          <td>
+            {{if .Machine.IsOpen}}
+            <form class="row-actions" method="post" action="/machines/{{.Machine.ID}}/group">
+              <input type="hidden" name="csrf" value="{{$.CSRF}}">
+              <select name="group_id">
+                <option value="0">no group</option>
+                {{range $.Groups}}<option value="{{.ID}}" {{if eq .ID $agent.GroupID}}selected{{end}}>{{.Name}}</option>{{end}}
+              </select>
+              <button class="ghost small" type="submit">Set</button>
+            </form>
+            {{else}}{{if .Machine.GroupName}}<span class="mono">{{.Machine.GroupName}}</span>{{else}}<span class="muted">—</span>{{end}}{{end}}
+          </td>
+          <td class="mono">{{.LastReport}}</td>
+          <td>
+            {{if .Machine.IsOpen}}
+            <form method="post" action="/machines/{{.Machine.ID}}/revoke">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <button class="ghost small" type="submit">Revoke</button>
             </form>
             {{end}}
-            {{if .CleanupFailed}}
-            <form method="post" action="/machines/{{.ID}}/cleanup">
+            {{if .Machine.CleanupFailed}}
+            <form method="post" action="/machines/{{.Machine.ID}}/cleanup">
               <input type="hidden" name="csrf" value="{{$.CSRF}}">
               <button class="ghost small" type="submit">Retry cleanup</button>
             </form>
@@ -128,7 +152,7 @@
     </table>
   </div>
   {{else}}
-  <p class="muted">No machines yet.</p>
+  <p class="muted">No agents yet. Authorize one below, then start the agent on that machine.</p>
   {{end}}
   <form class="create" method="post" action="/machines">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -140,6 +164,27 @@
     </label>
     <button class="primary" type="submit">Authorize machine</button>
   </form>
+</section>
+
+<section class="card">
+  <h2>Groups</h2>
+  {{if .Groups}}
+  <ul class="list">
+    {{range .Groups}}
+    <li><span class="mono">{{.Name}}</span><span class="muted">{{.Members}} agents</span></li>
+    {{end}}
+  </ul>
+  {{else}}
+  <p class="muted">No groups yet.</p>
+  {{end}}
+  <form class="create" method="post" action="/groups">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Name
+      <input name="name" placeholder="builders" required>
+    </label>
+    <button class="primary" type="submit">Create group</button>
+  </form>
+  <p class="muted">Groups collect agents for later scheduling. An agent belongs to one group.</p>
 </section>
 
 <section class="card">

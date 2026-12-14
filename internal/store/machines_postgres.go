@@ -11,9 +11,13 @@ import (
 const machineSelect = `
 	select m.id, m.user_id, m.name, m.labels, m.state, m.created_at, m.last_seen_at, m.revoked_at,
 	       m.cloud_account_id, ca.name, coalesce(m.instance_name, ''), m.cleanup_failed,
-	       m.system, m.os
+	       m.system, m.os,
+	       m.arch, m.cpu_model, m.cpu_threads, m.mem_bytes, m.mem_type, m.disk_bytes, m.disk_type,
+	       m.agent_version, m.specs_reported_at, m.cpu_percent, m.mem_used_bytes, m.disk_used_bytes,
+	       m.usage_reported_at, m.group_id, coalesce(g.name, '')
 	from machines m
-	left join cloud_accounts ca on ca.id = m.cloud_account_id`
+	left join cloud_accounts ca on ca.id = m.cloud_account_id
+	left join agent_groups g on g.id = m.group_id`
 
 func scanMachine(row pgx.Row) (Machine, error) {
 	var m Machine
@@ -22,7 +26,10 @@ func scanMachine(row pgx.Row) (Machine, error) {
 	var userID *int64
 	err := row.Scan(&m.ID, &userID, &m.Name, &m.Labels, &state, &m.CreatedAt, &m.LastSeenAt,
 		&m.RevokedAt, &m.CloudAccountID, &cloudName, &m.InstanceName, &m.CleanupFailed,
-		&m.System, &m.OS)
+		&m.System, &m.OS,
+		&m.Arch, &m.CPUModel, &m.CPUThreads, &m.MemBytes, &m.MemType, &m.DiskBytes, &m.DiskType,
+		&m.AgentVersion, &m.SpecsReportedAt, &m.CPUPercent, &m.MemUsedBytes, &m.DiskUsedBytes,
+		&m.UsageReportedAt, &m.GroupID, &m.GroupName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Machine{}, ErrNotFound
 	}

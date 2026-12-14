@@ -223,3 +223,7 @@ td.mono { color: var(--fg); white-space: nowrap; }
   .grid { grid-template-columns: minmax(0, 1fr); }
   .table-wrap { overflow-x: auto; }
 }
+
+.state-offline { color: var(--fg-faint); border-color: var(--line); }
+.row-actions { display: flex; gap: 6px; align-items: center; }
+.row-actions select { background: #0a0f15; color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; font-size: 12px; }

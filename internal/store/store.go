@@ -10,6 +10,7 @@ import (
 )
 
 var ErrNotFound = errors.New("store: not found")
+var ErrConflict = errors.New("store: conflict")
 
 type User struct {
 	ID        int64
@@ -94,6 +95,12 @@ type Store interface {
 	TouchMachine(ctx context.Context, id int64, tokenHash string, now time.Time) (Machine, error)
 	ClaimRunner(ctx context.Context, machineID int64, agentTokenHash string, now time.Time) (Runner, bool, error)
 	RecordRunnerBilling(ctx context.Context, runnerID, minutes, credits int64) error
+
+	ReportMachineSpecs(ctx context.Context, id int64, specs MachineSpecs, now time.Time) error
+	ReportMachineUsage(ctx context.Context, id int64, usage MachineUsage, now time.Time) error
+	CreateAgentGroup(ctx context.Context, userID int64, name string) (AgentGroup, error)
+	AgentGroupsByUser(ctx context.Context, userID int64) ([]AgentGroup, error)
+	AssignMachineGroup(ctx context.Context, userID, machineID int64, groupID *int64) error
 
 	CreateSystemMachine(ctx context.Context, name, labels, os, tokenHash string) (Machine, error)
 	OpenSystemMachineByOS(ctx context.Context, os string) (Machine, error)

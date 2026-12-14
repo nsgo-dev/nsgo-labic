@@ -199,6 +199,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your machines.")
 		return
 	}
+	groups, err := s.store.AgentGroupsByUser(r.Context(), user.ID)
+	if err != nil {
+		slog.Warn("load agent groups failed", "error", err)
+	}
 	runners, err := s.store.RunnersByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load runners failed", "error", err)
@@ -213,6 +217,8 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Events:        events,
 		Runners:       runners,
 		Machines:      machines,
+		Agents:        buildAgents(machines, s.now()),
+		Groups:        groups,
 		CloudAccounts: cloudAccounts,
 		Balance:       balance,
 		PlatformOS:    platformOS,

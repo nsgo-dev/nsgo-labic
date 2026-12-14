@@ -22,6 +22,7 @@ type Memory struct {
 	runnersByAgent  map[string]int64
 	machines        map[int64]*Machine
 	machinesByToken map[string]int64
+	groups          map[int64]*AgentGroup
 	cloudAccounts   map[int64]*CloudAccount
 	cloudSecrets    map[int64][]byte
 	balances        map[int64]int64
@@ -47,6 +48,7 @@ func NewMemory() *Memory {
 		runnersByAgent:  map[string]int64{},
 		machines:        map[int64]*Machine{},
 		machinesByToken: map[string]int64{},
+		groups:          map[int64]*AgentGroup{},
 		cloudAccounts:   map[int64]*CloudAccount{},
 		cloudSecrets:    map[int64][]byte{},
 		balances:        map[int64]int64{},

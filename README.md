@@ -52,6 +52,14 @@ The agent claims runners created for that machine one at a time, runs each job,
 and waits for the next. Revoking the machine also revokes its open runners.
 The token is long lived, stored only as a hash, and can be revoked at any time.
 
+### Watch the fleet
+
+Each agent keeps a WebSocket open, reports its inventory once and its usage
+every minute. The dashboard Agents card shows online state, CPU, memory, disk,
+derived labels and the group of every machine. Create groups on the same page
+to collect agents for later scheduling. See [`docs/agents.md`](docs/agents.md)
+for the payloads, label rules and protection limits.
+
 ### Connect a GCP project (disabled by default)
 
 Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. The platform serves
@@ -115,6 +123,14 @@ once, registers an ephemeral runner, runs a single job, reports `running` and
 | `LABIC_CREDITS_PER_MINUTE_WINDOWS` | no | `2` | Platform rate |
 | `LABIC_CREDITS_PER_MINUTE_MACOS` | no | `6` | Platform rate |
 | `LABIC_CLOUD_ENABLED` | no | `false` | Show GCP cloud accounts and provisioning |
+| `LABIC_WS_MAX_CONNECTIONS` | no | `2000` | Concurrent agent streams |
+| `LABIC_WS_MAX_PER_MACHINE` | no | `2` | Streams per machine |
+| `LABIC_WS_MAX_PER_IP` | no | `20` | Streams per client address |
+| `LABIC_AUTH_FAILURES_PER_MINUTE` | no | `10` | Failed tokens per address |
+| `LABIC_AUTH_FAILURES_GLOBAL_PER_MINUTE` | no | `1000` | Failed tokens per process |
+| `LABIC_TELEMETRY_MIN_INTERVAL` | no | `5s` | Minimum gap between reports |
+| `LABIC_AGENT_MAX_BODY_BYTES` | no | `8192` | Agent POST body limit |
+| `LABIC_TRUST_FORWARDED_FOR` | no | `false` | Use `X-Forwarded-For` for limits |
 
 The machine token has no expiry; revoke the machine to invalidate it.
 
@@ -158,7 +174,8 @@ See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover checklist.
 - Phase 2: runner enrollment tokens, registration, lifecycle and the agent.
 - Phase 3: self-hosted machine authorization and organization migration.
 - Phase 4A: GCP project authorization and VM provisioning (BYOK, free).
-- Phase 5A (this phase): credits for runners on platform machines.
+- Phase 5A: credits for runners on platform machines.
+- Phase 5B (this phase): agent inventory, WebSocket stream, labels and groups.
 - Next: hosted agent artifacts and idle machine cleanup.
 
 ## Commands

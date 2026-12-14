@@ -120,16 +120,25 @@ func (s *Server) handleRevokeMachine(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) machineFromToken(w http.ResponseWriter, r *http.Request) (store.Machine, string, bool) {
+	ip := s.clientIP(r)
+	if s.authFailures.blocked(ip) || s.globalFailures.blocked("global") {
+		writeJSONError(w, http.StatusTooManyRequests, "too many failed attempts")
+		return store.Machine{}, "", false
+	}
+	failed := func(message string) (store.Machine, string, bool) {
+		s.authFailures.hit(ip)
+		s.globalFailures.hit("global")
+		writeJSONError(w, http.StatusUnauthorized, message)
+		return store.Machine{}, "", false
+	}
 	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if token == "" || token == r.Header.Get("Authorization") {
-		writeJSONError(w, http.StatusUnauthorized, "machine token is required")
-		return store.Machine{}, "", false
+		return failed("machine token is required")
 	}
 	hash := hashToken(token)
 	machine, err := s.store.MachineByTokenHash(r.Context(), hash)
 	if errors.Is(err, store.ErrNotFound) {
-		writeJSONError(w, http.StatusUnauthorized, "machine token is not valid")
-		return store.Machine{}, "", false
+		return failed("machine token is not valid")
 	}
 	if err != nil {
 		slog.Error("load machine failed", "error", err)

@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"time"
 )
 
@@ -25,6 +26,9 @@ type ControlPlane interface {
 	Heartbeat(ctx context.Context, runnerID int64, agentToken, state string) error
 	MachineHeartbeat(ctx context.Context, machineToken string) error
 	ClaimJob(ctx context.Context, machineToken string) (Enrollment, bool, error)
+	ReportSpecs(ctx context.Context, machineToken string, specs Specs) error
+	ReportUsage(ctx context.Context, machineToken string, usage Usage) error
+	Stream(ctx context.Context, machineToken string, onJob func()) error
 }
 
 type Runner interface {
@@ -35,8 +39,10 @@ type Runner interface {
 type Agent struct {
 	ControlPlane   ControlPlane
 	Runner         Runner
+	Stats          Collector
 	HeartbeatEvery time.Duration
 	MachineIdle    time.Duration
+	TelemetryEvery time.Duration
 	Log            *slog.Logger
 }
 
@@ -65,6 +71,10 @@ func (a *Agent) RunMachine(ctx context.Context, machineToken string) error {
 		idle = 15 * time.Second
 	}
 	log := a.logger()
+	jobs := make(chan struct{}, 1)
+	go a.stream(ctx, machineToken, jobs)
+	go a.reportSpecs(ctx, machineToken)
+	go a.telemetry(ctx, machineToken)
 	for {
 		if ctx.Err() != nil {
 			return nil
@@ -88,7 +98,92 @@ func (a *Agent) RunMachine(ctx context.Context, machineToken string) error {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-jobs:
 		case <-time.After(idle):
+		}
+	}
+}
+
+// stream keeps the WebSocket open. A dropped stream is retried with jittered
+// exponential backoff, so a restart does not synchronise every agent.
+func (a *Agent) stream(ctx context.Context, machineToken string, jobs chan<- struct{}) {
+	log := a.logger()
+	backoff := time.Second
+	for ctx.Err() == nil {
+		started := time.Now()
+		err := a.ControlPlane.Stream(ctx, machineToken, func() {
+			select {
+			case jobs <- struct{}{}:
+			default:
+			}
+		})
+		if ctx.Err() != nil {
+			return
+		}
+		if time.Since(started) > 10*time.Second {
+			backoff = time.Second
+		}
+		log.Warn("stream closed", "error", err)
+		delay := backoff + rand.N(500*time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		if backoff < 30*time.Second {
+			backoff *= 2
+		}
+	}
+}
+
+// reportSpecs sends the inventory once. It retries only until the control
+// plane accepts it, then stops for the life of this process.
+func (a *Agent) reportSpecs(ctx context.Context, machineToken string) {
+	if a.Stats == nil {
+		return
+	}
+	log := a.logger()
+	for ctx.Err() == nil {
+		specs, err := a.Stats.Specs()
+		if err == nil {
+			err = a.ControlPlane.ReportSpecs(ctx, machineToken, specs)
+		}
+		if err == nil {
+			log.Info("inventory reported", "arch", specs.Arch, "memory", specs.MemBytes)
+			return
+		}
+		log.Warn("inventory report failed", "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(30 * time.Second):
+		}
+	}
+}
+
+// telemetry reports one usage snapshot per interval.
+func (a *Agent) telemetry(ctx context.Context, machineToken string) {
+	if a.Stats == nil {
+		return
+	}
+	interval := a.TelemetryEvery
+	if interval <= 0 {
+		interval = 60 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			usage, err := a.Stats.Usage()
+			if err == nil {
+				err = a.ControlPlane.ReportUsage(ctx, machineToken, usage)
+			}
+			if err != nil && ctx.Err() == nil {
+				a.logger().Warn("usage report failed", "error", err)
+			}
 		}
 	}
 }

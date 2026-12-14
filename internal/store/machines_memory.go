@@ -58,7 +58,13 @@ func (m *Memory) MachinesByUser(_ context.Context, userID int64) ([]Machine, err
 	out := []Machine{}
 	for _, machine := range m.machines {
 		if !machine.System && machine.UserID == userID {
-			out = append(out, *machine)
+			copied := *machine
+			if copied.GroupID != nil {
+				if group, ok := m.groups[*copied.GroupID]; ok {
+					copied.GroupName = group.Name
+				}
+			}
+			out = append(out, copied)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })

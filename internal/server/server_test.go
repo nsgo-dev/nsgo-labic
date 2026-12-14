@@ -97,6 +97,7 @@ func (f *fakeGCP) DeleteInstance(_ context.Context, _ []byte, _ string, _ string
 
 type harness struct {
 	server *httptest.Server
+	app    *Server
 	store  *store.Memory
 	github *fakeGitHub
 	gcp    *fakeGCP
@@ -141,9 +142,12 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 	}
 	ts := httptest.NewServer(app.Handler())
 	t.Cleanup(ts.Close)
+	// Close the streams before the test server waits for its handlers.
+	t.Cleanup(app.Close)
 	jar, _ := cookiejar.New(nil)
 	return &harness{
 		server: ts,
+		app:    app,
 		store:  st,
 		github: gh,
 		gcp:    cloud,

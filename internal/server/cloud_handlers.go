@@ -158,6 +158,7 @@ func (s *Server) provisionCloudMachine(w http.ResponseWriter, r *http.Request, u
 		s.fail(w, r, http.StatusInternalServerError, "Could not queue the runner.")
 		return
 	}
+	s.notifyMachine(machine.ID)
 
 	instanceName := "labic-" + randomSuffix(6)
 	metadata := map[string]string{
@@ -313,5 +314,6 @@ func (s *Server) createPlatformRunner(w http.ResponseWriter, r *http.Request, us
 	if err := s.store.AddAudit(r.Context(), user.ID, "runner_created", subjectFor(runner.ID)); err != nil {
 		slog.Warn("audit runner creation failed", "error", err)
 	}
+	s.notifyMachine(machine.ID)
 	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -19,6 +20,12 @@ type fakeControlPlane struct {
 	machineBeats int
 	machineToken string
 	onEmpty      func()
+
+	mu      sync.Mutex
+	specs   []Specs
+	usages  []Usage
+	streams int
+	stream  func(context.Context, func()) error
 }
 
 func (f *fakeControlPlane) Enroll(_ context.Context, token string) (Enrollment, error) {
@@ -59,6 +66,38 @@ func (f *fakeControlPlane) ClaimJob(_ context.Context, machineToken string) (Enr
 func (f *fakeControlPlane) Heartbeat(_ context.Context, runnerID int64, agentToken, state string) error {
 	f.beats = append(f.beats, state)
 	return nil
+}
+
+func (f *fakeControlPlane) ReportSpecs(_ context.Context, _ string, specs Specs) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.specs = append(f.specs, specs)
+	return nil
+}
+
+func (f *fakeControlPlane) ReportUsage(_ context.Context, _ string, usage Usage) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.usages = append(f.usages, usage)
+	return nil
+}
+
+func (f *fakeControlPlane) Stream(ctx context.Context, _ string, onJob func()) error {
+	f.mu.Lock()
+	f.streams++
+	stream := f.stream
+	f.mu.Unlock()
+	if stream != nil {
+		return stream(ctx, onJob)
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (f *fakeControlPlane) reported() ([]Specs, []Usage, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]Specs(nil), f.specs...), append([]Usage(nil), f.usages...), f.streams
 }
 
 type fakeRunner struct {

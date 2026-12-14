@@ -185,6 +185,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// The HTTP server does not track hijacked WebSocket connections, so close
+	// them explicitly before the shutdown below.
+	defer app.Close()
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,

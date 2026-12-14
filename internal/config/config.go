@@ -20,6 +20,59 @@ type Billing struct {
 	CreditsPerMinute map[string]int64
 }
 
+// Limits caps the resources an unauthenticated or hostile client can take
+// from the agent API and the WebSocket stream.
+type Limits struct {
+	MaxStreams                  int
+	MaxStreamsPerMachine        int
+	MaxStreamsPerIP             int
+	AuthFailuresPerMinute       int
+	GlobalAuthFailuresPerMinute int
+	TelemetryMinInterval        time.Duration
+	AgentBodyBytes              int64
+	TrustForwardedFor           bool
+}
+
+func defaultLimits() Limits {
+	return Limits{
+		MaxStreams:                  2000,
+		MaxStreamsPerMachine:        2,
+		MaxStreamsPerIP:             20,
+		AuthFailuresPerMinute:       10,
+		GlobalAuthFailuresPerMinute: 1000,
+		TelemetryMinInterval:        5 * time.Second,
+		AgentBodyBytes:              8192,
+	}
+}
+
+// WithDefaults fills zero limits with the safe defaults, so callers that build
+// a Config by hand keep the protection.
+func (l Limits) WithDefaults() Limits {
+	defaults := defaultLimits()
+	if l.MaxStreams <= 0 {
+		l.MaxStreams = defaults.MaxStreams
+	}
+	if l.MaxStreamsPerMachine <= 0 {
+		l.MaxStreamsPerMachine = defaults.MaxStreamsPerMachine
+	}
+	if l.MaxStreamsPerIP <= 0 {
+		l.MaxStreamsPerIP = defaults.MaxStreamsPerIP
+	}
+	if l.AuthFailuresPerMinute <= 0 {
+		l.AuthFailuresPerMinute = defaults.AuthFailuresPerMinute
+	}
+	if l.GlobalAuthFailuresPerMinute <= 0 {
+		l.GlobalAuthFailuresPerMinute = defaults.GlobalAuthFailuresPerMinute
+	}
+	if l.TelemetryMinInterval <= 0 {
+		l.TelemetryMinInterval = defaults.TelemetryMinInterval
+	}
+	if l.AgentBodyBytes <= 0 {
+		l.AgentBodyBytes = defaults.AgentBodyBytes
+	}
+	return l
+}
+
 type GCP struct {
 	ComputeBaseURL       string
 	TokenBaseURL         string
@@ -53,6 +106,7 @@ type Config struct {
 	GCP             GCP
 	Billing         Billing
 	CloudEnabled    bool
+	Limits          Limits
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -64,6 +118,7 @@ func Load(getenv func(string) string) (Config, error) {
 		Listen:     ":8080",
 		BaseURL:    "http://localhost:8080",
 		SessionTTL: 7 * 24 * time.Hour,
+		Limits:     defaultLimits(),
 		GitHub: GitHub{
 			APIBaseURL:   "https://api.github.com",
 			OAuthBaseURL: "https://github.com/login/oauth",
@@ -200,6 +255,40 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		cfg.RunnerMaxActive = limit
 	}
+
+	limits := defaultLimits()
+	for name, target := range map[string]*int{
+		"LABIC_WS_MAX_CONNECTIONS":              &limits.MaxStreams,
+		"LABIC_WS_MAX_PER_MACHINE":              &limits.MaxStreamsPerMachine,
+		"LABIC_WS_MAX_PER_IP":                   &limits.MaxStreamsPerIP,
+		"LABIC_AUTH_FAILURES_PER_MINUTE":        &limits.AuthFailuresPerMinute,
+		"LABIC_AUTH_FAILURES_GLOBAL_PER_MINUTE": &limits.GlobalAuthFailuresPerMinute,
+	} {
+		if value := getenv(name); value != "" {
+			parsed, err := strconv.Atoi(value)
+			if err != nil || parsed <= 0 {
+				return Config{}, fmt.Errorf("%s must be a positive integer", name)
+			}
+			*target = parsed
+		}
+	}
+	if value := getenv("LABIC_TELEMETRY_MIN_INTERVAL"); value != "" {
+		interval, err := time.ParseDuration(value)
+		if err != nil || interval <= 0 {
+			return Config{}, fmt.Errorf("LABIC_TELEMETRY_MIN_INTERVAL must be a positive duration")
+		}
+		limits.TelemetryMinInterval = interval
+	}
+	if value := getenv("LABIC_AGENT_MAX_BODY_BYTES"); value != "" {
+		size, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || size < 512 || size > 1<<20 {
+			return Config{}, fmt.Errorf("LABIC_AGENT_MAX_BODY_BYTES must be between 512 and 1048576")
+		}
+		limits.AgentBodyBytes = size
+	}
+	limits.TrustForwardedFor = getenv("LABIC_TRUST_FORWARDED_FOR") == "true" ||
+		getenv("LABIC_TRUST_FORWARDED_FOR") == "1"
+	cfg.Limits = limits
 
 	if cfg.Edition == Official && len(cfg.SignupAllowlist) == 0 {
 		return Config{}, fmt.Errorf("LABIC_SIGNUP_ALLOWLIST is required for the official edition")

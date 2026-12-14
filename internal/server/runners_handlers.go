@@ -124,6 +124,7 @@ func (s *Server) handleCreateRunner(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("audit runner creation failed", "error", err)
 	}
 	if machineID != nil {
+		s.notifyMachine(*machineID)
 		http.Redirect(w, r, "/dashboard", http.StatusFound)
 		return
 	}

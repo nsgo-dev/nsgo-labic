@@ -23,6 +23,9 @@ func main() {
 		workDir    = flag.String("work", "_work", "runner work directory")
 		name       = flag.String("name", "labic-runner", "runner name")
 		heartbeat  = flag.Duration("heartbeat", 30*time.Second, "heartbeat interval")
+		telemetry  = flag.Duration("telemetry", 60*time.Second, "usage report interval")
+		memType    = flag.String("mem-type", "", "memory type override, for example ddr4")
+		diskType   = flag.String("disk-type", "", "disk type override, for example ssd")
 	)
 	flag.Parse()
 
@@ -38,7 +41,9 @@ func main() {
 	runner := &agent.Agent{
 		ControlPlane:   &agent.HTTPControlPlane{BaseURL: *baseURL},
 		Runner:         &agent.ShellRunner{Dir: *runnerDir, WorkDir: *workDir, Name: *name, Out: os.Stdout},
+		Stats:          &agent.SystemCollector{MemTypeOverride: *memType, DiskTypeOverride: *diskType},
 		HeartbeatEvery: *heartbeat,
+		TelemetryEvery: *telemetry,
 		Log:            logger,
 	}
 	var err error

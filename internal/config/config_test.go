@@ -108,3 +108,47 @@ func TestCloudToggle(t *testing.T) {
 		t.Fatalf("cloud toggle = %v %v", cfg.CloudEnabled, err)
 	}
 }
+
+func TestLimitsDefaultsAndOverrides(t *testing.T) {
+	cfg, err := Load(env(valid(nil)))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Limits.MaxStreams != 2000 || cfg.Limits.MaxStreamsPerMachine != 2 ||
+		cfg.Limits.MaxStreamsPerIP != 20 || cfg.Limits.AuthFailuresPerMinute != 10 ||
+		cfg.Limits.GlobalAuthFailuresPerMinute != 1000 ||
+		cfg.Limits.TelemetryMinInterval != 5*time.Second || cfg.Limits.AgentBodyBytes != 8192 {
+		t.Fatalf("default limits = %+v", cfg.Limits)
+	}
+
+	cfg, err = Load(env(valid(map[string]string{
+		"LABIC_WS_MAX_CONNECTIONS":              "10",
+		"LABIC_WS_MAX_PER_MACHINE":              "1",
+		"LABIC_WS_MAX_PER_IP":                   "2",
+		"LABIC_AUTH_FAILURES_PER_MINUTE":        "3",
+		"LABIC_AUTH_FAILURES_GLOBAL_PER_MINUTE": "4",
+		"LABIC_TELEMETRY_MIN_INTERVAL":          "2s",
+		"LABIC_AGENT_MAX_BODY_BYTES":            "4096",
+		"LABIC_TRUST_FORWARDED_FOR":             "1",
+	})))
+	if err != nil {
+		t.Fatalf("load overrides: %v", err)
+	}
+	if cfg.Limits.MaxStreams != 10 || cfg.Limits.MaxStreamsPerMachine != 1 ||
+		cfg.Limits.MaxStreamsPerIP != 2 || cfg.Limits.AuthFailuresPerMinute != 3 ||
+		cfg.Limits.GlobalAuthFailuresPerMinute != 4 ||
+		cfg.Limits.TelemetryMinInterval != 2*time.Second ||
+		cfg.Limits.AgentBodyBytes != 4096 || !cfg.Limits.TrustForwardedFor {
+		t.Fatalf("overridden limits = %+v", cfg.Limits)
+	}
+
+	for name, values := range map[string]map[string]string{
+		"zero connections": {"LABIC_WS_MAX_CONNECTIONS": "0"},
+		"tiny body":        {"LABIC_AGENT_MAX_BODY_BYTES": "10"},
+		"bad interval":     {"LABIC_TELEMETRY_MIN_INTERVAL": "soon"},
+	} {
+		if _, err := Load(env(valid(values))); err == nil {
+			t.Fatalf("%s was accepted", name)
+		}
+	}
+}

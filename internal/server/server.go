@@ -14,9 +14,11 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
@@ -46,6 +48,14 @@ type Server struct {
 	now     func() time.Time
 	pages   map[string]*template.Template
 	handler http.Handler
+
+	hub            *streamHub
+	conns          *connLimiter
+	authFailures   *fixedWindow
+	globalFailures *fixedWindow
+	reports        *fixedWindow
+	closeOnce      sync.Once
+	closed         chan struct{}
 }
 
 func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Client, box *secretbox.Box) (*Server, error) {
@@ -62,6 +72,14 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		now:    time.Now,
 		pages:  map[string]*template.Template{},
 	}
+	s.cfg.Limits = s.cfg.Limits.WithDefaults()
+	s.hub = newStreamHub()
+	s.conns = newConnLimiter(s.cfg.Limits.MaxStreams, s.cfg.Limits.MaxStreamsPerIP)
+	clock := func() time.Time { return s.now() }
+	s.authFailures = newFixedWindow(s.cfg.Limits.AuthFailuresPerMinute, time.Minute, clock)
+	s.globalFailures = newFixedWindow(s.cfg.Limits.GlobalAuthFailuresPerMinute, time.Minute, clock)
+	s.reports = newFixedWindow(1, s.cfg.Limits.TelemetryMinInterval, clock)
+	s.closed = make(chan struct{})
 	for _, name := range []string{"login", "dashboard", "runner", "machine", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
@@ -85,6 +103,11 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /runners", s.handleCreateRunner)
 	mux.HandleFunc("POST /machines", s.handleCreateMachine)
 	mux.HandleFunc("POST /machines/{id}/revoke", s.handleRevokeMachine)
+	mux.HandleFunc("POST /machines/{id}/group", s.handleAssignMachineGroup)
+	mux.HandleFunc("POST /groups", s.handleCreateGroup)
+	mux.HandleFunc("GET /api/v1/machines/stream", s.handleMachineStream)
+	mux.HandleFunc("POST /api/v1/machines/specs", s.handleMachineSpecs)
+	mux.HandleFunc("POST /api/v1/machines/telemetry", s.handleMachineTelemetry)
 	mux.HandleFunc("POST /api/v1/machines/heartbeat", s.handleMachineHeartbeat)
 	mux.HandleFunc("POST /api/v1/machines/jobs", s.handleMachineClaim)
 	if cfg.CloudEnabled {
@@ -102,6 +125,34 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 }
 
 func (s *Server) Handler() http.Handler { return s.handler }
+
+// Close ends every open agent stream. The caller runs it before the HTTP
+// server shuts down, because net/http no longer tracks hijacked connections.
+func (s *Server) Close() {
+	s.closeOnce.Do(func() {
+		s.hub.closeAll()
+		close(s.closed)
+	})
+}
+
+// clientIP returns the address used for rate limits. Forwarded headers are
+// trusted only when the operator sets LABIC_TRUST_FORWARDED_FOR behind a proxy
+// that overwrites them.
+func (s *Server) clientIP(r *http.Request) string {
+	if s.cfg.Limits.TrustForwardedFor {
+		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
+			first, _, _ := strings.Cut(forwarded, ",")
+			if first = strings.TrimSpace(first); first != "" {
+				return first
+			}
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
 
 func securityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -125,6 +176,8 @@ type pageData struct {
 	Runners        []store.Runner
 	Runner         *store.Runner
 	Machines       []store.Machine
+	Agents         []agentRow
+	Groups         []store.AgentGroup
 	CloudAccounts  []store.CloudAccount
 	CloudEnabled   bool
 	Balance        int64
