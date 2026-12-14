@@ -7,15 +7,30 @@
   </div>
 </section>
 
-<section class="card">
-  <h2>Enrollment token</h2>
-  <code class="token" id="agent-token">{{.AgentToken}}</code>
-  <p class="muted">The token is single use and expires after the configured enrollment window.</p>
-</section>
+<div class="tray">
+  <section class="card">
+    <header class="card-head">
+      <div>
+        <h2>Enrollment token</h2>
+        <p class="card-desc">The token is single use and expires after the configured enrollment window.</p>
+      </div>
+    </header>
+    <code class="token" id="agent-token">{{.AgentToken}}</code>
+  </section>
+</div>
 
-<section class="card">
-  <h2>Run the host agent</h2>
-  <pre class="code" id="agent-command">{{.AgentCommand}}</pre>
-  <p class="muted">The agent reports its hardware once, sends CPU, memory and disk samples every minute, keeps a WebSocket stream open, and runs the GitHub jobs whose labels it serves. Replace <span class="mono">labic-linux-x64</span> with the labels your workflows use, and raise <span class="mono">--max-jobs</span> to run more than one job at a time. Omit <span class="mono">--runner-dir</span> for monitoring only. Revoke the agent from the dashboard to stop it.</p>
-</section>
+<div class="tray">
+  <section class="card">
+    <header class="card-head">
+      <div>
+        <h2>Run the host agent</h2>
+        <p class="card-desc">The agent reports its hardware once, sends CPU, memory and disk samples every minute, and keeps a WebSocket stream open.</p>
+      </div>
+    </header>
+    <pre class="code" id="agent-command">{{.AgentCommand}}</pre>
+    <footer class="card-foot">
+      <span>Revoke the agent from the dashboard to stop it.</span>
+    </footer>
+  </section>
+</div>
 {{end}}

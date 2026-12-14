@@ -4,9 +4,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light dark">
 <title>{{.Brand}}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 {{if .User}}
@@ -25,10 +26,13 @@
   </nav>
   <div class="side-foot">
     <span class="login">{{.User.Login}}</span>
-    <form method="post" action="/logout">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="ghost small">Sign out</button>
-    </form>
+    <div class="side-actions">
+      <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" class="ghost small">Sign out</button>
+      </form>
+    </div>
   </div>
 </aside>
 <main class="content">
@@ -47,6 +51,7 @@
 <footer class="foot">
   <span>{{.Brand}}</span>
   <span class="muted">{{.Edition}} edition</span>
+  <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
 </footer>
 </body>
 {{end}}

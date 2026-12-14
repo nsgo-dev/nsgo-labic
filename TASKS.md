@@ -317,3 +317,10 @@
 - Dashboard：Queue 视图显示 pending、`actual / desired`、Agent；Jobs 视图保留；无手动 Create runner 表单；响应式与侧栏测试通过。
 - 本地实跑：真实 server + host agent + fake GitHub + 签名 webhook；job 9903 由 pending 驱动创建 `labic-3-1`，台账 started/finished，completed webhook 后 completed/success，队列清空后 runner 状态 stopped；旧 job 9901/9902 仍可见。
 - 审查发现：无。风险核对：实际 diff 与 High 定级一致（调度协议重写、迁移、runner 生命周期与台账归并）；回滚为回退合并提交，新增表/列可忽略或手工删除，不涉及云资源。
+
+## TASK-014 · Neutral card design system for the platform UI
+
+- 状态: In Progress
+- 风险: Medium — 所有登录页面的视觉层与主题切换，无认证/数据/接口变更
+- 验收标准: 见 PR；令牌层、托盘卡片、状态 badge、亮暗模式、动效与可访问性、截图证据。
+- 回滚: revert 单个提交即恢复现界面；localStorage 主题偏好无副作用。
