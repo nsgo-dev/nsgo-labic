@@ -20,8 +20,14 @@ The endpoint verifies `X-Hub-Signature-256` with HMAC-SHA256. A missing or
 invalid signature returns 401. Deliveries are idempotent by
 `X-GitHub-Delivery`. Delivery ids are kept for `LABIC_WEBHOOK_RETENTION`
 (default 30 days); expired ids are pruned when a new delivery is recorded.
-Only `workflow_job` events with `self-hosted` in the labels create work. Jobs for repositories the App has not installed, or for another
-installation, are ignored.
+Only `workflow_job` events with `self-hosted` in the labels create work. Jobs
+for repositories the App has not installed, or for another installation, are
+ignored. A queued job for an installation whose repository is not connected is
+recorded in `ignored_jobs` (keyed by GitHub job id with an occurrence counter
+and last seen time) and shown on the dashboard as **Ignored jobs** for the
+installation owner, with a reminder to connect the repository and rerun the
+workflow. Entries older than seven days are pruned when a new ignored job is
+recorded. An unknown installation is recorded without a user owner.
 
 ## Labels
 
@@ -220,7 +226,3 @@ count. There is no manual runner form.
 - The platform cannot force GitHub to assign a specific job to a specific
   runner. It controls the amount of matching capacity; GitHub assigns the
   queued job.
-- A job that arrives before its repository is synced is ignored; rerun the
-  workflow after connecting the repository.
-- `webhook_deliveries` is not pruned automatically. Prune it periodically on
-  long-running deployments.

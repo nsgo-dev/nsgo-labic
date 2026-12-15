@@ -177,6 +177,7 @@ type pageData struct {
 	Events              []store.AuditEvent
 	Agents              []store.Agent
 	CleanupAgents       []store.Agent
+	IgnoredJobs         []store.IgnoredJob
 	RunnerCleanup       []store.AgentRunner
 	AgentPager          pagerView
 	JobPager            pagerView

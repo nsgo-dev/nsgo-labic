@@ -158,6 +158,10 @@ type Store interface {
 	TrimJobLogs(ctx context.Context, jobID int64, maxLines int) error
 	PruneJobLogs(ctx context.Context, before time.Time) (int64, error)
 	InsertWebhookDelivery(ctx context.Context, deliveryID, event string, now time.Time) (bool, error)
+	RecordIgnoredJob(ctx context.Context, job IgnoredJob, now time.Time) error
+	IgnoredJobsByUser(ctx context.Context, userID int64, limit int) ([]IgnoredJob, error)
+	PruneIgnoredJobs(ctx context.Context, before time.Time) (int64, error)
+	UserIDByInstallationGitHubID(ctx context.Context, githubID int64) (int64, error)
 	PruneWebhookDeliveries(ctx context.Context, before time.Time) (int64, error)
 
 	Ping(ctx context.Context) error

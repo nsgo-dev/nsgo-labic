@@ -64,6 +64,22 @@ type JobLogLine struct {
 	CreatedAt   time.Time
 }
 
+// IgnoredJob records a queued webhook job that could not be attached to a
+// repository, so the user sees why nothing ran.
+type IgnoredJob struct {
+	ID                   int64
+	GitHubJobID          int64
+	UserID               *int64
+	InstallationGitHubID int64
+	Repository           string
+	JobName              string
+	Labels               string
+	Reason               string
+	FirstSeenAt          time.Time
+	LastSeenAt           time.Time
+	Occurrences          int
+}
+
 // AgentRunner is a runner registered to GitHub by an agent for one pool.
 type AgentRunner struct {
 	AgentID      int64
