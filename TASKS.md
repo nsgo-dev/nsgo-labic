@@ -567,3 +567,18 @@
   4. Dashboard：Groups 卡片展示 pool 目标、支持选择仓库、labels、组提交与 Remove；非法仓库/labels/组 id 返回 400，缺 CSRF 返回 403，审计记录 `pool_group_set`、`pool_group_deleted`。
   5. 文档 docs/jobs.md 增加 Group targets 章节。
   6. 风险核对：新增表只记录目标映射；调度仅在设置目标组时收紧匹配；revert 后回到纯 labels 匹配。
+
+## TASK-030 · Reusable runner lifecycle for real GitHub jobs
+
+- 状态: Done
+- 风险: High — agent 进程生命周期与 runner 注册复用，影响真实 job 执行
+- 合入: PR #24
+- 验收标准: runner 注册可跨 job 复用；停止时终止整个进程组；连续多个 job 不重复 config；停止后重启复用注册；测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race -count=1 ./internal/agent` 与 Postgres 套件全绿。
+  2. `ShellRunner.Configure` 移除 `--ephemeral`，保留 `--unattended --replace`；runner 在 job 完成后保持注册，可在队列清空后停止进程并在下次容量请求时直接执行 `run.sh`，不重复 `prepare`/`config.sh`。新增脚本测试断言配置参数不含 `--ephemeral`。
+  3. 进程组：Unix 使用独立进程组（Setpgid），停止时向进程组发送 SIGTERM，超时后 SIGKILL；Windows 使用进程 Kill。新增脚本测试启动子进程并在取消后断言子进程已退出。
+  4. 现有容量测试覆盖 desired 2 → 0 → 2 只配置一次、不重复 prepare；日志、注销、重平衡测试保持通过。
+  5. 说明：本机未使用真实 GitHub App 与真实 actions runner 执行 GitHub job（待真实凭证与公网入口验收）；以真实 shell 脚本模拟进程树与现有 fake 测试验证。
+  6. 文档 docs/jobs.md 说明 runner 注册在 job 之间保留、停止进程组并在下次请求复用注册。
+  7. 风险核对：仅改 runner 配置参数与停止信号，不改协议/表结构；回滚为 revert，并重启本机 agent。
