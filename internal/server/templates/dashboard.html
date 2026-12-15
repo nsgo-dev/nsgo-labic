@@ -132,6 +132,19 @@
     <p class="muted">No agents yet. Generate an enrollment token, then run the host agent.</p>
     {{end}}
     {{template "pager" .AgentPager}}
+    {{if .RunnerCleanup}}
+    <ul class="list">
+      {{range .RunnerCleanup}}
+      <li>
+        <span class="mono">{{.RunnerName}} · {{.AgentName}} · {{.Repository}} · cleanup failed{{if .RemovalError}} — {{.RemovalError}}{{end}}</span>
+        <form method="post" action="/agents/{{.AgentID}}/runners/{{.RunnerName}}/cleanup">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="ghost small" type="submit">Retry cleanup</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
     {{if .CleanupAgents}}
     <ul class="list">
       {{range .CleanupAgents}}

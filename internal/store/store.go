@@ -114,6 +114,10 @@ type Store interface {
 	UpdateAgentCapabilities(ctx context.Context, id int64, labels string, maxJobs int) error
 	UpsertAgentRunner(ctx context.Context, agentID int64, runnerName, repository, labels, state string) error
 	AgentRunnersByUser(ctx context.Context, userID int64) ([]AgentRunner, error)
+	AgentRunnersByAgent(ctx context.Context, agentID int64) ([]AgentRunner, error)
+	AgentRunner(ctx context.Context, agentID int64, runnerName string) (AgentRunner, error)
+	SetAgentRunnerRemoval(ctx context.Context, agentID int64, runnerName, state, errMsg string, now time.Time) error
+	AgentRunnersPendingRemovalByUser(ctx context.Context, userID int64) ([]AgentRunner, error)
 	AgentIDByRunnerName(ctx context.Context, runnerName string) (int64, error)
 	RecordRunnerEvent(ctx context.Context, event RunnerEvent) error
 	RunnerEventsByUser(ctx context.Context, userID int64, limit int) ([]RunnerEvent, error)

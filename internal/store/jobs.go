@@ -66,13 +66,16 @@ type JobLogLine struct {
 
 // AgentRunner is a runner registered to GitHub by an agent for one pool.
 type AgentRunner struct {
-	AgentID    int64
-	AgentName  string
-	RunnerName string
-	Repository string
-	Labels     string
-	State      string
-	UpdatedAt  time.Time
+	AgentID      int64
+	AgentName    string
+	RunnerName   string
+	Repository   string
+	Labels       string
+	State        string
+	RemovalState string
+	RemovalError string
+	RemovedAt    *time.Time
+	UpdatedAt    time.Time
 }
 
 // RunnerEvent is one agent-reported runner lifecycle event.

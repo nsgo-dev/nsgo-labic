@@ -224,6 +224,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("load cleanup agents failed", "error", err)
 	}
+	runnerCleanup, err := s.store.AgentRunnersPendingRemovalByUser(r.Context(), user.ID)
+	if err != nil {
+		slog.Warn("load runner cleanup failed", "error", err)
+	}
 	agentGroups, err := s.store.AgentGroupsByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load agent groups failed", "error", err)
@@ -239,6 +243,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Jobs:          jobs,
 		Agents:        agents,
 		CleanupAgents: cleanupAgents,
+		RunnerCleanup: runnerCleanup,
 		AgentPager:    agentPager,
 		JobPager:      jobPager,
 		AuditPager:    auditPager,

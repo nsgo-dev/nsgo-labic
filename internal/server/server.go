@@ -123,6 +123,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /agents/{id}/revoke", s.handleRevokeAgent)
 	mux.HandleFunc("POST /agents/{id}/cleanup", s.handleAgentCleanup)
 	mux.HandleFunc("POST /agents/{id}/group", s.handleAssignAgentGroup)
+	mux.HandleFunc("POST /agents/{id}/runners/{name}/cleanup", s.handleRunnerCleanup)
 	mux.HandleFunc("GET /api/agents", s.handleAgentsAPI)
 	mux.HandleFunc("POST /api/v1/agent-enroll", s.handleAgentEnroll)
 	mux.HandleFunc("POST /api/v1/agents/metrics", s.handleAgentMetrics)
@@ -131,6 +132,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /api/v1/agents/runners/events", s.handleRunnerEvent)
 	mux.HandleFunc("POST /api/v1/agents/runners/jobs", s.handleRunnerJobEvent)
 	mux.HandleFunc("POST /api/v1/agents/runners/logs", s.handleRunnerLogs)
+	mux.HandleFunc("POST /api/v1/agents/runners/remove", s.handleRunnerRemove)
 	mux.HandleFunc("POST /api/v1/github/webhook", s.handleGitHubWebhook)
 	if cfg.CloudEnabled {
 		mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
@@ -175,6 +177,7 @@ type pageData struct {
 	Events              []store.AuditEvent
 	Agents              []store.Agent
 	CleanupAgents       []store.Agent
+	RunnerCleanup       []store.AgentRunner
 	AgentPager          pagerView
 	JobPager            pagerView
 	AuditPager          pagerView

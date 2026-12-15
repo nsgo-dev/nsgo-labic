@@ -104,3 +104,75 @@ func (c *HTTPClient) RegistrationToken(ctx context.Context, installationID int64
 	}
 	return payload.Token, nil
 }
+
+// RemoveRunner deletes the repository runner with the given name. A runner
+// that is already gone counts as removed.
+func (c *HTTPClient) RemoveRunner(ctx context.Context, installationID int64, owner, repo, runnerName string) error {
+	installationToken, err := c.InstallationToken(ctx, installationID)
+	if err != nil {
+		return err
+	}
+	for page := 1; page <= 50; page++ {
+		endpoint := fmt.Sprintf("%s/repos/%s/%s/actions/runners?per_page=100&page=%d",
+			c.apiBase, url.PathEscape(owner), url.PathEscape(repo), page)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Accept", "application/vnd.github+json")
+		req.Header.Set("Authorization", "Bearer "+installationToken)
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		resp, err := c.http.Do(req)
+		if err != nil {
+			return err
+		}
+		var payload struct {
+			TotalCount int `json:"total_count"`
+			Runners    []struct {
+				ID   int64  `json:"id"`
+				Name string `json:"name"`
+			} `json:"runners"`
+		}
+		if resp.StatusCode != http.StatusOK {
+			io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+			resp.Body.Close()
+			return fmt.Errorf("github list runners: %s", resp.Status)
+		}
+		err = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload)
+		resp.Body.Close()
+		if err != nil {
+			return err
+		}
+		for _, runner := range payload.Runners {
+			if runner.Name == runnerName {
+				return c.deleteRunner(ctx, installationToken, owner, repo, runner.ID)
+			}
+		}
+		if len(payload.Runners) == 0 || page*100 >= payload.TotalCount {
+			break
+		}
+	}
+	return nil
+}
+
+func (c *HTTPClient) deleteRunner(ctx context.Context, token, owner, repo string, runnerID int64) error {
+	endpoint := fmt.Sprintf("%s/repos/%s/%s/actions/runners/%d",
+		c.apiBase, url.PathEscape(owner), url.PathEscape(repo), runnerID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	return fmt.Errorf("github delete runner: %s", resp.Status)
+}

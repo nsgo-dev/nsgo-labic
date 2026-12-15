@@ -329,16 +329,31 @@ func (p *Postgres) UpsertAgentRunner(ctx context.Context, agentID int64, runnerN
 		values ($1, $2, $3, $4, $5)
 		on conflict (agent_id, runner_name) do update
 		set repository = excluded.repository, labels = excluded.labels,
-		    state = excluded.state, updated_at = now()`,
+		    state = excluded.state, removal_state = '', removal_error = '',
+		    removed_at = null, updated_at = now()`,
 		agentID, runnerName, repository, labels, state)
 	return err
 }
 
+const agentRunnerSelect = `
+	select ar.agent_id, a.name, ar.runner_name, ar.repository, ar.labels, ar.state,
+	       ar.removal_state, ar.removal_error, ar.removed_at, ar.updated_at
+	from agent_runners ar
+	join agents a on a.id = ar.agent_id`
+
+func scanAgentRunner(row pgx.Row) (AgentRunner, error) {
+	var runner AgentRunner
+	err := row.Scan(&runner.AgentID, &runner.AgentName, &runner.RunnerName,
+		&runner.Repository, &runner.Labels, &runner.State,
+		&runner.RemovalState, &runner.RemovalError, &runner.RemovedAt, &runner.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return AgentRunner{}, ErrNotFound
+	}
+	return runner, err
+}
+
 func (p *Postgres) AgentRunnersByUser(ctx context.Context, userID int64) ([]AgentRunner, error) {
-	rows, err := p.pool.Query(ctx, `
-		select ar.agent_id, a.name, ar.runner_name, ar.repository, ar.labels, ar.state, ar.updated_at
-		from agent_runners ar
-		join agents a on a.id = ar.agent_id
+	rows, err := p.pool.Query(ctx, agentRunnerSelect+`
 		where a.user_id = $1 and a.revoked_at is null
 		order by ar.runner_name`, userID)
 	if err != nil {
@@ -347,9 +362,70 @@ func (p *Postgres) AgentRunnersByUser(ctx context.Context, userID int64) ([]Agen
 	defer rows.Close()
 	out := []AgentRunner{}
 	for rows.Next() {
-		var runner AgentRunner
-		if err := rows.Scan(&runner.AgentID, &runner.AgentName, &runner.RunnerName,
-			&runner.Repository, &runner.Labels, &runner.State, &runner.UpdatedAt); err != nil {
+		runner, err := scanAgentRunner(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, runner)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) AgentRunnersByAgent(ctx context.Context, agentID int64) ([]AgentRunner, error) {
+	rows, err := p.pool.Query(ctx, agentRunnerSelect+`
+		where ar.agent_id = $1 order by ar.runner_name`, agentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AgentRunner{}
+	for rows.Next() {
+		runner, err := scanAgentRunner(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, runner)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) AgentRunner(ctx context.Context, agentID int64, runnerName string) (AgentRunner, error) {
+	return scanAgentRunner(p.pool.QueryRow(ctx, agentRunnerSelect+`
+		where ar.agent_id = $1 and ar.runner_name = $2`, agentID, runnerName))
+}
+
+func (p *Postgres) SetAgentRunnerRemoval(ctx context.Context, agentID int64, runnerName, state, errMsg string, now time.Time) error {
+	var removedAt *time.Time
+	if state == "removed" {
+		t := now
+		removedAt = &t
+	}
+	tag, err := p.pool.Exec(ctx, `
+		update agent_runners
+		set removal_state = $3, removal_error = $4, removed_at = $5, updated_at = $6
+		where agent_id = $1 and runner_name = $2`,
+		agentID, runnerName, state, errMsg, removedAt, now)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *Postgres) AgentRunnersPendingRemovalByUser(ctx context.Context, userID int64) ([]AgentRunner, error) {
+	rows, err := p.pool.Query(ctx, agentRunnerSelect+`
+		where a.user_id = $1 and ar.removal_state <> '' and ar.removal_state <> 'removed'
+		order by ar.runner_name`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []AgentRunner{}
+	for rows.Next() {
+		runner, err := scanAgentRunner(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, runner)

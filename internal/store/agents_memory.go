@@ -312,6 +312,75 @@ func (m *Memory) UpsertAgentRunner(_ context.Context, agentID int64, runnerName,
 	return nil
 }
 
+func (m *Memory) AgentRunnersByAgent(_ context.Context, agentID int64) ([]AgentRunner, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []AgentRunner{}
+	for _, runner := range m.agentRunners {
+		if runner.AgentID != agentID {
+			continue
+		}
+		copied := *runner
+		if agent, ok := m.agents[runner.AgentID]; ok {
+			copied.AgentName = agent.agent.Name
+		}
+		out = append(out, copied)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RunnerName < out[j].RunnerName })
+	return out, nil
+}
+
+func (m *Memory) AgentRunner(_ context.Context, agentID int64, runnerName string) (AgentRunner, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	runner, ok := m.agentRunners[runnerName]
+	if !ok || runner.AgentID != agentID {
+		return AgentRunner{}, ErrNotFound
+	}
+	copied := *runner
+	if agent, ok := m.agents[runner.AgentID]; ok {
+		copied.AgentName = agent.agent.Name
+	}
+	return copied, nil
+}
+
+func (m *Memory) SetAgentRunnerRemoval(_ context.Context, agentID int64, runnerName, state, errMsg string, now time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	runner, ok := m.agentRunners[runnerName]
+	if !ok || runner.AgentID != agentID {
+		return ErrNotFound
+	}
+	runner.RemovalState = state
+	runner.RemovalError = errMsg
+	if state == "removed" {
+		t := now
+		runner.RemovedAt = &t
+	}
+	runner.UpdatedAt = now
+	return nil
+}
+
+func (m *Memory) AgentRunnersPendingRemovalByUser(_ context.Context, userID int64) ([]AgentRunner, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []AgentRunner{}
+	for _, runner := range m.agentRunners {
+		if runner.RemovalState == "" || runner.RemovalState == "removed" {
+			continue
+		}
+		agent, ok := m.agents[runner.AgentID]
+		if !ok || agent.agent.UserID != userID {
+			continue
+		}
+		copied := *runner
+		copied.AgentName = agent.agent.Name
+		out = append(out, copied)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RunnerName < out[j].RunnerName })
+	return out, nil
+}
+
 func (m *Memory) AgentRunnersByUser(_ context.Context, userID int64) ([]AgentRunner, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

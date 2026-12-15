@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -25,10 +26,12 @@ import (
 )
 
 type fakeGitHub struct {
-	codes map[string]string
-	users map[string]githubclient.User
-	insts map[string][]githubclient.Installation
-	repos map[string]map[int64][]githubclient.Repo
+	codes     map[string]string
+	users     map[string]githubclient.User
+	insts     map[string][]githubclient.Installation
+	repos     map[string]map[int64][]githubclient.Repo
+	removeErr error
+	removed   []string
 }
 
 func (f *fakeGitHub) AuthorizeURL(state string) string {
@@ -61,6 +64,14 @@ func (f *fakeGitHub) Installations(_ context.Context, token string) ([]githubcli
 
 func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, id int64) ([]githubclient.Repo, error) {
 	return f.repos[token][id], nil
+}
+
+func (f *fakeGitHub) RemoveRunner(_ context.Context, installationID int64, owner, repo, runnerName string) error {
+	if f.removeErr != nil {
+		return f.removeErr
+	}
+	f.removed = append(f.removed, fmt.Sprintf("%d:%s/%s:%s", installationID, owner, repo, runnerName))
+	return nil
 }
 
 func (f *fakeGitHub) RegistrationToken(_ context.Context, installationID int64, owner, repo string) (string, error) {

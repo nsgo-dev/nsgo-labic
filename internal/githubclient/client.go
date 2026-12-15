@@ -40,6 +40,7 @@ type Client interface {
 	Installations(ctx context.Context, accessToken string) ([]Installation, error)
 	InstallationRepositories(ctx context.Context, accessToken string, installationID int64) ([]Repo, error)
 	RegistrationToken(ctx context.Context, installationID int64, owner, repo string) (string, error)
+	RemoveRunner(ctx context.Context, installationID int64, owner, repo, runnerName string) error
 }
 
 type HTTPClient struct {

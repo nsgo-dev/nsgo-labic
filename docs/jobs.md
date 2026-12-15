@@ -122,6 +122,20 @@ lines older than 7 days are pruned when new lines arrive. The job page renders
 the latest 200 lines and polls `GET /jobs/{id}/logs?after=<id>` every 2
 seconds; polling stops after the job is terminal and the tail is drained.
 
+`POST /api/v1/agents/runners/remove` removes one runner registration on
+GitHub: `runner_name`, `repository` and an optional `reason` (`revoke` or
+`rebalance`). The platform uses the App installation token (Administration
+write) to find the repository runner by name and delete it; a runner that is
+already gone counts as removed. The `agent_runners` row records
+`removal_state` (`removed` or `failed`), `removal_error` and `removed_at`.
+Failures return 502, are audited as `runner_unregister_failed` and stay in the
+dashboard **Runner cleanup** list until **Retry cleanup** succeeds. Revoking an
+agent unregisters all of its recorded runners the same way; successful
+removals audit `runner_unregistered`, and a `rebalance` reason also audits
+`runner_rebalanced`. A new runner event for the same name clears the removal
+state. The GitHub runner removal token is only used by the runner `config.sh`
+itself; the control plane deletes through the REST API.
+
 `POST /api/v1/agents/runners/jobs` records a local job event:
 
 ```json
@@ -197,8 +211,6 @@ count. There is no manual runner form.
   queued job.
 - A slot stays bound to its first repository and label set. Rebalancing bound
   slots to a different pool is not implemented.
-- Revoking an agent stops the local runner but does not unregister it on GitHub.
-  Unregistering needs a removal token and is not implemented yet.
 - A job that arrives before its repository is synced is ignored; rerun the
   workflow after connecting the repository.
 - `webhook_deliveries` is not pruned automatically. Prune it periodically on
