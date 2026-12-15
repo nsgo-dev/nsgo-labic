@@ -432,7 +432,16 @@
 
 ## TASK-021 · In-place pager updates without page jumps
 
-- 状态: In Progress
+- 状态: Done
 - 风险: Medium — 前端导航与 agents.js 刷新逻辑；无数据/接口变更
-- 验收标准: 见方案；原地换页、无整页加载、pager 视口位置稳定、URL 与前进后退正确、焦点可见、失败回退、自动刷新继续。
-- 回滚: revert 单提交，恢复整页导航。
+- 合入: PR #15
+- 验收标准: 原地换页、无整页加载、pager 视口位置稳定、URL 与前进后退正确、焦点可见、失败回退、自动刷新继续。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race` 全绿；新增静态断言覆盖 pager.js、脚本引用、`#ledger` 与 agents.js 当前页刷新。
+  2. CDP（本地真实部署，Audit 多页）：点击 Next 期间 0 次整页加载；URL 变为 `?audit_page=2#audit`；20 行；pager 视口 top 848.14 → 848.14，scrollY 不变；焦点在 Audit 标题；无 console 错误。
+  3. Previous、浏览器 Back/Forward 均 0 次整页加载，页码文本与 URL 正确恢复。
+  4. Agents 第 2 页：点击 Previous 原地切到第 1 页（0 加载）；等待一个 20s 刷新周期后仍在第 2 页，刷新请求为 `/api/agents?page=2`。
+  5. Job 账本：0 次整页加载，20 → 5 行，pager top 848.11 → 849.09（≤2px），URL `/jobs/{id}?ledger_page=2`。
+  6. 失败回退：拦截 fetch 抛错后回退普通导航到第 2 页（1 次加载）；快速双击只替换一次、1 个 pager、0 次加载。
+  7. 390 视口无横向溢出；原有分页、Agents/Jobs/Audit/账本、调度/计费/UI 测试全部保持通过；无新依赖与后端变更。
+  8. 风险核对：diff 仅前端脚本、模板挂钩、CSS 与测试，符合 Medium；回滚为单提交 revert。
