@@ -78,6 +78,7 @@ type Config struct {
 	Agents           AgentLimits
 	AgentDistDir     string
 	WebhookRetention time.Duration
+	StaleJobAfter    time.Duration
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -91,6 +92,7 @@ func Load(getenv func(string) string) (Config, error) {
 		SessionTTL:       7 * 24 * time.Hour,
 		Agents:           DefaultAgentLimits(),
 		WebhookRetention: 30 * 24 * time.Hour,
+		StaleJobAfter:    2 * time.Hour,
 		GitHub: GitHub{
 			APIBaseURL:   "https://api.github.com",
 			OAuthBaseURL: "https://github.com/login/oauth",
@@ -154,6 +156,13 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.GitHub.ClientSecret = getenv("LABIC_GITHUB_CLIENT_SECRET")
 	cfg.GitHub.AppSlug = getenv("LABIC_GITHUB_APP_SLUG")
 	cfg.GitHub.WebhookSecret = getenv("LABIC_GITHUB_WEBHOOK_SECRET")
+	if value := getenv("LABIC_JOB_STALE_AFTER"); value != "" {
+		stale, err := time.ParseDuration(value)
+		if err != nil || stale <= 0 {
+			return Config{}, fmt.Errorf("LABIC_JOB_STALE_AFTER must be a positive duration")
+		}
+		cfg.StaleJobAfter = stale
+	}
 	if value := getenv("LABIC_WEBHOOK_RETENTION"); value != "" {
 		retention, err := time.ParseDuration(value)
 		if err != nil || retention <= 0 {

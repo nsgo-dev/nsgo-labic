@@ -147,6 +147,7 @@ type Store interface {
 	StartJob(ctx context.Context, githubJobID int64, runnerName string, now time.Time) (Job, error)
 	FinishJob(ctx context.Context, githubJobID int64, state JobState, conclusion string, now time.Time) (Job, error)
 	FailAgentJobs(ctx context.Context, agentID int64, now time.Time) ([]int64, error)
+	StaleJobs(ctx context.Context, before time.Time, limit int) ([]Job, error)
 	AddJobLedger(ctx context.Context, entry JobLedgerEntry) (bool, error)
 	JobLedger(ctx context.Context, jobID int64) ([]JobLedgerEntry, error)
 	JobLedgerPage(ctx context.Context, jobID int64, limit, offset int) ([]JobLedgerEntry, int, error)

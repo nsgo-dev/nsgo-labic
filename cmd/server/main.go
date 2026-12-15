@@ -190,6 +190,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	go app.RunMaintenance(ctx, 0)
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,

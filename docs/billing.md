@@ -59,8 +59,19 @@ minutes, the rate snapshot, the reason, and the job id for charges. The
 balance in `balances` is the running sum and is updated in the same
 transaction.
 
+## Stale jobs
+
+A job that stays `accepted` or `running` without a terminal webhook longer than
+`LABIC_JOB_STALE_AFTER` (default `2h`, measured from `started_at` or
+`accepted_at`) is reconciled by the maintenance loop: the job is marked
+`failed` with conclusion `stale` at the detection time, audited as
+`job_reconciled`, and billed once with the normal rules using elapsed time up
+to detection. The idempotent billing guard prevents a second charge. Jobs on
+user-owned or cloud agents are also marked stale but stay free. The Jobs view
+shows the `failed` state with the `stale` conclusion.
+
 ## Known gaps
 
-- A job that disappears without a terminal webhook is not charged; reconcile
-  those manually.
 - There is no automatic stop, refund, invoice, or payment integration.
+- Balance exhaustion for a running platform job is not enforced yet; the
+  product policy for stopping or finishing the current job is pending.

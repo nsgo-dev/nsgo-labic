@@ -262,6 +262,30 @@ func (p *Postgres) FinishJob(ctx context.Context, githubJobID int64, state JobSt
 	return p.jobByID(ctx, id)
 }
 
+func (p *Postgres) StaleJobs(ctx context.Context, before time.Time, limit int) ([]Job, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := p.pool.Query(ctx, jobSelect+`
+		where j.status in ('accepted', 'running')
+		  and coalesce(j.started_at, j.accepted_at) is not null
+		  and coalesce(j.started_at, j.accepted_at) < $1
+		order by j.id limit $2`, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Job{}
+	for rows.Next() {
+		job, err := scanJob(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, job)
+	}
+	return out, rows.Err()
+}
+
 func (p *Postgres) FailAgentJobs(ctx context.Context, agentID int64, now time.Time) ([]int64, error) {
 	rows, err := p.pool.Query(ctx, `
 		update jobs
