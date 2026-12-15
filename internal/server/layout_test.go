@@ -57,14 +57,12 @@ func TestDashboardUsesSidebarAndSections(t *testing.T) {
 		`href="/dashboard#agents"`,
 		`href="/dashboard#queue"`,
 		`href="/dashboard#groups"`,
-		`href="/dashboard#machines"`,
 		`href="/dashboard#jobs"`,
 		`href="/dashboard#audit"`,
 		`id="overview"`,
 		`id="agents"`,
 		`id="queue"`,
 		`id="groups"`,
-		`id="machines"`,
 		`id="jobs"`,
 		`id="audit"`,
 		`class="agents"`,
@@ -96,6 +94,16 @@ func TestDashboardHasNoManualRunnerCreation(t *testing.T) {
 	for _, want := range []string{`id="jobs"`, "No jobs yet", "--labels", "--max-jobs"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard is missing %q", want)
+		}
+	}
+}
+
+func TestDashboardHidesMachinesCard(t *testing.T) {
+	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	_, body := h.get(t, "/dashboard")
+	for _, banned := range []string{"Authorize machine", "No machines yet", `id="machines"`, "/dashboard#machines"} {
+		if strings.Contains(body, banned) {
+			t.Fatalf("dashboard still shows the legacy machine UI: %q", banned)
 		}
 	}
 }

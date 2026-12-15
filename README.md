@@ -11,8 +11,8 @@ runner and drive the local Chrome installation through the DevTools protocol.
 
 The repository also hosts the control plane: a Go service that signs users in
 with GitHub, keeps accounts in PostgreSQL, mirrors the repositories the user
-selected when installing the GitHub App, and runs runners on host agents and
-authorized machines.
+selected when installing the GitHub App, and runs GitHub Actions jobs on
+host agents.
 
 One binary serves both editions. `LABIC_EDITION=community` allows any GitHub
 account; `LABIC_EDITION=official` requires `LABIC_SIGNUP_ALLOWLIST`. Everything
@@ -128,10 +128,11 @@ dispatch stays off.
 
 ### Legacy runner paths
 
-The machine token, one-off enrollment token, platform machine and GCP paths
-remain for existing deployments, but the dashboard no longer creates runners by
-hand. Use the host agent flow above for new work. Their backend endpoints and
-billing behavior are unchanged.
+The machine token, one-off enrollment token, platform machine and manual
+runner paths remain reachable for existing deployments until their removal.
+The dashboard shows only Agents, Queue, Jobs, Groups, Audit and Cloud accounts;
+there is no machine card or manual runner entry. Use the host agent flow above
+for all new work.
 
 ### Connect a GCP project (legacy, disabled by default)
 
