@@ -382,3 +382,10 @@
   7. Postgres 原子计费：`ChargeJobUsage` 首次成功、二次 no-op，余额、job 行与 ledger 一致。
   8. CLI：`platform-agent --login --labels --max-jobs` 生成 token 并打印安装命令；`platform-agents` 与 `platform-agent-revoke` 可用。
   9. 风险核对：迁移仅增列与默认值，无删除；回滚为 revert，旧二进制可在新 schema 上运行。
+
+## TASK-018 · Phase 2B: GCP cloud hosts enroll as agents
+
+- 状态: In Progress
+- 风险: High — 真实云资源创建/删除与凭证；迁移仅增列
+- 验收标准: 见方案；Provision host metadata/startup script、注册绑定 cloud_account、撤销顺序与失败重试、云账户撤销保护、默认开关隐藏。
+- 回滚: revert 代码；已创建实例按撤销流程删除，可手工 gcloud 删除。

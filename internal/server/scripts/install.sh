@@ -313,8 +313,16 @@ install_launchd() {
 
 install_systemd() {
   command -v systemctl >/dev/null 2>&1 || return 1
-  systemctl --user show-environment >/dev/null 2>&1 || return 1
-  unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  if [ "$(id -u)" = "0" ]; then
+    unit_dir="/etc/systemd/system"
+    scope=""
+    wanted="multi-user.target"
+  else
+    systemctl --user show-environment >/dev/null 2>&1 || return 1
+    unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    scope="--user"
+    wanted="default.target"
+  fi
   unit="$unit_dir/labic-agent.service"
   mkdir -p "$unit_dir"
   set -- "$bin" --url "$url" --state-dir "$state_dir"
@@ -333,10 +341,15 @@ install_systemd() {
     printf 'StandardOutput=append:%s\n' "$log"
     printf 'StandardError=append:%s\n' "$log"
     printf '\n'
-    printf '%s\n' '[Install]' 'WantedBy=default.target'
+    printf '%s\n' '[Install]' "WantedBy=$wanted"
   } > "$unit"
-  systemctl --user daemon-reload || return 1
-  systemctl --user enable --now labic-agent.service || return 1
+  if [ -n "$scope" ]; then
+    systemctl --user daemon-reload || return 1
+    systemctl --user enable --now labic-agent.service || return 1
+  else
+    systemctl daemon-reload || return 1
+    systemctl enable --now labic-agent.service || return 1
+  fi
 }
 
 service_kind=""
@@ -394,7 +407,13 @@ if wait_connected "$log_offset" ""; then
   printf 'Agent connected.\nLog: %s\nDashboard: %s/dashboard\n' "$log" "$url"
   case "$service_kind" in
     launchd) printf 'Service: launchd dev.labic.agent\nStop: launchctl bootout gui/%s/dev.labic.agent\n' "$(id -u)" ;;
-    systemd) printf 'Service: systemd --user labic-agent.service\nStop: systemctl --user disable --now labic-agent.service\nRestart: systemctl --user restart labic-agent.service\n' ;;
+    systemd)
+      if [ "$(id -u)" = "0" ]; then
+        printf 'Service: systemd labic-agent.service\nStop: systemctl disable --now labic-agent.service\nRestart: systemctl restart labic-agent.service\n'
+      else
+        printf 'Service: systemd --user labic-agent.service\nStop: systemctl --user disable --now labic-agent.service\nRestart: systemctl --user restart labic-agent.service\n'
+      fi
+      ;;
     nohup) printf 'Agent running in the background (pid %s).\nStop: kill %s\n' "${agent_pid:-?}" "${agent_pid:-?}" ;;
   esac
 else

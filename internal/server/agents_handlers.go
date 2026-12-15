@@ -292,6 +292,8 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 	agent := store.Agent{
 		UserID:           token.UserID,
 		Source:           token.Source,
+		CloudAccountID:   token.CloudAccountID,
+		InstanceName:     token.InstanceName,
 		Name:             name,
 		Tags:             store.AgentTags(req.OS, req.Arch, diskType, req.MemoryTotalBytes),
 		Labels:           strings.Join(normalizeDispatchLabels(req.Labels), ","),
@@ -305,7 +307,16 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 		DiskType:         strings.TrimSpace(diskType),
 		DiskTotalBytes:   req.DiskTotalBytes,
 	}
-	created, err := s.store.CreateAgent(ctx, agent, hashToken(raw))
+	var created store.Agent
+	if token.Source == "cloud" && token.CloudAccountID != nil && token.InstanceName != "" {
+		created, err = s.store.ClaimCloudAgent(ctx, *token.CloudAccountID, token.InstanceName, agent, hashToken(raw))
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSONError(w, http.StatusConflict, "no pending cloud host matches this enrollment token")
+			return
+		}
+	} else {
+		created, err = s.store.CreateAgent(ctx, agent, hashToken(raw))
+	}
 	if err != nil {
 		slog.Error("create agent failed", "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "could not enroll the agent")
@@ -436,6 +447,15 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) {
 	if len(failedIDs) > 0 {
 		if err := s.store.AddAudit(ctx, user.ID, "jobs_aborted", fmt.Sprintf("agent:%d", agent.ID)); err != nil {
 			slog.Warn("audit aborted jobs failed", "error", err)
+		}
+	}
+	if agent.Source == "cloud" && agent.CloudAccountID != nil && agent.InstanceName != "" {
+		if err := s.deleteCloudAgentInstance(ctx, user.ID, agent); err != nil {
+			slog.Warn("delete cloud instance failed", "error", err, "agent", agent.ID)
+			_ = s.store.SetAgentCleanupFailed(ctx, agent.ID, true)
+			_ = s.store.AddAudit(ctx, user.ID, "cloud_cleanup_failed", fmt.Sprintf("agent:%d", agent.ID))
+		} else {
+			_ = s.store.SetAgentCleanupFailed(ctx, agent.ID, false)
 		}
 	}
 	s.clearAgentAllocations(agent.ID)

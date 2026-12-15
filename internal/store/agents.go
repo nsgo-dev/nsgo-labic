@@ -35,6 +35,9 @@ type Agent struct {
 	RevokedAt        *time.Time
 	CreatedAt        time.Time
 	Source           string
+	CloudAccountID   *int64
+	InstanceName     string
+	CleanupFailed    bool
 }
 
 func (a Agent) IsOpen() bool { return a.RevokedAt == nil }
@@ -61,12 +64,14 @@ type AgentGroup struct {
 
 // AgentEnrollToken authorizes exactly one agent enrollment until it expires.
 type AgentEnrollToken struct {
-	ID        int64
-	UserID    int64
-	ExpiresAt time.Time
-	UsedAt    *time.Time
-	CreatedAt time.Time
-	Source    string
+	ID             int64
+	UserID         int64
+	ExpiresAt      time.Time
+	UsedAt         *time.Time
+	CreatedAt      time.Time
+	Source         string
+	CloudAccountID *int64
+	InstanceName   string
 }
 
 // NormalizeArch maps the architecture reported by the host to a stable tag

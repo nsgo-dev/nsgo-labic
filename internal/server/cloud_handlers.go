@@ -87,6 +87,16 @@ func (s *Server) handleRevokeCloudAccount(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, http.StatusBadRequest, "Unknown cloud account.")
 		return
 	}
+	openAgents, err := s.store.CloudAgentsByAccount(r.Context(), id)
+	if err != nil {
+		slog.Error("load cloud agents failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not check the cloud hosts.")
+		return
+	}
+	if len(openAgents) > 0 {
+		s.fail(w, r, http.StatusConflict, "Revoke the cloud hosts on this account before revoking it.")
+		return
+	}
 	account, err := s.store.RevokeCloudAccount(r.Context(), user.ID, id, s.now())
 	if errors.Is(err, store.ErrNotFound) {
 		s.fail(w, r, http.StatusNotFound, "That cloud account is already revoked.")
