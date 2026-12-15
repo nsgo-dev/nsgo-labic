@@ -158,61 +158,6 @@
 </div>
 
 <div class="tray">
-  <section class="card" id="machines">
-    <header class="card-head">
-      <div>
-        <h2>Machines</h2>
-        <p class="card-desc">Self-hosted machines authorized with a one-time token.</p>
-      </div>
-    </header>
-    {{if .Machines}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Name</th><th>Target</th><th>Labels</th><th>State</th><th>Last seen (UTC)</th><th></th></tr></thead>
-        <tbody>
-          {{range .Machines}}
-          <tr>
-            <td class="mono" data-label="Name">{{.Name}}</td>
-            <td class="mono" data-label="Target">{{if .CloudAccountName}}{{.CloudAccountName}}{{if .InstanceName}} · {{.InstanceName}}{{end}}{{else}}local{{end}}</td>
-            <td class="mono" data-label="Labels">{{.Labels}}</td>
-            <td data-label="State"><span class="state state-{{.State}}">{{.State}}</span></td>
-            <td class="mono" data-label="Last seen (UTC)">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</td>
-            <td>
-              {{if .IsOpen}}
-              <form method="post" action="/machines/{{.ID}}/revoke">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <button class="ghost small" type="submit">Revoke</button>
-              </form>
-              {{end}}
-              {{if .CleanupFailed}}
-              <form method="post" action="/machines/{{.ID}}/cleanup">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <button class="ghost small" type="submit">Retry cleanup</button>
-              </form>
-              {{end}}
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{else}}
-    <p class="muted">No machines yet.</p>
-    {{end}}
-    <form class="create" method="post" action="/machines">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Name
-        <input name="name" placeholder="build-box-1" required>
-      </label>
-      <label>Labels
-        <input name="labels" value="linux,x64" required>
-      </label>
-      <button class="primary" type="submit">Authorize machine</button>
-    </form>
-  </section>
-</div>
-
-<div class="tray">
   <section class="card" id="queue">
     <header class="card-head">
       <div>

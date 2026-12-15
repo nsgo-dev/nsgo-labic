@@ -172,18 +172,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your credits.")
 		return
 	}
-	systemMachines, err := s.store.SystemMachines(r.Context())
-	if err != nil {
-		slog.Warn("load platform machines failed", "error", err)
-	}
-	platformOS := []string{}
-	seen := map[string]bool{}
-	for _, machine := range systemMachines {
-		if machine.IsOpen() && !seen[machine.OS] {
-			seen[machine.OS] = true
-			platformOS = append(platformOS, machine.OS)
-		}
-	}
 	cloudAccounts := []store.CloudAccount{}
 	if s.cfg.CloudEnabled {
 		cloudAccounts, err = s.store.CloudAccountsByUser(r.Context(), user.ID)
@@ -192,12 +180,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, http.StatusInternalServerError, "Could not load your cloud accounts.")
 			return
 		}
-	}
-	machines, err := s.store.MachinesByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Error("load machines failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your machines.")
-		return
 	}
 	jobs, err := s.store.JobsByUser(r.Context(), user.ID, 50)
 	if err != nil {
@@ -228,7 +210,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Repos:         repos,
 		Events:        events,
 		Jobs:          jobs,
-		Machines:      machines,
 		Agents:        agents,
 		AgentGroups:   agentGroups,
 		AgentOnline:   s.agents.onlineIDs(),
@@ -237,7 +218,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Pools:         s.poolViews(pendingJobs, agents),
 		CloudAccounts: cloudAccounts,
 		Balance:       balance,
-		PlatformOS:    platformOS,
 		MaxActive:     s.cfg.RunnerMaxActive,
 		CSRF:          s.ensureCSRF(w, r),
 	})

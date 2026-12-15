@@ -353,3 +353,15 @@
   9. 回归：`make agent-dist` 六个 target 全部构建成功（补齐 Windows 磁盘用量实现）；原有 agent 注册/调度/计费测试全绿。
   10. 本地演示：platform 以 `LABIC_AGENT_DIST_DIR` 重启后注册页命令可直接复制执行，脚本安装的 agent 在 dashboard 显示 online。
   11. 风险核对：实际 diff 为分发端点、安装脚本、agent 错误提示与 Windows 构建修复，无数据/鉴权变更，符合 High 定级；回滚为 revert 单提交，已安装主机按脚本输出的停止命令处理。
+
+## TASK-016 · Phase 1: consolidate the platform UI on Agents
+
+- 状态: Done
+- 风险: Medium — 仅模板、文案与文档；旧接口保留
+- 合入: PR #10
+- 验收标准: dashboard 不再出现 Machines / Authorize machine 入口，术语统一，现有 Agents 流程与测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test` 与 `npm test` 16/16 全绿；新增测试断言 dashboard 无 `id="machines"`、无 Machines 导航、无 Authorize machine 与 No machines yet 文案。
+  2. Agents 注册、分组、指标、调度与安装脚本测试全部保持通过。
+  3. README 术语统一为 Agents / Runners / Jobs，旧路径标注为待移除且仅保留接口。
+  4. 风险核对：实际 diff 仅模板、handler 查询清理、文档与测试，符合 Medium；回滚为单提交 revert。
