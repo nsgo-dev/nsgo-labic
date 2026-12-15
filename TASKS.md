@@ -582,3 +582,16 @@
   5. 说明：本机未使用真实 GitHub App 与真实 actions runner 执行 GitHub job（待真实凭证与公网入口验收）；以真实 shell 脚本模拟进程树与现有 fake 测试验证。
   6. 文档 docs/jobs.md 说明 runner 注册在 job 之间保留、停止进程组并在下次请求复用注册。
   7. 风险核对：仅改 runner 配置参数与停止信号，不改协议/表结构；回滚为 revert，并重启本机 agent。
+
+## TASK-031 · Match GitHub macOS default label
+
+- 状态: Done
+- 风险: Medium — 调度标签匹配增加 macOS 别名
+- 合入: PR #26
+- 验收标准: macOS agent 同时匹配 `macos` 与 `darwin` 系统标签；Linux 与其他系统匹配不变；测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race -count=1 ./internal/server ./internal/agent` 全绿。
+  2. 服务端 `labelsMatchAgent` 将 darwin/macos 视为同一系统标签，macOS agent 可匹配 `[self-hosted, macOS, ARM64, ...]`；linux job 不会匹配 darwin agent，macos label 不会匹配 linux agent。
+  3. Agent `servesLabels` 同样接受 darwin/macos 别名；新增 darwin 测试覆盖。
+  4. 文档 docs/jobs.md 说明 GitHub 默认 macOS 标签匹配同一主机。
+  5. 风险核对：只改标签可用集合，不改存储与协议；回滚为 revert。

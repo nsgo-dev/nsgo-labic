@@ -367,7 +367,12 @@ func poolKeyAgent(repository string, labels []string) string {
 
 func (r *HostRunner) servesLabels(labels []string) bool {
 	available := map[string]bool{"self-hosted": true}
-	available[normalizeRunnerLabel(runtime.GOOS)] = true
+	osLabel := normalizeRunnerLabel(runtime.GOOS)
+	available[osLabel] = true
+	if osLabel == "darwin" || osLabel == "macos" {
+		available["darwin"] = true
+		available["macos"] = true
+	}
 	arch := runtime.GOARCH
 	switch arch {
 	case "amd64":
