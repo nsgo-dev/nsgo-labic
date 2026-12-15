@@ -413,3 +413,19 @@
   5. 导出/导入改为 agent 清单（不含 token）与 agent 分组，导入幂等且不含 token/session/private_key/password；machines 相关旧测试删除，round-trip 测试通过。
   6. 文档：README、billing、migrate-org、gcp、jobs 更新为单一主机模型，旧 dispatch 文档删除，`.env.example` 移除已废弃的两个 TTL 变量。
   7. 风险核对：实际 diff 为删除性迁移、端点/CLI/代码移除与文档，符合 High；回滚需恢复升级前备份并 revert 提交。
+
+## TASK-020 · Server-side pagination for list views
+
+- 状态: Done
+- 风险: Medium — store 查询、dashboard/job handler、模板与 agents.js；无迁移、无认证/计费变更
+- 合入: PR #14
+- 验收标准: Agents/Jobs/Audit/Job ledger 四表后端分页，/api/agents 分页与元数据，pager 可用且保留其他参数，现有测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race`（server/store）与 Postgres 套件全绿。
+  2. Store 分页（Memory + Postgres）：21 agents / 25 jobs / 25+ audit / 25 ledger 的页大小、顺序与 total 正确；offset 越界返回空列表且 total 不变；Postgres 覆盖 `ActiveJobsByUser`。
+  3. Dashboard：`agents_page`/`jobs_page`/`audit_page` 独立生效；第 2 页行数与 pager 文本（Page X of Y · N total）正确；链接保留其它列表页码并带对应锚点（HTML 转义 `&amp;`）；`abc`/`0` 回退第 1 页，`999` 夹到末页。
+  4. `/api/agents`：返回 `agents/groups` 及 `page/pages/per_page/total`；无参数与第 1 页一致；越界夹取、非法回退；`agents.js` 按 `data-page` 请求当前页。
+  5. Job 详情页账本 25 条：第 1 页 20 条、第 2 页 5 条，pager 文本与禁用态正确。
+  6. 运行态（headless Chrome，真实部署）：Audit 94 条显示 `Page 2 of 5 · 94 total`，当前页 20 行，Prev/Next 保留 `jobs_page=1` 与 `#audit`；1440 与 390 视口无横向溢出（390 下 pager 314px 收在卡片内）；无 console 错误。
+  7. 现有 Agents/Jobs/Audit/分组/云/安装/调度/计费测试保持通过；未新增迁移或依赖。
+  8. 风险核对：diff 为 store 查询、handler、模板、CSS/JS 与测试，符合 Medium；回滚为单提交 revert。

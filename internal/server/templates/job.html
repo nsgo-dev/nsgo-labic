@@ -70,6 +70,7 @@
         </tbody>
       </table>
     </div>
+    {{template "pager" .LedgerPager}}
     {{else}}
     <p class="muted">No ledger events yet. The agent reports them after it accepts the job.</p>
     {{end}}

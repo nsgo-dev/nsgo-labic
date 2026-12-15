@@ -257,17 +257,22 @@ func (s *Server) handleJobPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load the job.")
 		return
 	}
-	ledger, err := s.store.JobLedger(r.Context(), job.ID)
+	ledgerPath := "/jobs/" + strconv.FormatInt(job.ID, 10)
+	ledger, ledgerPager, err := pagedList(r, ledgerPath, "ledger_page", "", "Execution ledger pagination",
+		func(limit, offset int) ([]store.JobLedgerEntry, int, error) {
+			return s.store.JobLedgerPage(r.Context(), job.ID, limit, offset)
+		})
 	if err != nil {
 		slog.Error("load job ledger failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not load the job ledger.")
 		return
 	}
 	s.render(w, "job", pageData{
-		Status:    http.StatusOK,
-		User:      &user,
-		Job:       &job,
-		JobLedger: ledger,
-		CSRF:      s.ensureCSRF(w, r),
+		Status:      http.StatusOK,
+		User:        &user,
+		Job:         &job,
+		JobLedger:   ledger,
+		LedgerPager: ledgerPager,
+		CSRF:        s.ensureCSRF(w, r),
 	})
 }

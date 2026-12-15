@@ -353,6 +353,20 @@ table.agents col.col-actions { width: 11%; }
 }
 .content .foot { margin-top: auto; }
 
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--aui-border);
+  font-size: 12.5px;
+  color: var(--aui-muted);
+}
+.pager-actions { display: flex; gap: 8px; }
+.pager [aria-disabled="true"] { opacity: 0.45; pointer-events: none; }
+
 .tick { animation: value-tick 180ms ease-out; }
 @keyframes value-tick { from { opacity: 0.55; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 
