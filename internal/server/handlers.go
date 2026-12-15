@@ -163,9 +163,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("load audit failed", "error", err)
 	}
-	if err := s.store.ExpireRunners(r.Context(), s.now()); err != nil {
-		slog.Warn("expire runners failed", "error", err)
-	}
 	balance, err := s.store.Balance(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load balance failed", "error", err)

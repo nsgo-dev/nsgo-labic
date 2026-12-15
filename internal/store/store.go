@@ -82,38 +82,8 @@ type Store interface {
 	AddAudit(ctx context.Context, userID int64, action, subject string) error
 	AuditByUser(ctx context.Context, userID int64, limit int) ([]AuditEvent, error)
 
-	CreateRunner(ctx context.Context, userID, repositoryID int64, machineID *int64, tokenHash, label string, expiresAt time.Time, computeSource, os string, creditsPerMinute int64) (Runner, error)
-	CreateAgentRunner(ctx context.Context, userID, repositoryID, agentID int64, label string, expiresAt time.Time) (Runner, error)
-	ClaimAgentRunner(ctx context.Context, agentID int64, agentTokenHash string, now time.Time) (Runner, bool, error)
-	ActiveAgentRunner(ctx context.Context, agentID int64) (bool, error)
-	RunnerByTokenHash(ctx context.Context, tokenHash string) (Runner, error)
-	EnrollRunner(ctx context.Context, tokenHash, agentTokenHash string, now time.Time) (Runner, error)
-	RunnerByID(ctx context.Context, userID, id int64) (Runner, error)
-	RunnersByUser(ctx context.Context, userID int64) ([]Runner, error)
-	Heartbeat(ctx context.Context, runnerID int64, agentTokenHash string, next RunnerState, now time.Time) (Runner, bool, error)
-	RevokeRunner(ctx context.Context, userID, id int64, now time.Time) (Runner, error)
-	ReleaseRunner(ctx context.Context, id int64, now time.Time) error
-	ReleaseAgentRunner(ctx context.Context, id int64, agentTokenHash string, now time.Time) error
-	ExpireRunners(ctx context.Context, now time.Time) error
-	ActiveRunnerCount(ctx context.Context, userID int64) (int, error)
-
-	CreateMachine(ctx context.Context, userID int64, name, labels, tokenHash string, cloudAccountID *int64) (Machine, error)
-	SetMachineInstance(ctx context.Context, id int64, instance string) error
-	SetMachineCleanupFailed(ctx context.Context, id int64, failed bool) error
-	MachineByTokenHash(ctx context.Context, tokenHash string) (Machine, error)
-	MachineByID(ctx context.Context, userID, id int64) (Machine, error)
-	MachinesByUser(ctx context.Context, userID int64) ([]Machine, error)
-	RevokeMachine(ctx context.Context, userID, id int64, now time.Time) (Machine, error)
-	TouchMachine(ctx context.Context, id int64, tokenHash string, now time.Time) (Machine, error)
-	ClaimRunner(ctx context.Context, machineID int64, agentTokenHash string, now time.Time) (Runner, bool, error)
-	RecordRunnerBilling(ctx context.Context, runnerID, minutes, credits int64) error
-
-	CreateSystemMachine(ctx context.Context, name, labels, os, tokenHash string) (Machine, error)
-	OpenSystemMachineByOS(ctx context.Context, os string) (Machine, error)
-	SystemMachines(ctx context.Context) ([]Machine, error)
-
 	Balance(ctx context.Context, userID int64) (int64, error)
-	AddCredits(ctx context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string, runnerID *int64) error
+	AddCredits(ctx context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string) error
 	Ledger(ctx context.Context, userID int64, limit int) ([]LedgerEntry, error)
 	UserByLogin(ctx context.Context, login string) (User, error)
 

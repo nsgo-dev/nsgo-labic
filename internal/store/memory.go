@@ -17,11 +17,6 @@ type Memory struct {
 	repos             map[int64]*Repository
 	tokens            map[int64][]byte
 	audit             []AuditEvent
-	runners           map[int64]*runnerRow
-	runnersByToken    map[string]int64
-	runnersByAgent    map[string]int64
-	machines          map[int64]*Machine
-	machinesByToken   map[string]int64
 	cloudAccounts     map[int64]*CloudAccount
 	cloudSecrets      map[int64][]byte
 	balances          map[int64]int64
@@ -39,12 +34,6 @@ type Memory struct {
 	webhookDeliveries map[string]bool
 }
 
-type runnerRow struct {
-	runner         Runner
-	tokenHash      string
-	agentTokenHash string
-}
-
 func NewMemory() *Memory {
 	return &Memory{
 		users:             map[int64]*User{},
@@ -53,11 +42,6 @@ func NewMemory() *Memory {
 		installations:     map[int64]*Installation{},
 		repos:             map[int64]*Repository{},
 		tokens:            map[int64][]byte{},
-		runners:           map[int64]*runnerRow{},
-		runnersByToken:    map[string]int64{},
-		runnersByAgent:    map[string]int64{},
-		machines:          map[int64]*Machine{},
-		machinesByToken:   map[string]int64{},
 		cloudAccounts:     map[int64]*CloudAccount{},
 		cloudSecrets:      map[int64][]byte{},
 		balances:          map[int64]int64{},

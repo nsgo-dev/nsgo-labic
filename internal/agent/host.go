@@ -261,14 +261,10 @@ func (r *HostRunner) Run(ctx context.Context) error {
 	defer cancelJobs()
 	r.runCtx = jobCtx
 	defer r.stopAllSlots()
-	jobs := make(chan Enrollment, 1)
-	if r.RunnerDir != "" {
-		go r.jobWorker(jobCtx, jobs)
-	}
 
 	backoff := time.Second
 	for {
-		err := r.runOnce(ctx, state, jobs)
+		err := r.runOnce(ctx, state)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -292,7 +288,7 @@ func (r *HostRunner) Run(ctx context.Context) error {
 	}
 }
 
-func (r *HostRunner) runOnce(ctx context.Context, state HostState, jobs chan<- Enrollment) error {
+func (r *HostRunner) runOnce(ctx context.Context, state HostState) error {
 	conn, _, err := r.Client.Stream(ctx, state.AgentToken)
 	if err != nil {
 		return err
@@ -317,7 +313,7 @@ func (r *HostRunner) runOnce(ctx context.Context, state HostState, jobs chan<- E
 				readErr <- fmt.Errorf("stream loop panic: %v", recovered)
 			}
 		}()
-		readErr <- r.readStream(runCtx, conn, jobs)
+		readErr <- r.readStream(runCtx, conn)
 	}()
 	select {
 	case err := <-metricsErr:
@@ -330,46 +326,6 @@ func (r *HostRunner) runOnce(ctx context.Context, state HostState, jobs chan<- E
 	case <-runCtx.Done():
 		return nil
 	}
-}
-
-func (r *HostRunner) jobWorker(ctx context.Context, jobs <-chan Enrollment) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case job := <-jobs:
-			err := func() (err error) {
-				defer func() {
-					if recovered := recover(); recovered != nil {
-						err = fmt.Errorf("runner worker panic: %v", recovered)
-					}
-				}()
-				return r.executeJob(ctx, job)
-			}()
-			if err != nil {
-				r.logger().Warn("runner job failed", "runner", job.RunnerID, "error", err)
-			}
-		}
-	}
-}
-
-func (r *HostRunner) executeJob(ctx context.Context, job Enrollment) error {
-	runner := r.Runner
-	if runner == nil {
-		runner = &ShellRunner{Dir: r.RunnerDir, WorkDir: r.WorkDir, Name: r.RunnerName, Out: r.Out}
-	}
-	control := &HTTPControlPlane{BaseURL: r.Client.BaseURL, Client: r.Client.apiClient()}
-	worker := &Agent{
-		ControlPlane:   control,
-		Runner:         runner,
-		HeartbeatEvery: r.HeartbeatEvery,
-		Log:            r.logger(),
-	}
-	if err := worker.RunEnrollment(ctx, job); err != nil {
-		return err
-	}
-	r.logger().Info("runner finished", "runner", job.RunnerID)
-	return nil
 }
 
 func (r *HostRunner) metricsLoop(ctx context.Context, token string) error {
@@ -401,7 +357,7 @@ func (r *HostRunner) metricsLoop(ctx context.Context, token string) error {
 	}
 }
 
-func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn, jobs chan<- Enrollment) error {
+func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn) error {
 	if err := r.sendHello(ctx, conn); err != nil {
 		return err
 	}
@@ -442,38 +398,8 @@ func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn, jobs 
 			if err := r.writeStreamMessage(ctx, conn, replyType, message.ID, ack); err != nil {
 				return err
 			}
-		case "runner.assign":
-			var enrollment Enrollment
-			if err := json.Unmarshal(message.Payload, &enrollment); err != nil {
-				continue
-			}
-			if enrollment.RunnerID <= 0 || enrollment.AgentToken == "" || enrollment.RegistrationToken == "" || enrollment.RepositoryURL == "" {
-				continue
-			}
-			if ok, reason := r.runnerReady(); !ok {
-				if err := r.writeStreamMessage(ctx, conn, "runner.rejected", message.ID, map[string]any{
-					"runner_id": enrollment.RunnerID,
-					"reason":    reason,
-				}); err != nil {
-					return err
-				}
-				continue
-			}
-			select {
-			case jobs <- enrollment:
-				if err := r.writeStreamMessage(ctx, conn, "runner.accepted", message.ID, map[string]any{
-					"runner_id": enrollment.RunnerID,
-				}); err != nil {
-					return err
-				}
-			default:
-				if err := r.writeStreamMessage(ctx, conn, "runner.rejected", message.ID, map[string]any{
-					"runner_id": enrollment.RunnerID,
-					"reason":    "agent is busy",
-				}); err != nil {
-					return err
-				}
-			}
+		default:
+			slog.Debug("agent stream ignored message", "type", message.Type)
 		}
 	}
 }

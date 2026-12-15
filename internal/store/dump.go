@@ -13,7 +13,8 @@ type Dump struct {
 	Users         []DumpUser         `json:"users"`
 	Installations []DumpInstallation `json:"installations"`
 	Repositories  []DumpRepository   `json:"repositories"`
-	Machines      []DumpMachine      `json:"machines"`
+	Agents        []DumpAgent        `json:"agents"`
+	Groups        []DumpGroup        `json:"groups"`
 	CloudAccounts []DumpCloudAccount `json:"cloud_accounts"`
 	Audit         []DumpAudit        `json:"audit"`
 }
@@ -40,12 +41,21 @@ type DumpRepository struct {
 	Private              bool   `json:"private"`
 }
 
-type DumpMachine struct {
-	UserGitHubID int64      `json:"user_github_id"`
-	Name         string     `json:"name"`
-	Labels       string     `json:"labels"`
-	CreatedAt    time.Time  `json:"created_at"`
-	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
+type DumpAgent struct {
+	UserGitHubID int64     `json:"user_github_id"`
+	Name         string    `json:"name"`
+	Labels       string    `json:"labels"`
+	Source       string    `json:"source"`
+	OS           string    `json:"os"`
+	Arch         string    `json:"arch"`
+	MaxJobs      int       `json:"max_jobs"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type DumpGroup struct {
+	UserGitHubID int64     `json:"user_github_id"`
+	Name         string    `json:"name"`
+	CreatedAt    time.Time `json:"created_at"`
 }
 
 type DumpCloudAccount struct {

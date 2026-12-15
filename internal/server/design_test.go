@@ -55,7 +55,7 @@ func TestDesignTokensAndNoRawColoursInComponents(t *testing.T) {
 }
 
 func TestThemeToggleAndScript(t *testing.T) {
-	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
 	_, dashboard := h.get(t, "/dashboard")
 	for _, want := range []string{`data-theme-toggle`, `aria-pressed="false"`, `/static/theme.js`} {
 		if !strings.Contains(dashboard, want) {
@@ -79,7 +79,7 @@ func TestThemeToggleAndScript(t *testing.T) {
 }
 
 func TestCardsSitOnTrays(t *testing.T) {
-	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
 	enrollTestAgent(t, h)
 	_, dashboard := h.get(t, "/dashboard")
 	for _, want := range []string{

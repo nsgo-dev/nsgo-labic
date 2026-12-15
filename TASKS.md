@@ -398,3 +398,10 @@
   6. Provision 创建失败（quota）返回 502 并撤销占位 Agent，不残留未撤销行；`LABIC_CLOUD_ENABLED=false` 时路由 404 且页面无 Provision host。
   7. install.sh 在 root 下写入 system systemd unit（`sh -n` 通过），虚拟机启动脚本可直接使用。
   8. 风险核对：迁移仅增列与索引；无删除；回滚为 revert，残留实例可撤销或手工 gcloud 删除。
+
+## TASK-019 · Phase 3: remove the legacy machines and runners stack
+
+- 状态: In Progress
+- 风险: High — 删除性迁移与旧接口/CLI/agent 模式移除
+- 验收标准: 见方案；旧路由与 CLI 清零、迁移 001→012 连跑两次、旧表删除、测试与构建通过、文档更新。
+- 回滚: 删除前备份数据库；回滚需恢复备份并 revert 代码。

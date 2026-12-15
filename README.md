@@ -126,14 +126,6 @@ The webhook endpoint verifies `X-Hub-Signature-256` and rejects unsigned
 requests. Without `LABIC_GITHUB_WEBHOOK_SECRET` the endpoint returns 503 and job
 dispatch stays off.
 
-### Legacy runner paths
-
-The machine token, one-off enrollment token, platform machine and manual
-runner paths remain reachable for existing deployments until their removal.
-The dashboard shows only Agents, Queue, Jobs, Groups, Audit and Cloud accounts;
-there is no machine card or manual runner entry. Use the host agent flow above
-for all new work.
-
 ### Connect a GCP project (disabled by default)
 
 Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. Paste a service
@@ -170,8 +162,6 @@ LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 | `LABIC_SIGNUP_ALLOWLIST` | official | - | Comma-separated GitHub logins |
 | `LABIC_GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override for tests |
 | `LABIC_GITHUB_OAUTH_BASE_URL` | no | `https://github.com/login/oauth` | Override for tests |
-| `LABIC_RUNNER_TOKEN_TTL` | no | `24h` | Enrollment token lifetime |
-| `LABIC_AGENT_TOKEN_TTL` | no | `24h` | Agent token lifetime |
 | `LABIC_RUNNER_MAX_ACTIVE` | no | `20` | Open runners per user |
 | `LABIC_AGENT_ENROLL_TTL` | no | `24h` | Host enrollment token lifetime |
 | `LABIC_AGENT_ENROLL_PER_MINUTE` | no | `10` | Enrollment attempts per IP per minute |
@@ -186,8 +176,6 @@ LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 | `LABIC_CREDITS_PER_MINUTE_WINDOWS` | no | `2` | Platform rate |
 | `LABIC_CREDITS_PER_MINUTE_MACOS` | no | `6` | Platform rate |
 | `LABIC_CLOUD_ENABLED` | no | `false` | Show GCP cloud accounts and provisioning |
-
-The machine token has no expiry; revoke the machine to invalidate it.
 
 ### Security model
 
@@ -207,8 +195,7 @@ Jobs that run on platform-sourced agents consume credits: wall-clock minutes
 from start to finish, rounded up with a one minute minimum, at per-OS rates
 (Linux 1, Windows 2, macOS 6 credits per minute by default). The platform only
 asks platform agents for capacity when the repository owner can pay for one
-minute. User-owned agents and, until the legacy removal, GCP machines and
-one-off tokens stay free.
+minute. User-owned and cloud-sourced agents stay free.
 
 Operators create platform agents and grant credits from the CLI:
 
@@ -220,23 +207,15 @@ labic-server credit --login <github-login> --credits 600 --reason pilot
 labic-server balance --login <github-login>
 ```
 
-Legacy platform machines still exist until their removal:
-
-```bash
-labic-server platform-machine --name box-1 --os linux --labels linux,x64
-labic-server credit --login <github-login> --credits 600 --reason pilot
-labic-server balance --login <github-login>
-```
-
 See [`docs/billing.md`](docs/billing.md) for the rules and ledger semantics.
 
 ### Move between organizations
 
 `labic-server export --out dump.json` and `labic-server import --in dump.json`
-move users, installations, repositories, machine inventory and audit events to
-another deployment. Sessions, tokens and credentials are never exported.
-Host agent enrollments are not exported either; hosts enroll again after the
-move. See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover
+move users, installations, repositories, agent inventory, agent groups, cloud
+accounts and audit events to another deployment. Sessions, tokens, credentials
+and job history are never exported. Agents arrive revoked and enroll again on
+their hosts after the move. See [`docs/migrate-org.md`](docs/migrate-org.md) for the full cutover
 checklist.
 
 ### Phase status
@@ -245,7 +224,8 @@ checklist.
 - Phase 2: runner enrollment tokens, registration, lifecycle and the agent.
 - Phase 3: self-hosted machine authorization and organization migration.
 - Phase 4A: GCP project authorization and VM provisioning (BYOK, free).
-- Phase 5A: credits for runners on platform machines.
+- Phase 5A: credits for platform runners.
+- Host model: agents are the only host; platform and GCP hosts enroll as agents.
 - Phase 6A: host agent registry, live presence, groups and metrics.
 - Phase 7A: host agent runner dispatch over the authenticated stream.
 - Phase 8A: GitHub `workflow_job` jobs, label matching, reusable agent runners
@@ -285,7 +265,6 @@ allowed to fail; the page falls back to system fonts.
 | `scripts/shoot.mjs` | Preview renderer |
 | `scripts/build-preview.mjs` | Builds the artifact preview fragment |
 | `docs/jobs.md` | Webhook, label matching and ledger contract |
-| `docs/agent-dispatch.md` | Legacy stream runner assignment |
 | `TASKS.md` | Task record |
 
 ## Accessibility
