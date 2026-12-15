@@ -14,7 +14,8 @@ const agentSelect = `
 	       a.os, a.arch,
 	       a.cpu_model, a.cpu_cores, a.memory_total_bytes, a.memory_type, a.disk_type,
 	       a.disk_total_bytes, a.cpu_percent, a.load1, a.memory_used_bytes, a.disk_used_bytes,
-	       a.metrics_at, a.last_seen_at, a.revoked_at, a.created_at, a.source
+	       a.metrics_at, a.last_seen_at, a.revoked_at, a.created_at, a.source,
+	       a.cloud_account_id, a.instance_name, a.cleanup_failed
 	from agents a
 	left join agent_groups g on g.id = a.group_id`
 
@@ -24,7 +25,8 @@ func scanAgent(row pgx.Row) (Agent, error) {
 		&a.OS, &a.Arch,
 		&a.CPUModel, &a.CPUCores, &a.MemoryTotalBytes, &a.MemoryType, &a.DiskType,
 		&a.DiskTotalBytes, &a.CPUPercent, &a.Load1, &a.MemoryUsedBytes, &a.DiskUsedBytes,
-		&a.MetricsAt, &a.LastSeenAt, &a.RevokedAt, &a.CreatedAt, &a.Source)
+		&a.MetricsAt, &a.LastSeenAt, &a.RevokedAt, &a.CreatedAt, &a.Source,
+		&a.CloudAccountID, &a.InstanceName, &a.CleanupFailed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Agent{}, ErrNotFound
 	}
@@ -42,9 +44,10 @@ func (p *Postgres) CreateAgentEnrollToken(ctx context.Context, userID int64, tok
 	err := p.pool.QueryRow(ctx, `
 		insert into agent_enroll_tokens (user_id, token_hash, expires_at, source)
 		values ($1, $2, $3, $4)
-		returning id, user_id, expires_at, used_at, created_at, source`,
+		returning id, user_id, expires_at, used_at, created_at, source, cloud_account_id, instance_name`,
 		userID, tokenHash, expiresAt, source).
-		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt, &token.Source)
+		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt, &token.Source,
+			&token.CloudAccountID, &token.InstanceName)
 	return token, err
 }
 
@@ -55,9 +58,10 @@ func (p *Postgres) ConsumeAgentEnrollToken(ctx context.Context, tokenHash string
 	err := p.pool.QueryRow(ctx, `
 		update agent_enroll_tokens set used_at = $2
 		where token_hash = $1 and used_at is null and expires_at > $2
-		returning id, user_id, expires_at, used_at, created_at, source`,
+		returning id, user_id, expires_at, used_at, created_at, source, cloud_account_id, instance_name`,
 		tokenHash, now).
-		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt, &token.Source)
+		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt, &token.Source,
+			&token.CloudAccountID, &token.InstanceName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The update matched no row, so read the row to tell a used token from
 		// an expired one.
@@ -88,12 +92,13 @@ func (p *Postgres) CreateAgent(ctx context.Context, agent Agent, tokenHash strin
 	err := p.pool.QueryRow(ctx, `
 		insert into agents (user_id, group_id, name, token_hash, tags, labels, max_jobs,
 		                    os, arch, cpu_model, cpu_cores, memory_total_bytes, memory_type,
-		                    disk_type, disk_total_bytes, source)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+		                    disk_type, disk_total_bytes, source, cloud_account_id, instance_name)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		returning id`,
 		agent.UserID, agent.GroupID, agent.Name, tokenHash, agent.Tags, agent.Labels, agent.MaxJobs,
 		agent.OS, agent.Arch, agent.CPUModel, agent.CPUCores, agent.MemoryTotalBytes,
-		agent.MemoryType, agent.DiskType, agent.DiskTotalBytes, agentSource(agent)).Scan(&id)
+		agent.MemoryType, agent.DiskType, agent.DiskTotalBytes, agentSource(agent),
+		agent.CloudAccountID, agent.InstanceName).Scan(&id)
 	if err != nil {
 		return Agent{}, err
 	}
@@ -107,6 +112,110 @@ func (p *Postgres) agentByID(ctx context.Context, id int64) (Agent, error) {
 func (p *Postgres) AgentByTokenHash(ctx context.Context, tokenHash string) (Agent, error) {
 	return scanAgent(p.pool.QueryRow(ctx,
 		agentSelect+` where a.token_hash = $1 and a.revoked_at is null`, tokenHash))
+}
+
+func (p *Postgres) CreateCloudEnrollToken(ctx context.Context, userID, cloudAccountID int64, instanceName, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error) {
+	var token AgentEnrollToken
+	err := p.pool.QueryRow(ctx, `
+		insert into agent_enroll_tokens (user_id, token_hash, expires_at, source, cloud_account_id, instance_name)
+		values ($1, $2, $3, 'cloud', $4, $5)
+		returning id, user_id, expires_at, used_at, created_at, source, cloud_account_id, instance_name`,
+		userID, tokenHash, expiresAt, cloudAccountID, instanceName).
+		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt,
+			&token.Source, &token.CloudAccountID, &token.InstanceName)
+	return token, err
+}
+
+func (p *Postgres) CreateCloudAgentPlaceholder(ctx context.Context, userID, cloudAccountID int64, instanceName, labels string, maxJobs int) (Agent, error) {
+	if maxJobs <= 0 {
+		maxJobs = 1
+	}
+	var id int64
+	err := p.pool.QueryRow(ctx, `
+		insert into agents (user_id, name, labels, max_jobs, source, cloud_account_id, instance_name, os, arch)
+		values ($1, $2, $3, $4, 'cloud', $5, $6, '', '')
+		returning id`, userID, instanceName, labels, maxJobs, cloudAccountID, instanceName).Scan(&id)
+	if err != nil {
+		return Agent{}, err
+	}
+	return p.agentByID(ctx, id)
+}
+
+func (p *Postgres) ClaimCloudAgent(ctx context.Context, cloudAccountID int64, instanceName string, agent Agent, tokenHash string) (Agent, error) {
+	if agent.MaxJobs <= 0 {
+		agent.MaxJobs = 1
+	}
+	var id int64
+	err := p.pool.QueryRow(ctx, `
+		update agents
+		set name = $3, token_hash = $4, tags = $5, labels = case when $6 = '' then labels else $6 end,
+		    max_jobs = $7, os = $8, arch = $9, cpu_model = $10, cpu_cores = $11,
+		    memory_total_bytes = $12, memory_type = $13, disk_type = $14, disk_total_bytes = $15
+		where id = (
+			select id from agents
+			where source = 'cloud' and cloud_account_id = $1 and instance_name = $2
+			  and token_hash is null and revoked_at is null
+			order by id limit 1
+			for update skip locked
+		)
+		returning id`,
+		cloudAccountID, instanceName, agent.Name, tokenHash, agent.Tags, agent.Labels, agent.MaxJobs,
+		agent.OS, agent.Arch, agent.CPUModel, agent.CPUCores, agent.MemoryTotalBytes,
+		agent.MemoryType, agent.DiskType, agent.DiskTotalBytes).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Agent{}, ErrNotFound
+	}
+	if err != nil {
+		return Agent{}, err
+	}
+	return p.agentByID(ctx, id)
+}
+
+func (p *Postgres) SetAgentCleanupFailed(ctx context.Context, id int64, failed bool) error {
+	tag, err := p.pool.Exec(ctx, `update agents set cleanup_failed = $2 where id = $1`, id, failed)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (p *Postgres) CloudAgentsByAccount(ctx context.Context, cloudAccountID int64) ([]Agent, error) {
+	rows, err := p.pool.Query(ctx,
+		agentSelect+` where a.source = 'cloud' and a.cloud_account_id = $1 and a.revoked_at is null order by a.id`, cloudAccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Agent{}
+	for rows.Next() {
+		agent, err := scanAgent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, agent)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) CleanupAgentsByUser(ctx context.Context, userID int64) ([]Agent, error) {
+	rows, err := p.pool.Query(ctx,
+		agentSelect+` where a.user_id = $1 and a.cleanup_failed order by a.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Agent{}
+	for rows.Next() {
+		agent, err := scanAgent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, agent)
+	}
+	return out, rows.Err()
 }
 
 func agentSource(agent Agent) string {

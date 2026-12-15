@@ -382,3 +382,19 @@
   7. Postgres 原子计费：`ChargeJobUsage` 首次成功、二次 no-op，余额、job 行与 ledger 一致。
   8. CLI：`platform-agent --login --labels --max-jobs` 生成 token 并打印安装命令；`platform-agents` 与 `platform-agent-revoke` 可用。
   9. 风险核对：迁移仅增列与默认值，无删除；回滚为 revert，旧二进制可在新 schema 上运行。
+
+## TASK-018 · Phase 2B: GCP cloud hosts enroll as agents
+
+- 状态: Done
+- 风险: High — 真实云资源创建/删除与凭证；迁移仅增列
+- 合入: PR #12
+- 验收标准: Provision host metadata/startup script、注册绑定 cloud_account、撤销顺序与失败重试、云账户撤销保护、默认开关隐藏。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race` 全绿；Postgres 套件在全新库上迁移 001–011 连跑两次通过（修复 testStore 未清空 webhook_deliveries 导致的复用脏数据）。
+  2. Provision host：fake GCP 收到正确 project/zone/机型/镜像与 metadata（`labic-url`、`labic-enroll-token`、`labic-labels`、`labic-max-jobs`、`startup-script` 含 install.sh、`--token`、`--runner-dir /opt/actions-runner`、`--max-jobs`）。
+  3. 占位 Agent：`source=cloud`、带 cloud_account_id/instance_name/labels/max_jobs；cloud enroll token 消费后 Claim 同一行，名称与硬件更新，二次 claim 返回 NotFound；Postgres 同样通过。
+  4. 撤销顺序：撤销 Agent 先吊销再删实例；删除失败置 `cleanup_failed` 并审计 `cloud_cleanup_failed`，dashboard 显示 Retry cleanup，重试成功后清除标记；成功后 cloud agents 为空。
+  5. 云账户保护：存在未撤销云 Agent 时撤销云账户返回 409；撤销 Agent 后撤销成功。
+  6. Provision 创建失败（quota）返回 502 并撤销占位 Agent，不残留未撤销行；`LABIC_CLOUD_ENABLED=false` 时路由 404 且页面无 Provision host。
+  7. install.sh 在 root 下写入 system systemd unit（`sh -n` 通过），虚拟机启动脚本可直接使用。
+  8. 风险核对：迁移仅增列与索引；无删除；回滚为 revert，残留实例可撤销或手工 gcloud 删除。

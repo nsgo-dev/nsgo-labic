@@ -35,6 +35,113 @@ func (m *Memory) CreateAgentEnrollToken(_ context.Context, userID int64, tokenHa
 	return token.token, nil
 }
 
+func (m *Memory) CreateCloudEnrollToken(_ context.Context, userID, cloudAccountID int64, instanceName, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	accountID := cloudAccountID
+	token := &agentEnrollRow{token: AgentEnrollToken{
+		ID:             m.id(),
+		UserID:         userID,
+		ExpiresAt:      expiresAt,
+		CreatedAt:      time.Now(),
+		Source:         "cloud",
+		CloudAccountID: &accountID,
+		InstanceName:   instanceName,
+	}, tokenHash: tokenHash}
+	m.agentEnroll[token.token.ID] = token
+	m.agentEnrollByHash[tokenHash] = token.token.ID
+	return token.token, nil
+}
+
+func (m *Memory) CreateCloudAgentPlaceholder(_ context.Context, userID, cloudAccountID int64, instanceName, labels string, maxJobs int) (Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	accountID := cloudAccountID
+	if maxJobs <= 0 {
+		maxJobs = 1
+	}
+	agent := Agent{
+		ID:             m.id(),
+		UserID:         userID,
+		Name:           instanceName,
+		Labels:         labels,
+		MaxJobs:        maxJobs,
+		Source:         "cloud",
+		CloudAccountID: &accountID,
+		InstanceName:   instanceName,
+		CreatedAt:      time.Now(),
+	}
+	m.agents[agent.ID] = &agentRow{agent: agent}
+	return agent, nil
+}
+
+func (m *Memory) ClaimCloudAgent(_ context.Context, cloudAccountID int64, instanceName string, agent Agent, tokenHash string) (Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, row := range m.agents {
+		if row.agent.Source != "cloud" || row.agent.CloudAccountID == nil ||
+			*row.agent.CloudAccountID != cloudAccountID || row.agent.InstanceName != instanceName ||
+			row.tokenHash != "" || !row.agent.IsOpen() {
+			continue
+		}
+		id := row.agent.ID
+		if agent.MaxJobs <= 0 {
+			agent.MaxJobs = row.agent.MaxJobs
+		}
+		accountID := cloudAccountID
+		agent.ID = id
+		agent.UserID = row.agent.UserID
+		agent.Source = "cloud"
+		agent.CloudAccountID = &accountID
+		agent.InstanceName = instanceName
+		agent.CreatedAt = row.agent.CreatedAt
+		row.agent = agent
+		row.tokenHash = tokenHash
+		m.agentsByToken[tokenHash] = id
+		return agent, nil
+	}
+	return Agent{}, ErrNotFound
+}
+
+func (m *Memory) SetAgentCleanupFailed(_ context.Context, id int64, failed bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[id]
+	if !ok {
+		return ErrNotFound
+	}
+	row.agent.CleanupFailed = failed
+	return nil
+}
+
+func (m *Memory) CloudAgentsByAccount(_ context.Context, cloudAccountID int64) ([]Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Agent{}
+	for _, row := range m.agents {
+		if row.agent.Source != "cloud" || row.agent.CloudAccountID == nil ||
+			*row.agent.CloudAccountID != cloudAccountID || !row.agent.IsOpen() {
+			continue
+		}
+		out = append(out, row.agent)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (m *Memory) CleanupAgentsByUser(_ context.Context, userID int64) ([]Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Agent{}
+	for _, row := range m.agents {
+		if row.agent.UserID == userID && row.agent.CleanupFailed {
+			out = append(out, row.agent)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
 func (m *Memory) ConsumeAgentEnrollToken(_ context.Context, tokenHash string, now time.Time) (AgentEnrollToken, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

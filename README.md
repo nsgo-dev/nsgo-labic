@@ -134,18 +134,16 @@ The dashboard shows only Agents, Queue, Jobs, Groups, Audit and Cloud accounts;
 there is no machine card or manual runner entry. Use the host agent flow above
 for all new work.
 
-### Connect a GCP project (legacy, disabled by default)
+### Connect a GCP project (disabled by default)
 
-Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. The platform serves
-its own machines first; GCP stays as bring-your-own-key.
-
-
-A connected GCP project lets the dashboard create one runner machine per
-request. Paste a service account key with `roles/compute.instanceAdmin.v1` in
-the dashboard; the key is encrypted at rest and used only for validation and
-provisioning. Instances boot with the machine token in metadata and enroll as
-machines, so runner creation targets the cloud account directly.
-See [`docs/gcp.md`](docs/gcp.md) for the image contract and troubleshooting.
+Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. Paste a service
+account key with `roles/compute.instanceAdmin.v1` in the dashboard; the key is
+encrypted at rest and used only to validate and provision. Under Cloud accounts
+choose **Provision host** to create an instance that enrolls as a
+`source=cloud` agent and serves matching pools for the account owner; revoking
+the agent deletes the instance. The platform needs `LABIC_AGENT_DIST_DIR` so
+the VM startup script can download the agent. See
+[`docs/gcp.md`](docs/gcp.md) for the image contract and troubleshooting.
 
 ```text
 LABIC_AGENT_BOOTSTRAP_URL=https://<host>/labic-agent   # optional artifact

@@ -27,7 +27,7 @@ func testStore(t *testing.T) *Postgres {
 	if err := Migrate(ctx, pg.pool); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if _, err := pg.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, machines, runners, agent_enroll_tokens, agents, agent_groups restart identity cascade`); err != nil {
+	if _, err := pg.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, machines, runners, agent_enroll_tokens, agents, agent_groups, webhook_deliveries restart identity cascade`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	t.Cleanup(pg.Close)
@@ -294,7 +294,7 @@ func TestPostgresDumpRoundTrip(t *testing.T) {
 		}
 	}
 
-	if _, err := st.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, machines, runners restart identity cascade`); err != nil {
+	if _, err := st.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, machines, runners, webhook_deliveries restart identity cascade`); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Import(ctx, dump); err != nil {

@@ -124,6 +124,12 @@ type Store interface {
 	RevokeCloudAccount(ctx context.Context, userID, id int64, now time.Time) (CloudAccount, error)
 
 	CreateAgentEnrollToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time, source string) (AgentEnrollToken, error)
+	CreateCloudEnrollToken(ctx context.Context, userID, cloudAccountID int64, instanceName, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error)
+	CreateCloudAgentPlaceholder(ctx context.Context, userID, cloudAccountID int64, instanceName, labels string, maxJobs int) (Agent, error)
+	ClaimCloudAgent(ctx context.Context, cloudAccountID int64, instanceName string, agent Agent, tokenHash string) (Agent, error)
+	SetAgentCleanupFailed(ctx context.Context, id int64, failed bool) error
+	CloudAgentsByAccount(ctx context.Context, cloudAccountID int64) ([]Agent, error)
+	CleanupAgentsByUser(ctx context.Context, userID int64) ([]Agent, error)
 	ConsumeAgentEnrollToken(ctx context.Context, tokenHash string, now time.Time) (AgentEnrollToken, error)
 	CreateAgent(ctx context.Context, agent Agent, tokenHash string) (Agent, error)
 	AgentByTokenHash(ctx context.Context, tokenHash string) (Agent, error)

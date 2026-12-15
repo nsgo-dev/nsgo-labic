@@ -202,6 +202,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("load platform agents failed", "error", err)
 	}
 	poolAgents := append(append([]store.Agent{}, agents...), platformAgents...)
+	cleanupAgents, err := s.store.CleanupAgentsByUser(r.Context(), user.ID)
+	if err != nil {
+		slog.Warn("load cleanup agents failed", "error", err)
+	}
 	agentGroups, err := s.store.AgentGroupsByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load agent groups failed", "error", err)
@@ -216,6 +220,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Events:        events,
 		Jobs:          jobs,
 		Agents:        agents,
+		CleanupAgents: cleanupAgents,
 		AgentGroups:   agentGroups,
 		AgentOnline:   s.agents.onlineIDs(),
 		AgentBusy:     busyAgentIDs(jobs),

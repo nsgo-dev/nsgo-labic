@@ -81,8 +81,8 @@
             <td data-label="Agent">
               <div class="agent-name">
                 <span class="name-row"><span class="entity-dot" aria-hidden="true"></span><span class="mono">{{.Name}}</span>{{if eq .Source "platform"}}<span class="pill">platform</span>{{else if eq .Source "cloud"}}<span class="pill">cloud</span>{{end}}</span>
-                <span class="sub">{{.OS}}/{{.Arch}} · {{.CPUCores}} cores · {{.MemoryType}} · {{.DiskType}}</span>
-                {{if .CPUModel}}<span class="sub">{{.CPUModel}}</span>{{end}}
+                {{if .Arch}}<span class="sub">{{.OS}}/{{.Arch}} · {{.CPUCores}} cores · {{.MemoryType}} · {{.DiskType}}</span>
+                {{if .CPUModel}}<span class="sub">{{.CPUModel}}</span>{{end}}{{else}}<span class="sub">waiting for first report</span>{{end}}
                 <span class="sub">seen <span data-field="seen">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</span></span>
               </div>
             </td>
@@ -110,10 +110,18 @@
             </td>
             <td data-label="State"><span class="state state-{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}" data-field="state">{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}</span> <span class="pill" data-field="busy"{{if not (index $.AgentBusy .ID)}} hidden{{end}}>busy</span></td>
             <td data-label="Actions">
+              {{if .CleanupFailed}}
+              <form method="post" action="/agents/{{.ID}}/cleanup">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button class="ghost small" type="submit">Retry cleanup</button>
+              </form>
+              {{end}}
+              {{if .IsOpen}}
               <form method="post" action="/agents/{{.ID}}/revoke">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <button class="ghost small" type="submit">Revoke</button>
               </form>
+              {{end}}
             </td>
           </tr>
           {{end}}
@@ -122,6 +130,19 @@
     </div>
     {{else}}
     <p class="muted">No agents yet. Generate an enrollment token, then run the host agent.</p>
+    {{end}}
+    {{if .CleanupAgents}}
+    <ul class="list">
+      {{range .CleanupAgents}}
+      <li>
+        <span class="mono">{{.Name}} · cleanup pending</span>
+        <form method="post" action="/agents/{{.ID}}/cleanup">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="ghost small" type="submit">Retry cleanup</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
     {{end}}
     <footer class="card-foot">
       <span>{{len .Agents}} enrolled</span>
@@ -243,10 +264,18 @@
       <li>
         <span class="mono">{{.Name}} · {{.Project}} / {{.Zone}}</span>
         {{if .IsOpen}}
-        <form method="post" action="/cloud/gcp/{{.ID}}/revoke">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="ghost small" type="submit">Revoke</button>
-        </form>
+        <span class="actions">
+          <form class="row-form" method="post" action="/cloud/gcp/{{.ID}}/hosts">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input name="labels" value="labic-linux-x64" aria-label="Host labels" required>
+            <input name="max_jobs" type="number" value="1" min="1" max="64" aria-label="Max jobs" required>
+            <button class="primary small" type="submit">Provision host</button>
+          </form>
+          <form method="post" action="/cloud/gcp/{{.ID}}/revoke">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button class="ghost small" type="submit">Revoke</button>
+          </form>
+        </span>
         {{else}}
         <span class="state state-revoked">revoked</span>
         {{end}}

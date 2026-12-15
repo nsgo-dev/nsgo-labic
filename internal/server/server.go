@@ -120,6 +120,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /agent-tokens", s.handleCreateAgentToken)
 	mux.HandleFunc("POST /agent-groups", s.handleCreateAgentGroup)
 	mux.HandleFunc("POST /agents/{id}/revoke", s.handleRevokeAgent)
+	mux.HandleFunc("POST /agents/{id}/cleanup", s.handleAgentCleanup)
 	mux.HandleFunc("POST /agents/{id}/group", s.handleAssignAgentGroup)
 	mux.HandleFunc("GET /api/agents", s.handleAgentsAPI)
 	mux.HandleFunc("POST /api/v1/agent-enroll", s.handleAgentEnroll)
@@ -134,6 +135,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	if cfg.CloudEnabled {
 		mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
 		mux.HandleFunc("POST /cloud/gcp/{id}/revoke", s.handleRevokeCloudAccount)
+		mux.HandleFunc("POST /cloud/gcp/{id}/hosts", s.handleProvisionCloudHost)
 	}
 	mux.HandleFunc("POST /machines/{id}/cleanup", s.handleMachineCleanup)
 	mux.HandleFunc("POST /runners/{id}/revoke", s.handleRevokeRunner)
@@ -179,6 +181,7 @@ type pageData struct {
 	Runner              *store.Runner
 	Machines            []store.Machine
 	Agents              []store.Agent
+	CleanupAgents       []store.Agent
 	AgentGroups         []store.AgentGroup
 	AgentOnline         map[int64]bool
 	AgentBusy           map[int64]bool
