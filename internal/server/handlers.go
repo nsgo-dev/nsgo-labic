@@ -238,6 +238,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your agent groups.")
 		return
 	}
+	poolGroups, err := s.store.PoolGroupsByUser(r.Context(), user.ID)
+	if err != nil {
+		slog.Warn("load pool groups failed", "error", err)
+	}
 	s.render(w, "dashboard", pageData{
 		Status:        http.StatusOK,
 		User:          &user,
@@ -253,6 +257,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		JobPager:      jobPager,
 		AuditPager:    auditPager,
 		AgentGroups:   agentGroups,
+		PoolGroups:    poolGroups,
 		AgentOnline:   s.agents.onlineIDs(),
 		AgentBusy:     busyAgentIDs(activeJobs),
 		AgentActive:   activeAgentJobs(activeJobs),

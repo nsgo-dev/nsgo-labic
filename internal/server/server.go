@@ -120,6 +120,8 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("GET /labic-agent/{target}/sha256", s.handleAgentSha256)
 	mux.HandleFunc("POST /agent-tokens", s.handleCreateAgentToken)
 	mux.HandleFunc("POST /agent-groups", s.handleCreateAgentGroup)
+	mux.HandleFunc("POST /agent-groups/targets", s.handleSetPoolGroup)
+	mux.HandleFunc("POST /agent-groups/targets/{id}/delete", s.handleDeletePoolGroup)
 	mux.HandleFunc("POST /agents/{id}/revoke", s.handleRevokeAgent)
 	mux.HandleFunc("POST /agents/{id}/cleanup", s.handleAgentCleanup)
 	mux.HandleFunc("POST /agents/{id}/group", s.handleAssignAgentGroup)
@@ -184,6 +186,7 @@ type pageData struct {
 	AuditPager          pagerView
 	LedgerPager         pagerView
 	AgentGroups         []store.AgentGroup
+	PoolGroups          []store.PoolGroup
 	AgentOnline         map[int64]bool
 	AgentBusy           map[int64]bool
 	AgentActive         map[int64]int

@@ -553,3 +553,17 @@
   5. 注册（ClaimCloudAgent）清除 `provision_error`；维护循环每分钟调用健康检查。
   6. 说明：真实 GCP 实例未在本机创建（fake GCP + HTTP 桩覆盖请求与状态读取）；文档 docs/gcp.md 更新网络配置与健康检查章节，README/.env.example 增加 `LABIC_CLOUD_HOST_TIMEOUT`。
   7. 风险核对：迁移仅增列；健康检查只读状态并写提示字段；回滚为 revert。
+
+## TASK-029 · T8 Agent Group in scheduling
+
+- 状态: Done
+- 风险: Medium — 调度改为按 Pool 目标组过滤，迁移新增 pool_groups 表
+- 合入: PR #23
+- 验收标准: 可将仓库+labels 的 pool 目标指向一个 Agent Group；仅目标组内的 enrolled agent 收到该 pool 的 capacity 请求；切换目标时释放旧组并分配新组；非目标组与平台 agent 不接收；无效输入 400、无 CSRF 403、跨用户删除 404；测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race` 与 Postgres 套件全绿。
+  2. Store：Memory 与 Postgres 覆盖设置、更新（同一仓库+labels 复用记录）、按用户列出、生效查询、跨用户组拒绝、删除与删除后查询。
+  3. Scheduler：两组各一名 enrolled agent，pool 指向组 1 时仅组 1 收到 desired=1 容量请求；切到组 2 后组 1 收到 desired=0 释放、组 2 收到 desired=1 并分配；未设目标组时行为不变；非目标组与平台 agent 不匹配。
+  4. Dashboard：Groups 卡片展示 pool 目标、支持选择仓库、labels、组提交与 Remove；非法仓库/labels/组 id 返回 400，缺 CSRF 返回 403，审计记录 `pool_group_set`、`pool_group_deleted`。
+  5. 文档 docs/jobs.md 增加 Group targets 章节。
+  6. 风险核对：新增表只记录目标映射；调度仅在设置目标组时收紧匹配；revert 后回到纯 labels 匹配。

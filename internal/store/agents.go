@@ -63,6 +63,17 @@ type AgentGroup struct {
 	CreatedAt time.Time
 }
 
+// PoolGroup binds a repository and label set to one agent group.
+type PoolGroup struct {
+	ID         int64
+	UserID     int64
+	Repository string
+	Labels     string
+	GroupID    int64
+	GroupName  string
+	CreatedAt  time.Time
+}
+
 // AgentEnrollToken authorizes exactly one agent enrollment until it expires.
 type AgentEnrollToken struct {
 	ID             int64

@@ -102,6 +102,13 @@ func (s *Server) scheduleUserJobs(userID int64) {
 		pool.Count++
 	}
 
+	targetGroups := map[string]int64{}
+	for key, pool := range demand {
+		groupID, err := s.store.PoolGroupFor(ctx, userID, pool.Repository, canonicalLabels(pool.Labels))
+		if err == nil && groupID > 0 {
+			targetGroups[key] = groupID
+		}
+	}
 	agentsByID := map[int64]store.Agent{}
 	agentList := make([]store.Agent, 0, len(agents))
 	for _, agent := range agents {
@@ -169,7 +176,7 @@ func (s *Server) scheduleUserJobs(userID int64) {
 				continue
 			}
 			agent, ok := agentsByID[agentID]
-			if !ok || labelsMatchAgent(pool.Labels, agent) {
+			if !ok || agentServesPool(agent, pool.Labels, targetGroups[key]) {
 				continue
 			}
 			byPool[key] = 0
@@ -199,7 +206,7 @@ func (s *Server) scheduleUserJobs(userID int64) {
 				if remove > excess {
 					remove = excess
 				}
-				if !labelsMatchAgent(pool.Labels, agent) {
+				if !agentServesPool(agent, pool.Labels, targetGroups[key]) {
 					remove = count
 				}
 				target := count - remove
@@ -224,7 +231,7 @@ func (s *Server) scheduleUserJobs(userID int64) {
 			if want <= 0 {
 				break
 			}
-			if !labelsMatchAgent(pool.Labels, agent) {
+			if !agentServesPool(agent, pool.Labels, targetGroups[key]) {
 				continue
 			}
 			if until, ok := s.capacityDeclined[agent.ID][key]; ok && until.After(now) {
@@ -461,6 +468,25 @@ func (s *Server) clearAgentAllocations(agentID int64) {
 		return
 	}
 	delete(s.allocations, agentID)
+}
+
+// agentServesPool reports whether the agent matches the pool labels and, when
+// the pool targets a group, belongs to that group.
+func agentServesPool(agent store.Agent, labels []string, groupID int64) bool {
+	if !labelsMatchAgent(labels, agent) {
+		return false
+	}
+	if groupID <= 0 {
+		return true
+	}
+	return agent.GroupID != nil && *agent.GroupID == groupID
+}
+
+// canonicalLabels returns a stable comma separated label key for pool targets.
+func canonicalLabels(labels []string) string {
+	sorted := append([]string(nil), labels...)
+	sort.Strings(sorted)
+	return strings.Join(sorted, ",")
 }
 
 func labelsMatchAgent(labels []string, agent store.Agent) bool {
