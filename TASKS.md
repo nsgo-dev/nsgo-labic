@@ -477,3 +477,19 @@
   6. 文档 `docs/jobs.md` 增补注销流程、状态与重试语义并移除 known gap；说明平台用 installation token 调 REST DELETE，removal token 仅属 runner CLI。
   7. 说明：真实 GitHub 仓库注销未在本地 fake GitHub 验证（无真实 App 凭证），以 fake GitHub 与 HTTP 桩测试覆盖。
   8. 风险核对：迁移仅增列，外部删除幂等；符合 High；回滚 revert 代码，已删除注册需重新配置 runner。
+
+## TASK-024 · T3 Slot rebalancing across repositories
+
+- 状态: Done
+- 风险: Medium — 仅改 agent 调度行为并复用 T2 注销接口，无 schema 变更
+- 合入: PR #18
+- 验收标准: 空闲 slot 从零需求池迁移到排队池；先注销再注册；运行中不迁移；冷却防抖；注销失败保持旧绑定并有审计；测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race`（agent/server/store/githubclient）与 Postgres 套件全绿。
+  2. Agent 测试：A 池空闲后请求 B 池，slot 先调用 `/api/v1/agents/runners/remove`（旧仓库、reason=rebalance）再对新仓库 prepare+configure，ack Count=1、绑定与状态文件更新为新池。
+  3. 冷却：迁移后立即请求 C 池不触发第二次迁移；冷却过期后可再次迁移。注销失败后 30 秒内不立即重试。
+  4. 运行中保护：jobActive 的 slot 在池 desired 归零后等待 job 结束，期间请求其它池不迁移；job 结束后可迁移。
+  5. 注销失败：返回 502 时 ack Count=0，slot 保留旧 Key/Repository/Configured。
+  6. 平台侧审计 `runner_rebalanced`/`runner_unregistered`（由 T2 端点测试覆盖），`runner_events` 记录新池 started；重启通过 runner_slots.json 恢复绑定。
+  7. 文档 `docs/jobs.md` 更新 slot 迁移规则、冷却与失败处理并移除 known gap。
+  8. 风险核对：diff 仅 agent 调度/测试/文档，无 schema/API 破坏；回滚 revert 恢复固定绑定。
