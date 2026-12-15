@@ -267,12 +267,22 @@ func (s *Server) handleJobPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load the job ledger.")
 		return
 	}
+	logs, err := s.store.JobLogTail(r.Context(), job.ID, 200)
+	if err != nil {
+		slog.Warn("load job logs failed", "job", job.ID, "error", err)
+	}
+	var logsAfter int64
+	if len(logs) > 0 {
+		logsAfter = logs[len(logs)-1].ID
+	}
 	s.render(w, "job", pageData{
-		Status:      http.StatusOK,
-		User:        &user,
-		Job:         &job,
-		JobLedger:   ledger,
-		LedgerPager: ledgerPager,
-		CSRF:        s.ensureCSRF(w, r),
+		Status:       http.StatusOK,
+		User:         &user,
+		Job:          &job,
+		JobLedger:    ledger,
+		LedgerPager:  ledgerPager,
+		JobLogs:      logs,
+		JobLogsAfter: logsAfter,
+		CSRF:         s.ensureCSRF(w, r),
 	})
 }

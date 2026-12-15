@@ -445,3 +445,19 @@
   6. 失败回退：拦截 fetch 抛错后回退普通导航到第 2 页（1 次加载）；快速双击只替换一次、1 个 pager、0 次加载。
   7. 390 视口无横向溢出；原有分页、Agents/Jobs/Audit/账本、调度/计费/UI 测试全部保持通过；无新依赖与后端变更。
   8. 风险核对：diff 仅前端脚本、模板挂钩、CSS 与测试，符合 Medium；回滚为单提交 revert。
+
+## TASK-022 · T1 Runner log streaming
+
+- 状态: Done
+- 风险: High — 新增 job_logs 表与 agent 日志上传端点，日志可能包含敏感信息
+- 合入: PR #16
+- 验收标准: 运行中 job 日志增量上报并实时展示；脱敏/截断/限流/幂等/保留策略；测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race`（server/store/agent）与 Postgres 套件全绿；迁移 001–013 连跑两次通过。
+  2. Agent：读取 `_diag/Runner_*.log` 完整行并携带文件内字节偏移与文件名；文件轮换偏移归零；agent 与服务端双层脱敏（`gh*_`、`github_pat_`、Bearer、token/password/secret/key=）；单行截断 500 字符；批大小 64 行 / 8 KiB；失败重试同一批（同 start_offset）；重启从文件末尾续读。
+  3. Server：`/api/v1/agents/runners/logs` 校验 token/runner 归属/job 归属，拒绝非法文件名、负偏移、空批、超 64 行、超批大小；同批重发幂等；每 job 保留 2000 行，7 天过期行在写入时清理。
+  4. Dashboard：job 详情页新增 Runner logs 卡片，初始渲染最近 200 行并 HTML 转义（`<script>` 不执行）；`/jobs/{id}/logs?after=` 仅返回增量并按 owner 校验；`job-log.js` 每 2 秒轮询、终态且尾部排空（5s 宽限）后停止、底部跟随。
+  5. 单元/集成测试覆盖 store（memory + Postgres）幂等、tail/after、trim、prune 与 LatestJobByRunnerName。
+  6. 说明：本地演示为 fake GitHub，无真实 Actions runner，未能运行真实 GitHub job；以模拟 runner 日志上报的集成测试与页面渲染验证替代，真实 job 需在有 GitHub App 凭证的环境复核。
+  7. 文档 `docs/jobs.md` 增补日志端点、限流截断、脱敏、保留策略并移除对应 known gap。
+  8. 风险核对：迁移仅新增表；日志双层脱敏与大小/频率限制，符合 High 定级；回滚为 revert，新增表无依赖。

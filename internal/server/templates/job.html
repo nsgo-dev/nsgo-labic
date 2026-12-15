@@ -46,6 +46,20 @@
 </div>
 
 <div class="tray">
+  <section class="card" id="logs">
+    <header class="card-head">
+      <div>
+        <h2>Runner logs</h2>
+        <p class="card-desc">The latest output reported by the runner. Lines are capped and credential-shaped strings are redacted.</p>
+      </div>
+    </header>
+    <pre class="logs" id="job-log" data-job="{{.Job.ID}}" data-after="{{.JobLogsAfter}}" data-state="{{.Job.State}}">{{range .JobLogs}}{{.Text}}
+{{end}}</pre>
+    <p class="muted" id="job-log-empty"{{if .JobLogs}} hidden{{end}}>Waiting for runner output.</p>
+  </section>
+</div>
+
+<div class="tray">
   <section class="card" id="ledger">
     <header class="card-head">
       <div>
@@ -78,4 +92,5 @@
 </div>
 
 <script src="/static/pager.js" defer></script>
+<script src="/static/job-log.js" defer></script>
 {{end}}

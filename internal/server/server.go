@@ -51,6 +51,7 @@ type Server struct {
 	agents           *agentHub
 	enrollLimiter    *rateLimiter
 	metricsLimiter   *rateLimiter
+	logsLimiter      *rateLimiter
 	assignAckTimeout time.Duration
 
 	jobMu            sync.Mutex
@@ -85,6 +86,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		agents:           newAgentHub(limits.MaxStreams),
 		enrollLimiter:    newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),
 		metricsLimiter:   newRateLimiter(limits.MetricsPerMinute, agentBurst(limits.MetricsPerMinute), 4096),
+		logsLimiter:      newRateLimiter(120, 20, 4096),
 		assignAckTimeout: agentAssignAckTimeout,
 		allocations:      map[int64]map[string]int{},
 		capacityDeclined: map[int64]map[string]time.Time{},
@@ -107,6 +109,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /logout", s.handleLogout)
 	mux.HandleFunc("GET /dashboard", s.handleDashboard)
 	mux.HandleFunc("GET /jobs/{id}", s.handleJobPage)
+	mux.HandleFunc("GET /jobs/{id}/logs", s.handleJobLogsAPI)
 	mux.HandleFunc("GET /install", s.handleInstall)
 	mux.HandleFunc("GET /setup", s.handleSetup)
 	mux.HandleFunc("GET /api/repos", s.handleReposAPI)
@@ -127,6 +130,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /api/v1/agents/runners/prepare", s.handleRunnerPrepare)
 	mux.HandleFunc("POST /api/v1/agents/runners/events", s.handleRunnerEvent)
 	mux.HandleFunc("POST /api/v1/agents/runners/jobs", s.handleRunnerJobEvent)
+	mux.HandleFunc("POST /api/v1/agents/runners/logs", s.handleRunnerLogs)
 	mux.HandleFunc("POST /api/v1/github/webhook", s.handleGitHubWebhook)
 	if cfg.CloudEnabled {
 		mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
@@ -183,6 +187,8 @@ type pageData struct {
 	Jobs                []store.Job
 	Job                 *store.Job
 	JobLedger           []store.JobLedgerEntry
+	JobLogs             []store.JobLogLine
+	JobLogsAfter        int64
 	AgentToken          string
 	AgentCommand        string
 	AgentCommandWindows string

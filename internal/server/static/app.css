@@ -339,6 +339,22 @@ table.agents col.col-actions { width: 11%; }
 .token { display: block; padding: 12px 14px; background: var(--aui-subtle); border-radius: var(--aui-radius); font-family: var(--aui-mono); font-size: 12.5px; overflow-wrap: anywhere; color: var(--aui-ink); }
 .code { margin: 0; padding: 12px 14px; background: var(--aui-subtle); border-radius: var(--aui-radius); font-family: var(--aui-mono); font-size: 12px; overflow-x: auto; color: var(--aui-ink); }
 
+.logs {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--aui-subtle);
+  border-radius: var(--aui-radius);
+  font-family: var(--aui-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--aui-ink);
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.logs:empty { display: none; }
+
 .inline-form { margin: 0; }
 
 .foot {

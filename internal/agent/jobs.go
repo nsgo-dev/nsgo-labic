@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -25,6 +26,12 @@ const (
 	runnerSlotsFile        = "runner_slots.json"
 	jobEventRetryDelay     = time.Second
 	jobEventRetries        = 10
+	runnerLogBatchLines    = 64
+	runnerLogBatchBytes    = 8 << 10
+	runnerLogLineMax       = 500
+	runnerLogMaxPending    = 4096
+	runnerLogRetryBase     = 200 * time.Millisecond
+	runnerLogRetryMax      = 5 * time.Second
 )
 
 // CapacityRequest asks an agent to provide a number of runners for one
@@ -113,6 +120,18 @@ func (c *HostClient) ReportRunnerEvent(ctx context.Context, token string, event 
 
 func (c *HostClient) ReportRunnerJob(ctx context.Context, token string, event RunnerJobEvent) error {
 	return c.postRunnerJSON(ctx, token, "/api/v1/agents/runners/jobs", event)
+}
+
+// RunnerLogBatch is one incremental slice of a runner log file.
+type RunnerLogBatch struct {
+	RunnerName  string   `json:"runner_name"`
+	LogFile     string   `json:"log_file"`
+	StartOffset int64    `json:"start_offset"`
+	Lines       []string `json:"lines"`
+}
+
+func (c *HostClient) ReportRunnerLogs(ctx context.Context, token string, batch RunnerLogBatch) error {
+	return c.postRunnerJSON(ctx, token, "/api/v1/agents/runners/logs", batch)
 }
 
 func (c *HostClient) postRunnerJSON(ctx context.Context, token, path string, payload any) error {
@@ -563,31 +582,105 @@ func (r *HostRunner) stopAllSlots() {
 func (r *HostRunner) watchSlot(ctx context.Context, slot *runnerSlot, cursor runnerLogCursor) {
 	ticker := time.NewTicker(r.jobPollInterval())
 	defer ticker.Stop()
+	pending := []runnerLogEntry{}
+	var retryAt time.Time
+	backoff := time.Duration(0)
+
+	flush := func(flushCtx context.Context) bool {
+		if len(pending) == 0 {
+			return true
+		}
+		first := pending[0]
+		lines := make([]string, 0, runnerLogBatchLines)
+		total := 0
+		count := 0
+		for count < len(pending) && count < runnerLogBatchLines {
+			text := truncateRunnerLogLine(redactRunnerLogLine(pending[count].Text))
+			if count > 0 && total+len(text) > runnerLogBatchBytes {
+				break
+			}
+			lines = append(lines, text)
+			total += len(text)
+			count++
+		}
+		sendCtx, cancel := context.WithTimeout(flushCtx, 10*time.Second)
+		err := r.Client.ReportRunnerLogs(sendCtx, r.agentToken, RunnerLogBatch{
+			RunnerName: slot.Name, LogFile: first.File, StartOffset: first.Offset, Lines: lines,
+		})
+		cancel()
+		if err != nil {
+			if errors.Is(err, ErrAgentRevoked) {
+				pending = nil
+				return true
+			}
+			r.logger().Warn("runner log batch failed", "runner", slot.Name, "error", err)
+			if backoff == 0 {
+				backoff = runnerLogRetryBase
+			} else if backoff < runnerLogRetryMax {
+				backoff *= 2
+				if backoff > runnerLogRetryMax {
+					backoff = runnerLogRetryMax
+				}
+			}
+			retryAt = time.Now().Add(backoff)
+			return false
+		}
+		backoff = 0
+		pending = pending[count:]
+		return true
+	}
+
+	flushAll := func(flushCtx context.Context) {
+		for len(pending) > 0 {
+			before := len(pending)
+			if !flush(flushCtx) {
+				return
+			}
+			if len(pending) == before {
+				return
+			}
+		}
+	}
+
 	for {
-		lines := readRunnerLogLines(slot.Dir, &cursor.offset, &cursor.partial, &cursor.path)
-		for _, line := range lines {
-			if name, ok := runnerJobStarted(line); ok {
+		entries := readRunnerLogEntries(slot.Dir, &cursor)
+		stopAfter := false
+		for _, entry := range entries {
+			if name, ok := runnerJobStarted(entry.Text); ok {
 				slot.mu.Lock()
 				slot.jobActive = true
 				slot.mu.Unlock()
 				r.reportRunnerJob(ctx, slot, "started", "", name)
 				continue
 			}
-			if result, ok := runnerJobFinished(line); ok {
+			if result, ok := runnerJobFinished(entry.Text); ok {
 				slot.mu.Lock()
 				slot.jobActive = false
-				stopAfter := slot.stopAfterJob
+				stopAfter = slot.stopAfterJob
 				slot.stopAfterJob = false
 				slot.mu.Unlock()
 				r.reportRunnerJob(ctx, slot, "finished", result, "")
-				if stopAfter {
-					r.stopSlot(slot, true)
-					return
-				}
 			}
+		}
+		if len(entries) > 0 {
+			pending = append(pending, entries...)
+			if len(pending) > runnerLogMaxPending {
+				r.logger().Warn("runner log queue overflow, dropping oldest lines", "runner", slot.Name, "dropped", len(pending)-runnerLogMaxPending)
+				pending = pending[len(pending)-runnerLogMaxPending:]
+			}
+		}
+		if len(pending) > 0 && !time.Now().Before(retryAt) {
+			flushAll(ctx)
+		}
+		if stopAfter {
+			r.stopSlot(slot, true)
+			return
 		}
 		select {
 		case <-ctx.Done():
+			if len(pending) > 0 && !errors.Is(ctx.Err(), context.Canceled) {
+				flushAll(ctx)
+			}
 			return
 		case <-ticker.C:
 		}
@@ -655,9 +748,10 @@ func (r *HostRunner) runnerLogCursor(dir string) runnerLogCursor {
 }
 
 type runnerLogCursor struct {
-	path    string
-	offset  int64
-	partial string
+	path          string
+	offset        int64
+	partial       string
+	partialOffset int64
 }
 
 func runnerJobStarted(line string) (string, bool) {
@@ -691,51 +785,125 @@ func runnerJobFinished(line string) (string, bool) {
 	return strings.ToLower(result), true
 }
 
-func readRunnerLogLines(dir string, offset *int64, partial *string, current *string) []string {
+type runnerLogEntry struct {
+	Text   string
+	File   string
+	Offset int64
+}
+
+// readRunnerLogEntries returns complete new lines with their byte offset in the
+// current runner log file.
+func readRunnerLogEntries(dir string, cursor *runnerLogCursor) []runnerLogEntry {
 	matches, err := filepath.Glob(filepath.Join(dir, "_diag", "Runner_*.log"))
 	if err != nil || len(matches) == 0 {
 		return nil
 	}
 	sort.Strings(matches)
 	path := matches[len(matches)-1]
-	if path != *current {
-		*current = path
-		*offset = 0
-		*partial = ""
+	if path != cursor.path {
+		cursor.path = path
+		cursor.offset = 0
+		cursor.partial = ""
+		cursor.partialOffset = 0
 	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil
 	}
-	if info.Size() < *offset {
-		*offset = 0
-		*partial = ""
+	if info.Size() < cursor.offset {
+		cursor.offset = 0
+		cursor.partial = ""
+		cursor.partialOffset = 0
 	}
 	handle, err := os.Open(path)
 	if err != nil {
 		return nil
 	}
 	defer handle.Close()
-	if _, err := handle.Seek(*offset, io.SeekStart); err != nil {
+	if _, err := handle.Seek(cursor.offset, io.SeekStart); err != nil {
 		return nil
 	}
 	raw, err := io.ReadAll(io.LimitReader(handle, 1<<20))
 	if err != nil {
 		return nil
 	}
-	*offset += int64(len(raw))
-	text := *partial + string(raw)
-	parts := strings.Split(text, "\n")
-	if len(parts) > 0 && !strings.HasSuffix(text, "\n") {
-		*partial = parts[len(parts)-1]
-		parts = parts[:len(parts)-1]
-	} else {
-		*partial = ""
-		if len(parts) > 0 {
-			parts = parts[:len(parts)-1]
-		}
+	if len(raw) == 0 && cursor.partial == "" {
+		return nil
 	}
-	return parts
+	base := cursor.offset
+	if cursor.partial != "" {
+		base = cursor.partialOffset
+	}
+	cursor.offset += int64(len(raw))
+	combined := cursor.partial + string(raw)
+	file := filepath.Base(path)
+	entries := []runnerLogEntry{}
+	pos := 0
+	for {
+		index := strings.IndexByte(combined[pos:], '\n')
+		if index < 0 {
+			break
+		}
+		text := strings.TrimSuffix(combined[pos:pos+index], "\r")
+		entries = append(entries, runnerLogEntry{Text: text, File: file, Offset: base + int64(pos)})
+		pos += index + 1
+	}
+	if pos < len(combined) {
+		cursor.partial = combined[pos:]
+		cursor.partialOffset = base + int64(pos)
+	} else {
+		cursor.partial = ""
+		cursor.partialOffset = 0
+	}
+	return entries
+}
+
+func readRunnerLogLines(dir string, offset *int64, partial *string, current *string) []string {
+	cursor := runnerLogCursor{path: *current, offset: *offset, partial: *partial}
+	entries := readRunnerLogEntries(dir, &cursor)
+	*offset = cursor.offset
+	*partial = cursor.partial
+	*current = cursor.path
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, entry.Text)
+	}
+	return out
+}
+
+var agentLogSecretPatterns = []struct {
+	re   *regexp.Regexp
+	repl string
+}{
+	{regexp.MustCompile(`gh[pousr]_[A-Za-z0-9_]{20,}`), "[redacted]"},
+	{regexp.MustCompile(`github_pat_[A-Za-z0-9_]{20,}`), "[redacted]"},
+	{regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/=-]{10,}`), "Bearer [redacted]"},
+	{regexp.MustCompile(`(?i)\b(token|password|secret|api[_-]?key)\s*[:=]\s*[^\s"']+`), "${1}=[redacted]"},
+}
+
+func redactRunnerLogLine(line string) string {
+	for _, pattern := range agentLogSecretPatterns {
+		line = pattern.re.ReplaceAllString(line, pattern.repl)
+	}
+	return line
+}
+
+func truncateRunnerLogLine(line string) string {
+	line = strings.ReplaceAll(line, "\r", "")
+	if len(line) <= runnerLogLineMax {
+		return line
+	}
+	cut := 0
+	for index := range line {
+		if index > runnerLogLineMax {
+			break
+		}
+		cut = index
+	}
+	if cut == 0 {
+		return line[:runnerLogLineMax]
+	}
+	return line[:cut] + "…"
 }
 
 func normalizeLabels(values []string) []string {

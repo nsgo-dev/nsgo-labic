@@ -51,6 +51,19 @@ type Job struct {
 	LastLedger           string
 }
 
+// JobLogLine is one line of runner output for a job.
+type JobLogLine struct {
+	ID          int64
+	JobID       int64
+	AgentID     int64
+	RunnerName  string
+	LogFile     string
+	StartOffset int64
+	LineNo      int
+	Text        string
+	CreatedAt   time.Time
+}
+
 // AgentRunner is a runner registered to GitHub by an agent for one pool.
 type AgentRunner struct {
 	AgentID    int64
