@@ -368,7 +368,17 @@
 
 ## TASK-017 · Phase 2A: agent sources, platform agents and job billing
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 数据库迁移、跨租户平台 Agent 调度与按 job 计费
-- 验收标准: 见方案；迁移 001→010 连跑两次、平台 Agent 安装上线、跨租户调度、计费幂等与信用额度门槛、租户隔离。
-- 回滚: revert 代码；迁移仅增列与默认值，旧二进制可运行。
+- 合入: PR #11
+- 验收标准: 迁移 001→010 连跑两次、平台 Agent 安装上线、跨租户调度、计费幂等与信用额度门槛、租户隔离。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16 与 `go test -race`（server/store）全绿；Postgres 测试在全新库上 001–010 迁移连跑两次通过。
+  2. 平台 Agent 使用 `source=platform` 的注册 token 注册成功；`PlatformAgents` 返回该 Agent，租户的 `/api/agents` 不可见；运营账号 dashboard 显示 `platform` badge。
+  3. 跨租户调度：租户仓库的 pending pool 向在线平台 Agent 发出 `capacity.request`；`/runners/prepare` 仅对已分配的 pool 返回 registration token，未分配的仓库返回 403。
+  4. runner 事件与 job 事件允许平台 Agent 代表租户上报；运营账号看不到租户 job；租户 job 归属不变。
+  5. 计费：余额 10，61 秒 Linux 平台 job 扣 2 积分（向上取整、1 分钟保底、费率 1），余额 8，流水含 `job_id` 与 reason `job time`，审计 `credits_charged`；重复完成 webhook 不重复扣费；取消的 job 不扣费。
+  6. 信用门槛：余额 0 时不向平台 Agent 分配容量；grant 后重新调度即收到容量请求；用户自有 Agent 的既有测试在余额 0 下照常通过。
+  7. Postgres 原子计费：`ChargeJobUsage` 首次成功、二次 no-op，余额、job 行与 ledger 一致。
+  8. CLI：`platform-agent --login --labels --max-jobs` 生成 token 并打印安装命令；`platform-agents` 与 `platform-agent-revoke` 可用。
+  9. 风险核对：迁移仅增列与默认值，无删除；回滚为 revert，旧二进制可在新 schema 上运行。
