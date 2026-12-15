@@ -5,53 +5,13 @@ import (
 	"time"
 )
 
-func (m *Memory) CreateSystemMachine(_ context.Context, name, labels, os, tokenHash string) (Machine, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	machine := &Machine{
-		ID:        m.id(),
-		Name:      name,
-		Labels:    labels,
-		OS:        os,
-		System:    true,
-		State:     MachineAuthorized,
-		CreatedAt: time.Now(),
-	}
-	m.machines[machine.ID] = machine
-	m.machinesByToken[tokenHash] = machine.ID
-	return *machine, nil
-}
-
-func (m *Memory) OpenSystemMachineByOS(_ context.Context, os string) (Machine, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, machine := range m.machines {
-		if machine.System && machine.State != MachineRevoked && machine.OS == os {
-			return *machine, nil
-		}
-	}
-	return Machine{}, ErrNotFound
-}
-
-func (m *Memory) SystemMachines(_ context.Context) ([]Machine, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	out := []Machine{}
-	for _, machine := range m.machines {
-		if machine.System {
-			out = append(out, *machine)
-		}
-	}
-	return out, nil
-}
-
 func (m *Memory) Balance(_ context.Context, userID int64) (int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.balances[userID], nil
 }
 
-func (m *Memory) AddCredits(_ context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string, runnerID *int64) error {
+func (m *Memory) AddCredits(_ context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.balances[userID] += deltaCredits
@@ -63,7 +23,6 @@ func (m *Memory) AddCredits(_ context.Context, userID int64, deltaCredits int64,
 		Minutes:          minutes,
 		CreditsPerMinute: creditsPerMinute,
 		Reason:           reason,
-		RunnerID:         runnerID,
 		CreatedAt:        time.Now(),
 	})
 	return nil

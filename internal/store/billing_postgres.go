@@ -14,7 +14,7 @@ func (p *Postgres) Balance(ctx context.Context, userID int64) (int64, error) {
 	return credits, err
 }
 
-func (p *Postgres) AddCredits(ctx context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string, runnerID *int64) error {
+func (p *Postgres) AddCredits(ctx context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -29,9 +29,9 @@ func (p *Postgres) AddCredits(ctx context.Context, userID int64, deltaCredits in
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into balance_ledger (user_id, delta_credits, os, minutes, credits_per_minute, reason, runner_id)
-		values ($1, $2, $3, $4, $5, $6, $7)`,
-		userID, deltaCredits, os, minutes, creditsPerMinute, reason, runnerID); err != nil {
+		insert into balance_ledger (user_id, delta_credits, os, minutes, credits_per_minute, reason)
+		values ($1, $2, $3, $4, $5, $6)`,
+		userID, deltaCredits, os, minutes, creditsPerMinute, reason); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -39,7 +39,7 @@ func (p *Postgres) AddCredits(ctx context.Context, userID int64, deltaCredits in
 
 func (p *Postgres) Ledger(ctx context.Context, userID int64, limit int) ([]LedgerEntry, error) {
 	rows, err := p.pool.Query(ctx, `
-		select id, user_id, delta_credits, os, minutes, credits_per_minute, reason, runner_id, job_id, created_at
+		select id, user_id, delta_credits, os, minutes, credits_per_minute, reason, job_id, created_at
 		from balance_ledger where user_id = $1 order by id desc limit $2`, userID, limit)
 	if err != nil {
 		return nil, err
@@ -49,19 +49,12 @@ func (p *Postgres) Ledger(ctx context.Context, userID int64, limit int) ([]Ledge
 	for rows.Next() {
 		var e LedgerEntry
 		if err := rows.Scan(&e.ID, &e.UserID, &e.DeltaCredits, &e.OS, &e.Minutes,
-			&e.CreditsPerMinute, &e.Reason, &e.RunnerID, &e.JobID, &e.CreatedAt); err != nil {
+			&e.CreditsPerMinute, &e.Reason, &e.JobID, &e.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, e)
 	}
 	return out, rows.Err()
-}
-
-func (p *Postgres) RecordRunnerBilling(ctx context.Context, runnerID, minutes, credits int64) error {
-	_, err := p.pool.Exec(ctx, `
-		update runners set billed_minutes = $2, billed_credits = $3 where id = $1`,
-		runnerID, minutes, credits)
-	return err
 }
 
 func (p *Postgres) UserByLogin(ctx context.Context, login string) (User, error) {

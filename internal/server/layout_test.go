@@ -44,7 +44,7 @@ func enrollTestAgent(t *testing.T, h *harness) {
 }
 
 func TestDashboardUsesSidebarAndSections(t *testing.T) {
-	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
 	enrollTestAgent(t, h)
 	resp, body := h.get(t, "/dashboard")
 	if resp.StatusCode != 200 {
@@ -81,7 +81,7 @@ func TestDashboardUsesSidebarAndSections(t *testing.T) {
 }
 
 func TestDashboardHasNoManualRunnerCreation(t *testing.T) {
-	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
 	resp, body := h.get(t, "/dashboard")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("dashboard = %d", resp.StatusCode)
@@ -99,7 +99,7 @@ func TestDashboardHasNoManualRunnerCreation(t *testing.T) {
 }
 
 func TestDashboardHidesMachinesCard(t *testing.T) {
-	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
 	_, body := h.get(t, "/dashboard")
 	for _, banned := range []string{"Authorize machine", "No machines yet", `id="machines"`, "/dashboard#machines"} {
 		if strings.Contains(body, banned) {
@@ -120,7 +120,7 @@ func TestLoginPageHasNoSidebar(t *testing.T) {
 }
 
 func TestAgentPageKeepsSidebar(t *testing.T) {
-	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
 	resp, body := h.postFormBody(t, "/agent-tokens", url.Values{"csrf": {h.cookie(t, csrfCookie)}})
 	if resp.StatusCode != 200 {
 		t.Fatalf("agent token page = %d", resp.StatusCode)

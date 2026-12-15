@@ -262,12 +262,6 @@ func (m *Memory) RevokeAgent(_ context.Context, userID, id int64, now time.Time)
 		return Agent{}, ErrNotFound
 	}
 	row.agent.RevokedAt = &now
-	for _, runner := range m.runners {
-		if runner.runner.AgentID != nil && *runner.runner.AgentID == id && runner.runner.IsOpen() {
-			runner.runner.State = RunnerRevoked
-			runner.runner.RevokedAt = &now
-		}
-	}
 	return row.agent, nil
 }
 

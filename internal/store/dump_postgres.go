@@ -56,21 +56,37 @@ func (p *Postgres) Export(ctx context.Context) (Dump, error) {
 	}
 	repositoryRows.Close()
 
-	machineRows, err := p.pool.Query(ctx, `
-		select u.github_id, m.name, m.labels, m.created_at, m.last_seen_at
-		from machines m join users u on u.id = m.user_id order by m.id`)
+	agentRows, err := p.pool.Query(ctx, `
+		select u.github_id, a.name, a.labels, a.source, a.os, a.arch, a.max_jobs, a.created_at
+		from agents a join users u on u.id = a.user_id order by a.id`)
 	if err != nil {
 		return Dump{}, err
 	}
-	for machineRows.Next() {
-		var m DumpMachine
-		if err := machineRows.Scan(&m.UserGitHubID, &m.Name, &m.Labels, &m.CreatedAt, &m.LastSeenAt); err != nil {
-			machineRows.Close()
+	for agentRows.Next() {
+		var a DumpAgent
+		if err := agentRows.Scan(&a.UserGitHubID, &a.Name, &a.Labels, &a.Source, &a.OS, &a.Arch, &a.MaxJobs, &a.CreatedAt); err != nil {
+			agentRows.Close()
 			return Dump{}, err
 		}
-		dump.Machines = append(dump.Machines, m)
+		dump.Agents = append(dump.Agents, a)
 	}
-	machineRows.Close()
+	agentRows.Close()
+
+	groupRows, err := p.pool.Query(ctx, `
+		select u.github_id, g.name, g.created_at
+		from agent_groups g join users u on u.id = g.user_id order by g.id`)
+	if err != nil {
+		return Dump{}, err
+	}
+	for groupRows.Next() {
+		var g DumpGroup
+		if err := groupRows.Scan(&g.UserGitHubID, &g.Name, &g.CreatedAt); err != nil {
+			groupRows.Close()
+			return Dump{}, err
+		}
+		dump.Groups = append(dump.Groups, g)
+	}
+	groupRows.Close()
 
 	cloudRows, err := p.pool.Query(ctx, `
 		select u.github_id, c.provider, c.name, c.project, c.zone, c.machine_type, c.image, c.created_at
@@ -108,8 +124,8 @@ func (p *Postgres) Export(ctx context.Context) (Dump, error) {
 	return dump, nil
 }
 
-// Import upserts business data by GitHub id. Sessions, tokens and runners are
-// not imported: people sign in again and machines are authorized again.
+// Import upserts business data by GitHub id. Sessions, tokens and job history
+// are not imported: people sign in again and agents re-enroll on their hosts.
 func (p *Postgres) Import(ctx context.Context, dump Dump) error {
 	if dump.Version != 1 {
 		return fmt.Errorf("store: unsupported dump version %d", dump.Version)
@@ -152,13 +168,29 @@ func (p *Postgres) Import(ctx context.Context, dump Dump) error {
 			return err
 		}
 	}
-	for _, m := range dump.Machines {
+	for _, g := range dump.Groups {
 		if _, err := tx.Exec(ctx, `
-			insert into machines (user_id, name, labels, state, created_at, last_seen_at)
-			select id, $2, $3, 'revoked', $4, $5 from users u
+			insert into agent_groups (user_id, name, created_at)
+			select id, $2, $3 from users u
 			where u.github_id = $1
-			  and not exists (select 1 from machines x where x.user_id = u.id and x.name = $2)`,
-			m.UserGitHubID, m.Name, m.Labels, m.CreatedAt, m.LastSeenAt); err != nil {
+			  and not exists (select 1 from agent_groups x where x.user_id = u.id and lower(x.name) = lower($2))`,
+			g.UserGitHubID, g.Name, g.CreatedAt); err != nil {
+			return err
+		}
+	}
+	for _, a := range dump.Agents {
+		if a.MaxJobs <= 0 {
+			a.MaxJobs = 1
+		}
+		if a.Source == "" {
+			a.Source = "user"
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into agents (user_id, name, labels, source, os, arch, max_jobs, created_at, revoked_at)
+			select id, $2, $3, $4, $5, $6, $7, $8, now() from users u
+			where u.github_id = $1
+			  and not exists (select 1 from agents x where x.user_id = u.id and x.name = $2)`,
+			a.UserGitHubID, a.Name, a.Labels, a.Source, a.OS, a.Arch, a.MaxJobs, a.CreatedAt); err != nil {
 			return err
 		}
 	}

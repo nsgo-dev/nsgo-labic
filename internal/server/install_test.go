@@ -81,7 +81,7 @@ func TestAgentArtifactsNeedDistDir(t *testing.T) {
 }
 
 func TestAgentPageShowsInstallerCommands(t *testing.T) {
-	h, _, _ := machineHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
 	resp, body := h.postFormBody(t, "/agent-tokens", url.Values{"csrf": {h.cookie(t, csrfCookie)}})
 	if resp.StatusCode != 200 {
 		t.Fatalf("agent token page = %d", resp.StatusCode)

@@ -73,3 +73,8 @@ func TestShellRunnerReportsMissingRunner(t *testing.T) {
 		t.Fatalf("configure error leaks the registration token: %v", err)
 	}
 }
+
+type fakeRunner struct{}
+
+func (f *fakeRunner) Configure(context.Context, string, string, string) error { return nil }
+func (f *fakeRunner) Run(context.Context) error                               { return nil }

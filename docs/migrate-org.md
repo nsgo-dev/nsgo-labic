@@ -13,10 +13,12 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
 | Users | yes | Keyed by GitHub user id |
 | Installations | yes | Keyed by installation id |
 | Repositories | yes | Keyed by repository id; refreshed on the next Setup |
-| Machine inventory | yes, as history | Machines must be authorized again |
+| Agent inventory | yes, as revoked history | Agents enroll again on their hosts |
+| Agent groups | yes | Recreated by name when missing |
 | Audit events | yes | Deduplicated on import |
 | Sessions | no | Everyone signs in again |
-| Runner and machine tokens | no | Stored as hashes only |
+| Agent and enrollment tokens | no | Stored as hashes only |
+| Jobs and ledger history | no | Execution history stays with the old deployment |
 | GitHub access tokens | no | Encrypted per deployment; never exported |
 | GitHub App private key | no | Belongs to the App, not the data |
 
@@ -56,12 +58,12 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
    LABIC_DATABASE_URL=... labic-server import --in dump.json
    ```
 
-   Import is idempotent. Machines arrive revoked and must be authorized again.
+   Import is idempotent. Agents arrive revoked and enroll again on their hosts.
 5. **Sign in again** and open the dashboard. Run "Connect repositories" to
    create the installation for the new organization; only those repositories
    appear afterwards.
-6. **Authorize machines again** and restart their agents with the new machine
-   tokens.
+6. **Re-enroll agents** with fresh enrollment tokens from the new deployment
+   and run `install.sh` on each host.
 7. **Cut over DNS** when the checks below pass.
 
 ## Checks after the move
@@ -70,7 +72,7 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
   repository counts as the source dump.
 - An old session cookie returns 401 or redirects to `/login`.
 - The dashboard lists only repositories from the new organization.
-- A runner can be created and claimed end to end.
+- A host agent enrolls and a queued self-hosted job runs end to end.
 
 ## Rollback
 

@@ -288,11 +288,6 @@ func (p *Postgres) RevokeAgent(ctx context.Context, userID, id int64, now time.T
 	if err != nil {
 		return Agent{}, err
 	}
-	if _, err := tx.Exec(ctx, `
-		update runners set state = 'revoked', revoked_at = $2
-		where agent_id = $1 and state in ('pending', 'enrolled', 'running')`, id, now); err != nil {
-		return Agent{}, err
-	}
 	if err := tx.Commit(ctx); err != nil {
 		return Agent{}, err
 	}

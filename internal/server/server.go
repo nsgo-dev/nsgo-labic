@@ -89,7 +89,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		capacityDeclined: map[int64]map[string]time.Time{},
 		capacityRetry:    30 * time.Second,
 	}
-	for _, name := range []string{"login", "dashboard", "runner", "machine", "agent", "job", "error"} {
+	for _, name := range []string{"login", "dashboard", "agent", "job", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -110,9 +110,6 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("GET /setup", s.handleSetup)
 	mux.HandleFunc("GET /api/repos", s.handleReposAPI)
 	mux.HandleFunc("GET /api/repos/{id}", s.handleRepoAPI)
-	mux.HandleFunc("POST /runners", s.handleCreateRunner)
-	mux.HandleFunc("POST /machines", s.handleCreateMachine)
-	mux.HandleFunc("POST /machines/{id}/revoke", s.handleRevokeMachine)
 	mux.HandleFunc("GET /install.sh", s.handleInstallSh)
 	mux.HandleFunc("GET /install.ps1", s.handleInstallPs1)
 	mux.HandleFunc("GET /labic-agent/{target}/labic-agent", s.handleAgentBinary)
@@ -130,17 +127,11 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /api/v1/agents/runners/events", s.handleRunnerEvent)
 	mux.HandleFunc("POST /api/v1/agents/runners/jobs", s.handleRunnerJobEvent)
 	mux.HandleFunc("POST /api/v1/github/webhook", s.handleGitHubWebhook)
-	mux.HandleFunc("POST /api/v1/machines/heartbeat", s.handleMachineHeartbeat)
-	mux.HandleFunc("POST /api/v1/machines/jobs", s.handleMachineClaim)
 	if cfg.CloudEnabled {
 		mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
 		mux.HandleFunc("POST /cloud/gcp/{id}/revoke", s.handleRevokeCloudAccount)
 		mux.HandleFunc("POST /cloud/gcp/{id}/hosts", s.handleProvisionCloudHost)
 	}
-	mux.HandleFunc("POST /machines/{id}/cleanup", s.handleMachineCleanup)
-	mux.HandleFunc("POST /runners/{id}/revoke", s.handleRevokeRunner)
-	mux.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
-	mux.HandleFunc("POST /api/v1/runners/{id}/heartbeat", s.handleHeartbeat)
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 
 	s.handler = securityHeaders(mux)
@@ -177,9 +168,6 @@ type pageData struct {
 	Installations       []store.Installation
 	Repos               []store.Repository
 	Events              []store.AuditEvent
-	Runners             []store.Runner
-	Runner              *store.Runner
-	Machines            []store.Machine
 	Agents              []store.Agent
 	CleanupAgents       []store.Agent
 	AgentGroups         []store.AgentGroup
@@ -196,11 +184,6 @@ type pageData struct {
 	CloudAccounts       []store.CloudAccount
 	CloudEnabled        bool
 	Balance             int64
-	PlatformOS          []string
-	Machine             *store.Machine
-	MachineToken        string
-	MachineCommand      string
-	Token               string
 	MaxActive           int
 	CSRF                string
 	Message             string

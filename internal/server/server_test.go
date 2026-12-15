@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -113,8 +115,6 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 		BaseURL:         "http://example.test",
 		SecretKey:       []byte(strings.Repeat("k", 32)),
 		SessionTTL:      time.Hour,
-		RunnerTokenTTL:  24 * time.Hour,
-		AgentTokenTTL:   24 * time.Hour,
 		RunnerMaxActive: 20,
 		CloudEnabled:    true,
 		Agents:          config.DefaultAgentLimits(),
@@ -442,4 +442,56 @@ func TestHealthEndpoint(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || body != "ok" {
 		t.Fatalf("health = %d %q", resp.StatusCode, body)
 	}
+}
+
+func (h *harness) seedCredits(t *testing.T, credits int64) {
+	t.Helper()
+	if err := h.store.AddCredits(context.Background(), 1, credits, "", 0, 0, "test seed"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// repoHarness signs in, connects an installation and returns the harness.
+func repoHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
+	t.Helper()
+	h := newHarness(t, edit)
+	h.login(t, "alice-code")
+	h.connect(t, "10")
+	return h
+}
+
+func (h *harness) postFormBody(t *testing.T, path string, form url.Values) (*http.Response, string) {
+	t.Helper()
+	resp, err := h.client.PostForm(h.server.URL+path, form)
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp, string(body)
+}
+
+func (h *harness) logout(t *testing.T) {
+	t.Helper()
+	form := url.Values{"csrf": {h.cookie(t, csrfCookie)}}
+	if resp, _ := h.postFormBody(t, "/logout", form); resp.StatusCode != http.StatusFound {
+		t.Fatalf("logout = %d", resp.StatusCode)
+	}
+}
+
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }

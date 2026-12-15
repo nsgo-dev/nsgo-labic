@@ -35,8 +35,6 @@ func main() {
 			err = runExport(os.Args[2:])
 		case "import":
 			err = runImport(os.Args[2:])
-		case "platform-machine":
-			err = runPlatformMachine(os.Args[2:])
 		case "platform-agent":
 			err = runPlatformAgent(os.Args[2:])
 		case "platform-agents":
@@ -103,8 +101,8 @@ func runExport(args []string) error {
 	if err := os.WriteFile(*out, append(data, '\n'), 0o600); err != nil {
 		return err
 	}
-	fmt.Printf("exported %d users, %d installations, %d repositories, %d machines, %d cloud accounts, %d audit events\n",
-		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Machines), len(dump.CloudAccounts), len(dump.Audit))
+	fmt.Printf("exported %d users, %d installations, %d repositories, %d agents, %d groups, %d cloud accounts, %d audit events\n",
+		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Agents), len(dump.Groups), len(dump.CloudAccounts), len(dump.Audit))
 	return nil
 }
 
@@ -132,8 +130,8 @@ func runImport(args []string) error {
 	if err := db.Import(ctx, dump); err != nil {
 		return err
 	}
-	fmt.Printf("imported %d users, %d installations, %d repositories, %d machines, %d cloud accounts, %d audit events\n",
-		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Machines), len(dump.CloudAccounts), len(dump.Audit))
+	fmt.Printf("imported %d users, %d installations, %d repositories, %d agents, %d groups, %d cloud accounts, %d audit events\n",
+		len(dump.Users), len(dump.Installations), len(dump.Repositories), len(dump.Agents), len(dump.Groups), len(dump.CloudAccounts), len(dump.Audit))
 	return nil
 }
 
@@ -230,48 +228,6 @@ func randomAgentToken() (string, string, error) {
 	return raw, hex.EncodeToString(sum[:]), nil
 }
 
-// runPlatformMachine registers an operator-owned machine and prints its token.
-func runPlatformMachine(args []string) error {
-	flags := flag.NewFlagSet("platform-machine", flag.ExitOnError)
-	name := flags.String("name", "", "machine name")
-	osName := flags.String("os", "linux", "linux, windows or macos")
-	labels := flags.String("labels", "", "comma separated labels")
-	flags.Parse(args)
-	if *name == "" {
-		return errors.New("--name is required")
-	}
-	switch *osName {
-	case "linux", "windows", "macos":
-	default:
-		return errors.New("--os must be linux, windows or macos")
-	}
-	if *labels == "" {
-		*labels = *osName
-	}
-	raw, hash, err := randomAgentToken()
-	if err != nil {
-		return err
-	}
-	ctx := context.Background()
-	db, err := openDatabase(ctx)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-	machine, err := db.CreateSystemMachine(ctx, *name, *labels, *osName, hash)
-	if err != nil {
-		return err
-	}
-	base := os.Getenv("LABIC_BASE_URL")
-	if base == "" {
-		base = "http://localhost:8080"
-	}
-	fmt.Printf("machine %d created\n", machine.ID)
-	fmt.Printf("token: %s\n", raw)
-	fmt.Printf("run: labic-agent --url %s --machine-token %s --runner-dir ./actions-runner\n", base, raw)
-	return nil
-}
-
 // runCredit grants credits to an account from the operator side.
 func runCredit(args []string) error {
 	flags := flag.NewFlagSet("credit", flag.ExitOnError)
@@ -295,7 +251,7 @@ func runCredit(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := db.AddCredits(ctx, user.ID, *credits, "", 0, 0, *reason, nil); err != nil {
+	if err := db.AddCredits(ctx, user.ID, *credits, "", 0, 0, *reason); err != nil {
 		return err
 	}
 	if err := db.AddAudit(ctx, user.ID, "credits_granted", *reason); err != nil {

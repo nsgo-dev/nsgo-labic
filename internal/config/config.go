@@ -69,8 +69,6 @@ type Config struct {
 	DatabaseURL     string
 	SecretKey       []byte
 	SessionTTL      time.Duration
-	RunnerTokenTTL  time.Duration
-	AgentTokenTTL   time.Duration
 	RunnerMaxActive int
 	SignupAllowlist map[string]bool
 	GitHub          GitHub
@@ -212,20 +210,6 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
-	if value := getenv("LABIC_RUNNER_TOKEN_TTL"); value != "" {
-		ttl, err := time.ParseDuration(value)
-		if err != nil || ttl <= 0 {
-			return Config{}, fmt.Errorf("LABIC_RUNNER_TOKEN_TTL must be a positive duration")
-		}
-		cfg.RunnerTokenTTL = ttl
-	}
-	if value := getenv("LABIC_AGENT_TOKEN_TTL"); value != "" {
-		ttl, err := time.ParseDuration(value)
-		if err != nil || ttl <= 0 {
-			return Config{}, fmt.Errorf("LABIC_AGENT_TOKEN_TTL must be a positive duration")
-		}
-		cfg.AgentTokenTTL = ttl
-	}
 	if value := getenv("LABIC_RUNNER_MAX_ACTIVE"); value != "" {
 		limit, err := strconv.Atoi(value)
 		if err != nil || limit <= 0 {
