@@ -38,6 +38,7 @@ type Agent struct {
 	CloudAccountID   *int64
 	InstanceName     string
 	CleanupFailed    bool
+	ProvisionError   string
 }
 
 func (a Agent) IsOpen() bool { return a.RevokedAt == nil }

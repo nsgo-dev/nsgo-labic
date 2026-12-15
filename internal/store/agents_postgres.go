@@ -15,7 +15,7 @@ const agentSelect = `
 	       a.cpu_model, a.cpu_cores, a.memory_total_bytes, a.memory_type, a.disk_type,
 	       a.disk_total_bytes, a.cpu_percent, a.load1, a.memory_used_bytes, a.disk_used_bytes,
 	       a.metrics_at, a.last_seen_at, a.revoked_at, a.created_at, a.source,
-	       a.cloud_account_id, a.instance_name, a.cleanup_failed
+	       a.cloud_account_id, a.instance_name, a.cleanup_failed, a.provision_error
 	from agents a
 	left join agent_groups g on g.id = a.group_id`
 
@@ -26,7 +26,7 @@ func scanAgent(row pgx.Row) (Agent, error) {
 		&a.CPUModel, &a.CPUCores, &a.MemoryTotalBytes, &a.MemoryType, &a.DiskType,
 		&a.DiskTotalBytes, &a.CPUPercent, &a.Load1, &a.MemoryUsedBytes, &a.DiskUsedBytes,
 		&a.MetricsAt, &a.LastSeenAt, &a.RevokedAt, &a.CreatedAt, &a.Source,
-		&a.CloudAccountID, &a.InstanceName, &a.CleanupFailed)
+		&a.CloudAccountID, &a.InstanceName, &a.CleanupFailed, &a.ProvisionError)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Agent{}, ErrNotFound
 	}
@@ -150,7 +150,8 @@ func (p *Postgres) ClaimCloudAgent(ctx context.Context, cloudAccountID int64, in
 		update agents
 		set name = $3, token_hash = $4, tags = $5, labels = case when $6 = '' then labels else $6 end,
 		    max_jobs = $7, os = $8, arch = $9, cpu_model = $10, cpu_cores = $11,
-		    memory_total_bytes = $12, memory_type = $13, disk_type = $14, disk_total_bytes = $15
+		    memory_total_bytes = $12, memory_type = $13, disk_type = $14, disk_total_bytes = $15,
+		    provision_error = ''
 		where id = (
 			select id from agents
 			where source = 'cloud' and cloud_account_id = $1 and instance_name = $2
@@ -169,6 +170,37 @@ func (p *Postgres) ClaimCloudAgent(ctx context.Context, cloudAccountID int64, in
 		return Agent{}, err
 	}
 	return p.agentByID(ctx, id)
+}
+
+func (p *Postgres) UnenrolledCloudAgents(ctx context.Context, before time.Time) ([]Agent, error) {
+	rows, err := p.pool.Query(ctx, agentSelect+`
+		where a.source = 'cloud' and a.token_hash is null and a.revoked_at is null
+		  and a.provision_error = '' and a.created_at < $1
+		order by a.id`, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Agent{}
+	for rows.Next() {
+		agent, err := scanAgent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, agent)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) SetAgentProvisionError(ctx context.Context, id int64, message string) error {
+	tag, err := p.pool.Exec(ctx, `update agents set provision_error = $2 where id = $1`, id, message)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (p *Postgres) SetAgentCleanupFailed(ctx context.Context, id int64, failed bool) error {

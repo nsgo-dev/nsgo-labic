@@ -10,25 +10,25 @@ import (
 
 const cloudSelect = `
 	select id, user_id, provider, name, project, zone, machine_type, image,
-	       created_at, last_validated_at, revoked_at
+	       network, subnet, created_at, last_validated_at, revoked_at
 	from cloud_accounts`
 
 func scanCloud(row pgx.Row) (CloudAccount, error) {
 	var c CloudAccount
 	err := row.Scan(&c.ID, &c.UserID, &c.Provider, &c.Name, &c.Project, &c.Zone,
-		&c.MachineType, &c.Image, &c.CreatedAt, &c.LastValidatedAt, &c.RevokedAt)
+		&c.MachineType, &c.Image, &c.Network, &c.Subnet, &c.CreatedAt, &c.LastValidatedAt, &c.RevokedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CloudAccount{}, ErrNotFound
 	}
 	return c, err
 }
 
-func (p *Postgres) CreateCloudAccount(ctx context.Context, userID int64, name, project, zone, machineType, image string, ciphertext []byte, now time.Time) (CloudAccount, error) {
+func (p *Postgres) CreateCloudAccount(ctx context.Context, userID int64, name, project, zone, machineType, image, network, subnet string, ciphertext []byte, now time.Time) (CloudAccount, error) {
 	var id int64
 	err := p.pool.QueryRow(ctx, `
-		insert into cloud_accounts (user_id, name, project, zone, machine_type, image, credentials_ciphertext, last_validated_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8)
-		returning id`, userID, name, project, zone, machineType, image, ciphertext, now).Scan(&id)
+		insert into cloud_accounts (user_id, name, project, zone, machine_type, image, network, subnet, credentials_ciphertext, last_validated_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		returning id`, userID, name, project, zone, machineType, image, network, subnet, ciphertext, now).Scan(&id)
 	if err != nil {
 		return CloudAccount{}, err
 	}
@@ -62,11 +62,11 @@ func (p *Postgres) CloudAccountCredentials(ctx context.Context, userID, id int64
 	var ciphertext []byte
 	err := p.pool.QueryRow(ctx, `
 		select id, user_id, provider, name, project, zone, machine_type, image,
-		       created_at, last_validated_at, revoked_at, credentials_ciphertext
+		       network, subnet, created_at, last_validated_at, revoked_at, credentials_ciphertext
 		from cloud_accounts where id = $1 and user_id = $2 and revoked_at is null`, id, userID).
 		Scan(&account.ID, &account.UserID, &account.Provider, &account.Name, &account.Project,
-			&account.Zone, &account.MachineType, &account.Image, &account.CreatedAt,
-			&account.LastValidatedAt, &account.RevokedAt, &ciphertext)
+			&account.Zone, &account.MachineType, &account.Image, &account.Network, &account.Subnet,
+			&account.CreatedAt, &account.LastValidatedAt, &account.RevokedAt, &ciphertext)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return CloudAccount{}, nil, ErrNotFound
 	}

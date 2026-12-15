@@ -88,7 +88,7 @@ type Store interface {
 	Ledger(ctx context.Context, userID int64, limit int) ([]LedgerEntry, error)
 	UserByLogin(ctx context.Context, login string) (User, error)
 
-	CreateCloudAccount(ctx context.Context, userID int64, name, project, zone, machineType, image string, ciphertext []byte, now time.Time) (CloudAccount, error)
+	CreateCloudAccount(ctx context.Context, userID int64, name, project, zone, machineType, image, network, subnet string, ciphertext []byte, now time.Time) (CloudAccount, error)
 	CloudAccountsByUser(ctx context.Context, userID int64) ([]CloudAccount, error)
 	CloudAccountByID(ctx context.Context, userID, id int64) (CloudAccount, error)
 	CloudAccountCredentials(ctx context.Context, userID, id int64) (CloudAccount, []byte, error)
@@ -100,6 +100,8 @@ type Store interface {
 	ClaimCloudAgent(ctx context.Context, cloudAccountID int64, instanceName string, agent Agent, tokenHash string) (Agent, error)
 	SetAgentCleanupFailed(ctx context.Context, id int64, failed bool) error
 	CloudAgentsByAccount(ctx context.Context, cloudAccountID int64) ([]Agent, error)
+	UnenrolledCloudAgents(ctx context.Context, before time.Time) ([]Agent, error)
+	SetAgentProvisionError(ctx context.Context, id int64, message string) error
 	CleanupAgentsByUser(ctx context.Context, userID int64) ([]Agent, error)
 	ConsumeAgentEnrollToken(ctx context.Context, tokenHash string, now time.Time) (AgentEnrollToken, error)
 	CreateAgent(ctx context.Context, agent Agent, tokenHash string) (Agent, error)

@@ -172,6 +172,7 @@ LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 | `LABIC_AGENT_DIST_DIR` | no | - | Directory with agent binaries served by `/install.sh` and `/labic-agent/...` |
 | `LABIC_WEBHOOK_RETENTION` | no | `720h` | How long webhook delivery ids are kept for deduplication |
 | `LABIC_JOB_STALE_AFTER` | no | `2h` | Mark jobs without a terminal webhook as failed `stale` after this window |
+| `LABIC_CLOUD_HOST_TIMEOUT` | no | `10m` | Mark cloud hosts that have not enrolled after this window |
 | `LABIC_AGENT_BOOTSTRAP_URL` | no | - | HTTPS URL of the agent binary for cloud VMs |
 | `LABIC_AGENT_BOOTSTRAP_SHA256` | no | - | Digest checked by the startup script |
 | `LABIC_CREDITS_PER_MINUTE_LINUX` | no | `1` | Platform rate |

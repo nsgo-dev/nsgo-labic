@@ -94,6 +94,7 @@ func (m *Memory) ClaimCloudAgent(_ context.Context, cloudAccountID int64, instan
 		agent.Source = "cloud"
 		agent.CloudAccountID = &accountID
 		agent.InstanceName = instanceName
+		agent.ProvisionError = ""
 		agent.CreatedAt = row.agent.CreatedAt
 		row.agent = agent
 		row.tokenHash = tokenHash
@@ -101,6 +102,32 @@ func (m *Memory) ClaimCloudAgent(_ context.Context, cloudAccountID int64, instan
 		return agent, nil
 	}
 	return Agent{}, ErrNotFound
+}
+
+func (m *Memory) UnenrolledCloudAgents(_ context.Context, before time.Time) ([]Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Agent{}
+	for _, row := range m.agents {
+		if row.agent.Source != "cloud" || row.tokenHash != "" || !row.agent.IsOpen() ||
+			row.agent.ProvisionError != "" || !row.agent.CreatedAt.Before(before) {
+			continue
+		}
+		out = append(out, row.agent)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (m *Memory) SetAgentProvisionError(_ context.Context, id int64, message string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[id]
+	if !ok {
+		return ErrNotFound
+	}
+	row.agent.ProvisionError = message
+	return nil
 }
 
 func (m *Memory) SetAgentCleanupFailed(_ context.Context, id int64, failed bool) error {

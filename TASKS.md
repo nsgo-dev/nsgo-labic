@@ -538,3 +538,18 @@
   5. Store：Memory 与 Postgres 覆盖 upsert 计次、按用户过滤排序、清理、UserIDByInstallationGitHubID。
   6. 文档 docs/jobs.md 更新 ignored 语义并移除旧 known gap（同时移除 T4 遗留的 webhook_deliveries 手工清理 gap）。
   7. 风险核对：新增表只记录提示数据，不改既有过滤规则；回滚 revert 后 webhook 仍忽略未知仓库。
+
+## TASK-028 · T7 GCP host health check and configurable network
+
+- 状态: Done
+- 风险: High — 云资源开通与外部 API 读取、迁移新增云网络与健康字段
+- 合入: PR #22
+- 验收标准: 云账户可配网络/子网并在建实例时生效；超时未注册云主机按实例状态报错、审计、dashboard 展示排查入口；注册后清除；测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race` 与 Postgres 套件全绿；迁移 001–017 连跑两次通过。
+  2. 云账户网络/子网：表单可选填写并校验字符集；Postgres/Memory 存取；非法网络名 400。
+  3. GCP 客户端：实例请求使用账户网络（裸名转 `global/networks/<n>`）与子网（裸名按 zone 推导 `regions/<r>/subnetworks/<s>`），未配置沿用 `global/networks/default` 且不传 subnetwork；`GetInstanceStatus` 返回状态，404 返回 `NOT_FOUND`。
+  4. 健康检查：placeholder cloud agent 超过 `LABIC_CLOUD_HOST_TIMEOUT`（默认 10m）未注册 → 查实例状态；`RUNNING` 未注册提示检查启动脚本/`/opt/actions-runner`/`LABIC_AGENT_DIST_DIR`；`TERMINATED` 提示实例状态；写 `provision_error` 与 `cloud_host_unhealthy` 审计；dashboard Agents 卡片显示错误与 docs/gcp.md 链接；已标记主机不重复检查。
+  5. 注册（ClaimCloudAgent）清除 `provision_error`；维护循环每分钟调用健康检查。
+  6. 说明：真实 GCP 实例未在本机创建（fake GCP + HTTP 桩覆盖请求与状态读取）；文档 docs/gcp.md 更新网络配置与健康检查章节，README/.env.example 增加 `LABIC_CLOUD_HOST_TIMEOUT`。
+  7. 风险核对：迁移仅增列；健康检查只读状态并写提示字段；回滚为 revert。

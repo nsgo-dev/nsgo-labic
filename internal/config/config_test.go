@@ -231,3 +231,19 @@ func TestStaleJobAfter(t *testing.T) {
 		}
 	}
 }
+
+func TestCloudHostTimeout(t *testing.T) {
+	cfg, err := Load(env(valid(nil)))
+	if err != nil || cfg.CloudHostTimeout != 10*time.Minute {
+		t.Fatalf("default cloud host timeout = %v err = %v", cfg.CloudHostTimeout, err)
+	}
+	cfg, err = Load(env(valid(map[string]string{"LABIC_CLOUD_HOST_TIMEOUT": "3m"})))
+	if err != nil || cfg.CloudHostTimeout != 3*time.Minute {
+		t.Fatalf("timeout override = %v err = %v", cfg.CloudHostTimeout, err)
+	}
+	for _, value := range []string{"0s", "-1m", "soon"} {
+		if _, err := Load(env(valid(map[string]string{"LABIC_CLOUD_HOST_TIMEOUT": value}))); err == nil {
+			t.Fatalf("timeout %q was accepted", value)
+		}
+	}
+}
