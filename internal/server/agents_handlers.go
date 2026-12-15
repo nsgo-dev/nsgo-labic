@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -457,6 +458,20 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) {
 		} else {
 			_ = s.store.SetAgentCleanupFailed(ctx, agent.ID, false)
 		}
+	}
+	if rows, err := s.store.AgentRunnersByAgent(r.Context(), agent.ID); err != nil {
+		slog.Warn("load agent runners failed", "error", err)
+	} else {
+		rmCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		for _, row := range rows {
+			if row.Repository == "" || row.RemovalState == "removed" {
+				continue
+			}
+			if err := s.unregisterRunner(rmCtx, agent, row, "revoke"); err != nil {
+				slog.Warn("unregister runner failed", "error", err, "runner", row.RunnerName)
+			}
+		}
+		cancel()
 	}
 	s.clearAgentAllocations(agent.ID)
 	go s.scheduleForAgent(agent)

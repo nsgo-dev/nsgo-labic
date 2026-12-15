@@ -461,3 +461,19 @@
   6. 说明：本地演示为 fake GitHub，无真实 Actions runner，未能运行真实 GitHub job；以模拟 runner 日志上报的集成测试与页面渲染验证替代，真实 job 需在有 GitHub App 凭证的环境复核。
   7. 文档 `docs/jobs.md` 增补日志端点、限流截断、脱敏、保留策略并移除对应 known gap。
   8. 风险核对：迁移仅新增表；日志双层脱敏与大小/频率限制，符合 High 定级；回滚为 revert，新增表无依赖。
+
+## TASK-023 · T2 Automatic runner unregistration
+
+- 状态: Done
+- 风险: High — 调用 GitHub API 删除注册并新增迁移列
+- 合入: PR #17
+- 验收标准: 撤销 agent 与 agent 请求时注销 GitHub runner；失败记录可见可重试；幂等；测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race`（server/store/agent/githubclient）与 Postgres 套件全绿；迁移 001–014 连跑两次通过。
+  2. `githubclient.RemoveRunner`：列仓库 runners 找到同名 runner 后 DELETE（installation token 走 REST；已不存在视为成功；DELETE 失败返回错误），单测覆盖找到并删除、不存在、删除失败。
+  3. `POST /api/v1/agents/runners/remove`：校验 agent token、runner 归属、仓库匹配与 reason；成功 204 并写 `removed`、审计 `runner_unregistered`（reason=rebalance 另写 `runner_rebalanced`）；GitHub 失败 502、记 `failed` + 错误与审计 `runner_unregister_failed`；他人 agent 403、未知 runner 404。
+  4. 撤销 agent：遍历其未 removed 的 runner 注销；失败保持 failed；dashboard Agents 卡片 Runner cleanup 列表显示 runner/agent/repo/错误与 Retry cleanup；重试成功后消失并再次审计；缺 CSRF 403。
+  5. Postgres：removal 字段读写、按用户待清理列表、按 agent 列表、重新注册清除 removal 状态。
+  6. 文档 `docs/jobs.md` 增补注销流程、状态与重试语义并移除 known gap；说明平台用 installation token 调 REST DELETE，removal token 仅属 runner CLI。
+  7. 说明：真实 GitHub 仓库注销未在本地 fake GitHub 验证（无真实 App 凭证），以 fake GitHub 与 HTTP 桩测试覆盖。
+  8. 风险核对：迁移仅增列，外部删除幂等；符合 High；回滚 revert 代码，已删除注册需重新配置 runner。
