@@ -62,10 +62,30 @@ func (s *Server) scheduleUserJobs(userID int64) {
 		slog.Warn("load pending jobs failed", "error", err)
 		return
 	}
-	agents, err := s.store.AgentsByUser(ctx, userID)
+	owned, err := s.store.AgentsByUser(ctx, userID)
 	if err != nil {
 		slog.Warn("load agents for dispatch failed", "error", err)
 		return
+	}
+	platform, err := s.store.PlatformAgents(ctx)
+	if err != nil {
+		slog.Warn("load platform agents failed", "error", err)
+	}
+	balance, err := s.store.Balance(ctx, userID)
+	if err != nil {
+		slog.Warn("load balance for dispatch failed", "error", err)
+	}
+	agents := make([]store.Agent, 0, len(owned)+len(platform))
+	seen := map[int64]bool{}
+	for _, agent := range owned {
+		agents = append(agents, agent)
+		seen[agent.ID] = true
+	}
+	for _, agent := range platform {
+		if seen[agent.ID] {
+			continue
+		}
+		agents = append(agents, agent)
 	}
 	online := s.agents.onlineIDs()
 	now := s.now()
@@ -83,11 +103,26 @@ func (s *Server) scheduleUserJobs(userID int64) {
 	}
 
 	agentsByID := map[int64]store.Agent{}
+	agentList := make([]store.Agent, 0, len(agents))
 	for _, agent := range agents {
-		if online[agent.ID] {
-			agentsByID[agent.ID] = agent
+		if !online[agent.ID] {
+			continue
 		}
+		if agent.Source == "platform" && balance < s.agentRate(agent) {
+			continue
+		}
+		agentsByID[agent.ID] = agent
+		agentList = append(agentList, agent)
 	}
+	// Free user-owned hosts are preferred over shared platform hosts.
+	sort.SliceStable(agentList, func(i, j int) bool {
+		pi := agentList[i].Source == "platform"
+		pj := agentList[j].Source == "platform"
+		if pi != pj {
+			return !pi
+		}
+		return agentList[i].ID < agentList[j].ID
+	})
 
 	changes := []capacityChange{}
 	s.jobMu.Lock()
@@ -185,7 +220,7 @@ func (s *Server) scheduleUserJobs(userID int64) {
 			continue
 		}
 		want := pool.Count
-		for _, agent := range agentsByID {
+		for _, agent := range agentList {
 			if want <= 0 {
 				break
 			}
@@ -337,7 +372,42 @@ func (s *Server) handleCapacityAccepted(agentID, userID int64, ack capacityAckPa
 	}
 	key := poolKey(ack.Repository, labels)
 	s.setAllocation(agentID, key, ack.Count)
-	go s.scheduleUserJobs(userID)
+	go s.scheduleUserJobs(s.poolTenant(ack.Repository, userID))
+}
+
+// poolTenant resolves the repository owner so capacity replies from shared
+// platform agents reschedule the tenant that owns the pool.
+func (s *Server) poolTenant(repository string, fallback int64) int64 {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, owner, _, err := s.store.RepositoryDispatch(ctx, repository)
+	if err != nil || owner <= 0 {
+		return fallback
+	}
+	return owner
+}
+
+func (s *Server) allocationFor(agentID int64, key string) bool {
+	s.jobMu.Lock()
+	defer s.jobMu.Unlock()
+	return s.allocations[agentID][key] > 0
+}
+
+func (s *Server) scheduleForAgent(agent store.Agent) {
+	if agent.Source == "platform" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		ids, err := s.store.PendingJobUserIDs(ctx)
+		if err != nil {
+			slog.Warn("load pending job owners failed", "error", err)
+			return
+		}
+		for _, id := range ids {
+			s.scheduleUserJobs(id)
+		}
+		return
+	}
+	s.scheduleUserJobs(agent.UserID)
 }
 
 func (s *Server) handleCapacityRejected(agentID, userID int64, ack capacityAckPayload) {
@@ -353,9 +423,10 @@ func (s *Server) handleCapacityRejected(agentID, userID int64, ack capacityAckPa
 	}
 	s.capacityDeclined[agentID][key] = s.now().Add(s.capacityRetry)
 	s.jobMu.Unlock()
-	go s.scheduleUserJobs(userID)
+	tenant := s.poolTenant(ack.Repository, userID)
+	go s.scheduleUserJobs(tenant)
 	if s.capacityRetry > 0 {
-		time.AfterFunc(s.capacityRetry, func() { s.scheduleUserJobs(userID) })
+		time.AfterFunc(s.capacityRetry, func() { s.scheduleUserJobs(tenant) })
 	}
 }
 

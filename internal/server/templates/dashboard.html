@@ -80,7 +80,7 @@
           <tr data-agent-id="{{.ID}}">
             <td data-label="Agent">
               <div class="agent-name">
-                <span class="name-row"><span class="entity-dot" aria-hidden="true"></span><span class="mono">{{.Name}}</span></span>
+                <span class="name-row"><span class="entity-dot" aria-hidden="true"></span><span class="mono">{{.Name}}</span>{{if eq .Source "platform"}}<span class="pill">platform</span>{{else if eq .Source "cloud"}}<span class="pill">cloud</span>{{end}}</span>
                 <span class="sub">{{.OS}}/{{.Arch}} · {{.CPUCores}} cores · {{.MemoryType}} · {{.DiskType}}</span>
                 {{if .CPUModel}}<span class="sub">{{.CPUModel}}</span>{{end}}
                 <span class="sub">seen <span data-field="seen">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</span></span>

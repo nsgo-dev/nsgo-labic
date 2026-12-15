@@ -57,6 +57,47 @@ func (m *Memory) RepositoryForUser(_ context.Context, userID int64, fullName str
 	return Repository{}, 0, ErrNotFound
 }
 
+func (m *Memory) RepositoryDispatch(_ context.Context, fullName string) (Repository, int64, int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, repo := range m.repos {
+		if repo.FullName != fullName {
+			continue
+		}
+		inst, ok := m.installations[repo.InstallationID]
+		if !ok {
+			continue
+		}
+		return *repo, inst.UserID, inst.GitHubID, nil
+	}
+	return Repository{}, 0, 0, ErrNotFound
+}
+
+func (m *Memory) PendingJobUserIDs(_ context.Context) ([]int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	seen := map[int64]bool{}
+	out := []int64{}
+	for _, job := range m.jobs {
+		if job.State == JobPending && !seen[job.UserID] {
+			seen[job.UserID] = true
+			out = append(out, job.UserID)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
+
+func (m *Memory) JobRecord(_ context.Context, id int64) (Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	job, ok := m.jobs[id]
+	if !ok {
+		return Job{}, ErrNotFound
+	}
+	return m.jobOut(job), nil
+}
+
 func (m *Memory) JobByRunnerName(_ context.Context, runnerName string) (Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

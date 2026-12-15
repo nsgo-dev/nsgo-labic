@@ -13,5 +13,6 @@ type LedgerEntry struct {
 	CreditsPerMinute int64
 	Reason           string
 	RunnerID         *int64
+	JobID            *int64
 	CreatedAt        time.Time
 }

@@ -197,6 +197,11 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your agents.")
 		return
 	}
+	platformAgents, err := s.store.PlatformAgents(r.Context())
+	if err != nil {
+		slog.Warn("load platform agents failed", "error", err)
+	}
+	poolAgents := append(append([]store.Agent{}, agents...), platformAgents...)
 	agentGroups, err := s.store.AgentGroupsByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load agent groups failed", "error", err)
@@ -215,7 +220,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		AgentOnline:   s.agents.onlineIDs(),
 		AgentBusy:     busyAgentIDs(jobs),
 		AgentActive:   activeAgentJobs(jobs),
-		Pools:         s.poolViews(pendingJobs, agents),
+		Pools:         s.poolViews(pendingJobs, poolAgents),
 		CloudAccounts: cloudAccounts,
 		Balance:       balance,
 		MaxActive:     s.cfg.RunnerMaxActive,

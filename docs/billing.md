@@ -25,9 +25,30 @@ user's own key).
 - A job that is already running is never stopped. It may end with a negative
   balance, which the dashboard shows as owed credits.
 
-## Operator commands
+## Platform agents
 
-Register a platform machine and copy its token to the host:
+Platform agents are agents with `source=platform`, owned by the operator
+account. They join the shared capacity pool and serve matching pools of every
+tenant. The operator creates an enrollment token and runs the printed install
+command on the host:
+
+```bash
+labic-server platform-agent --login <operator-login> --labels labic-linux-x64 --max-jobs 1
+labic-server platform-agents
+labic-server platform-agent-revoke --id <agent-id>
+```
+
+A job that runs on a platform agent is billed to the repository owner when the
+job reaches `completed` or `failed`, by wall-clock time from `started_at`
+(falling back to `accepted_at`) to `finished_at`, rounded up with a one minute
+minimum, using the rate of the agent's operating system (darwin maps to the
+macos rate). Each job is billed at most once. The platform only requests
+platform capacity for a tenant when the balance covers at least one minute at
+that rate; user-owned and cloud-sourced agents stay free.
+
+## Operator commands (legacy platform machines)
+
+Register a legacy platform machine and copy its token to the host:
 
 ```bash
 labic-server platform-machine --name gpu-box-1 --os linux --labels linux,x64

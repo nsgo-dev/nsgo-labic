@@ -183,7 +183,7 @@ func TestAgentEnrollmentRejections(t *testing.T) {
 	raw := "expired-raw"
 	// The store hashes the value, so create the row with the hash the handler
 	// will compute for this raw token.
-	if _, err := h.store.CreateAgentEnrollToken(context.Background(), 1, hashToken(raw), time.Now().Add(-time.Minute)); err != nil {
+	if _, err := h.store.CreateAgentEnrollToken(context.Background(), 1, hashToken(raw), time.Now().Add(-time.Minute), "user"); err != nil {
 		t.Fatal(err)
 	}
 	if resp, body := h.postAgentJSON(t, "/api/v1/agent-enroll", "", map[string]any{

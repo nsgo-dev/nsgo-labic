@@ -12,7 +12,8 @@ const jobSelect = `
 	select j.id, j.github_job_id, j.run_id, j.user_id, j.repository_id, p.full_name,
 	       j.installation_github_id, j.workflow_name, j.job_name, j.labels, j.status,
 	       j.conclusion, j.agent_id, coalesce(a.name, ''), j.runner_name,
-	       j.accepted_at, j.started_at, j.finished_at, j.created_at, j.updated_at,
+	       j.accepted_at, j.started_at, j.finished_at, j.billed_minutes, j.billed_credits,
+	       j.created_at, j.updated_at,
 	       (select count(*) from job_ledger l where l.job_id = j.id),
 	       coalesce((select l.event from job_ledger l where l.job_id = j.id order by l.id desc limit 1), '')
 	from jobs j
@@ -25,7 +26,8 @@ func scanJob(row pgx.Row) (Job, error) {
 	err := row.Scan(&job.ID, &job.GitHubJobID, &job.RunID, &job.UserID, &job.RepositoryID,
 		&job.RepositoryFullName, &job.InstallationGitHubID, &job.WorkflowName, &job.JobName,
 		&job.Labels, &state, &job.Conclusion, &job.AgentID, &job.AgentName, &job.RunnerName,
-		&job.AcceptedAt, &job.StartedAt, &job.FinishedAt, &job.CreatedAt, &job.UpdatedAt,
+		&job.AcceptedAt, &job.StartedAt, &job.FinishedAt, &job.BilledMinutes, &job.BilledCredits,
+		&job.CreatedAt, &job.UpdatedAt,
 		&job.LedgerCount, &job.LastLedger)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Job{}, ErrNotFound
@@ -55,6 +57,43 @@ func (p *Postgres) RepositoryOwner(ctx context.Context, fullName string, install
 		return Repository{}, 0, ErrNotFound
 	}
 	return repo, userID, err
+}
+
+func (p *Postgres) RepositoryDispatch(ctx context.Context, fullName string) (Repository, int64, int64, error) {
+	var repo Repository
+	var ownerID, installationGitHubID int64
+	err := p.pool.QueryRow(ctx, `
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, i.user_id, i.github_id
+		from repositories r
+		join installations i on i.id = r.installation_id
+		where r.full_name = $1
+		order by r.id limit 1`, fullName).
+		Scan(&repo.ID, &repo.InstallationID, &repo.GitHubID, &repo.FullName, &repo.Private, &ownerID, &installationGitHubID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Repository{}, 0, 0, ErrNotFound
+	}
+	return repo, ownerID, installationGitHubID, err
+}
+
+func (p *Postgres) PendingJobUserIDs(ctx context.Context) ([]int64, error) {
+	rows, err := p.pool.Query(ctx, `select distinct user_id from jobs where status = 'pending' order by user_id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) JobRecord(ctx context.Context, id int64) (Job, error) {
+	return p.jobByID(ctx, id)
 }
 
 func (p *Postgres) RepositoryForUser(ctx context.Context, userID int64, fullName string) (Repository, int64, error) {

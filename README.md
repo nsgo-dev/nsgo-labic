@@ -205,10 +205,24 @@ The machine token has no expiry; revoke the machine to invalidate it.
 
 ### Credits
 
-Runners on platform machines consume credits: wall-clock minutes, rounded up,
-with per-OS rates (Linux 1, Windows 2, macOS 6 credits per minute by default).
-User machines, one-off tokens and all GCP instances are free. Operators register
-platform machines and grant credits from the CLI:
+Jobs that run on platform-sourced agents consume credits: wall-clock minutes
+from start to finish, rounded up with a one minute minimum, at per-OS rates
+(Linux 1, Windows 2, macOS 6 credits per minute by default). The platform only
+asks platform agents for capacity when the repository owner can pay for one
+minute. User-owned agents and, until the legacy removal, GCP machines and
+one-off tokens stay free.
+
+Operators create platform agents and grant credits from the CLI:
+
+```bash
+labic-server platform-agent --login <github-login> --labels labic-linux-x64 --max-jobs 1
+labic-server platform-agents
+labic-server platform-agent-revoke --id <agent-id>
+labic-server credit --login <github-login> --credits 600 --reason pilot
+labic-server balance --login <github-login>
+```
+
+Legacy platform machines still exist until their removal:
 
 ```bash
 labic-server platform-machine --name box-1 --os linux --labels linux,x64

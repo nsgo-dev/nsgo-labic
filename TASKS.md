@@ -365,3 +365,10 @@
   2. Agents 注册、分组、指标、调度与安装脚本测试全部保持通过。
   3. README 术语统一为 Agents / Runners / Jobs，旧路径标注为待移除且仅保留接口。
   4. 风险核对：实际 diff 仅模板、handler 查询清理、文档与测试，符合 Medium；回滚为单提交 revert。
+
+## TASK-017 · Phase 2A: agent sources, platform agents and job billing
+
+- 状态: In Progress
+- 风险: High — 数据库迁移、跨租户平台 Agent 调度与按 job 计费
+- 验收标准: 见方案；迁移 001→010 连跑两次、平台 Agent 安装上线、跨租户调度、计费幂等与信用额度门槛、租户隔离。
+- 回滚: revert 代码；迁移仅增列与默认值，旧二进制可运行。
