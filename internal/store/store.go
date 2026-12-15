@@ -146,6 +146,12 @@ type Store interface {
 	AddJobLedger(ctx context.Context, entry JobLedgerEntry) (bool, error)
 	JobLedger(ctx context.Context, jobID int64) ([]JobLedgerEntry, error)
 	JobLedgerPage(ctx context.Context, jobID int64, limit, offset int) ([]JobLedgerEntry, int, error)
+	AppendJobLogs(ctx context.Context, jobID, agentID int64, runnerName, logFile string, startOffset int64, lines []string, now time.Time) (int, error)
+	LatestJobByRunnerName(ctx context.Context, agentID int64, runnerName string) (Job, error)
+	JobLogTail(ctx context.Context, jobID int64, limit int) ([]JobLogLine, error)
+	JobLogsAfter(ctx context.Context, jobID, afterID int64, limit int) ([]JobLogLine, error)
+	TrimJobLogs(ctx context.Context, jobID int64, maxLines int) error
+	PruneJobLogs(ctx context.Context, before time.Time) (int64, error)
 	InsertWebhookDelivery(ctx context.Context, deliveryID, event string) (bool, error)
 
 	Ping(ctx context.Context) error

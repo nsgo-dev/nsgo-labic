@@ -110,6 +110,18 @@ repository URL, labels and a one-time registration token for a new runner.
 `started`, `stopped`, `configured` or `failed` with `runner_name`, `repository`,
 `labels` and an optional message.
 
+`POST /api/v1/agents/runners/logs` sends one incremental batch of runner log
+lines: `runner_name`, `log_file`, `start_offset` and up to 64 lines. Each batch
+is at most 12 KiB and each line is cut at 500 characters. The agent redacts
+credential-shaped strings and retries the same batch with the same offset
+after a failure; the store deduplicates by `(agent_id, runner_name, log_file,
+start_offset, line_no)`, so a reconnect or retry never repeats lines. A batch
+for a runner with no job yet returns 404 and is retried briefly. The platform
+redacts again before storing. Per job, only the latest 2000 lines are kept;
+lines older than 7 days are pruned when new lines arrive. The job page renders
+the latest 200 lines and polls `GET /jobs/{id}/logs?after=<id>` every 2
+seconds; polling stops after the job is terminal and the tail is drained.
+
 `POST /api/v1/agents/runners/jobs` records a local job event:
 
 ```json
@@ -187,8 +199,6 @@ count. There is no manual runner form.
   slots to a different pool is not implemented.
 - Revoking an agent stops the local runner but does not unregister it on GitHub.
   Unregistering needs a removal token and is not implemented yet.
-- Runner logs are not streamed. The ledger uses the runner `_diag/Runner_*.log`
-  markers and GitHub webhooks.
 - A job that arrives before its repository is synced is ignored; rerun the
   workflow after connecting the repository.
 - `webhook_deliveries` is not pruned automatically. Prune it periodically on
