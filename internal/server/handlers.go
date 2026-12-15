@@ -159,9 +159,14 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your repositories.")
 		return
 	}
-	events, err := s.store.AuditByUser(r.Context(), user.ID, 20)
+	events, auditPager, err := pagedList(r, "/dashboard", "audit_page", "audit", "Audit pagination",
+		func(limit, offset int) ([]store.AuditEvent, int, error) {
+			return s.store.AuditPageByUser(r.Context(), user.ID, limit, offset)
+		})
 	if err != nil {
 		slog.Warn("load audit failed", "error", err)
+		events = []store.AuditEvent{}
+		auditPager = buildPager(r, "/dashboard", "audit_page", "audit", "Audit pagination", 1, 0)
 	}
 	balance, err := s.store.Balance(r.Context(), user.ID)
 	if err != nil {
@@ -178,17 +183,33 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	jobs, err := s.store.JobsByUser(r.Context(), user.ID, 50)
+	jobs, jobPager, err := pagedList(r, "/dashboard", "jobs_page", "jobs", "Jobs pagination",
+		func(limit, offset int) ([]store.Job, int, error) {
+			return s.store.JobsPageByUser(r.Context(), user.ID, limit, offset)
+		})
 	if err != nil {
 		slog.Error("load jobs failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your jobs.")
 		return
 	}
+	activeJobs, err := s.store.ActiveJobsByUser(r.Context(), user.ID)
+	if err != nil {
+		slog.Warn("load active jobs failed", "error", err)
+	}
 	pendingJobs, err := s.store.PendingJobs(r.Context(), user.ID)
 	if err != nil {
 		slog.Warn("load pending jobs failed", "error", err)
 	}
-	agents, err := s.store.AgentsByUser(r.Context(), user.ID)
+	agents, agentPager, err := pagedList(r, "/dashboard", "agents_page", "agents", "Agents pagination",
+		func(limit, offset int) ([]store.Agent, int, error) {
+			return s.store.AgentsPageByUser(r.Context(), user.ID, limit, offset)
+		})
+	if err != nil {
+		slog.Error("load agents failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not load your agents.")
+		return
+	}
+	allAgents, err := s.store.AgentsByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load agents failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your agents.")
@@ -198,7 +219,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("load platform agents failed", "error", err)
 	}
-	poolAgents := append(append([]store.Agent{}, agents...), platformAgents...)
+	poolAgents := append(append([]store.Agent{}, allAgents...), platformAgents...)
 	cleanupAgents, err := s.store.CleanupAgentsByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Warn("load cleanup agents failed", "error", err)
@@ -218,10 +239,13 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Jobs:          jobs,
 		Agents:        agents,
 		CleanupAgents: cleanupAgents,
+		AgentPager:    agentPager,
+		JobPager:      jobPager,
+		AuditPager:    auditPager,
 		AgentGroups:   agentGroups,
 		AgentOnline:   s.agents.onlineIDs(),
-		AgentBusy:     busyAgentIDs(jobs),
-		AgentActive:   activeAgentJobs(jobs),
+		AgentBusy:     busyAgentIDs(activeJobs),
+		AgentActive:   activeAgentJobs(activeJobs),
 		Pools:         s.poolViews(pendingJobs, poolAgents),
 		CloudAccounts: cloudAccounts,
 		Balance:       balance,

@@ -3,6 +3,7 @@
   if (!rows) {
     return;
   }
+  const page = Number(rows.dataset.page) || 1;
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -44,7 +45,7 @@
 
   const refresh = async () => {
     try {
-      const response = await fetch("/api/agents", {
+      const response = await fetch("/api/agents?page=" + encodeURIComponent(page), {
         headers: { Accept: "application/json" },
         credentials: "same-origin",
       });

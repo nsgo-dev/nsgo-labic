@@ -81,6 +81,7 @@ type Store interface {
 
 	AddAudit(ctx context.Context, userID int64, action, subject string) error
 	AuditByUser(ctx context.Context, userID int64, limit int) ([]AuditEvent, error)
+	AuditPageByUser(ctx context.Context, userID int64, limit, offset int) ([]AuditEvent, int, error)
 
 	Balance(ctx context.Context, userID int64) (int64, error)
 	AddCredits(ctx context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string) error
@@ -105,6 +106,7 @@ type Store interface {
 	AgentByTokenHash(ctx context.Context, tokenHash string) (Agent, error)
 	AgentByID(ctx context.Context, userID, id int64) (Agent, error)
 	AgentsByUser(ctx context.Context, userID int64) ([]Agent, error)
+	AgentsPageByUser(ctx context.Context, userID int64, limit, offset int) ([]Agent, int, error)
 	PlatformAgents(ctx context.Context) ([]Agent, error)
 	AgentRecord(ctx context.Context, id int64) (Agent, error)
 	RevokeAgent(ctx context.Context, userID, id int64, now time.Time) (Agent, error)
@@ -131,6 +133,8 @@ type Store interface {
 	JobByRunnerName(ctx context.Context, runnerName string) (Job, error)
 	JobByID(ctx context.Context, userID, id int64) (Job, error)
 	JobsByUser(ctx context.Context, userID int64, limit int) ([]Job, error)
+	JobsPageByUser(ctx context.Context, userID int64, limit, offset int) ([]Job, int, error)
+	ActiveJobsByUser(ctx context.Context, userID int64) ([]Job, error)
 	PendingJobs(ctx context.Context, userID int64) ([]Job, error)
 	AcceptJob(ctx context.Context, id, agentID int64, now time.Time) (Job, bool, error)
 	ReleaseJobIfAccepted(ctx context.Context, id int64, now time.Time) (bool, error)
@@ -141,6 +145,7 @@ type Store interface {
 	FailAgentJobs(ctx context.Context, agentID int64, now time.Time) ([]int64, error)
 	AddJobLedger(ctx context.Context, entry JobLedgerEntry) (bool, error)
 	JobLedger(ctx context.Context, jobID int64) ([]JobLedgerEntry, error)
+	JobLedgerPage(ctx context.Context, jobID int64, limit, offset int) ([]JobLedgerEntry, int, error)
 	InsertWebhookDelivery(ctx context.Context, deliveryID, event string) (bool, error)
 
 	Ping(ctx context.Context) error

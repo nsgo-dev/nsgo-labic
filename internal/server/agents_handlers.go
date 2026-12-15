@@ -547,17 +547,27 @@ func (s *Server) handleAgentsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := contextWithTimeout(r, 5*time.Second)
 	defer cancel()
-	agents, err := s.store.AgentsByUser(ctx, user.ID)
+	page := parsePage(r, "page")
+	agents, total, err := s.store.AgentsPageByUser(ctx, user.ID, listPageSize, (page-1)*listPageSize)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "could not load agents")
 		return
+	}
+	pages := pageCount(total, listPageSize)
+	clamped := clampPage(page, pages)
+	if clamped != page {
+		agents, total, err = s.store.AgentsPageByUser(ctx, user.ID, listPageSize, (clamped-1)*listPageSize)
+		if err != nil {
+			writeJSONError(w, http.StatusInternalServerError, "could not load agents")
+			return
+		}
 	}
 	groups, err := s.store.AgentGroupsByUser(ctx, user.ID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "could not load agent groups")
 		return
 	}
-	jobs, err := s.store.JobsByUser(ctx, user.ID, 200)
+	jobs, err := s.store.ActiveJobsByUser(ctx, user.ID)
 	if err != nil {
 		writeJSONError(w, http.StatusInternalServerError, "could not load jobs")
 		return
@@ -572,7 +582,10 @@ func (s *Server) handleAgentsAPI(w http.ResponseWriter, r *http.Request) {
 	for _, group := range groups {
 		groupOut = append(groupOut, agentGroupJSON{ID: group.ID, Name: group.Name})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": out, "groups": groupOut})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"agents": out, "groups": groupOut,
+		"page": clamped, "pages": pages, "per_page": listPageSize, "total": total,
+	})
 }
 
 func activeAgentJobs(jobs []store.Job) map[int64]int {

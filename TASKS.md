@@ -413,3 +413,10 @@
   5. 导出/导入改为 agent 清单（不含 token）与 agent 分组，导入幂等且不含 token/session/private_key/password；machines 相关旧测试删除，round-trip 测试通过。
   6. 文档：README、billing、migrate-org、gcp、jobs 更新为单一主机模型，旧 dispatch 文档删除，`.env.example` 移除已废弃的两个 TTL 变量。
   7. 风险核对：实际 diff 为删除性迁移、端点/CLI/代码移除与文档，符合 High；回滚需恢复升级前备份并 revert 提交。
+
+## TASK-020 · Server-side pagination for list views
+
+- 状态: In Progress
+- 风险: Medium — store 查询、dashboard/job handler、模板与 agents.js；无迁移、无认证/计费变更
+- 验收标准: 见方案；Agents/Jobs/Audit/Job ledger 四表后端分页，/api/agents 分页与元数据，pager 可用且保留其他参数，现有测试全绿。
+- 回滚: revert 单提交，无数据影响。

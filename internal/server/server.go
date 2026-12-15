@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -170,6 +171,10 @@ type pageData struct {
 	Events              []store.AuditEvent
 	Agents              []store.Agent
 	CleanupAgents       []store.Agent
+	AgentPager          pagerView
+	JobPager            pagerView
+	AuditPager          pagerView
+	LedgerPager         pagerView
 	AgentGroups         []store.AgentGroup
 	AgentOnline         map[int64]bool
 	AgentBusy           map[int64]bool
@@ -201,6 +206,7 @@ func (s *Server) render(w http.ResponseWriter, page string, data pageData) {
 	}
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
+		slog.Error("render page failed", "page", page, "error", err)
 		http.Error(w, "render error", http.StatusInternalServerError)
 		return
 	}

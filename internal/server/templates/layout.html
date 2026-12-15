@@ -56,3 +56,15 @@
 {{end}}
 </html>
 {{end}}
+
+{{define "pager"}}
+{{if gt .Pages 1}}
+<nav class="pager" aria-label="{{.Label}}">
+  <span class="pager-meta">Page {{.Page}} of {{.Pages}} · {{.Total}} total</span>
+  <span class="pager-actions">
+    {{if .PrevURL}}<a class="ghost small" href="{{.PrevURL}}" rel="prev">Previous</a>{{else}}<span class="ghost small" aria-disabled="true">Previous</span>{{end}}
+    {{if .NextURL}}<a class="ghost small" href="{{.NextURL}}" rel="next">Next</a>{{else}}<span class="ghost small" aria-disabled="true">Next</span>{{end}}
+  </span>
+</nav>
+{{end}}
+{{end}}
