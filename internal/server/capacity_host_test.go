@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -71,6 +72,12 @@ func capacityPoolKey(repo string, labels []string) string {
 	return poolKey(repo, labels)
 }
 
+func hostPlatformLabels() []string {
+	// The host reports runtime.GOOS/GOARCH and the platform stores OS
+	// lowercased and arch normalized (amd64 becomes x64).
+	return []string{"self-hosted", strings.ToLower(runtime.GOOS), store.NormalizeArch(runtime.GOARCH), "labic-linux-x64"}
+}
+
 func TestHostAgentServesCapacityQueue(t *testing.T) {
 	h := capacityHarness(t)
 	recorder := &poolRunnerRecorder{}
@@ -104,12 +111,13 @@ func TestHostAgentServesCapacityQueue(t *testing.T) {
 	})
 	agentID := waitAgentOnlineID(t, h)
 
+	labels := hostPlatformLabels()
 	if resp, _ := h.postWebhook(t, "workflow_job", "capacity-host-1",
-		webhookJob("queued", 9601, []string{"self-hosted", "darwin", "arm64", "labic-linux-x64"}, "", "")); resp.StatusCode != 202 {
+		webhookJob("queued", 9601, labels, "", "")); resp.StatusCode != 202 {
 		t.Fatalf("queued = %d", resp.StatusCode)
 	}
 	runnerName := fmt.Sprintf("labic-%d-1", agentID)
-	key := capacityPoolKey("acme/one", []string{"self-hosted", "darwin", "arm64", "labic-linux-x64"})
+	key := capacityPoolKey("acme/one", labels)
 	waitAllocation(t, h, agentID, key, 1)
 	deadline := time.Now().Add(3 * time.Second)
 	for {
