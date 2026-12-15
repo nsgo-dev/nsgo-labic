@@ -32,6 +32,8 @@ const (
 	runnerLogMaxPending    = 4096
 	runnerLogRetryBase     = 200 * time.Millisecond
 	runnerLogRetryMax      = 5 * time.Second
+	slotRebindCooldown     = 2 * time.Minute
+	slotRebindFailureDelay = 30 * time.Second
 )
 
 // CapacityRequest asks an agent to provide a number of runners for one
@@ -134,6 +136,14 @@ func (c *HostClient) ReportRunnerLogs(ctx context.Context, token string, batch R
 	return c.postRunnerJSON(ctx, token, "/api/v1/agents/runners/logs", batch)
 }
 
+func (c *HostClient) RemoveRunner(ctx context.Context, token, runnerName, repository, reason string) error {
+	return c.postRunnerJSON(ctx, token, "/api/v1/agents/runners/remove", map[string]any{
+		"runner_name": runnerName,
+		"repository":  repository,
+		"reason":      reason,
+	})
+}
+
 func (c *HostClient) postRunnerJSON(ctx context.Context, token, path string, payload any) error {
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -168,6 +178,10 @@ type runnerSlot struct {
 	Repository string
 	Labels     []string
 	Configured bool
+
+	rebinding   bool
+	lastRebind  time.Time
+	rebindAfter time.Time
 
 	mu           sync.Mutex
 	running      bool
@@ -415,6 +429,8 @@ func (r *HostRunner) applyCapacity(runCtx context.Context, req CapacityRequest) 
 	r.slotsMu.Lock()
 	pool := r.poolLocked(key, req.Repository, labels)
 	active := pool.Slots
+	now := time.Now()
+	rebinds := []rebindPlan{}
 	if target > len(active) {
 		for _, slot := range r.jobSlots {
 			if len(active) >= target {
@@ -429,7 +445,18 @@ func (r *HostRunner) applyCapacity(runCtx context.Context, req CapacityRequest) 
 				slot.Repository = req.Repository
 				slot.Labels = labels
 				active = append(active, slot)
+				continue
 			}
+			if slot.Key == key || !r.slotIdleForRebindLocked(slot, now) {
+				continue
+			}
+			oldPool := r.pools[slot.Key]
+			if oldPool != nil && len(oldPool.Slots) > 0 {
+				continue
+			}
+			slot.rebinding = true
+			rebinds = append(rebinds, rebindPlan{slot: slot, oldKey: slot.Key, oldRepository: slot.Repository})
+			active = append(active, slot)
 		}
 	}
 	if target < len(active) {
@@ -440,11 +467,22 @@ func (r *HostRunner) applyCapacity(runCtx context.Context, req CapacityRequest) 
 	_ = r.saveSlotsLocked()
 	r.slotsMu.Unlock()
 
+	for _, plan := range rebinds {
+		if err := r.rebindSlot(runCtx, plan, key, req.Repository, labels); err != nil {
+			r.logger().Warn("slot rebind failed", "runner", plan.slot.Name, "from", plan.oldRepository, "to", req.Repository, "error", err)
+			r.slotsMu.Lock()
+			pool.Slots = removeSlot(pool.Slots, plan.slot)
+			plan.slot.rebinding = false
+			plan.slot.rebindAfter = time.Now().Add(slotRebindFailureDelay)
+			_ = r.saveSlotsLocked()
+			r.slotsMu.Unlock()
+		}
+	}
 	for _, slot := range active {
 		if slotRunning(slot) {
 			continue
 		}
-		if len(start) < target {
+		if len(start) < target && containsSlot(pool.Slots, slot) {
 			start = append(start, slot)
 		}
 	}
@@ -468,6 +506,56 @@ func (r *HostRunner) applyCapacity(runCtx context.Context, req CapacityRequest) 
 		ack.Runners = append(ack.Runners, slot.Name)
 	}
 	return ack
+}
+
+type rebindPlan struct {
+	slot          *runnerSlot
+	oldKey        string
+	oldRepository string
+}
+
+func (r *HostRunner) rebindCooldown() time.Duration {
+	if r.RebindCooldown > 0 {
+		return r.RebindCooldown
+	}
+	return slotRebindCooldown
+}
+
+// slotIdleForRebindLocked reports whether a bound slot can move to another
+// pool. The caller holds slotsMu.
+func (r *HostRunner) slotIdleForRebindLocked(slot *runnerSlot, now time.Time) bool {
+	if slot.rebinding {
+		return false
+	}
+	if !slot.lastRebind.IsZero() && now.Sub(slot.lastRebind) < r.rebindCooldown() {
+		return false
+	}
+	if !slot.rebindAfter.IsZero() && now.Before(slot.rebindAfter) {
+		return false
+	}
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	return !slot.running && !slot.stopping && !slot.jobActive && !slot.stopAfterJob
+}
+
+func (r *HostRunner) rebindSlot(runCtx context.Context, plan rebindPlan, key, repository string, labels []string) error {
+	removeCtx, cancel := context.WithTimeout(runCtx, 20*time.Second)
+	err := r.Client.RemoveRunner(removeCtx, r.agentToken, plan.slot.Name, plan.oldRepository, "rebalance")
+	cancel()
+	if err != nil {
+		return err
+	}
+	r.slotsMu.Lock()
+	plan.slot.Key = key
+	plan.slot.Repository = repository
+	plan.slot.Labels = labels
+	plan.slot.Configured = false
+	plan.slot.rebinding = false
+	plan.slot.lastRebind = time.Now()
+	plan.slot.rebindAfter = time.Time{}
+	_ = r.saveSlotsLocked()
+	r.slotsMu.Unlock()
+	return nil
 }
 
 func containsSlot(slots []*runnerSlot, want *runnerSlot) bool {
@@ -563,6 +651,7 @@ func (r *HostRunner) stopSlot(slot *runnerSlot, immediate bool) {
 		return
 	}
 	slot.stopping = true
+	slot.stopAfterJob = false
 	cancel := slot.cancel
 	slot.mu.Unlock()
 	if cancel != nil {

@@ -73,6 +73,16 @@ labic-agent --url https://<host> --register-token <enrollment-token> \
 - A slot binds to the first repository and label set it serves. The registration,
   name and directory are reused for that pool. Use more slots to serve more
   pools.
+- When a pool needs capacity and no unbound slot is free, the agent may move
+  an idle slot bound to a pool whose desired count is zero. It first calls
+  `POST /api/v1/agents/runners/remove` with reason `rebalance` to unregister
+  the old repository runner, then configures the slot for the new pool. A slot
+  that is running, stopping or executing a job never moves. A successful or
+  failed move starts a cooldown (default two minutes; a failed unregistration
+  also backs off for 30 seconds) so slots do not bounce between pools. If
+  unregistration fails the old binding stays in place and the failure is
+  visible in the dashboard runner cleanup list. The platform audits
+  `runner_rebalanced` for each moved slot.
 - Omitting `--runner-dir` keeps the agent in monitoring mode. It reports
   metrics but rejects capacity requests.
 
@@ -209,8 +219,6 @@ count. There is no manual runner form.
 - The platform cannot force GitHub to assign a specific job to a specific
   runner. It controls the amount of matching capacity; GitHub assigns the
   queued job.
-- A slot stays bound to its first repository and label set. Rebalancing bound
-  slots to a different pool is not implemented.
 - A job that arrives before its repository is synced is ignored; rerun the
   workflow after connecting the repository.
 - `webhook_deliveries` is not pruned automatically. Prune it periodically on

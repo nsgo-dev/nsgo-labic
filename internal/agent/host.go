@@ -191,6 +191,7 @@ type HostRunner struct {
 	Labels         []string
 	MaxJobs        int
 	JobPoll        time.Duration
+	RebindCooldown time.Duration
 	Log            *slog.Logger
 	profile        HostProfile
 	collectMetrics func(cpuSample) (HostMetrics, cpuSample)
