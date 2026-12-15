@@ -322,12 +322,20 @@ func (p *Postgres) JobLedger(ctx context.Context, jobID int64) ([]JobLedgerEntry
 	return out, rows.Err()
 }
 
-func (p *Postgres) InsertWebhookDelivery(ctx context.Context, deliveryID, event string) (bool, error) {
+func (p *Postgres) InsertWebhookDelivery(ctx context.Context, deliveryID, event string, now time.Time) (bool, error) {
 	tag, err := p.pool.Exec(ctx, `
-		insert into webhook_deliveries (delivery_id, event) values ($1, $2)
-		on conflict (delivery_id) do nothing`, deliveryID, event)
+		insert into webhook_deliveries (delivery_id, event, received_at) values ($1, $2, $3)
+		on conflict (delivery_id) do nothing`, deliveryID, event, now)
 	if err != nil {
 		return false, err
 	}
 	return tag.RowsAffected() == 1, nil
+}
+
+func (p *Postgres) PruneWebhookDeliveries(ctx context.Context, before time.Time) (int64, error) {
+	tag, err := p.pool.Exec(ctx, `delete from webhook_deliveries where received_at < $1`, before)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }

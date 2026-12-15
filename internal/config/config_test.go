@@ -196,3 +196,22 @@ func TestAgentDistDir(t *testing.T) {
 		t.Fatalf("dist dir = %q", cfg.AgentDistDir)
 	}
 }
+
+func TestWebhookRetention(t *testing.T) {
+	cfg, err := Load(env(valid(nil)))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.WebhookRetention != 30*24*time.Hour {
+		t.Fatalf("retention = %v", cfg.WebhookRetention)
+	}
+	cfg, err = Load(env(valid(map[string]string{"LABIC_WEBHOOK_RETENTION": "48h"})))
+	if err != nil || cfg.WebhookRetention != 48*time.Hour {
+		t.Fatalf("retention override = %v err = %v", cfg.WebhookRetention, err)
+	}
+	for _, value := range []string{"0s", "-1h", "soon"} {
+		if _, err := Load(env(valid(map[string]string{"LABIC_WEBHOOK_RETENTION": value}))); err == nil {
+			t.Fatalf("retention %q was accepted", value)
+		}
+	}
+}

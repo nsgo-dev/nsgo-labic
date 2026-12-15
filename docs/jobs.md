@@ -18,8 +18,9 @@ runner.
 
 The endpoint verifies `X-Hub-Signature-256` with HMAC-SHA256. A missing or
 invalid signature returns 401. Deliveries are idempotent by
-`X-GitHub-Delivery`. Only `workflow_job` events with `self-hosted` in the labels
-create work. Jobs for repositories the App has not installed, or for another
+`X-GitHub-Delivery`. Delivery ids are kept for `LABIC_WEBHOOK_RETENTION`
+(default 30 days); expired ids are pruned when a new delivery is recorded.
+Only `workflow_job` events with `self-hosted` in the labels create work. Jobs for repositories the App has not installed, or for another
 installation, are ignored.
 
 ## Labels

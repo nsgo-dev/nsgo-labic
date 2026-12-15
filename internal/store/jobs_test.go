@@ -201,10 +201,10 @@ func TestMemoryWebhookDeliveryAndRepositoryOwner(t *testing.T) {
 	if _, _, err := st.RepositoryOwner(ctx, "acme/one", 99); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("wrong installation = %v", err)
 	}
-	if inserted, err := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job"); err != nil || !inserted {
+	if inserted, err := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job", time.Now()); err != nil || !inserted {
 		t.Fatalf("delivery = %v %v", inserted, err)
 	}
-	if inserted, err := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job"); err != nil || inserted {
+	if inserted, err := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job", time.Now()); err != nil || inserted {
 		t.Fatalf("duplicate delivery = %v %v", inserted, err)
 	}
 }
