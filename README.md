@@ -112,6 +112,16 @@ open jobs failed.
 
 See [`docs/jobs.md`](docs/jobs.md) for the webhook, label and ledger contract.
 
+### Continuous integration
+
+`.github/workflows/ci.yml` runs the repository checks on a self-hosted macOS
+arm64 runner labelled `self-hosted`, `macOS`, `ARM64` and
+`labic-macos-arm64`. The host needs Go, Node.js, headless Chrome and the
+PostgreSQL tools (`initdb`, `pg_ctl`, `createdb`) on its PATH or under
+`/opt/homebrew/bin`. `scripts/ci-test-db.sh` creates a temporary PostgreSQL
+cluster, runs `make test-db` against it and removes the cluster on exit.
+Register a matching agent with `--labels labic-macos-arm64`.
+
 ### Webhook
 
 Add the webhook URL `<base-url>/api/v1/github/webhook` to the GitHub App,

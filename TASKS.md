@@ -595,3 +595,17 @@
   3. Agent `servesLabels` 同样接受 darwin/macos 别名；新增 darwin 测试覆盖。
   4. 文档 docs/jobs.md 说明 GitHub 默认 macOS 标签匹配同一主机。
   5. 风险核对：只改标签可用集合，不改存储与协议；回滚为 revert。
+
+## TASK-032 · Self-hosted CI workflow for nsgo-labic
+
+- 状态: Done
+- 风险: High — 新增 GitHub Actions 工作流规则（CI）
+- 合入: PR #27
+- 验收标准: 新增 workflow 在 self-hosted macOS 标签 runner 上运行 `make test`、`npm test` 与临时 PostgreSQL 的 `make test-db`；临时库脚本自清理；文档说明前置条件；测试全绿。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `.github/workflows/ci.yml`：push main、pull_request、workflow_dispatch 触发；权限 contents: read；并发组按 workflow/ref 取消旧运行；runs-on 为 `[self-hosted, macOS, ARM64, labic-macos-arm64]`；步骤补齐 Homebrew PATH 后执行 `make test`、`npm test`、`./scripts/ci-test-db.sh`。
+  2. `scripts/ci-test-db.sh`：检查 initdb/pg_ctl/createdb；在 `/tmp/labic-ci-pg.XXXXXX` 初始化临时集群（unix socket、不监听 TCP、fsync 关闭），创建 `labic_test` 并以 `LABIC_TEST_DATABASE_URL` 运行 `make test-db`；EXIT/INT/TERM 清理集群与目录。本机实跑通过且无残留目录/进程。
+  3. README 增加 Continuous integration 章节，说明 runner 标签、Go/Node/Chrome/PostgreSQL 前置条件与 `--labels labic-macos-arm64`。
+  4. `make test`、`npm test` 16/16、`go test -race -count=1 ./internal/server ./internal/agent` 全绿。
+  5. 说明：真实 GitHub workflow 触发与 actions runner 执行需真实 GitHub App 凭证和公网 HTTPS 入口，当前环境仅有 fake GitHub；已在本机验证临时 PostgreSQL 脚本与仓库检查。
+  6. 风险核对：仅新增 CI 工作流与测试脚本，不修改运行时代码或数据库；回滚为 revert，工作流随之停用。
