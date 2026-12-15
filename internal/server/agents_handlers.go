@@ -663,3 +663,94 @@ func agentToJSON(agent store.Agent, online bool, activeJobs int) agentJSON {
 	}
 	return row
 }
+
+func (s *Server) handleSetPoolGroup(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	if !s.validCSRF(r) {
+		s.fail(w, r, http.StatusForbidden, "The form expired. Reload the page.")
+		return
+	}
+	repository := strings.TrimSpace(r.PostFormValue("repository"))
+	repos, err := s.store.RepositoriesByUser(r.Context(), user.ID)
+	if err != nil {
+		slog.Error("load repositories failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not load your repositories.")
+		return
+	}
+	known := false
+	for _, repo := range repos {
+		if repo.FullName == repository {
+			known = true
+			break
+		}
+	}
+	if !known {
+		s.fail(w, r, http.StatusBadRequest, "Choose one of your repositories.")
+		return
+	}
+	labels := normalizeDispatchLabels(strings.Split(r.PostFormValue("labels"), ","))
+	if len(labels) == 0 || len(labels) > 8 {
+		s.fail(w, r, http.StatusBadRequest, "Labels are not valid.")
+		return
+	}
+	for _, label := range labels {
+		if !labelPattern.MatchString(label) {
+			s.fail(w, r, http.StatusBadRequest, "Labels are not valid.")
+			return
+		}
+	}
+	groupID, err := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("group_id")), 10, 64)
+	if err != nil || groupID <= 0 {
+		s.fail(w, r, http.StatusBadRequest, "Choose a group.")
+		return
+	}
+	labelsText := canonicalLabels(labels)
+	group, err := s.store.SetPoolGroup(r.Context(), user.ID, repository, labelsText, groupID)
+	if errors.Is(err, store.ErrNotFound) {
+		s.fail(w, r, http.StatusBadRequest, "Choose a group.")
+		return
+	}
+	if err != nil {
+		slog.Error("set pool group failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not target the pool.")
+		return
+	}
+	if err := s.store.AddAudit(r.Context(), user.ID, "pool_group_set", group.Repository+"|"+group.Labels); err != nil {
+		slog.Warn("audit pool group failed", "error", err)
+	}
+	http.Redirect(w, r, "/dashboard#groups", http.StatusFound)
+}
+
+func (s *Server) handleDeletePoolGroup(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	if !s.validCSRF(r) {
+		s.fail(w, r, http.StatusForbidden, "The form expired. Reload the page.")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		s.fail(w, r, http.StatusBadRequest, "Unknown pool target.")
+		return
+	}
+	if err := s.store.DeletePoolGroup(r.Context(), user.ID, id); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			s.fail(w, r, http.StatusNotFound, "That pool target does not exist.")
+			return
+		}
+		slog.Error("delete pool group failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not remove the pool target.")
+		return
+	}
+	if err := s.store.AddAudit(r.Context(), user.ID, "pool_group_deleted", fmt.Sprintf("pool-group:%d", id)); err != nil {
+		slog.Warn("audit pool group delete failed", "error", err)
+	}
+	http.Redirect(w, r, "/dashboard#groups", http.StatusFound)
+}

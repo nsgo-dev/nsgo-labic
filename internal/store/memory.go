@@ -24,6 +24,7 @@ type Memory struct {
 	agents            map[int64]*agentRow
 	agentsByToken     map[string]int64
 	agentGroups       map[int64]*AgentGroup
+	poolGroups        map[int64]*PoolGroup
 	agentEnroll       map[int64]*agentEnrollRow
 	agentEnrollByHash map[string]int64
 	jobs              map[int64]*Job
@@ -51,6 +52,7 @@ func NewMemory() *Memory {
 		agents:            map[int64]*agentRow{},
 		agentsByToken:     map[string]int64{},
 		agentGroups:       map[int64]*AgentGroup{},
+		poolGroups:        map[int64]*PoolGroup{},
 		agentEnroll:       map[int64]*agentEnrollRow{},
 		agentEnrollByHash: map[string]int64{},
 		jobs:              map[int64]*Job{},

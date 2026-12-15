@@ -210,6 +210,39 @@
       </label>
       <button class="primary" type="submit">Create group</button>
     </form>
+    {{if .PoolGroups}}
+    <ul class="list">
+      {{range .PoolGroups}}
+      <li>
+        <span class="mono">{{.Repository}} · {{.Labels}} → {{.GroupName}}</span>
+        <form method="post" action="/agent-groups/targets/{{.ID}}/delete">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="ghost small" type="submit">Remove</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+    {{if .Repos}}{{if .AgentGroups}}
+    <form class="create" method="post" action="/agent-groups/targets">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Repository
+        <select name="repository">
+          {{range .Repos}}<option value="{{.FullName}}">{{.FullName}}</option>{{end}}
+        </select>
+      </label>
+      <label>Labels
+        <input name="labels" value="self-hosted,linux" required>
+      </label>
+      <label>Group
+        <select name="group_id">
+          {{range .AgentGroups}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
+        </select>
+      </label>
+      <button class="primary" type="submit">Target pool</button>
+    </form>
+    <p class="muted">A targeted pool sends capacity requests only to agents in its group. Pools without a target use every matching agent.</p>
+    {{end}}{{end}}
   </section>
 </div>
 

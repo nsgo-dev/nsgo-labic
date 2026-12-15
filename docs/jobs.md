@@ -66,6 +66,15 @@ The platform does not bind a specific job to a specific runner. It provides the
 right amount of matching capacity; the `runner_name` in the webhook is the
 source of truth for which runner executed which job.
 
+### Group targets
+
+A pool can be bound to one agent group from the dashboard Groups card
+(repository, labels and group). Capacity requests for that pool then go only
+to matching agents in that group; other agents are released back to zero.
+Removing the target returns the pool to the default behaviour: matching agents
+of the account plus shared platform agents. Labels in a target are stored in
+sorted canonical order.
+
 ## Agent
 
 ```bash

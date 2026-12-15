@@ -127,6 +127,10 @@ type Store interface {
 	CreateAgentGroup(ctx context.Context, userID int64, name string) (AgentGroup, error)
 	AgentGroupsByUser(ctx context.Context, userID int64) ([]AgentGroup, error)
 	AssignAgentGroup(ctx context.Context, userID, id int64, groupID *int64) (Agent, error)
+	SetPoolGroup(ctx context.Context, userID int64, repository, labels string, groupID int64) (PoolGroup, error)
+	DeletePoolGroup(ctx context.Context, userID, id int64) error
+	PoolGroupsByUser(ctx context.Context, userID int64) ([]PoolGroup, error)
+	PoolGroupFor(ctx context.Context, userID int64, repository, labels string) (int64, error)
 
 	RepositoryOwner(ctx context.Context, fullName string, installationGitHubID int64) (Repository, int64, error)
 	RepositoryForUser(ctx context.Context, userID int64, fullName string) (Repository, int64, error)
