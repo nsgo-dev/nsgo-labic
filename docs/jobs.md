@@ -36,6 +36,7 @@ provides:
 
 - `self-hosted`
 - the operating system from the host profile, for example `linux` or `darwin`
+  (on macOS, GitHub's default `macOS` label matches the same host)
 - the architecture from the host profile, for example `x64` or `arm64`
 - every custom label passed with `--labels`
 

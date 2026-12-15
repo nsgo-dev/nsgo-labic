@@ -497,7 +497,12 @@ func labelsMatchAgent(labels []string, agent store.Agent) bool {
 	for _, label := range splitLabels(agent.Labels) {
 		available[label] = true
 	}
-	available[labelValue(agent.OS)] = true
+	osLabel := labelValue(agent.OS)
+	available[osLabel] = true
+	if osLabel == "darwin" || osLabel == "macos" {
+		available["darwin"] = true
+		available["macos"] = true
+	}
 	available[store.NormalizeArch(agent.Arch)] = true
 	for _, label := range labels {
 		if !available[label] {
