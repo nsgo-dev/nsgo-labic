@@ -334,3 +334,10 @@
   7. 功能回归：表单 action、CSRF、接口与后端未改；Go 测试全绿；演示 agent 仍 online。
   8. 无新依赖、无外部字体/资源请求；代码、文档、提交与 PR 均未出现参考来源。
   9. 风险核对：实际 diff 仅模板、CSS、两个静态脚本与测试，符合 Medium；回滚为单提交 revert。
+
+## TASK-015 · Per-platform one-click agent installer and onboarding fix
+
+- 状态: In Progress
+- 风险: High — 新增公开二进制分发端点与会下载、执行并注册后台服务的安装脚本，涉及注册 token 传递
+- 验收标准: 见 PR；一键安装脚本、token 提示、平台托管物料、dashboard 命令、本机端到端上线。
+- 回滚: revert 提交移除端点与脚本；已安装主机不受影响，文档给出停用/移除命令。

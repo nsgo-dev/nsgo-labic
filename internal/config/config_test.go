@@ -186,3 +186,13 @@ func TestCloudToggle(t *testing.T) {
 		t.Fatalf("cloud toggle = %v %v", cfg.CloudEnabled, err)
 	}
 }
+
+func TestAgentDistDir(t *testing.T) {
+	cfg, err := Load(env(valid(map[string]string{"LABIC_AGENT_DIST_DIR": " /srv/labic/dist "})))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.AgentDistDir != "/srv/labic/dist" {
+		t.Fatalf("dist dir = %q", cfg.AgentDistDir)
+	}
+}

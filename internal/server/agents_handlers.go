@@ -216,13 +216,15 @@ func (s *Server) handleCreateAgentToken(w http.ResponseWriter, r *http.Request) 
 	if err := s.store.AddAudit(ctx, user.ID, "agent_token_created", fmt.Sprintf("agent-token:%d", token.ID)); err != nil {
 		slog.Warn("audit agent token failed", "error", err)
 	}
-	command := fmt.Sprintf("labic-agent --url %s --register-token %s --state-dir ./agent-state --runner-dir ./actions-runner --labels labic-linux-x64 --max-jobs 1", s.cfg.BaseURL, raw)
+	command := fmt.Sprintf("curl -fsSL %s/install.sh | sh -s -- --url %s --token %s --labels labic-linux-x64 --max-jobs 1", s.cfg.BaseURL, s.cfg.BaseURL, raw)
+	commandWindows := fmt.Sprintf(`powershell -NoProfile -ExecutionPolicy Bypass -Command "irm %s/install.ps1 -OutFile $env:TEMP\labic-install.ps1; & $env:TEMP\labic-install.ps1 -Url %s -Token %s -Labels labic-linux-x64 -MaxJobs 1"`, s.cfg.BaseURL, s.cfg.BaseURL, raw)
 	s.render(w, "agent", pageData{
-		Status:       http.StatusOK,
-		User:         &user,
-		AgentToken:   raw,
-		AgentCommand: command,
-		CSRF:         s.ensureCSRF(w, r),
+		Status:              http.StatusOK,
+		User:                &user,
+		AgentToken:          raw,
+		AgentCommand:        command,
+		AgentCommandWindows: commandWindows,
+		CSRF:                s.ensureCSRF(w, r),
 	})
 }
 

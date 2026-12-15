@@ -27,7 +27,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
-//go:embed templates/*.html static/*
+//go:embed templates/*.html static/* scripts/*
 var assets embed.FS
 
 const (
@@ -113,6 +113,10 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /runners", s.handleCreateRunner)
 	mux.HandleFunc("POST /machines", s.handleCreateMachine)
 	mux.HandleFunc("POST /machines/{id}/revoke", s.handleRevokeMachine)
+	mux.HandleFunc("GET /install.sh", s.handleInstallSh)
+	mux.HandleFunc("GET /install.ps1", s.handleInstallPs1)
+	mux.HandleFunc("GET /labic-agent/{target}/labic-agent", s.handleAgentBinary)
+	mux.HandleFunc("GET /labic-agent/{target}/sha256", s.handleAgentSha256)
 	mux.HandleFunc("POST /agent-tokens", s.handleCreateAgentToken)
 	mux.HandleFunc("POST /agent-groups", s.handleCreateAgentGroup)
 	mux.HandleFunc("POST /agents/{id}/revoke", s.handleRevokeAgent)
@@ -165,38 +169,39 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 type pageData struct {
-	Brand          string
-	Edition        string
-	User           *store.User
-	Installations  []store.Installation
-	Repos          []store.Repository
-	Events         []store.AuditEvent
-	Runners        []store.Runner
-	Runner         *store.Runner
-	Machines       []store.Machine
-	Agents         []store.Agent
-	AgentGroups    []store.AgentGroup
-	AgentOnline    map[int64]bool
-	AgentBusy      map[int64]bool
-	AgentActive    map[int64]int
-	Pools          []poolView
-	Jobs           []store.Job
-	Job            *store.Job
-	JobLedger      []store.JobLedgerEntry
-	AgentToken     string
-	AgentCommand   string
-	CloudAccounts  []store.CloudAccount
-	CloudEnabled   bool
-	Balance        int64
-	PlatformOS     []string
-	Machine        *store.Machine
-	MachineToken   string
-	MachineCommand string
-	Token          string
-	MaxActive      int
-	CSRF           string
-	Message        string
-	Status         int
+	Brand               string
+	Edition             string
+	User                *store.User
+	Installations       []store.Installation
+	Repos               []store.Repository
+	Events              []store.AuditEvent
+	Runners             []store.Runner
+	Runner              *store.Runner
+	Machines            []store.Machine
+	Agents              []store.Agent
+	AgentGroups         []store.AgentGroup
+	AgentOnline         map[int64]bool
+	AgentBusy           map[int64]bool
+	AgentActive         map[int64]int
+	Pools               []poolView
+	Jobs                []store.Job
+	Job                 *store.Job
+	JobLedger           []store.JobLedgerEntry
+	AgentToken          string
+	AgentCommand        string
+	AgentCommandWindows string
+	CloudAccounts       []store.CloudAccount
+	CloudEnabled        bool
+	Balance             int64
+	PlatformOS          []string
+	Machine             *store.Machine
+	MachineToken        string
+	MachineCommand      string
+	Token               string
+	MaxActive           int
+	CSRF                string
+	Message             string
+	Status              int
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data pageData) {

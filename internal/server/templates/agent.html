@@ -23,13 +23,25 @@
   <section class="card">
     <header class="card-head">
       <div>
-        <h2>Run the host agent</h2>
-        <p class="card-desc">The agent reports its hardware once, sends CPU, memory and disk samples every minute, and keeps a WebSocket stream open.</p>
+        <h2>Install on Linux or macOS</h2>
+        <p class="card-desc">Run this on the host. It downloads the agent and an actions runner, enrolls the host, checks the connection, then starts a background service. Leave out <span class="mono">--token</span> to be prompted for it.</p>
       </div>
     </header>
     <pre class="code" id="agent-command">{{.AgentCommand}}</pre>
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card">
+    <header class="card-head">
+      <div>
+        <h2>Install on Windows</h2>
+        <p class="card-desc">Run this in PowerShell. Without <span class="mono">-Token</span> the script asks for the enrollment token.</p>
+      </div>
+    </header>
+    <pre class="code" id="agent-command-windows">{{.AgentCommandWindows}}</pre>
     <footer class="card-foot">
-      <span>Revoke the agent from the dashboard to stop it.</span>
+      <span>Need the binary only? <span class="mono">GET /install.sh</span> and <span class="mono">GET /install.ps1</span> document their options with <span class="mono">--help</span>.</span>
     </footer>
   </section>
 </div>
