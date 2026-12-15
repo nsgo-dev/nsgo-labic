@@ -88,7 +88,9 @@ labic-agent --url https://<host> --register-token <enrollment-token> \
 - `--max-jobs` is the total number of runner slots on the host.
 - A slot binds to the first repository and label set it serves. The registration,
   name and directory are reused for that pool. Use more slots to serve more
-  pools.
+  pools. The runner stays registered between jobs; when a pool needs no
+  capacity the agent stops the runner process group and starts the same
+  registration again on the next capacity request.
 - When a pool needs capacity and no unbound slot is free, the agent may move
   an idle slot bound to a pool whose desired count is zero. It first calls
   `POST /api/v1/agents/runners/remove` with reason `rebalance` to unregister
