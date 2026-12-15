@@ -157,7 +157,7 @@ func (s *Server) handleQueuedWebhook(r *http.Request, payload workflowJobEvent) 
 	}
 	repo, userID, err := s.store.RepositoryOwner(r.Context(), payload.Repository.FullName, payload.Installation.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		slog.Debug("ignored job for an unknown repository", "job", payload.WorkflowJob.ID)
+		s.recordIgnoredJob(r.Context(), payload)
 		return
 	}
 	if err != nil {
@@ -281,5 +281,33 @@ func (s *Server) pruneWebhookDeliveries(ctx context.Context) {
 	}
 	if removed > 0 {
 		slog.Debug("pruned webhook deliveries", "removed", removed)
+	}
+}
+
+// recordIgnoredJob stores a queued job whose repository is not connected so
+// the account owner sees a notice instead of the job disappearing.
+func (s *Server) recordIgnoredJob(ctx context.Context, payload workflowJobEvent) {
+	labels := normalizeDispatchLabels(payload.WorkflowJob.Labels)
+	job := store.IgnoredJob{
+		GitHubJobID:          payload.WorkflowJob.ID,
+		InstallationGitHubID: payload.Installation.ID,
+		Repository:           payload.Repository.FullName,
+		JobName:              payload.WorkflowJob.Name,
+		Labels:               strings.Join(labels, ","),
+		Reason:               "repository is not connected",
+	}
+	if owner, err := s.store.UserIDByInstallationGitHubID(ctx, payload.Installation.ID); err == nil {
+		job.UserID = &owner
+		if err := s.store.AddAudit(ctx, owner, "job_ignored", payload.Repository.FullName); err != nil {
+			slog.Warn("audit ignored job failed", "error", err)
+		}
+	} else {
+		job.Reason = "installation is not connected"
+	}
+	if err := s.store.RecordIgnoredJob(ctx, job, s.now()); err != nil {
+		slog.Warn("record ignored job failed", "job", payload.WorkflowJob.ID, "error", err)
+	}
+	if _, err := s.store.PruneIgnoredJobs(ctx, s.now().Add(-7*24*time.Hour)); err != nil {
+		slog.Warn("prune ignored jobs failed", "error", err)
 	}
 }

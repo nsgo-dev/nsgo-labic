@@ -50,6 +50,27 @@
   </div>
 </div>
 
+{{if .IgnoredJobs}}
+<div class="tray">
+  <section class="card" id="ignored">
+    <header class="card-head">
+      <div>
+        <h2>Ignored jobs</h2>
+        <p class="card-desc">Queued self-hosted jobs arrived for repositories this account has not connected. Connect the repository, then rerun the workflow.</p>
+      </div>
+    </header>
+    <ul class="list">
+      {{range .IgnoredJobs}}
+      <li>
+        <span class="mono">{{.Repository}} · {{.JobName}}{{if .Labels}} · {{.Labels}}{{end}}</span>
+        <span class="muted">{{.Reason}} · {{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{if gt .Occurrences 1}} · {{.Occurrences}}×{{end}}</span>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+</div>
+{{end}}
+
 <div class="tray">
   <section class="card" id="agents">
     <header class="card-head">

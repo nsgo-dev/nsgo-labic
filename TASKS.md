@@ -523,3 +523,18 @@
   6. `RunMaintenance` 每分钟触发一次扫描，cmd/server 启动后台维护循环并随 ctx 退出。
   7. 文档 docs/billing.md 写入失联 job 规则并移除旧 known gap，README/.env.example 增加配置项。
   8. 风险核对：计费仍由幂等 `ChargeJobUsage` 保护；扫描仅在超时后触发一次；回滚 revert 后 job 维持运行态、无数据破坏。
+
+## TASK-027 · T6 Ignored job notice for unsynced repositories
+
+- 状态: Done
+- 风险: Medium — 新增 ignored_jobs 迁移与 webhook 记账，不改变 job 过滤规则
+- 合入: PR #21
+- 验收标准: 未同步仓库/未知安装的排队 job 记录原因与次数；安装属主 dashboard 显示明确提示；不生成 job 行；清理策略与测试通过。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race` 与 Postgres 套件全绿；迁移 001–016 连跑两次通过。
+  2. Webhook：仓库未连接但有安装记录时记录 IgnoredJob（user=安装属主，reason `repository is not connected`），同 GitHub job 重复投递累计 occurrences 与 last_seen；未知安装记录为无 owner（reason `installation is not connected`）；不创建 job 行；写 `job_ignored` 审计。
+  3. Dashboard：显示 Ignored jobs 卡片（仓库、job 名、labels、原因、时间、重复次数）与「先连接仓库再重跑 workflow」提示；不向用户显示无 owner 记录。
+  4. 保留：记录新 ignored job 时清理 7 天前记录（store PruneIgnoredJobs 单测覆盖）。
+  5. Store：Memory 与 Postgres 覆盖 upsert 计次、按用户过滤排序、清理、UserIDByInstallationGitHubID。
+  6. 文档 docs/jobs.md 更新 ignored 语义并移除旧 known gap（同时移除 T4 遗留的 webhook_deliveries 手工清理 gap）。
+  7. 风险核对：新增表只记录提示数据，不改既有过滤规则；回滚 revert 后 webhook 仍忽略未知仓库。
