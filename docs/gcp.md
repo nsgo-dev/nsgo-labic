@@ -12,8 +12,10 @@ instance.
    needs `roles/compute.instanceAdmin.v1`. It also needs read access to the
    image project if the image lives elsewhere (`roles/compute.viewer`).
 3. **A network.** Instances join `global/networks/default` and receive an
-   external address. Change the client if your project uses a different
-   network.
+   external address by default. When connecting an account you may enter an
+   optional network (name or `projects/<p>/global/networks/<n>` path) and
+   subnet (name or `regions/<r>/subnetworks/<s>` path); bare names are turned
+   into those paths.
 4. **An image** that can run the platform installer and already has an unpacked
    actions runner at `/opt/actions-runner`.
 
@@ -36,8 +38,8 @@ systemd unit.
 
 ## Flow
 
-1. Dashboard → **Connect GCP**: name, project, zone, machine type, image, and
-   the service account JSON. Labic validates the machine type and image with
+1. Dashboard → **Connect GCP**: name, project, zone, machine type, image, the
+   service account JSON and optional network/subnet. Labic validates the machine type and image with
    read-only calls before saving anything.
 2. The key is encrypted with `LABIC_SECRET_KEY` and never returned.
 3. Under Cloud accounts choose **Provision host** with labels and max jobs.
@@ -50,6 +52,17 @@ systemd unit.
 5. Revoking the cloud account is refused while open cloud agents exist. Once
    the account is revoked its key is deleted, so delete remaining instances
    with `gcloud compute instances delete`.
+
+## Health check
+
+The maintenance loop checks cloud hosts that are still waiting for their first
+enrollment after `LABIC_CLOUD_HOST_TIMEOUT` (default `10m`). It asks Compute
+Engine for the instance status and records a `provision_error` on the agent:
+an instance that is not `RUNNING` reports its state, and a running instance
+whose agent has not enrolled points at the startup script,
+`/opt/actions-runner` and `LABIC_AGENT_DIST_DIR`. The failure is audited as
+`cloud_host_unhealthy` and shown on the Agents card with a link to this
+document. A host is checked once; enrollment clears the error.
 
 ## Costs and limits
 

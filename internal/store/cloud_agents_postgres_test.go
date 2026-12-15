@@ -16,7 +16,7 @@ func TestPostgresCloudAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	account, err := st.CreateCloudAccount(ctx, user.ID, "gcp-builder", "demo-project", "us-central1-a",
-		"e2-standard-4", "projects/demo/global/images/runner", []byte("cipher"), now)
+		"e2-standard-4", "projects/demo/global/images/runner", "", "", []byte("cipher"), now)
 	if err != nil {
 		t.Fatal(err)
 	}

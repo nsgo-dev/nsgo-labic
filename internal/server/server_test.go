@@ -79,12 +79,14 @@ func (f *fakeGitHub) RegistrationToken(_ context.Context, installationID int64, 
 }
 
 type fakeGCP struct {
-	validated   int
-	createErr   error
-	validateErr error
-	deleteErr   error
-	created     []gcp.Spec
-	deleted     []string
+	validated      int
+	createErr      error
+	validateErr    error
+	deleteErr      error
+	created        []gcp.Spec
+	deleted        []string
+	instanceStatus string
+	statusErr      error
 }
 
 func (f *fakeGCP) Validate(context.Context, []byte, string, string, string, string) error {
@@ -98,6 +100,16 @@ func (f *fakeGCP) CreateInstance(_ context.Context, _ []byte, spec gcp.Spec) (st
 	}
 	f.created = append(f.created, spec)
 	return spec.Name, nil
+}
+
+func (f *fakeGCP) GetInstanceStatus(context.Context, []byte, string, string, string) (string, error) {
+	if f.statusErr != nil {
+		return "", f.statusErr
+	}
+	if f.instanceStatus == "" {
+		return "RUNNING", nil
+	}
+	return f.instanceStatus, nil
 }
 
 func (f *fakeGCP) DeleteInstance(_ context.Context, _ []byte, _ string, _ string, name string) error {

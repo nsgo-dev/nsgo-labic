@@ -115,6 +115,8 @@ func (s *Server) handleProvisionCloudHost(w http.ResponseWriter, r *http.Request
 		Name:        instanceName,
 		Metadata:    metadata,
 		Labels:      map[string]string{"managed-by": "labic"},
+		Network:     account.Network,
+		Subnet:      account.Subnet,
 	})
 	if err != nil {
 		slog.Warn("gcp create cloud host failed", "error", err, "agent", placeholder.ID)

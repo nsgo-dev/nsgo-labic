@@ -37,6 +37,8 @@ func (s *Server) handleCreateCloudAccount(w http.ResponseWriter, r *http.Request
 	zone := strings.TrimSpace(r.PostFormValue("zone"))
 	machineType := strings.TrimSpace(r.PostFormValue("machine_type"))
 	image := strings.TrimSpace(r.PostFormValue("image"))
+	network := strings.TrimSpace(r.PostFormValue("network"))
+	subnet := strings.TrimSpace(r.PostFormValue("subnet"))
 	credentials := strings.TrimSpace(r.PostFormValue("credentials"))
 
 	if !machineNamePattern.MatchString(name) || project == "" || zone == "" || machineType == "" || image == "" || credentials == "" {
@@ -46,6 +48,12 @@ func (s *Server) handleCreateCloudAccount(w http.ResponseWriter, r *http.Request
 	if !strings.HasPrefix(image, "projects/") {
 		s.fail(w, r, http.StatusBadRequest, "Image must look like projects/<project>/global/images/<name>.")
 		return
+	}
+	for _, value := range []string{network, subnet} {
+		if value != "" && (!networkNamePattern.MatchString(value)) {
+			s.fail(w, r, http.StatusBadRequest, "Network and subnet use letters, digits, dashes, underscores, dots and slashes.")
+			return
+		}
 	}
 
 	if err := s.gcp.Validate(r.Context(), []byte(credentials), project, zone, machineType, image); err != nil {
@@ -59,7 +67,7 @@ func (s *Server) handleCreateCloudAccount(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, http.StatusInternalServerError, "Could not save the connection.")
 		return
 	}
-	account, err := s.store.CreateCloudAccount(r.Context(), user.ID, name, project, zone, machineType, image, ciphertext, s.now())
+	account, err := s.store.CreateCloudAccount(r.Context(), user.ID, name, project, zone, machineType, image, network, subnet, ciphertext, s.now())
 	if err != nil {
 		slog.Error("save cloud account failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not save the connection.")

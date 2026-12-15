@@ -137,7 +137,7 @@ func TestPostgresDumpRoundTrip(t *testing.T) {
 	if _, err := st.CreateAgentGroup(ctx, user.ID, "builders"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateCloudAccount(ctx, user.ID, "erin-gcp", "demo", "us-central1-a", "e2-standard-4", "projects/demo/global/images/runner", []byte("ciphertext"), time.Now()); err != nil {
+	if _, err := st.CreateCloudAccount(ctx, user.ID, "erin-gcp", "demo", "us-central1-a", "e2-standard-4", "projects/demo/global/images/runner", "", "", []byte("ciphertext"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AddAudit(ctx, user.ID, "login", "erin"); err != nil {
@@ -192,7 +192,7 @@ func TestPostgresCloudAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	account, err := st.CreateCloudAccount(ctx, user.ID, "gcp-builder", "demo", "us-central1-a", "e2-standard-4", "projects/demo/global/images/runner", []byte("ciphertext"), now)
+	account, err := st.CreateCloudAccount(ctx, user.ID, "gcp-builder", "demo", "us-central1-a", "e2-standard-4", "projects/demo/global/images/runner", "", "", []byte("ciphertext"), now)
 	if err != nil {
 		t.Fatal(err)
 	}

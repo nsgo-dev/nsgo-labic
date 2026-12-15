@@ -13,6 +13,8 @@ type CloudAccount struct {
 	Zone            string
 	MachineType     string
 	Image           string
+	Network         string
+	Subnet          string
 	CreatedAt       time.Time
 	LastValidatedAt *time.Time
 	RevokedAt       *time.Time

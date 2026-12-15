@@ -103,7 +103,7 @@
               <div class="agent-name">
                 <span class="name-row"><span class="entity-dot" aria-hidden="true"></span><span class="mono">{{.Name}}</span>{{if eq .Source "platform"}}<span class="pill">platform</span>{{else if eq .Source "cloud"}}<span class="pill">cloud</span>{{end}}</span>
                 {{if .Arch}}<span class="sub">{{.OS}}/{{.Arch}} · {{.CPUCores}} cores · {{.MemoryType}} · {{.DiskType}}</span>
-                {{if .CPUModel}}<span class="sub">{{.CPUModel}}</span>{{end}}{{else}}<span class="sub">waiting for first report</span>{{end}}
+                {{if .CPUModel}}<span class="sub">{{.CPUModel}}</span>{{end}}{{else if .ProvisionError}}<span class="sub error-text">{{.ProvisionError}} · <a href="https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/gcp.md">docs/gcp.md</a></span>{{else}}<span class="sub">waiting for first report</span>{{end}}
                 <span class="sub">seen <span data-field="seen">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</span></span>
               </div>
             </td>
@@ -328,6 +328,8 @@
       <label>Zone <input name="zone" value="us-central1-a" required></label>
       <label>Machine type <input name="machine_type" value="e2-standard-4" required></label>
       <label>Image <input name="image" placeholder="projects/my-images/global/images/labic-runner" required></label>
+      <label>Network (optional) <input name="network" placeholder="global/networks/default"></label>
+      <label>Subnet (optional) <input name="subnet" placeholder="default"></label>
       <label class="wide">Service account JSON
         <textarea name="credentials" rows="4" required placeholder='{"type":"service_account", ...}'></textarea>
       </label>

@@ -64,6 +64,14 @@ func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 			} else if reconciled > 0 {
 				slog.Info("reconciled stale jobs", "count", reconciled)
 			}
+			checkCtx, cancelCheck := context.WithTimeout(ctx, 30*time.Second)
+			unhealthy, err := s.CheckCloudHosts(checkCtx, s.now())
+			cancelCheck()
+			if err != nil {
+				slog.Warn("maintenance cloud host check failed", "error", err)
+			} else if unhealthy > 0 {
+				slog.Info("marked unhealthy cloud hosts", "count", unhealthy)
+			}
 		}
 	}
 }

@@ -28,12 +28,15 @@ type Spec struct {
 	Name        string
 	Metadata    map[string]string
 	Labels      map[string]string
+	Network     string
+	Subnet      string
 }
 
 type Client interface {
 	Validate(ctx context.Context, credentials []byte, project, zone, machineType, image string) error
 	CreateInstance(ctx context.Context, credentials []byte, spec Spec) (string, error)
 	DeleteInstance(ctx context.Context, credentials []byte, project, zone, name string) error
+	GetInstanceStatus(ctx context.Context, credentials []byte, project, zone, name string) (string, error)
 }
 
 type HTTPClient struct {
@@ -185,6 +188,7 @@ type instanceDiskInit struct {
 
 type instanceNetwork struct {
 	Network       string           `json:"network"`
+	Subnetwork    string           `json:"subnetwork,omitempty"`
 	AccessConfigs []instanceAccess `json:"accessConfigs"`
 }
 
@@ -219,6 +223,23 @@ func (c *HTTPClient) CreateInstance(ctx context.Context, credentials []byte, spe
 	for _, key := range keys {
 		items = append(items, instanceMetadataItem{Key: key, Value: spec.Metadata[key]})
 	}
+	network := spec.Network
+	if network == "" {
+		network = "global/networks/default"
+	} else if !strings.Contains(network, "/") {
+		network = "global/networks/" + network
+	}
+	subnet := spec.Subnet
+	if subnet != "" && !strings.Contains(subnet, "/") {
+		if index := strings.LastIndex(spec.Zone, "-"); index > 0 {
+			subnet = "regions/" + spec.Zone[:index] + "/subnetworks/" + subnet
+		}
+	}
+	networkInterface := instanceNetwork{
+		Network:       network,
+		Subnetwork:    subnet,
+		AccessConfigs: []instanceAccess{{Name: "External NAT", Type: "ONE_TO_ONE_NAT"}},
+	}
 	body := instanceRequest{
 		Name:        spec.Name,
 		MachineType: "zones/" + spec.Zone + "/machineTypes/" + spec.MachineType,
@@ -227,12 +248,9 @@ func (c *HTTPClient) CreateInstance(ctx context.Context, credentials []byte, spe
 			AutoDelete:       true,
 			InitializeParams: instanceDiskInit{SourceImage: spec.Image},
 		}},
-		NetworkInterfaces: []instanceNetwork{{
-			Network:       "global/networks/default",
-			AccessConfigs: []instanceAccess{{Name: "External NAT", Type: "ONE_TO_ONE_NAT"}},
-		}},
-		Metadata: instanceMetadata{Items: items},
-		Labels:   spec.Labels,
+		NetworkInterfaces: []instanceNetwork{networkInterface},
+		Metadata:          instanceMetadata{Items: items},
+		Labels:            spec.Labels,
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
@@ -290,4 +308,42 @@ func (c *HTTPClient) DeleteInstance(ctx context.Context, credentials []byte, pro
 		return fmt.Errorf("gcp delete instance: %s", resp.Status)
 	}
 	return nil
+}
+
+// GetInstanceStatus returns the Compute Engine instance status, or NOT_FOUND
+// when the instance does not exist.
+func (c *HTTPClient) GetInstanceStatus(ctx context.Context, credentials []byte, project, zone, name string) (string, error) {
+	token, _, err := c.accessToken(ctx, credentials)
+	if err != nil {
+		return "", err
+	}
+	endpoint := c.computeBase + "/projects/" + url.PathEscape(project) + "/zones/" + url.PathEscape(zone) + "/instances/" + url.PathEscape(name)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+		return "NOT_FOUND", nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+		return "", fmt.Errorf("gcp instance status: %s", resp.Status)
+	}
+	var payload struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil {
+		return "", err
+	}
+	if payload.Status == "" {
+		return "UNKNOWN", nil
+	}
+	return payload.Status, nil
 }

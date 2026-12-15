@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func (m *Memory) CreateCloudAccount(_ context.Context, userID int64, name, project, zone, machineType, image string, ciphertext []byte, now time.Time) (CloudAccount, error) {
+func (m *Memory) CreateCloudAccount(_ context.Context, userID int64, name, project, zone, machineType, image, network, subnet string, ciphertext []byte, now time.Time) (CloudAccount, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	account := &CloudAccount{
@@ -18,6 +18,8 @@ func (m *Memory) CreateCloudAccount(_ context.Context, userID int64, name, proje
 		Zone:            zone,
 		MachineType:     machineType,
 		Image:           image,
+		Network:         network,
+		Subnet:          subnet,
 		CreatedAt:       now,
 		LastValidatedAt: &now,
 	}
