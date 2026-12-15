@@ -44,6 +44,11 @@
   };
 
   const refresh = async () => {
+    const rows = document.getElementById("agent-rows");
+    if (!rows) {
+      return;
+    }
+    const page = Number(rows.dataset.page) || 1;
     try {
       const response = await fetch("/api/agents?page=" + encodeURIComponent(page), {
         headers: { Accept: "application/json" },

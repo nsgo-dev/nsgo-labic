@@ -429,3 +429,10 @@
   6. 运行态（headless Chrome，真实部署）：Audit 94 条显示 `Page 2 of 5 · 94 total`，当前页 20 行，Prev/Next 保留 `jobs_page=1` 与 `#audit`；1440 与 390 视口无横向溢出（390 下 pager 314px 收在卡片内）；无 console 错误。
   7. 现有 Agents/Jobs/Audit/分组/云/安装/调度/计费测试保持通过；未新增迁移或依赖。
   8. 风险核对：diff 为 store 查询、handler、模板、CSS/JS 与测试，符合 Medium；回滚为单提交 revert。
+
+## TASK-021 · In-place pager updates without page jumps
+
+- 状态: In Progress
+- 风险: Medium — 前端导航与 agents.js 刷新逻辑；无数据/接口变更
+- 验收标准: 见方案；原地换页、无整页加载、pager 视口位置稳定、URL 与前进后退正确、焦点可见、失败回退、自动刷新继续。
+- 回滚: revert 单提交，恢复整页导航。

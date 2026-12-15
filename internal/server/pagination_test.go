@@ -241,3 +241,32 @@ func TestJobLedgerPagination(t *testing.T) {
 		t.Fatal("ledger pager is wrong on page 2")
 	}
 }
+
+func TestPagerScriptAndRefreshWiring(t *testing.T) {
+	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
+	jobID := seedPagedLists(t, h)
+
+	resp, script := h.get(t, "/static/pager.js")
+	if resp.StatusCode != 200 {
+		t.Fatalf("pager.js = %d", resp.StatusCode)
+	}
+	for _, want := range []string{"pushState", "popstate", "scrollBy", "replaceWith", "fetch(", "aria-busy"} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("pager.js is missing %q", want)
+		}
+	}
+	_, dashboard := h.get(t, "/dashboard")
+	if !strings.Contains(dashboard, "/static/pager.js") {
+		t.Fatal("dashboard does not load pager.js")
+	}
+	_, job := h.get(t, fmt.Sprintf("/jobs/%d", jobID))
+	if !strings.Contains(job, `id="ledger"`) || !strings.Contains(job, "/static/pager.js") {
+		t.Fatal("job page is missing the ledger target or pager.js")
+	}
+	_, agents := h.get(t, "/static/agents.js")
+	for _, want := range []string{`document.getElementById("agent-rows")`, `rows.dataset.page`, `"/api/agents?page="`} {
+		if !strings.Contains(agents, want) {
+			t.Fatalf("agents.js is missing %q", want)
+		}
+	}
+}
