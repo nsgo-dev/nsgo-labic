@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -47,7 +49,11 @@ func (r *ShellRunner) Run(ctx context.Context) error {
 }
 
 func (r *ShellRunner) runScript(ctx context.Context, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, filepath.Join(r.Dir, name), args...)
+	path := filepath.Join(r.Dir, name)
+	if _, err := os.Stat(path); err != nil {
+		return fmt.Errorf("actions runner script %s is missing; run the install script or pass --runner-dir", path)
+	}
+	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Dir = r.Dir
 	cmd.Stdout = r.Out
 	cmd.Stderr = r.Out

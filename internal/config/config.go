@@ -78,6 +78,7 @@ type Config struct {
 	Billing         Billing
 	CloudEnabled    bool
 	Agents          AgentLimits
+	AgentDistDir    string
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -194,6 +195,8 @@ func Load(getenv func(string) string) (Config, error) {
 			cfg.Billing.CreditsPerMinute[os] = rate
 		}
 	}
+
+	cfg.AgentDistDir = strings.TrimSpace(getenv("LABIC_AGENT_DIST_DIR"))
 
 	cfg.GCP.ComputeBaseURL = getenv("LABIC_GCP_ENDPOINT")
 	cfg.GCP.TokenBaseURL = getenv("LABIC_GCP_TOKEN_URL")

@@ -6,19 +6,26 @@ state file and reuses its enrolled identity across restarts.
 
 ## Start an agent
 
-1. Dashboard → **Generate enrollment token**, then copy the token once.
-2. On the host, unpack an actions runner into a directory and start the agent:
+1. Dashboard → **Generate enrollment token**. The page shows install commands
+   for Linux/macOS (`/install.sh`) and Windows (`/install.ps1`).
+2. Run the command on the host. It installs `labic-agent` and the actions
+   runner, enrolls once, starts a user service and waits for the agent to
+   connect. Without a token the script prompts for it.
+3. The agent appears online in the dashboard Agents card. Workflows then
+   request capacity by label; no runner is created by hand.
 
-   ```bash
-   labic-agent --url https://<host> --register-token <enrollment-token> \
-     --state-dir ./agent-state --runner-dir ./actions-runner
-   ```
+`--monitor-only` (or `-MonitorOnly`) installs no actions runner; the agent
+reports metrics and rejects runner assignments. Manual start is still
+possible when the binary and an unpacked runner already exist:
 
-3. Create a runner from the dashboard and choose the enrolled agent as the
-   target. The agent appears online while its stream is connected.
+```bash
+labic-agent --url https://<host> --register-token <enrollment-token> \
+  --state-dir ./agent-state --runner-dir ./actions-runner
+```
 
-Omit `--runner-dir` to run a monitoring-only agent. It reports metrics and
-rejects runner assignments.
+The binary and scripts are served when `LABIC_AGENT_DIST_DIR` points at the
+output of `make agent-dist`. The installer checks the agent SHA-256 against
+the control plane and the actions runner SHA-256 against the pinned release.
 
 ## Stream messages
 

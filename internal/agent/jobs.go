@@ -196,6 +196,29 @@ func (r *HostRunner) jobPollInterval() time.Duration {
 	return defaultJobPollInterval
 }
 
+// runnerReady reports whether this host can run jobs and why not. A custom
+// Runner or RunnerFactory bypasses the on-disk actions runner check.
+func (r *HostRunner) runnerReady() (bool, string) {
+	if r.RunnerDir == "" {
+		return false, "runner directory is not configured"
+	}
+	if r.Runner != nil || r.RunnerFactory != nil {
+		return true, ""
+	}
+	configName, runName := "config.sh", "run.sh"
+	if runtime.GOOS == "windows" {
+		configName, runName = "config.cmd", "run.cmd"
+	}
+	dir := r.slotDir(0)
+	if _, err := os.Stat(filepath.Join(dir, configName)); err != nil {
+		return false, "actions runner is not installed in " + dir + "; run the install script or pass --runner-dir"
+	}
+	if _, err := os.Stat(filepath.Join(dir, runName)); err != nil {
+		return false, "actions runner is incomplete in " + dir + "; run the install script or pass --runner-dir"
+	}
+	return true, ""
+}
+
 func (r *HostRunner) slotDir(index int) string {
 	if r.maxJobs() == 1 {
 		return r.RunnerDir
@@ -351,8 +374,8 @@ func normalizeRunnerLabel(value string) string {
 func (r *HostRunner) applyCapacity(runCtx context.Context, req CapacityRequest) CapacityAck {
 	labels := normalizeLabels(req.Labels)
 	ack := CapacityAck{Repository: req.Repository, Labels: labels}
-	if r.RunnerDir == "" {
-		ack.Reason = "runner directory is not configured"
+	if ok, reason := r.runnerReady(); !ok {
+		ack.Reason = reason
 		return ack
 	}
 	if !r.servesLabels(labels) {

@@ -34,14 +34,49 @@ make test-db        # migrations and store tests against LABIC_TEST_DATABASE_URL
 
 ### Run a host agent
 
-The dashboard generates a single-use enrollment token. Start the host agent on
-each machine that should run CI jobs:
+The dashboard generates a single-use enrollment token and shows the install
+command for each platform. On Linux or macOS:
 
 ```bash
-go build -o bin/labic-agent ./cmd/agent
-bin/labic-agent --url https://<host> \
-  --register-token <enrollment-token> --state-dir ./agent-state \
-  --runner-dir ./actions-runner --labels <comma-separated-labels> --max-jobs 1
+curl -fsSL https://<host>/install.sh | sh -s -- --url https://<host> \
+  --token <enrollment-token> --labels <comma-separated-labels> --max-jobs 1
+```
+
+On Windows (PowerShell):
+
+```powershell
+irm https://<host>/install.ps1 -OutFile $env:TEMP\labic-install.ps1
+& $env:TEMP\labic-install.ps1 -Url https://<host> -Token <enrollment-token> \
+  -Labels <comma-separated-labels> -MaxJobs 1
+```
+
+Omit `--token` (or `-Token`) to be prompted for the token; input is not echoed.
+The script downloads `labic-agent` from the control plane, verifies its
+SHA-256, downloads and verifies the GitHub Actions runner, enrolls the host
+once, starts a user service (launchd on macOS, systemd `--user` on Linux, a
+logon task on Windows) and waits for the agent to connect. Re-running the
+script reuses the state directory, so the same agent row comes back without a
+token. `--monitor-only` skips the actions runner; `--runner-dir DIR` uses an
+existing unpacked runner; `--no-service` starts the agent with `nohup`
+(macOS/Linux) or a hidden process (Windows) for containers and tests.
+`--help` lists every option.
+
+The control plane serves the scripts and agent binaries when
+`LABIC_AGENT_DIST_DIR` points at a distribution directory. Build all six
+targets with `make agent-dist`, which writes them under `bin/dist/<target>/`:
+
+```bash
+make agent-dist
+LABIC_AGENT_DIST_DIR="$PWD/bin/dist" bin/labic-server
+```
+
+Manual start on a host that already has the binary and an unpacked actions
+runner:
+
+```bash
+labic-agent --url https://<host> --register-token <enrollment-token> \
+  --state-dir ./agent-state --runner-dir ./actions-runner \
+  --labels <comma-separated-labels> --max-jobs 1
 ```
 
 `--labels` must cover the `runs-on` labels of your workflows. The platform adds
@@ -145,6 +180,7 @@ LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 | `LABIC_AGENT_MAX_STREAMS` | no | `1000` | Concurrent host streams |
 | `LABIC_AGENT_PING_INTERVAL` | no | `20s` | Host stream ping interval |
 | `LABIC_AGENT_PONG_TIMEOUT` | no | `15s` | Host stream pong timeout, shorter than the ping interval |
+| `LABIC_AGENT_DIST_DIR` | no | - | Directory with agent binaries served by `/install.sh` and `/labic-agent/...` |
 | `LABIC_AGENT_BOOTSTRAP_URL` | no | - | HTTPS URL of the agent binary for cloud VMs |
 | `LABIC_AGENT_BOOTSTRAP_SHA256` | no | - | Digest checked by the startup script |
 | `LABIC_CREDITS_PER_MINUTE_LINUX` | no | `1` | Platform rate |

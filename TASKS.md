@@ -334,3 +334,22 @@
   7. 功能回归：表单 action、CSRF、接口与后端未改；Go 测试全绿；演示 agent 仍 online。
   8. 无新依赖、无外部字体/资源请求；代码、文档、提交与 PR 均未出现参考来源。
   9. 风险核对：实际 diff 仅模板、CSS、两个静态脚本与测试，符合 Medium；回滚为单提交 revert。
+
+## TASK-015 · Per-platform one-click agent installer and onboarding fix
+
+- 状态: Done
+- 风险: High — 新增公开二进制分发端点与会下载、执行并注册后台服务的安装脚本，涉及注册 token 传递
+- 合入: PR #9
+- 验收标准: 一键安装脚本、token 提示、平台托管物料、dashboard 命令、本机端到端上线。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test` 与 `npm test` 16/16 全绿；新增测试覆盖脚本与二进制端点、sha256、白名单与非法 target、未配置 dist 的 404、注册页两条命令、enroll 错误文案、runner 目录就绪检查与缺脚本提示。
+  2. `/install.sh`、`/install.ps1` 200 且 Content-Type 正确；配置 dist 后 `/labic-agent/darwin-arm64/labic-agent` 字节一致、`sha256` 等于实际摘要；未知 target 与 `..` 路径 404；未配置 dist 返回 404 文案。
+  3. 注册页同时展示 Linux/macOS 与 Windows 安装命令，含 URL、token、`--labels labic-linux-x64`、`--max-jobs 1`，并提示 omit `--token` 会询问。
+  4. `sh -n` 通过；无 token 且无 tty 退出码 2 并打印用法；伪终端下提示输入且不回显；token 不出现在脚本输出与 agent 日志。
+  5. 实机端到端（macOS arm64，临时 prefix、`--no-service`）：agent 二进制 sha256 与平台一致；actions runner 2.339.0 校验通过并解压出 `config.sh`/`run.sh`；state 文件 0600；日志出现 `agent connected`；`/api/agents` 显示新 agent online，labels 为 `labic-linux-x64`。
+  6. 幂等：同一 state 无 token 重跑输出 `Reusing the enrolled agent`，agents 行数不变。
+  7. 错误路径：已用 token 且无 state 退出 1 并提示重新生成，输出无 token；`--monitor-only` 不下载 runner 仍上线；`--runner-dir` 缺脚本退出 1 并给出明确原因。
+  8. Windows：`install.ps1` 经静态审查与匹配的 PowerShell 语义核对，本机无 Windows 运行时，未实机执行；服务/任务命令不含一次性注册 token。
+  9. 回归：`make agent-dist` 六个 target 全部构建成功（补齐 Windows 磁盘用量实现）；原有 agent 注册/调度/计费测试全绿。
+  10. 本地演示：platform 以 `LABIC_AGENT_DIST_DIR` 重启后注册页命令可直接复制执行，脚本安装的 agent 在 dashboard 显示 online。
+  11. 风险核对：实际 diff 为分发端点、安装脚本、agent 错误提示与 Windows 构建修复，无数据/鉴权变更，符合 High 定级；回滚为 revert 单提交，已安装主机按脚本输出的停止命令处理。

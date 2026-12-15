@@ -77,8 +77,14 @@ func (c *HostClient) Enroll(ctx context.Context, token string, profile HostProfi
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		message, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return HostState{}, statusError{status: resp.StatusCode, message: strings.TrimSpace(string(message))}
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+		switch resp.StatusCode {
+		case http.StatusUnauthorized:
+			return HostState{}, errors.New("enrollment failed: token was already used or is not valid; generate a new token from the dashboard")
+		case http.StatusGone:
+			return HostState{}, errors.New("enrollment failed: token has expired; generate a new token from the dashboard")
+		}
+		return HostState{}, statusError{status: resp.StatusCode}
 	}
 	var payload struct {
 		AgentID    int64  `json:"agent_id"`
@@ -444,10 +450,10 @@ func (r *HostRunner) readStream(ctx context.Context, conn *websocket.Conn, jobs 
 			if enrollment.RunnerID <= 0 || enrollment.AgentToken == "" || enrollment.RegistrationToken == "" || enrollment.RepositoryURL == "" {
 				continue
 			}
-			if r.RunnerDir == "" {
+			if ok, reason := r.runnerReady(); !ok {
 				if err := r.writeStreamMessage(ctx, conn, "runner.rejected", message.ID, map[string]any{
 					"runner_id": enrollment.RunnerID,
-					"reason":    "runner directory is not configured",
+					"reason":    reason,
 				}); err != nil {
 					return err
 				}
