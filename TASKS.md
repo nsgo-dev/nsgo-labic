@@ -401,7 +401,15 @@
 
 ## TASK-019 · Phase 3: remove the legacy machines and runners stack
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 删除性迁移与旧接口/CLI/agent 模式移除
-- 验收标准: 见方案；旧路由与 CLI 清零、迁移 001→012 连跑两次、旧表删除、测试与构建通过、文档更新。
-- 回滚: 删除前备份数据库；回滚需恢复备份并 revert 代码。
+- 合入: PR #13
+- 验收标准: 旧路由与 CLI 清零、迁移 001→012 连跑两次、旧表删除、测试与构建通过、文档更新。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race`（server/store/agent）全绿；Postgres 套件通过，迁移 001–012 在全新库连跑两次，并在既有 001–011 库上完成 012 升级。
+  2. 旧路由（`/api/v1/enroll`、`/api/v1/machines/*`、`/api/v1/runners/*`、`POST /machines*`、`POST /runners*`）返回 404/405；dashboard 无 machine / manual runner 表单；`grep` 确认非迁移代码不再引用 `machines`/`runners` 表与 `platform-machine`。
+  3. Agent CLI 只保留 host 模式；one-off 与 `--machine-token` 模式、旧 HTTP 客户端与旧 runner.assign 客户端路径已删除；`make agent-dist` 六个 target 构建成功。
+  4. 迁移 012 删除 `runners`、`machines` 与 `balance_ledger.runner_id`；文件与文档注明删除性操作需先备份。
+  5. 导出/导入改为 agent 清单（不含 token）与 agent 分组，导入幂等且不含 token/session/private_key/password；machines 相关旧测试删除，round-trip 测试通过。
+  6. 文档：README、billing、migrate-org、gcp、jobs 更新为单一主机模型，旧 dispatch 文档删除，`.env.example` 移除已废弃的两个 TTL 变量。
+  7. 风险核对：实际 diff 为删除性迁移、端点/CLI/代码移除与文档，符合 High；回滚需恢复升级前备份并 revert 提交。
