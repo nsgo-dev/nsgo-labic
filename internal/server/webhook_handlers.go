@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -112,7 +113,7 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "delivery id is required", http.StatusBadRequest)
 		return
 	}
-	inserted, err := s.store.InsertWebhookDelivery(r.Context(), delivery, event)
+	inserted, err := s.store.InsertWebhookDelivery(r.Context(), delivery, event, s.now())
 	if err != nil {
 		slog.Error("record webhook delivery failed", "error", err)
 		http.Error(w, "could not record webhook", http.StatusInternalServerError)
@@ -122,6 +123,7 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	s.pruneWebhookDeliveries(r.Context())
 	if event != "workflow_job" {
 		w.WriteHeader(http.StatusAccepted)
 		return
@@ -261,4 +263,23 @@ func jobTerminalState(conclusion string) (store.JobState, string) {
 
 func fmtJobSubject(id int64) string {
 	return "job:" + strconv.FormatInt(id, 10)
+}
+
+// pruneWebhookDeliveries drops delivery ids older than the configured
+// retention window. It runs opportunistically when a new delivery arrives.
+func (s *Server) pruneWebhookDeliveries(ctx context.Context) {
+	retention := s.cfg.WebhookRetention
+	if retention <= 0 {
+		retention = 30 * 24 * time.Hour
+	}
+	pruneCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	removed, err := s.store.PruneWebhookDeliveries(pruneCtx, s.now().Add(-retention))
+	if err != nil {
+		slog.Warn("prune webhook deliveries failed", "error", err)
+		return
+	}
+	if removed > 0 {
+		slog.Debug("pruned webhook deliveries", "removed", removed)
+	}
 }

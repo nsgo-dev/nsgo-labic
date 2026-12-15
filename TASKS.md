@@ -493,3 +493,17 @@
   6. 平台侧审计 `runner_rebalanced`/`runner_unregistered`（由 T2 端点测试覆盖），`runner_events` 记录新池 started；重启通过 runner_slots.json 恢复绑定。
   7. 文档 `docs/jobs.md` 更新 slot 迁移规则、冷却与失败处理并移除 known gap。
   8. 风险核对：diff 仅 agent 调度/测试/文档，无 schema/API 破坏；回滚 revert 恢复固定绑定。
+
+## TASK-025 · T4 webhook delivery retention
+
+- 状态: Done
+- 风险: Medium — 新增索引迁移与保留期配置，清理历史 webhook 去重记录
+- 合入: PR #19
+- 验收标准: 过期 delivery id 被清理、近期保留且去重语义不变；可配置；Memory/Postgres/Handler 测试通过。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race`、Postgres 套件全绿；迁移 001–015 连跑两次通过（新增 received_at 索引）。
+  2. 配置 `LABIC_WEBHOOK_RETENTION` 默认 30 天，支持 duration 覆盖，拒绝 0/负/非法值。
+  3. `InsertWebhookDelivery` 接收时间戳；`PruneWebhookDeliveries` 删除早于窗口的记录；Memory 与 Postgres 单测覆盖旧记录被删、近期保留、近期重复仍被拒绝、过期 id 可重新插入。
+  4. Webhook handler 在新 delivery 成功后机会式执行清理；时钟推进 31 天后旧 id 被清理、新 id 保留。
+  5. 文档 README/docs/jobs.md/.env.example 更新保留期配置并移除对应 gap。
+  6. 风险核对：仅新增索引与清理逻辑；无业务数据删除（仅去重记录）；回滚 revert 安全。

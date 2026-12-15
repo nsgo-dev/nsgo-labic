@@ -170,6 +170,7 @@ LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 | `LABIC_AGENT_PING_INTERVAL` | no | `20s` | Host stream ping interval |
 | `LABIC_AGENT_PONG_TIMEOUT` | no | `15s` | Host stream pong timeout, shorter than the ping interval |
 | `LABIC_AGENT_DIST_DIR` | no | - | Directory with agent binaries served by `/install.sh` and `/labic-agent/...` |
+| `LABIC_WEBHOOK_RETENTION` | no | `720h` | How long webhook delivery ids are kept for deduplication |
 | `LABIC_AGENT_BOOTSTRAP_URL` | no | - | HTTPS URL of the agent binary for cloud VMs |
 | `LABIC_AGENT_BOOTSTRAP_SHA256` | no | - | Digest checked by the startup script |
 | `LABIC_CREDITS_PER_MINUTE_LINUX` | no | `1` | Platform rate |

@@ -348,12 +348,25 @@ func (m *Memory) JobLedger(_ context.Context, jobID int64) ([]JobLedgerEntry, er
 	return out, nil
 }
 
-func (m *Memory) InsertWebhookDelivery(_ context.Context, deliveryID, _ string) (bool, error) {
+func (m *Memory) InsertWebhookDelivery(_ context.Context, deliveryID, _ string, now time.Time) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.webhookDeliveries[deliveryID] {
+	if _, ok := m.webhookDeliveries[deliveryID]; ok {
 		return false, nil
 	}
-	m.webhookDeliveries[deliveryID] = true
+	m.webhookDeliveries[deliveryID] = now
 	return true, nil
+}
+
+func (m *Memory) PruneWebhookDeliveries(_ context.Context, before time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var removed int64
+	for id, received := range m.webhookDeliveries {
+		if received.Before(before) {
+			delete(m.webhookDeliveries, id)
+			removed++
+		}
+	}
+	return removed, nil
 }

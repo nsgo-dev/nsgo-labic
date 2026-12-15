@@ -62,33 +62,35 @@ func DefaultAgentLimits() AgentLimits {
 }
 
 type Config struct {
-	Edition         Edition
-	Brand           string
-	Listen          string
-	BaseURL         string
-	DatabaseURL     string
-	SecretKey       []byte
-	SessionTTL      time.Duration
-	RunnerMaxActive int
-	SignupAllowlist map[string]bool
-	GitHub          GitHub
-	GCP             GCP
-	Billing         Billing
-	CloudEnabled    bool
-	Agents          AgentLimits
-	AgentDistDir    string
+	Edition          Edition
+	Brand            string
+	Listen           string
+	BaseURL          string
+	DatabaseURL      string
+	SecretKey        []byte
+	SessionTTL       time.Duration
+	RunnerMaxActive  int
+	SignupAllowlist  map[string]bool
+	GitHub           GitHub
+	GCP              GCP
+	Billing          Billing
+	CloudEnabled     bool
+	Agents           AgentLimits
+	AgentDistDir     string
+	WebhookRetention time.Duration
 }
 
 // Load reads configuration from the environment. The same binary serves both
 // editions; only the settings differ.
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		Edition:    Community,
-		Brand:      "Labic",
-		Listen:     ":8080",
-		BaseURL:    "http://localhost:8080",
-		SessionTTL: 7 * 24 * time.Hour,
-		Agents:     DefaultAgentLimits(),
+		Edition:          Community,
+		Brand:            "Labic",
+		Listen:           ":8080",
+		BaseURL:          "http://localhost:8080",
+		SessionTTL:       7 * 24 * time.Hour,
+		Agents:           DefaultAgentLimits(),
+		WebhookRetention: 30 * 24 * time.Hour,
 		GitHub: GitHub{
 			APIBaseURL:   "https://api.github.com",
 			OAuthBaseURL: "https://github.com/login/oauth",
@@ -152,6 +154,13 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.GitHub.ClientSecret = getenv("LABIC_GITHUB_CLIENT_SECRET")
 	cfg.GitHub.AppSlug = getenv("LABIC_GITHUB_APP_SLUG")
 	cfg.GitHub.WebhookSecret = getenv("LABIC_GITHUB_WEBHOOK_SECRET")
+	if value := getenv("LABIC_WEBHOOK_RETENTION"); value != "" {
+		retention, err := time.ParseDuration(value)
+		if err != nil || retention <= 0 {
+			return Config{}, fmt.Errorf("LABIC_WEBHOOK_RETENTION must be a positive duration")
+		}
+		cfg.WebhookRetention = retention
+	}
 	if cfg.GitHub.WebhookSecret != "" && len(cfg.GitHub.WebhookSecret) < 16 {
 		return Config{}, fmt.Errorf("LABIC_GITHUB_WEBHOOK_SECRET must be at least 16 characters")
 	}

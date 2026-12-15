@@ -33,7 +33,7 @@ type Memory struct {
 	jobLogKeys        map[string]bool
 	agentRunners      map[string]*AgentRunner
 	runnerEvents      []RunnerEvent
-	webhookDeliveries map[string]bool
+	webhookDeliveries map[string]time.Time
 }
 
 func NewMemory() *Memory {
@@ -56,7 +56,7 @@ func NewMemory() *Memory {
 		jobsByGitHub:      map[int64]int64{},
 		jobLogKeys:        map[string]bool{},
 		agentRunners:      map[string]*AgentRunner{},
-		webhookDeliveries: map[string]bool{},
+		webhookDeliveries: map[string]time.Time{},
 	}
 }
 
