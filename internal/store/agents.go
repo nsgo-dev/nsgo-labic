@@ -34,6 +34,7 @@ type Agent struct {
 	LastSeenAt       *time.Time
 	RevokedAt        *time.Time
 	CreatedAt        time.Time
+	Source           string
 }
 
 func (a Agent) IsOpen() bool { return a.RevokedAt == nil }
@@ -65,6 +66,7 @@ type AgentEnrollToken struct {
 	ExpiresAt time.Time
 	UsedAt    *time.Time
 	CreatedAt time.Time
+	Source    string
 }
 
 // NormalizeArch maps the architecture reported by the host to a stable tag

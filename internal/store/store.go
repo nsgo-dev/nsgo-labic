@@ -123,12 +123,14 @@ type Store interface {
 	CloudAccountCredentials(ctx context.Context, userID, id int64) (CloudAccount, []byte, error)
 	RevokeCloudAccount(ctx context.Context, userID, id int64, now time.Time) (CloudAccount, error)
 
-	CreateAgentEnrollToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error)
+	CreateAgentEnrollToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time, source string) (AgentEnrollToken, error)
 	ConsumeAgentEnrollToken(ctx context.Context, tokenHash string, now time.Time) (AgentEnrollToken, error)
 	CreateAgent(ctx context.Context, agent Agent, tokenHash string) (Agent, error)
 	AgentByTokenHash(ctx context.Context, tokenHash string) (Agent, error)
 	AgentByID(ctx context.Context, userID, id int64) (Agent, error)
 	AgentsByUser(ctx context.Context, userID int64) ([]Agent, error)
+	PlatformAgents(ctx context.Context) ([]Agent, error)
+	AgentRecord(ctx context.Context, id int64) (Agent, error)
 	RevokeAgent(ctx context.Context, userID, id int64, now time.Time) (Agent, error)
 	RecordAgentMetrics(ctx context.Context, id int64, metrics AgentMetrics, now time.Time) error
 	UpdateAgentCapabilities(ctx context.Context, id int64, labels string, maxJobs int) error
@@ -144,6 +146,10 @@ type Store interface {
 
 	RepositoryOwner(ctx context.Context, fullName string, installationGitHubID int64) (Repository, int64, error)
 	RepositoryForUser(ctx context.Context, userID int64, fullName string) (Repository, int64, error)
+	RepositoryDispatch(ctx context.Context, fullName string) (Repository, int64, int64, error)
+	PendingJobUserIDs(ctx context.Context) ([]int64, error)
+	JobRecord(ctx context.Context, id int64) (Job, error)
+	ChargeJobUsage(ctx context.Context, jobID, userID, deltaCredits, minutes, creditsPerMinute int64, os string) (bool, error)
 	UpsertJob(ctx context.Context, job Job, now time.Time) (Job, error)
 	JobByGitHubID(ctx context.Context, githubJobID int64) (Job, error)
 	JobByRunnerName(ctx context.Context, runnerName string) (Job, error)

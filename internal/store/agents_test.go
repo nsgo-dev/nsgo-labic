@@ -71,7 +71,7 @@ func TestMemoryAgentLifecycle(t *testing.T) {
 	}
 	now := time.Now()
 
-	if _, err := st.CreateAgentEnrollToken(ctx, alice.ID, "enroll-hash", now.Add(time.Hour)); err != nil {
+	if _, err := st.CreateAgentEnrollToken(ctx, alice.ID, "enroll-hash", now.Add(time.Hour), "user"); err != nil {
 		t.Fatal(err)
 	}
 	consumed, err := st.ConsumeAgentEnrollToken(ctx, "enroll-hash", now)
@@ -82,7 +82,7 @@ func TestMemoryAgentLifecycle(t *testing.T) {
 	if _, err := st.ConsumeAgentEnrollToken(ctx, "enroll-hash", now); !errors.Is(err, ErrUsed) {
 		t.Fatalf("second consume = %v, want ErrUsed", err)
 	}
-	if _, err := st.CreateAgentEnrollToken(ctx, alice.ID, "expired-hash", now.Add(-time.Minute)); err != nil {
+	if _, err := st.CreateAgentEnrollToken(ctx, alice.ID, "expired-hash", now.Add(-time.Minute), "user"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.ConsumeAgentEnrollToken(ctx, "expired-hash", now); !errors.Is(err, ErrExpired) {

@@ -82,6 +82,7 @@ type agentJSON struct {
 	Tags             string  `json:"tags"`
 	GroupID          *int64  `json:"group_id,omitempty"`
 	GroupName        string  `json:"group_name"`
+	Source           string  `json:"source"`
 	Online           bool    `json:"online"`
 	Busy             bool    `json:"busy"`
 	Labels           string  `json:"labels"`
@@ -207,7 +208,7 @@ func (s *Server) handleCreateAgentToken(w http.ResponseWriter, r *http.Request) 
 	}
 	ctx, cancel := contextWithTimeout(r, 5*time.Second)
 	defer cancel()
-	token, err := s.store.CreateAgentEnrollToken(ctx, user.ID, hashToken(raw), s.now().Add(ttl))
+	token, err := s.store.CreateAgentEnrollToken(ctx, user.ID, hashToken(raw), s.now().Add(ttl), "user")
 	if err != nil {
 		slog.Error("create agent token failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not create the enrollment token.")
@@ -290,6 +291,7 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	agent := store.Agent{
 		UserID:           token.UserID,
+		Source:           token.Source,
 		Name:             name,
 		Tags:             store.AgentTags(req.OS, req.Arch, diskType, req.MemoryTotalBytes),
 		Labels:           strings.Join(normalizeDispatchLabels(req.Labels), ","),
@@ -427,6 +429,9 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) {
 		}); err != nil {
 			slog.Warn("record aborted job ledger failed", "job", jobID, "error", err)
 		}
+		if job, err := s.store.JobRecord(ctx, jobID); err == nil {
+			s.settleJobBilling(ctx, job)
+		}
 	}
 	if len(failedIDs) > 0 {
 		if err := s.store.AddAudit(ctx, user.ID, "jobs_aborted", fmt.Sprintf("agent:%d", agent.ID)); err != nil {
@@ -434,7 +439,7 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.clearAgentAllocations(agent.ID)
-	go s.scheduleUserJobs(user.ID)
+	go s.scheduleForAgent(agent)
 	go s.agents.disconnect(agent.ID, "agent revoked")
 	http.Redirect(w, r, "/dashboard", http.StatusFound)
 }
@@ -594,6 +599,7 @@ func agentToJSON(agent store.Agent, online bool, activeJobs int) agentJSON {
 		Tags:             agent.Tags,
 		GroupID:          agent.GroupID,
 		GroupName:        agent.GroupName,
+		Source:           agent.Source,
 		Online:           online,
 		Busy:             activeJobs > 0,
 		Labels:           agent.Labels,

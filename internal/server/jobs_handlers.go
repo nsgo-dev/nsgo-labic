@@ -57,17 +57,38 @@ func (s *Server) handleRunnerPrepare(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "repository must look like owner/name")
 		return
 	}
-	repo, installationID, err := s.store.RepositoryForUser(r.Context(), agent.UserID, req.Repository)
-	if errors.Is(err, store.ErrNotFound) {
-		writeJSONError(w, http.StatusForbidden, "repository is not authorized")
-		return
-	}
-	if err != nil {
-		slog.Error("load repository for runner failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "could not load the repository")
-		return
-	}
 	labels := normalizeDispatchLabels(req.Labels)
+	var repo store.Repository
+	var installationID int64
+	if agent.Source == "platform" {
+		if !s.allocationFor(agent.ID, poolKey(req.Repository, labels)) {
+			writeJSONError(w, http.StatusForbidden, "repository is not allocated to this agent")
+			return
+		}
+		dispatchRepo, _, instID, err := s.store.RepositoryDispatch(r.Context(), req.Repository)
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSONError(w, http.StatusForbidden, "repository is not authorized")
+			return
+		}
+		if err != nil {
+			slog.Error("load repository for runner failed", "error", err)
+			writeJSONError(w, http.StatusInternalServerError, "could not load the repository")
+			return
+		}
+		repo, installationID = dispatchRepo, instID
+	} else {
+		var err error
+		repo, installationID, err = s.store.RepositoryForUser(r.Context(), agent.UserID, req.Repository)
+		if errors.Is(err, store.ErrNotFound) {
+			writeJSONError(w, http.StatusForbidden, "repository is not authorized")
+			return
+		}
+		if err != nil {
+			slog.Error("load repository for runner failed", "error", err)
+			writeJSONError(w, http.StatusInternalServerError, "could not load the repository")
+			return
+		}
+	}
 	registrationToken, err := s.github.RegistrationToken(r.Context(), installationID, owner, name)
 	if err != nil {
 		slog.Warn("runner registration token failed", "error", err, "repository", repo.ID)
@@ -115,8 +136,14 @@ func (s *Server) handleRunnerEvent(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "could not record the runner event")
 		return
 	}
+	eventUserID := agent.UserID
+	if agent.Source == "platform" {
+		if _, ownerID, _, err := s.store.RepositoryDispatch(r.Context(), repository); err == nil && ownerID > 0 {
+			eventUserID = ownerID
+		}
+	}
 	if err := s.store.RecordRunnerEvent(r.Context(), store.RunnerEvent{
-		UserID:     agent.UserID,
+		UserID:     eventUserID,
 		AgentID:    agent.ID,
 		RunnerName: req.RunnerName,
 		Repository: repository,
@@ -129,7 +156,7 @@ func (s *Server) handleRunnerEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Event == "failed" {
 		s.decrementAllocation(agent.ID, poolKey(repository, labels))
-		go s.scheduleUserJobs(agent.UserID)
+		go s.scheduleUserJobs(eventUserID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -172,7 +199,7 @@ func (s *Server) handleRunnerJobEvent(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "could not load the job")
 		return
 	}
-	if job.UserID != agent.UserID {
+	if job.UserID != agent.UserID && agent.Source != "platform" {
 		writeJSONError(w, http.StatusForbidden, "job belongs to another user")
 		return
 	}

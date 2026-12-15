@@ -194,7 +194,8 @@ func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent)
 	runnerName := strings.TrimSpace(payload.WorkflowJob.RunnerName)
 	if job.AgentID == nil && runnerName != "" {
 		if agentID, err := s.store.AgentIDByRunnerName(r.Context(), runnerName); err == nil {
-			if _, err := s.store.AgentByID(r.Context(), job.UserID, agentID); err == nil {
+			if agent, err := s.store.AgentRecord(r.Context(), agentID); err == nil &&
+				(agent.UserID == job.UserID || agent.Source == "platform") {
 				if err := s.store.SetJobAgent(r.Context(), job.ID, agentID); err != nil {
 					slog.Warn("attach job agent failed", "error", err)
 				}
@@ -243,6 +244,7 @@ func (s *Server) handleCompletedWebhook(r *http.Request, payload workflowJobEven
 	if err := s.store.AddAudit(r.Context(), updated.UserID, action, fmtJobSubject(updated.ID)); err != nil {
 		slog.Warn("audit finished job failed", "error", err)
 	}
+	s.settleJobBilling(r.Context(), updated)
 	go s.scheduleUserJobs(updated.UserID)
 }
 

@@ -253,9 +253,9 @@ func (s *Server) handleAgentStream(w http.ResponseWriter, r *http.Request) {
 		s.agents.remove(agent.ID, conn)
 		c.CloseNow()
 		s.clearAgentAllocations(agent.ID)
-		go s.scheduleUserJobs(agent.UserID)
+		go s.scheduleForAgent(agent)
 	}()
-	go s.scheduleUserJobs(agent.UserID)
+	go s.scheduleForAgent(agent)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -411,7 +411,7 @@ func (s *Server) readAgentStream(ctx context.Context, conn *agentConn, agent sto
 			delete(s.capacityDeclined, conn.id)
 			s.jobMu.Unlock()
 			cancel()
-			go s.scheduleUserJobs(agent.UserID)
+			go s.scheduleForAgent(agent)
 		case "capacity.accepted":
 			var ack capacityAckPayload
 			if err := json.Unmarshal(envelope.Payload, &ack); err != nil {

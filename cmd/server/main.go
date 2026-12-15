@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,12 +37,18 @@ func main() {
 			err = runImport(os.Args[2:])
 		case "platform-machine":
 			err = runPlatformMachine(os.Args[2:])
+		case "platform-agent":
+			err = runPlatformAgent(os.Args[2:])
+		case "platform-agents":
+			err = runPlatformAgents(os.Args[2:])
+		case "platform-agent-revoke":
+			err = runPlatformAgentRevoke(os.Args[2:])
 		case "credit":
 			err = runCredit(os.Args[2:])
 		case "balance":
 			err = runBalance(os.Args[2:])
 		default:
-			err = fmt.Errorf("unknown command %q (use export or import)", os.Args[1])
+			err = fmt.Errorf("unknown command %q", os.Args[1])
 		}
 		if err != nil {
 			slog.Error("command failed", "error", err)
@@ -332,4 +339,106 @@ func runBalance(args []string) error {
 		fmt.Printf("  %s  %+d  %s  %s\n", entry.CreatedAt.UTC().Format("2006-01-02 15:04"), entry.DeltaCredits, entry.Reason, entry.OS)
 	}
 	return nil
+}
+
+// runPlatformAgent creates a platform-sourced enrollment token owned by the
+// operator and prints the install command for the host.
+func runPlatformAgent(args []string) error {
+	flags := flag.NewFlagSet("platform-agent", flag.ExitOnError)
+	login := flags.String("login", "", "operator login that owns the platform agents")
+	labels := flags.String("labels", "", "comma separated runner labels")
+	maxJobs := flags.Int("max-jobs", 1, "concurrent runner jobs")
+	ttl := flags.Duration("ttl", 24*time.Hour, "enrollment token lifetime")
+	flags.Parse(args)
+	if *login == "" {
+		return errors.New("--login is required")
+	}
+	if *maxJobs < 1 || *maxJobs > 64 {
+		return errors.New("--max-jobs must be between 1 and 64")
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	user, err := db.UserByLogin(ctx, *login)
+	if err != nil {
+		return err
+	}
+	raw, hash, err := randomAgentToken()
+	if err != nil {
+		return err
+	}
+	token, err := db.CreateAgentEnrollToken(ctx, user.ID, hash, time.Now().Add(*ttl), "platform")
+	if err != nil {
+		return err
+	}
+	base := os.Getenv("LABIC_BASE_URL")
+	if base == "" {
+		base = "http://localhost:8080"
+	}
+	base = strings.TrimRight(base, "/")
+	fmt.Printf("platform enrollment token %d created for %s (expires %s)\n", token.ID, user.Login, token.ExpiresAt.UTC().Format(time.RFC3339))
+	command := fmt.Sprintf("curl -fsSL %s/install.sh | sh -s -- --url %s --token %s", base, base, raw)
+	if *labels != "" {
+		command += " --labels " + *labels
+	}
+	if *maxJobs != 1 {
+		command += fmt.Sprintf(" --max-jobs %d", *maxJobs)
+	}
+	fmt.Println("run on the host:")
+	fmt.Println("  " + command)
+	return nil
+}
+
+func runPlatformAgents(args []string) error {
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	agents, err := db.PlatformAgents(ctx)
+	if err != nil {
+		return err
+	}
+	for _, agent := range agents {
+		lastSeen := "never"
+		if agent.LastSeenAt != nil {
+			lastSeen = agent.LastSeenAt.UTC().Format("2006-01-02 15:04")
+		}
+		fmt.Printf("%d\t%s\towner=%d\tlabels=%s\tmax_jobs=%d\tlast_seen=%s\n",
+			agent.ID, agent.Name, agent.UserID, agent.Labels, agent.MaxJobs, lastSeen)
+	}
+	return nil
+}
+
+func runPlatformAgentRevoke(args []string) error {
+	flags := flag.NewFlagSet("platform-agent-revoke", flag.ExitOnError)
+	id := flags.Int64("id", 0, "platform agent id")
+	flags.Parse(args)
+	if *id <= 0 {
+		return errors.New("--id is required")
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	agents, err := db.PlatformAgents(ctx)
+	if err != nil {
+		return err
+	}
+	for _, agent := range agents {
+		if agent.ID == *id {
+			if _, err := db.RevokeAgent(ctx, agent.UserID, agent.ID, time.Now()); err != nil {
+				return err
+			}
+			fmt.Printf("platform agent %d revoked\n", agent.ID)
+			return nil
+		}
+	}
+	return fmt.Errorf("platform agent %d not found", *id)
 }

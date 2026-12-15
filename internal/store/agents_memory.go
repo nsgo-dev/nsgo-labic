@@ -17,14 +17,18 @@ type agentEnrollRow struct {
 	tokenHash string
 }
 
-func (m *Memory) CreateAgentEnrollToken(_ context.Context, userID int64, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error) {
+func (m *Memory) CreateAgentEnrollToken(_ context.Context, userID int64, tokenHash string, expiresAt time.Time, source string) (AgentEnrollToken, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if source == "" {
+		source = "user"
+	}
 	token := &agentEnrollRow{token: AgentEnrollToken{
 		ID:        m.id(),
 		UserID:    userID,
 		ExpiresAt: expiresAt,
 		CreatedAt: time.Now(),
+		Source:    source,
 	}, tokenHash: tokenHash}
 	m.agentEnroll[token.token.ID] = token
 	m.agentEnrollByHash[tokenHash] = token.token.ID
@@ -56,6 +60,9 @@ func (m *Memory) CreateAgent(_ context.Context, agent Agent, tokenHash string) (
 	defer m.mu.Unlock()
 	agent.ID = m.id()
 	agent.CreatedAt = time.Now()
+	if agent.Source == "" {
+		agent.Source = "user"
+	}
 	if agent.MaxJobs <= 0 {
 		agent.MaxJobs = 1
 	}
@@ -81,6 +88,30 @@ func (m *Memory) AgentByTokenHash(_ context.Context, tokenHash string) (Agent, e
 	}
 	row := m.agents[id]
 	if !row.agent.IsOpen() {
+		return Agent{}, ErrNotFound
+	}
+	return row.agent, nil
+}
+
+func (m *Memory) PlatformAgents(_ context.Context) ([]Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Agent{}
+	for _, row := range m.agents {
+		if row.agent.Source != "platform" || !row.agent.IsOpen() {
+			continue
+		}
+		out = append(out, row.agent)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (m *Memory) AgentRecord(_ context.Context, id int64) (Agent, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	row, ok := m.agents[id]
+	if !ok {
 		return Agent{}, ErrNotFound
 	}
 	return row.agent, nil

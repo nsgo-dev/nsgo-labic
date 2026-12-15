@@ -14,7 +14,7 @@ const agentSelect = `
 	       a.os, a.arch,
 	       a.cpu_model, a.cpu_cores, a.memory_total_bytes, a.memory_type, a.disk_type,
 	       a.disk_total_bytes, a.cpu_percent, a.load1, a.memory_used_bytes, a.disk_used_bytes,
-	       a.metrics_at, a.last_seen_at, a.revoked_at, a.created_at
+	       a.metrics_at, a.last_seen_at, a.revoked_at, a.created_at, a.source
 	from agents a
 	left join agent_groups g on g.id = a.group_id`
 
@@ -24,7 +24,7 @@ func scanAgent(row pgx.Row) (Agent, error) {
 		&a.OS, &a.Arch,
 		&a.CPUModel, &a.CPUCores, &a.MemoryTotalBytes, &a.MemoryType, &a.DiskType,
 		&a.DiskTotalBytes, &a.CPUPercent, &a.Load1, &a.MemoryUsedBytes, &a.DiskUsedBytes,
-		&a.MetricsAt, &a.LastSeenAt, &a.RevokedAt, &a.CreatedAt)
+		&a.MetricsAt, &a.LastSeenAt, &a.RevokedAt, &a.CreatedAt, &a.Source)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Agent{}, ErrNotFound
 	}
@@ -34,14 +34,17 @@ func scanAgent(row pgx.Row) (Agent, error) {
 	return a, nil
 }
 
-func (p *Postgres) CreateAgentEnrollToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) (AgentEnrollToken, error) {
+func (p *Postgres) CreateAgentEnrollToken(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time, source string) (AgentEnrollToken, error) {
+	if source == "" {
+		source = "user"
+	}
 	var token AgentEnrollToken
 	err := p.pool.QueryRow(ctx, `
-		insert into agent_enroll_tokens (user_id, token_hash, expires_at)
-		values ($1, $2, $3)
-		returning id, user_id, expires_at, used_at, created_at`,
-		userID, tokenHash, expiresAt).
-		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt)
+		insert into agent_enroll_tokens (user_id, token_hash, expires_at, source)
+		values ($1, $2, $3, $4)
+		returning id, user_id, expires_at, used_at, created_at, source`,
+		userID, tokenHash, expiresAt, source).
+		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt, &token.Source)
 	return token, err
 }
 
@@ -52,9 +55,9 @@ func (p *Postgres) ConsumeAgentEnrollToken(ctx context.Context, tokenHash string
 	err := p.pool.QueryRow(ctx, `
 		update agent_enroll_tokens set used_at = $2
 		where token_hash = $1 and used_at is null and expires_at > $2
-		returning id, user_id, expires_at, used_at, created_at`,
+		returning id, user_id, expires_at, used_at, created_at, source`,
 		tokenHash, now).
-		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt)
+		Scan(&token.ID, &token.UserID, &token.ExpiresAt, &token.UsedAt, &token.CreatedAt, &token.Source)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The update matched no row, so read the row to tell a used token from
 		// an expired one.
@@ -85,12 +88,12 @@ func (p *Postgres) CreateAgent(ctx context.Context, agent Agent, tokenHash strin
 	err := p.pool.QueryRow(ctx, `
 		insert into agents (user_id, group_id, name, token_hash, tags, labels, max_jobs,
 		                    os, arch, cpu_model, cpu_cores, memory_total_bytes, memory_type,
-		                    disk_type, disk_total_bytes)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+		                    disk_type, disk_total_bytes, source)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 		returning id`,
 		agent.UserID, agent.GroupID, agent.Name, tokenHash, agent.Tags, agent.Labels, agent.MaxJobs,
 		agent.OS, agent.Arch, agent.CPUModel, agent.CPUCores, agent.MemoryTotalBytes,
-		agent.MemoryType, agent.DiskType, agent.DiskTotalBytes).Scan(&id)
+		agent.MemoryType, agent.DiskType, agent.DiskTotalBytes, agentSource(agent)).Scan(&id)
 	if err != nil {
 		return Agent{}, err
 	}
@@ -104,6 +107,35 @@ func (p *Postgres) agentByID(ctx context.Context, id int64) (Agent, error) {
 func (p *Postgres) AgentByTokenHash(ctx context.Context, tokenHash string) (Agent, error) {
 	return scanAgent(p.pool.QueryRow(ctx,
 		agentSelect+` where a.token_hash = $1 and a.revoked_at is null`, tokenHash))
+}
+
+func agentSource(agent Agent) string {
+	if agent.Source == "" {
+		return "user"
+	}
+	return agent.Source
+}
+
+func (p *Postgres) PlatformAgents(ctx context.Context) ([]Agent, error) {
+	rows, err := p.pool.Query(ctx,
+		agentSelect+` where a.source = 'platform' and a.revoked_at is null order by a.id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Agent{}
+	for rows.Next() {
+		agent, err := scanAgent(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, agent)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) AgentRecord(ctx context.Context, id int64) (Agent, error) {
+	return p.agentByID(ctx, id)
 }
 
 func (p *Postgres) AgentByID(ctx context.Context, userID, id int64) (Agent, error) {

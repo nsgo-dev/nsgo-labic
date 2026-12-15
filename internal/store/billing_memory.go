@@ -69,6 +69,33 @@ func (m *Memory) AddCredits(_ context.Context, userID int64, deltaCredits int64,
 	return nil
 }
 
+// ChargeJobUsage records one meter of platform job time. It is idempotent per
+// job: a second call does nothing and returns false.
+func (m *Memory) ChargeJobUsage(_ context.Context, jobID, userID, deltaCredits, minutes, creditsPerMinute int64, osName string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	job, ok := m.jobs[jobID]
+	if !ok || job.UserID != userID || job.BilledMinutes != 0 || !job.State.Terminal() {
+		return false, nil
+	}
+	job.BilledMinutes = minutes
+	job.BilledCredits = deltaCredits
+	m.balances[userID] += deltaCredits
+	id := jobID
+	m.ledger = append(m.ledger, LedgerEntry{
+		ID:               m.id(),
+		UserID:           userID,
+		DeltaCredits:     deltaCredits,
+		OS:               osName,
+		Minutes:          minutes,
+		CreditsPerMinute: creditsPerMinute,
+		Reason:           "job time",
+		JobID:            &id,
+		CreatedAt:        time.Now(),
+	})
+	return true, nil
+}
+
 func (m *Memory) Ledger(_ context.Context, userID int64, limit int) ([]LedgerEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

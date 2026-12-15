@@ -43,6 +43,8 @@ type Job struct {
 	AcceptedAt           *time.Time
 	StartedAt            *time.Time
 	FinishedAt           *time.Time
+	BilledMinutes        int64
+	BilledCredits        int64
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
 	LedgerCount          int
