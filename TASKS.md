@@ -572,7 +572,7 @@
 
 - 状态: Done
 - 风险: High — agent 进程生命周期与 runner 注册复用，影响真实 job 执行
-- 合入: PR #24
+- 合入: PR #25
 - 验收标准: runner 注册可跨 job 复用；停止时终止整个进程组；连续多个 job 不重复 config；停止后重启复用注册；测试全绿。
 - 验收记录（2026-12-15，第 1 轮）:
   1. `make test`、`npm test` 16/16、`go test -race -count=1 ./internal/agent` 与 Postgres 套件全绿。
