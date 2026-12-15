@@ -507,3 +507,19 @@
   4. Webhook handler 在新 delivery 成功后机会式执行清理；时钟推进 31 天后旧 id 被清理、新 id 保留。
   5. 文档 README/docs/jobs.md/.env.example 更新保留期配置并移除对应 gap。
   6. 风险核对：仅新增索引与清理逻辑；无业务数据删除（仅去重记录）；回滚 revert 安全。
+
+## TASK-026 · T5 Stale job billing reconciliation
+
+- 状态: Done
+- 风险: High — 修改计费结算触发条件与后台维护任务
+- 合入: PR #20
+- 验收标准: 超时未终态 job 被标记并结算、重复扫描不重复扣费、用户/云 agent 不扣费；规则写入 docs/billing.md。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. `make test`、`npm test` 16/16、`go test -race`（server/store）与 Postgres 套件全绿。
+  2. 配置 `LABIC_JOB_STALE_AFTER` 默认 2h，可覆盖，拒绝非法值。
+  3. Store `StaleJobs`（Memory + Postgres）只返回 accepted/running 且 started_at/accepted_at 早于窗口的 job，排除近期/终态/未开始 job。
+  4. 平台 Agent 上运行 90 分钟无终态 webhook 的 job：扫描后变为 failed + conclusion `stale`，Finishing 时间=检测时间，按 90 分钟 × Linux 1 扣 90 积分（余额 100→10），ledger 含 job_id；第二次扫描 reconciled=0 且余额不变；近期运行 job 不受影响。
+  5. 用户自有 Agent 的失联 job 同样标记 failed stale 但不扣费、无 ledger；`job_reconciled` 审计存在；Jobs 视图显示 stale conclusion。
+  6. `RunMaintenance` 每分钟触发一次扫描，cmd/server 启动后台维护循环并随 ctx 退出。
+  7. 文档 docs/billing.md 写入失联 job 规则并移除旧 known gap，README/.env.example 增加配置项。
+  8. 风险核对：计费仍由幂等 `ChargeJobUsage` 保护；扫描仅在超时后触发一次；回滚 revert 后 job 维持运行态、无数据破坏。

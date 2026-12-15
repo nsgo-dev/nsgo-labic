@@ -301,6 +301,37 @@ func (m *Memory) FinishJob(_ context.Context, githubJobID int64, state JobState,
 	return m.jobOut(job), nil
 }
 
+func (m *Memory) StaleJobs(_ context.Context, before time.Time, limit int) ([]Job, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if limit <= 0 {
+		limit = 100
+	}
+	ids := []int64{}
+	for id, job := range m.jobs {
+		if job.State != JobAccepted && job.State != JobRunning {
+			continue
+		}
+		start := job.StartedAt
+		if start == nil {
+			start = job.AcceptedAt
+		}
+		if start == nil || !start.Before(before) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+	out := make([]Job, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, m.jobOut(m.jobs[id]))
+	}
+	return out, nil
+}
+
 func (m *Memory) FailAgentJobs(_ context.Context, agentID int64, now time.Time) ([]int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

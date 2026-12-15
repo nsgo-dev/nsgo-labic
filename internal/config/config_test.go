@@ -215,3 +215,19 @@ func TestWebhookRetention(t *testing.T) {
 		}
 	}
 }
+
+func TestStaleJobAfter(t *testing.T) {
+	cfg, err := Load(env(valid(nil)))
+	if err != nil || cfg.StaleJobAfter != 2*time.Hour {
+		t.Fatalf("default stale after = %v err = %v", cfg.StaleJobAfter, err)
+	}
+	cfg, err = Load(env(valid(map[string]string{"LABIC_JOB_STALE_AFTER": "90m"})))
+	if err != nil || cfg.StaleJobAfter != 90*time.Minute {
+		t.Fatalf("stale after override = %v err = %v", cfg.StaleJobAfter, err)
+	}
+	for _, value := range []string{"0s", "-5m", "never"} {
+		if _, err := Load(env(valid(map[string]string{"LABIC_JOB_STALE_AFTER": value}))); err == nil {
+			t.Fatalf("stale after %q was accepted", value)
+		}
+	}
+}
