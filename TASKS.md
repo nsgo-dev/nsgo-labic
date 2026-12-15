@@ -609,3 +609,17 @@
   4. `make test`、`npm test` 16/16、`go test -race -count=1 ./internal/server ./internal/agent` 全绿。
   5. 说明：真实 GitHub workflow 触发与 actions runner 执行需真实 GitHub App 凭证和公网 HTTPS 入口，当前环境仅有 fake GitHub；已在本机验证临时 PostgreSQL 脚本与仓库检查。
   6. 风险核对：仅新增 CI 工作流与测试脚本，不修改运行时代码或数据库；回滚为 revert，工作流随之停用。
+
+## TASK-033 · Live CI setup runbook
+
+- 状态: Done
+- 风险: Low — 仅新增运行手册与 README 链接
+- 合入: PR #28
+- 验收标准: 文档覆盖真实 GitHub App 创建与权限、公网 HTTPS 与凭证环境、仓库连接、本机 agent 注册、CI 验证清单与排障；无真实凭证或本机路径；测试通过。
+- 验收记录（2026-12-15，第 1 轮）:
+  1. 新增 `docs/live-ci.md`：控制面公网 HTTPS 与环境变量清单、GitHub App 回调/Setup/Webhook URL 与权限、密钥不入库、`make agent-dist`、本机 enrollment 与 `--runner-dir` 用法、CI 前置工具、七步接管验证清单与排障。
+  2. README 的 Continuous integration 章节链接到运行手册。
+  3. 文档仅含占位符（`<host>`、`<enrollment-token>` 等），无真实凭证、用户名或本机绝对路径。
+  4. `make test`、`npm test` 16/16 全绿；无代码/迁移变更。
+  5. 说明：真实 GitHub 端到端接管仍需按手册提供 App 凭证与公网入口后在真实仓库验证。
+  6. 风险核对：纯文档变更，符合 Low；回滚为 revert。

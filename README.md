@@ -120,7 +120,9 @@ arm64 runner labelled `self-hosted`, `macOS`, `ARM64` and
 PostgreSQL tools (`initdb`, `pg_ctl`, `createdb`) on its PATH or under
 `/opt/homebrew/bin`. `scripts/ci-test-db.sh` creates a temporary PostgreSQL
 cluster, runs `make test-db` against it and removes the cluster on exit.
-Register a matching agent with `--labels labic-macos-arm64`.
+Register a matching agent with `--labels labic-macos-arm64`. See
+[`docs/live-ci.md`](docs/live-ci.md) for the real GitHub App and local host
+setup checklist.
 
 ### Webhook
 
