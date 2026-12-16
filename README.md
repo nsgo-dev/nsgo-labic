@@ -245,9 +245,15 @@ checklist.
 - Phase 7A: host agent runner dispatch over the authenticated stream.
 - Phase 8A: GitHub `workflow_job` jobs, label matching, reusable agent runners
   and the execution ledger.
-- Phase 9A (this phase): queue-driven runner pools and capacity reconciliation.
-- Next: runner log streaming, automatic runner unregistration and slot
-  rebalancing across repositories.
+- Phase 9A: queue-driven runner pools and capacity reconciliation.
+- Completed follow-ups: runner log streaming (TASK-022), automatic runner
+  unregistration (TASK-023), slot rebalancing across repositories (TASK-024),
+  webhook delivery retention (TASK-025), stale job billing reconciliation
+  (TASK-026), ignored job notices (TASK-027), GCP host health checks and
+  configurable network (TASK-028), agent group scheduling targets (TASK-029),
+  reusable runner lifecycle (TASK-030) and macOS default label matching
+  (TASK-031).
+- CI: self-hosted workflow (TASK-032) and live CI setup runbook (TASK-033).
 
 ## Commands
 

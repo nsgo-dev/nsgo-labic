@@ -623,3 +623,20 @@
   4. `make test`、`npm test` 16/16 全绿；无代码/迁移变更。
   5. 说明：真实 GitHub 端到端接管仍需按手册提供 App 凭证与公网入口后在真实仓库验证。
   6. 风险核对：纯文档变更，符合 Low；回滚为 revert。
+
+## TASK-034 · Refresh README phase status and make `npm test` work on Node 22/24
+
+- 状态: Done
+- 风险: Low — 仅文档与测试脚本参数改动，不改运行时
+- 合入: 待 Con 合入后补
+- 验收标准:
+  1. `package.json` 是合法 JSON，`scripts.test` 等于 `node --test`，不含目录参数
+  2. `npm test` 在 Node 24 与 Node 26 下均通过（16 tests / 16 pass / 0 fail），需 `CHROME_PATH=/usr/bin/chromium`
+  3. README 的 `Phase status` 不再出现 `Next: runner log streaming` 之类把已完成项列为下一步的描述；其中提到的每个功能都能在 TASKS.md 找到对应 Done 任务
+  4. `make test` 与 `./scripts/ci-test-db.sh` 仍通过
+  5. diff 只包含 `package.json`、`README.md`、`TASKS.md`
+- 验收记录（2026-12-16，第 1 轮）:
+  1. `package.json` 解析通过，`scripts.test` 为 `node --test`。
+  2. Node 26：`make test`、`npm test`（16/16）、`./scripts/ci-test-db.sh` 全绿；Node 24：`PATH=/opt/memoh/toolkit/bin:$PATH CHROME_PATH=/usr/bin/chromium npm test` 16/16 通过。
+  3. README `Phase status` 移除过期的 Next 描述，改为列出 TASK-022 至 TASK-033 已完成的日志流、注销、重平衡、保留期、失联计费、忽略通知、GCP 健康检查与网络、Agent Group 调度、runner 复用、macOS 标签、自托管 CI 与运行手册。
+  4. 风险核对：仅改测试脚本参数与文档，无运行时/API/schema 变更；回滚为 revert。
