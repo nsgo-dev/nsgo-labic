@@ -680,3 +680,22 @@
   4. `docs/gcp.md` 新增 Stop and start 章节并更新 Costs and limits。
   5. 风险核对：无 schema 迁移、无自动调度变更；回滚为 revert。未做真实 GCP 调用，由 fake HTTP / fakeGCP 覆盖。
   6. `make test`、`npm test` 16/16、`./scripts/ci-test-db.sh` 全绿（Bob 与 Con 各自复跑）。
+
+## TASK-037 · GitHub-hosted CI fallback
+
+- 状态: Done
+- 风险: Medium — 修改 CI 工作流触发与测试脚本 PATH 探测，不改进程运行时代码
+- 合入:
+- 验收标准:
+  1. `.github/workflows/ci.yml` 新增 `ubuntu-latest` hosted job，触发与现有相同（push main、pull_request、workflow_dispatch），权限 `contents: read` 不变
+  2. hosted job 步骤依次为 checkout@v4、setup-go（go-version-file: go.mod）、setup-node（Node 24）、`make test`、`npm test`（`CHROME_PATH=/usr/bin/google-chrome`）与 `./scripts/ci-test-db.sh`
+  3. 现有 self-hosted job 保留并仅 `workflow_dispatch` 触发，注释说明 runner 未注册前只手动触发、接管后恢复 push/PR
+  4. `scripts/ci-test-db.sh` 在 PATH 缺少 PostgreSQL 工具时自动探测 `/usr/lib/postgresql/<ver>/bin`，不依赖 apt install
+  5. README 的 Continuous integration 与 Phase status 同步 hosted 兜底、self-hosted 待接管及 TASK-035/036
+  6. `make test`、`npm test` 16/16、`./scripts/ci-test-db.sh` 与 `ci.yml` YAML 解析在本地通过
+- 验收记录（2026-12-16，第 1 轮）:
+  1. `.github/workflows/ci.yml` 新增 `hosted` job（`runs-on: ubuntu-latest`），步骤 checkout@v4 → setup-go@v5（`go-version-file: go.mod`）→ setup-node@v4（Node 24）→ `make test` → `npm test`（`CHROME_PATH=/usr/bin/google-chrome`）→ `./scripts/ci-test-db.sh`；self-hosted `test` job 保留并加 `if: github.event_name == 'workflow_dispatch'` 与单行注释。
+  2. PostgreSQL PATH 采用脚本自探测方案：`scripts/ci-test-db.sh` 在 `initdb` 不在 PATH 时按版本倒序探测 `/usr/lib/postgresql/*/bin` 并前置 PATH，本地与 hosted runner 共用同一逻辑，不依赖 workflow 写死版本号。
+  3. 本地验证：`make test` 全绿；本机以 root 运行 Chromium 需 `--no-sandbox` 且出口代理/证书需包装脚本，经 wrapper 指向 Playwright Chromium 后 `npm test` 16/16 通过；`sh -n scripts/ci-test-db.sh` 通过，本机无 PostgreSQL 工具（`initdb` 等）未实跑临时库脚本，执行返回缺工具提示；`python3` yaml 解析通过并核对两个 job 触发与 `if` 条件。
+  4. 说明：真实 hosted job 需 PR 触发后在 GitHub Actions 上验收，本地通过不等于远端 CI 通过。
+  5. 风险核对：仅改 CI 工作流、测试脚本与文档，无运行时/API/schema 变更；回滚为 revert。
