@@ -628,7 +628,7 @@
 
 - 状态: Done
 - 风险: Low — 仅文档与测试脚本参数改动，不改运行时
-- 合入: 待 Con 合入后补
+- 合入: PR #29
 - 验收标准:
   1. `package.json` 是合法 JSON，`scripts.test` 等于 `node --test`，不含目录参数
   2. `npm test` 在 Node 24 与 Node 26 下均通过（16 tests / 16 pass / 0 fail），需 `CHROME_PATH=/usr/bin/chromium`
