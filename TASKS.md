@@ -640,3 +640,23 @@
   2. Node 26：`make test`、`npm test`（16/16）、`./scripts/ci-test-db.sh` 全绿；Node 24：`PATH=/opt/memoh/toolkit/bin:$PATH CHROME_PATH=/usr/bin/chromium npm test` 16/16 通过。
   3. README `Phase status` 移除过期的 Next 描述，改为列出 TASK-022 至 TASK-033 已完成的日志流、注销、重平衡、保留期、失联计费、忽略通知、GCP 健康检查与网络、Agent Group 调度、runner 复用、macOS 标签、自托管 CI 与运行手册。
   4. 风险核对：仅改测试脚本参数与文档，无运行时/API/schema 变更；回滚为 revert。
+
+## TASK-035 · Reserve one minute of credits per in-flight platform job
+
+- 状态: Done
+- 风险: Medium — 改调度门禁逻辑，不改计费结算、schema、CLI
+- 合入: PR #30
+- 验收标准:
+  1. 在途平台 job 的预留按 agent 费率计算；`Balance − 预留 < rate` 时该平台 agent 不再分配容量
+  2. 余额 3、1 个在途 linux 平台 job → 平台 linux agent 最多再分配 2 个 slot
+  3. 用户自有 agent 与 `source=cloud` agent 的分配不受余额/预留限制
+  4. job 终态结算后，再次调度的可用余额与预扣计算一致
+  5. `make test`、`npm test` 16/16、`./scripts/ci-test-db.sh` 全绿
+  6. `docs/billing.md` 与实现一致
+  7. diff 不含迁移、CLI、计费结算与前端改动
+- 验收记录（2026-12-16，第 1 轮）:
+  1. `internal/store` 新方法 `ReservedPlatformCredits` 按 accepted/running 的平台 job 与对应 agent OS 费率计算预留（memory 与 Postgres，含 Postgres 测试）；缺 agent 不计，费率缺失回退到 1 分钟。
+  2. `internal/server/jobs_scheduler.go` 用 `balance − reserved` 作为可用余额，按 agent 费率逐 slot 扣减；已分配的 platform slot 也计入占用，释放时加回，同一笔余额不会重复花。新增 scheduler 测试覆盖：余额 3 + 1 在途 → 2 slot；余额 1 + 1 在途 → 不分配；多 agent 共享余额；用户自有/cloud agent 不受限；结算后预留释放。
+  3. 风险核对：只改调度门禁与文档，无 schema/CLI/结算/前端变更；回滚为 revert。运行中的 job 仍不会被停止。
+  4. `make test`、`npm test` 16/16、`./scripts/ci-test-db.sh` 全绿（Bob 与 Con 各自复跑）。
+  5. 说明：未做真实服务器/CLI 手工运行，由自动化测试覆盖。
