@@ -14,6 +14,34 @@ func (p *Postgres) Balance(ctx context.Context, userID int64) (int64, error) {
 	return credits, err
 }
 
+// ReservedPlatformCredits returns one minute of credits for each in-flight
+// (accepted or running) platform job owned by the user. Jobs whose agent no
+// longer exists are ignored by the inner join.
+func (p *Postgres) ReservedPlatformCredits(ctx context.Context, userID int64, rateForOS func(string) (int64, bool)) (int64, error) {
+	rows, err := p.pool.Query(ctx, `
+		select a.os, count(*)
+		from jobs j
+		join agents a on a.id = j.agent_id
+		where j.user_id = $1
+		  and j.status in ('accepted', 'running')
+		  and a.source = 'platform'
+		group by a.os`, userID)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	var reserved int64
+	for rows.Next() {
+		var osName string
+		var count int64
+		if err := rows.Scan(&osName, &count); err != nil {
+			return 0, err
+		}
+		reserved += count * reservationRate(rateForOS, osName)
+	}
+	return reserved, rows.Err()
+}
+
 func (p *Postgres) AddCredits(ctx context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {

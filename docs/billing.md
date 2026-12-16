@@ -20,9 +20,17 @@ credits. User-owned agents and cloud-sourced GCP agents are free.
 
   The agent's reported OS selects the rate; `darwin` uses the `macos` rate.
   Override with `LABIC_CREDITS_PER_MINUTE_LINUX`, `..._WINDOWS`, `..._MACOS`.
-- The platform only asks a platform agent for capacity on a pool when the
-  repository owner's balance covers at least one minute at that agent's rate.
-  User-owned agents are never gated by credits.
+- Before asking for capacity, the platform reserves one minute of credits for
+  each in-flight (`accepted` or `running`) platform job at the rate of the
+  agent attached to that job. A platform agent is only offered a pool when
+  `balance - reserved credits >= that agent's one-minute rate`. Each slot
+  assigned in a scheduling pass reduces the available balance by the agent's
+  rate, so multiple platform agents and slots in the same pass share the same
+  balance and cannot spend the same reservation twice. Jobs whose agent no
+  longer exists add no reservation; a missing or non-positive rate falls back
+  to 1 credit per minute, matching job settlement.
+- User-owned agents and cloud-sourced (`source=cloud`) agents are never gated
+  by credits or reservations.
 - A job already running is never stopped. It may end with a negative balance.
 - Each job is billed at most once; `billed_minutes` and `billed_credits` on the
   job record the charge and the ledger row carries `job_id`.
@@ -73,5 +81,6 @@ shows the `failed` state with the `stale` conclusion.
 ## Known gaps
 
 - There is no automatic stop, refund, invoice, or payment integration.
-- Balance exhaustion for a running platform job is not enforced yet; the
-  product policy for stopping or finishing the current job is pending.
+- Balance exhaustion for a running platform job is not enforced yet: a job
+  already running is never stopped, and the product policy for stopping or
+  finishing the current job is pending.
