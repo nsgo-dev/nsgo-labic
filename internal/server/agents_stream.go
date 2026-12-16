@@ -140,6 +140,7 @@ func (h *agentHub) disconnect(id int64, reason string) {
 	if conn == nil {
 		return
 	}
+	h.remove(id, conn)
 	body, err := json.Marshal(agentEnvelope{
 		Version: 1,
 		Type:    "server.disconnect",

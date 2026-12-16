@@ -53,6 +53,17 @@ systemd unit.
    the account is revoked its key is deleted, so delete remaining instances
    with `gcloud compute instances delete`.
 
+## Stop and start
+
+The Agents card shows **Stop** and **Start** for cloud hosts. **Stop** stops the
+Compute Engine instance; the agent stream is closed and the agent appears
+offline. **Start** starts the instance again; when it boots, the installed
+platform service starts and the agent reconnects to the control plane. The
+existing `roles/compute.instanceAdmin.v1` role includes both calls. Each
+successful action is audited as `cloud_host_stopped` or `cloud_host_started`.
+Stopping keeps the instance and its disk; only revoking the cloud agent deletes
+the instance.
+
 ## Health check
 
 The maintenance loop checks cloud hosts that are still waiting for their first
@@ -66,8 +77,10 @@ document. A host is checked once; enrollment clears the error.
 
 ## Costs and limits
 
-Each runner machine is billed by Google Cloud until it is deleted. Labic does
-not stop or resize idle instances; revoke a cloud agent to remove its host.
+Each runner machine is billed by Google Cloud while it runs (and its disk may
+still incur charges while stopped). Labic does not stop idle instances
+automatically; use **Stop** on the Agents card to pause a host, and revoke a
+cloud agent to delete it.
 
 ## Troubleshooting
 

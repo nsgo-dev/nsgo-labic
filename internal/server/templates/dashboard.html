@@ -137,6 +137,16 @@
                 <button class="ghost small" type="submit">Retry cleanup</button>
               </form>
               {{end}}
+              {{if and (eq .Source "cloud") .IsOpen}}
+              <form method="post" action="/agents/{{.ID}}/cloud/stop">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button class="ghost small" type="submit">Stop</button>
+              </form>
+              <form method="post" action="/agents/{{.ID}}/cloud/start">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button class="ghost small" type="submit">Start</button>
+              </form>
+              {{end}}
               {{if .IsOpen}}
               <form method="post" action="/agents/{{.ID}}/revoke">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">

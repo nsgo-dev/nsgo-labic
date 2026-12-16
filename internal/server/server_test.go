@@ -83,8 +83,12 @@ type fakeGCP struct {
 	createErr      error
 	validateErr    error
 	deleteErr      error
+	stopErr        error
+	startErr       error
 	created        []gcp.Spec
 	deleted        []string
+	stopped        []string
+	started        []string
 	instanceStatus string
 	statusErr      error
 }
@@ -117,6 +121,22 @@ func (f *fakeGCP) DeleteInstance(_ context.Context, _ []byte, _ string, _ string
 		return f.deleteErr
 	}
 	f.deleted = append(f.deleted, name)
+	return nil
+}
+
+func (f *fakeGCP) StopInstance(_ context.Context, _ []byte, _ string, _ string, name string) error {
+	if f.stopErr != nil {
+		return f.stopErr
+	}
+	f.stopped = append(f.stopped, name)
+	return nil
+}
+
+func (f *fakeGCP) StartInstance(_ context.Context, _ []byte, _ string, _ string, name string) error {
+	if f.startErr != nil {
+		return f.startErr
+	}
+	f.started = append(f.started, name)
 	return nil
 }
 

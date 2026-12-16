@@ -36,6 +36,8 @@ type Client interface {
 	Validate(ctx context.Context, credentials []byte, project, zone, machineType, image string) error
 	CreateInstance(ctx context.Context, credentials []byte, spec Spec) (string, error)
 	DeleteInstance(ctx context.Context, credentials []byte, project, zone, name string) error
+	StopInstance(ctx context.Context, credentials []byte, project, zone, name string) error
+	StartInstance(ctx context.Context, credentials []byte, project, zone, name string) error
 	GetInstanceStatus(ctx context.Context, credentials []byte, project, zone, name string) (string, error)
 }
 
@@ -308,6 +310,37 @@ func (c *HTTPClient) DeleteInstance(ctx context.Context, credentials []byte, pro
 		return fmt.Errorf("gcp delete instance: %s", resp.Status)
 	}
 	return nil
+}
+
+func (c *HTTPClient) instanceAction(ctx context.Context, credentials []byte, project, zone, name, action string) error {
+	token, _, err := c.accessToken(ctx, credentials)
+	if err != nil {
+		return err
+	}
+	endpoint := c.computeBase + "/projects/" + url.PathEscape(project) + "/zones/" + url.PathEscape(zone) + "/instances/" + url.PathEscape(name) + "/" + action
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("gcp %s instance: %s", action, resp.Status)
+	}
+	return nil
+}
+
+func (c *HTTPClient) StopInstance(ctx context.Context, credentials []byte, project, zone, name string) error {
+	return c.instanceAction(ctx, credentials, project, zone, name, "stop")
+}
+
+func (c *HTTPClient) StartInstance(ctx context.Context, credentials []byte, project, zone, name string) error {
+	return c.instanceAction(ctx, credentials, project, zone, name, "start")
 }
 
 // GetInstanceStatus returns the Compute Engine instance status, or NOT_FOUND

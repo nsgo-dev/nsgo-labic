@@ -102,6 +102,61 @@ func TestValidateAndCreateInstance(t *testing.T) {
 	}
 }
 
+func TestStopAndStartInstance(t *testing.T) {
+	var stops, starts int
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write([]byte(`{"access_token":"gcp-token"}`))
+	})
+	mux.HandleFunc("POST /projects/demo/zones/us-central1-a/instances/labic-abc123/stop", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer gcp-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		stops++
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"name":"operation-1"}`))
+	})
+	mux.HandleFunc("POST /projects/demo/zones/us-central1-a/instances/labic-abc123/start", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer gcp-token" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		starts++
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"name":"operation-2"}`))
+	})
+	mux.HandleFunc("POST /projects/demo/zones/us-central1-a/instances/denied/stop", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	mux.HandleFunc("POST /projects/demo/zones/us-central1-a/instances/denied/start", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	credentials := serviceAccountJSON(t, server.URL+"/token")
+	client := New(server.URL, server.URL+"/token", server.Client())
+	ctx := context.Background()
+
+	if err := client.StopInstance(ctx, credentials, "demo", "us-central1-a", "labic-abc123"); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if err := client.StartInstance(ctx, credentials, "demo", "us-central1-a", "labic-abc123"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if stops != 1 || starts != 1 {
+		t.Fatalf("stops = %d starts = %d", stops, starts)
+	}
+	if err := client.StopInstance(ctx, credentials, "demo", "us-central1-a", "denied"); err == nil {
+		t.Fatal("stop error was not mapped")
+	}
+	if err := client.StartInstance(ctx, credentials, "demo", "us-central1-a", "denied"); err == nil {
+		t.Fatal("start error was not mapped")
+	}
+}
+
 func TestValidateRejectsBadInput(t *testing.T) {
 	client := New("https://compute.example", "https://token.example", nil)
 	if err := client.Validate(context.Background(), []byte(`{}`), "demo", "z", "t", "not-a-path"); err == nil {
