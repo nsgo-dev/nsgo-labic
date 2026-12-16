@@ -660,3 +660,23 @@
   3. 风险核对：只改调度门禁与文档，无 schema/CLI/结算/前端变更；回滚为 revert。运行中的 job 仍不会被停止。
   4. `make test`、`npm test` 16/16、`./scripts/ci-test-db.sh` 全绿（Bob 与 Con 各自复跑）。
   5. 说明：未做真实服务器/CLI 手工运行，由自动化测试覆盖。
+
+## TASK-036 · Manual Stop / Start for GCP cloud hosts
+
+- 状态: Done
+- 风险: Medium — 新增 GCP API 调用、handler 与按钮；不改 schema 与自动调度
+- 合入: PR #31
+- 验收标准:
+  1. `gcp.Client` 有 `StopInstance` / `StartInstance`，HTTP 实现调用 `instances/{name}/stop` 与 `/start`，fake HTTP 测试验证方法、路径与错误映射
+  2. 两个 POST 路由要求登录、CSRF、按 user id 校验归属；非 cloud agent 返回 400；GCP 失败返回 502 且不泄露凭证；成功写审计并 303 回 `/dashboard`
+  3. Dashboard 上 cloud agent 出现 Stop / Start 按钮（带 CSRF）；操作后卡片与 `GET /api/agents` 状态一致
+  4. `docs/gcp.md` 有 Stop/Start 章节，说明停机/开机行为、重连机制与权限
+  5. `make test`、`npm test` 16/16、`./scripts/ci-test-db.sh` 全绿
+  6. diff 不含 schema 迁移，不改自动调度逻辑
+- 验收记录（2026-12-16，第 1 轮）:
+  1. `internal/gcp/client.go`：`Client` 接口新增 `StopInstance` / `StartInstance`，共用 `instanceAction` 调用 Compute Engine `instances/{name}/stop|start`；`client_test.go` 的 fake HTTP 验证方法、路径、Authorization 头与错误映射。
+  2. `internal/server/cloud_agents.go`：`handleCloudHostPower` 复用给 stop/start，登录 + CSRF + 归属校验 + 仅接受 cloud agent；成功写 `cloud_host_stopped` / `cloud_host_started` 审计并 303 回 `/dashboard`；GCP 失败返回 502，页面只显示通用错误。停机时断开 agent stream，卡片显示离线。
+  3. `internal/server/cloud_agents_test.go` 覆盖按钮渲染与 CSRF、成功路径与审计、CSRF 失败 403、GCP 失败 502 不泄露凭证、非 cloud agent 400、未知 agent 404、跨用户 404。
+  4. `docs/gcp.md` 新增 Stop and start 章节并更新 Costs and limits。
+  5. 风险核对：无 schema 迁移、无自动调度变更；回滚为 revert。未做真实 GCP 调用，由 fake HTTP / fakeGCP 覆盖。
+  6. `make test`、`npm test` 16/16、`./scripts/ci-test-db.sh` 全绿（Bob 与 Con 各自复跑）。
