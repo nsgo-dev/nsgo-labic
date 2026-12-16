@@ -149,6 +149,75 @@ func (s *Server) deleteCloudAgentInstance(ctx context.Context, userID int64, age
 	return s.gcp.DeleteInstance(ctx, credentials, account.Project, account.Zone, agent.InstanceName)
 }
 
+func (s *Server) handleStopCloudHost(w http.ResponseWriter, r *http.Request) {
+	s.handleCloudHostPower(w, r, "stop")
+}
+
+func (s *Server) handleStartCloudHost(w http.ResponseWriter, r *http.Request) {
+	s.handleCloudHostPower(w, r, "start")
+}
+
+func (s *Server) handleCloudHostPower(w http.ResponseWriter, r *http.Request, action string) {
+	user, ok := s.currentUser(r)
+	if !ok {
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
+	}
+	if !s.validCSRF(r) {
+		s.fail(w, r, http.StatusForbidden, "The form expired. Reload the page.")
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		s.fail(w, r, http.StatusBadRequest, "Unknown agent.")
+		return
+	}
+	agent, err := s.store.AgentRecord(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && agent.UserID != user.ID) {
+		s.fail(w, r, http.StatusNotFound, "That agent does not exist.")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, http.StatusInternalServerError, "Could not load the agent.")
+		return
+	}
+	if agent.Source != "cloud" || agent.CloudAccountID == nil || agent.InstanceName == "" {
+		s.fail(w, r, http.StatusBadRequest, "Only cloud hosts can be stopped or started.")
+		return
+	}
+	account, ciphertext, err := s.store.CloudAccountCredentials(r.Context(), user.ID, *agent.CloudAccountID)
+	if err != nil {
+		slog.Warn("load cloud account for host failed", "error", err, "agent", agent.ID)
+		s.fail(w, r, http.StatusBadGateway, "GCP did not "+action+" the instance. Try again.")
+		return
+	}
+	credentials, err := s.box.Open(ciphertext)
+	if err != nil {
+		slog.Warn("decrypt cloud credentials for host failed", "error", err, "agent", agent.ID)
+		s.fail(w, r, http.StatusBadGateway, "GCP did not "+action+" the instance. Try again.")
+		return
+	}
+	auditAction := "cloud_host_stopped"
+	if action == "stop" {
+		err = s.gcp.StopInstance(r.Context(), credentials, account.Project, account.Zone, agent.InstanceName)
+	} else {
+		auditAction = "cloud_host_started"
+		err = s.gcp.StartInstance(r.Context(), credentials, account.Project, account.Zone, agent.InstanceName)
+	}
+	if err != nil {
+		slog.Warn("gcp cloud host action failed", "action", action, "error", err, "agent", agent.ID)
+		s.fail(w, r, http.StatusBadGateway, "GCP did not "+action+" the instance. Try again.")
+		return
+	}
+	if action == "stop" {
+		s.agents.disconnect(agent.ID, "cloud host stopped")
+	}
+	if err := s.store.AddAudit(r.Context(), user.ID, auditAction, fmt.Sprintf("agent:%d", agent.ID)); err != nil {
+		slog.Warn("audit cloud host action failed", "action", action, "error", err)
+	}
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
 func (s *Server) handleAgentCleanup(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {

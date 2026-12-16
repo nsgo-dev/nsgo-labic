@@ -9,8 +9,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 )
 
 func (h *harness) provisionCloudHost(t *testing.T, accountID int64, labels string, maxJobs int) *http.Response {
@@ -165,6 +167,193 @@ func TestCloudProvisionFailureRevokesPlaceholder(t *testing.T) {
 	}
 	if agents, _ := h.store.AgentsByUser(context.Background(), 1); len(agents) != 0 {
 		t.Fatalf("failed provision left an open agent: %+v", agents)
+	}
+}
+
+func (h *harness) enrollCloudHostReturningToken(t *testing.T, specIndex int) agentEnrollResponse {
+	t.Helper()
+	token := h.gcp.created[specIndex].Metadata["labic-enroll-token"]
+	if token == "" {
+		t.Fatal("instance metadata has no enrollment token")
+	}
+	payload := testAgentProfile()
+	payload.Token = token
+	payload.Labels = []string{"labic-linux-x64"}
+	payload.MaxJobs = 1
+	resp, body := h.postAgentJSON(t, "/api/v1/agent-enroll", "", payload)
+	if resp.StatusCode != 200 {
+		t.Fatalf("cloud enroll = %d: %s", resp.StatusCode, body)
+	}
+	var out agentEnrollResponse
+	if err := json.Unmarshal([]byte(body), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestCloudHostStopAndStart(t *testing.T) {
+	h := gcpHarness(t)
+	ctx := context.Background()
+	accountID := h.connectGCP(t)
+	if resp := h.provisionCloudHost(t, accountID, "labic-linux-x64", 1); resp.StatusCode != http.StatusFound {
+		t.Fatalf("provision = %d", resp.StatusCode)
+	}
+	enrollment := h.enrollCloudHostReturningToken(t, 0)
+	agentID := enrollment.AgentID
+	instanceName := h.gcp.created[0].Name
+	agentPath := "/agents/" + strconv.FormatInt(agentID, 10) + "/cloud/"
+
+	_, dashboard := h.get(t, "/dashboard")
+	for _, action := range []string{agentPath + "stop", agentPath + "start"} {
+		if !strings.Contains(dashboard, `action="`+action+`"`) {
+			t.Fatalf("dashboard is missing %s form", action)
+		}
+	}
+	if !strings.Contains(dashboard, `name="csrf"`) {
+		t.Fatal("dashboard cloud host forms have no CSRF input")
+	}
+
+	conn, _, err := h.dialAgent(t, enrollment.AgentToken)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer conn.CloseNow()
+	go func() {
+		for {
+			if _, _, err := conn.Read(context.Background()); err != nil {
+				return
+			}
+		}
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		agents, _ := h.agentsAPI(t)
+		if len(agents) == 1 && agents[0].Online {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("cloud agent never became online")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	form := url.Values{"csrf": {h.cookie(t, csrfCookie)}}
+	resp, _ := h.postFormBody(t, agentPath+"stop", form)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/dashboard" {
+		t.Fatalf("stop = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if len(h.gcp.stopped) != 1 || h.gcp.stopped[0] != instanceName {
+		t.Fatalf("stopped = %+v", h.gcp.stopped)
+	}
+	agents, _ := h.agentsAPI(t)
+	if len(agents) != 1 || agents[0].Online {
+		t.Fatalf("stopped agent still online: %+v", agents)
+	}
+	_, dashboard = h.get(t, "/dashboard")
+	if !strings.Contains(dashboard, "state-offline") || !strings.Contains(dashboard, "cloud_host_stopped") {
+		t.Fatal("dashboard does not show the stopped agent offline with audit")
+	}
+
+	resp, _ = h.postFormBody(t, agentPath+"start", form)
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/dashboard" {
+		t.Fatalf("start = %d %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+	if len(h.gcp.started) != 1 || h.gcp.started[0] != instanceName {
+		t.Fatalf("started = %+v", h.gcp.started)
+	}
+	_, dashboard = h.get(t, "/dashboard")
+	if !strings.Contains(dashboard, "cloud_host_started") {
+		t.Fatal("dashboard is missing cloud_host_started audit")
+	}
+	events, err := h.store.AuditByUser(ctx, 1, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subject := "agent:" + strconv.FormatInt(agentID, 10)
+	foundStopped, foundStarted := false, false
+	for _, event := range events {
+		if event.Action == "cloud_host_stopped" && event.Subject == subject {
+			foundStopped = true
+		}
+		if event.Action == "cloud_host_started" && event.Subject == subject {
+			foundStarted = true
+		}
+	}
+	if !foundStopped || !foundStarted {
+		t.Fatalf("audit events missing: %+v", events)
+	}
+}
+
+func TestCloudHostStopStartFailuresAndValidation(t *testing.T) {
+	h := gcpHarness(t)
+	accountID := h.connectGCP(t)
+	if resp := h.provisionCloudHost(t, accountID, "labic-linux-x64", 1); resp.StatusCode != http.StatusFound {
+		t.Fatalf("provision = %d", resp.StatusCode)
+	}
+	agentID := h.enrollCloudHost(t, 0, []string{"labic-linux-x64"}, 1)
+	path := "/agents/" + strconv.FormatInt(agentID, 10) + "/cloud/"
+	form := url.Values{"csrf": {h.cookie(t, csrfCookie)}}
+
+	// Missing CSRF is rejected.
+	resp, _ := h.postFormBody(t, path+"stop", url.Values{"csrf": {"wrong"}})
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("bad csrf stop = %d", resp.StatusCode)
+	}
+
+	// GCP errors return 502, show a page error, and never leak credentials.
+	h.gcp.stopErr = errors.New("permission denied for secret-credential-token")
+	resp, body := h.postFormBody(t, path+"stop", form)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "GCP did not stop the instance") {
+		t.Fatalf("stop failure = %d: %s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, "secret-credential-token") || strings.Contains(body, "private_key") {
+		t.Fatal("error page leaked credential details")
+	}
+	h.gcp.stopErr = nil
+	h.gcp.startErr = errors.New("permission denied for secret-credential-token")
+	resp, body = h.postFormBody(t, path+"start", form)
+	if resp.StatusCode != http.StatusBadGateway || !strings.Contains(body, "GCP did not start the instance") {
+		t.Fatalf("start failure = %d: %s", resp.StatusCode, body)
+	}
+	if strings.Contains(body, "secret-credential-token") || strings.Contains(body, "private_key") {
+		t.Fatal("error page leaked credential details")
+	}
+	h.gcp.startErr = nil
+
+	// A non-cloud agent is rejected with 400.
+	token := h.createAgentToken(t)
+	nonCloud := h.enrollAgent(t, token)
+	resp, _ = h.postFormBody(t, "/agents/"+strconv.FormatInt(nonCloud.AgentID, 10)+"/cloud/stop", form)
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("non-cloud stop = %d", resp.StatusCode)
+	}
+	_, dashboard := h.get(t, "/dashboard")
+	if strings.Contains(dashboard, "/agents/"+strconv.FormatInt(nonCloud.AgentID, 10)+"/cloud/stop") {
+		t.Fatal("non-cloud agent shows a cloud stop action")
+	}
+
+	// Unknown agents return 404.
+	resp, _ = h.postFormBody(t, "/agents/99999/cloud/start", form)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown agent start = %d", resp.StatusCode)
+	}
+
+	// Another user cannot stop this cloud host.
+	h.github.codes["bob-code"] = "bob-token"
+	h.github.users["bob-token"] = githubclient.User{ID: 2, Login: "bob", Name: "Bob"}
+	h.github.insts["bob-token"] = []githubclient.Installation{{ID: 20, AccountLogin: "bob"}}
+	h.github.repos["bob-token"] = map[int64][]githubclient.Repo{
+		20: {{ID: 201, FullName: "bob/one"}},
+	}
+	h.logout(t)
+	h.login(t, "bob-code")
+	h.connect(t, "20")
+	resp, _ = h.postFormBody(t, path+"stop", form)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("cross-tenant stop = %d", resp.StatusCode)
+	}
+	if len(h.gcp.stopped) != 0 || len(h.gcp.started) != 0 {
+		t.Fatalf("rejected actions reached GCP: stopped=%+v started=%+v", h.gcp.stopped, h.gcp.started)
 	}
 }
 

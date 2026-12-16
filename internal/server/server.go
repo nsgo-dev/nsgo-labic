@@ -124,6 +124,8 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /agent-groups/targets/{id}/delete", s.handleDeletePoolGroup)
 	mux.HandleFunc("POST /agents/{id}/revoke", s.handleRevokeAgent)
 	mux.HandleFunc("POST /agents/{id}/cleanup", s.handleAgentCleanup)
+	mux.HandleFunc("POST /agents/{id}/cloud/stop", s.handleStopCloudHost)
+	mux.HandleFunc("POST /agents/{id}/cloud/start", s.handleStartCloudHost)
 	mux.HandleFunc("POST /agents/{id}/group", s.handleAssignAgentGroup)
 	mux.HandleFunc("POST /agents/{id}/runners/{name}/cleanup", s.handleRunnerCleanup)
 	mux.HandleFunc("GET /api/agents", s.handleAgentsAPI)
