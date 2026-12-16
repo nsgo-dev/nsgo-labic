@@ -2,6 +2,17 @@
 # Runs store migration and Postgres tests against a temporary local cluster.
 set -eu
 
+# Ubuntu installs PostgreSQL server tools under /usr/lib/postgresql/<ver>/bin without adding them to PATH.
+if ! command -v initdb >/dev/null 2>&1; then
+  for dir in $(ls -d /usr/lib/postgresql/*/bin 2>/dev/null | sort -Vr); do
+    if [ -x "$dir/initdb" ]; then
+      PATH="$dir:$PATH"
+      export PATH
+      break
+    fi
+  done
+fi
+
 for tool in initdb pg_ctl createdb; do
   command -v "$tool" >/dev/null 2>&1 || {
     printf 'error: %s is required for the Postgres tests\n' "$tool" >&2

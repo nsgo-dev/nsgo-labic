@@ -114,13 +114,21 @@ See [`docs/jobs.md`](docs/jobs.md) for the webhook, label and ledger contract.
 
 ### Continuous integration
 
-`.github/workflows/ci.yml` runs the repository checks on a self-hosted macOS
-arm64 runner labelled `self-hosted`, `macOS`, `ARM64` and
-`labic-macos-arm64`. The host needs Go, Node.js, headless Chrome and the
-PostgreSQL tools (`initdb`, `pg_ctl`, `createdb`) on its PATH or under
-`/opt/homebrew/bin`. `scripts/ci-test-db.sh` creates a temporary PostgreSQL
+`.github/workflows/ci.yml` runs `make test`, `npm test` and
+`./scripts/ci-test-db.sh` on GitHub-hosted `ubuntu-latest` for push to `main`,
+pull requests and manual dispatch. That hosted job is the current required
+gate. The self-hosted macOS arm64 job (labels `self-hosted`, `macOS`, `ARM64`
+and `labic-macos-arm64`) is kept as a fallback but is manual dispatch only
+until a matching agent is registered; restore its push/PR trigger after the
+real takeover in [`docs/live-ci.md`](docs/live-ci.md).
+
+`npm test` needs headless Chrome (`CHROME_PATH=/usr/bin/google-chrome` on
+Ubuntu). `scripts/ci-test-db.sh` finds the PostgreSQL tools (`initdb`,
+`pg_ctl`, `createdb`) on PATH, or under `/usr/lib/postgresql/<ver>/bin` on
+Ubuntu (the macOS workflow adds `/opt/homebrew/bin` and `/usr/local/bin` to
+PATH), creates a temporary PostgreSQL
 cluster, runs `make test-db` against it and removes the cluster on exit.
-Register a matching agent with `--labels labic-macos-arm64`. See
+Register a matching macOS agent with `--labels labic-macos-arm64`; see
 [`docs/live-ci.md`](docs/live-ci.md) for the real GitHub App and local host
 setup checklist.
 
@@ -251,9 +259,11 @@ checklist.
   webhook delivery retention (TASK-025), stale job billing reconciliation
   (TASK-026), ignored job notices (TASK-027), GCP host health checks and
   configurable network (TASK-028), agent group scheduling targets (TASK-029),
-  reusable runner lifecycle (TASK-030) and macOS default label matching
-  (TASK-031).
-- CI: self-hosted workflow (TASK-032) and live CI setup runbook (TASK-033).
+  reusable runner lifecycle (TASK-030), macOS default label matching
+  (TASK-031), credit reservation for in-flight platform jobs (TASK-035) and
+  manual GCP cloud host stop/start (TASK-036).
+- CI: self-hosted workflow (TASK-032), live CI setup runbook (TASK-033) and
+  GitHub-hosted fallback job (TASK-037).
 
 ## Commands
 
