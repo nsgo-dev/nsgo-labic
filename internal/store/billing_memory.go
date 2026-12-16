@@ -11,6 +11,29 @@ func (m *Memory) Balance(_ context.Context, userID int64) (int64, error) {
 	return m.balances[userID], nil
 }
 
+// ReservedPlatformCredits returns one minute of credits for each in-flight
+// (accepted or running) platform job owned by the user. Jobs whose agent no
+// longer exists are ignored.
+func (m *Memory) ReservedPlatformCredits(_ context.Context, userID int64, rateForOS func(string) (int64, bool)) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var reserved int64
+	for _, job := range m.jobs {
+		if job.UserID != userID || job.AgentID == nil {
+			continue
+		}
+		if job.State != JobAccepted && job.State != JobRunning {
+			continue
+		}
+		row, ok := m.agents[*job.AgentID]
+		if !ok || row.agent.Source != "platform" {
+			continue
+		}
+		reserved += reservationRate(rateForOS, row.agent.OS)
+	}
+	return reserved, nil
+}
+
 func (m *Memory) AddCredits(_ context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

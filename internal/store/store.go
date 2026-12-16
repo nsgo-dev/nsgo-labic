@@ -84,6 +84,7 @@ type Store interface {
 	AuditPageByUser(ctx context.Context, userID int64, limit, offset int) ([]AuditEvent, int, error)
 
 	Balance(ctx context.Context, userID int64) (int64, error)
+	ReservedPlatformCredits(ctx context.Context, userID int64, rateForOS func(string) (int64, bool)) (int64, error)
 	AddCredits(ctx context.Context, userID int64, deltaCredits int64, os string, minutes, creditsPerMinute int64, reason string) error
 	Ledger(ctx context.Context, userID int64, limit int) ([]LedgerEntry, error)
 	UserByLogin(ctx context.Context, login string) (User, error)

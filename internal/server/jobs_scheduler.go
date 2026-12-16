@@ -75,6 +75,12 @@ func (s *Server) scheduleUserJobs(userID int64) {
 	if err != nil {
 		slog.Warn("load balance for dispatch failed", "error", err)
 	}
+	reserved, err := s.store.ReservedPlatformCredits(ctx, userID, s.cfg.RateForOS)
+	if err != nil {
+		slog.Warn("load reserved credits for dispatch failed", "error", err)
+		reserved = balance
+	}
+	available := balance - reserved
 	agents := make([]store.Agent, 0, len(owned)+len(platform))
 	seen := map[int64]bool{}
 	for _, agent := range owned {
@@ -115,7 +121,7 @@ func (s *Server) scheduleUserJobs(userID int64) {
 		if !online[agent.ID] {
 			continue
 		}
-		if agent.Source == "platform" && balance < s.agentRate(agent) {
+		if agent.Source == "platform" && available < s.agentRate(agent) {
 			continue
 		}
 		agentsByID[agent.ID] = agent
@@ -136,6 +142,20 @@ func (s *Server) scheduleUserJobs(userID int64) {
 	if s.allocations == nil {
 		s.allocations = map[int64]map[string]int{}
 	}
+	// Platform slots already allocated in earlier passes also hold credits, so
+	// rescheduling cannot spend the same balance again. Releases add them back.
+	creditAvailable := available
+	for agentID, byPool := range s.allocations {
+		agent, ok := agentsByID[agentID]
+		if !ok || agent.Source != "platform" {
+			continue
+		}
+		for _, count := range byPool {
+			if count > 0 {
+				creditAvailable -= int64(count) * s.agentRate(agent)
+			}
+		}
+	}
 	// Drop allocations for offline agents and pools that no longer have work.
 	for agentID, byPool := range s.allocations {
 		agent, ok := agentsByID[agentID]
@@ -149,6 +169,9 @@ func (s *Server) scheduleUserJobs(userID int64) {
 			}
 			repository, labelsText, _ := strings.Cut(key, "|")
 			if count != 0 {
+				if agent.Source == "platform" {
+					creditAvailable += int64(count) * s.agentRate(agent)
+				}
 				changes = append(changes, capacityChange{
 					agent: agent,
 					payload: capacityRequestPayload{
@@ -178,6 +201,9 @@ func (s *Server) scheduleUserJobs(userID int64) {
 			agent, ok := agentsByID[agentID]
 			if !ok || agentServesPool(agent, pool.Labels, targetGroups[key]) {
 				continue
+			}
+			if agent.Source == "platform" {
+				creditAvailable += int64(count) * s.agentRate(agent)
 			}
 			byPool[key] = 0
 			current -= count
@@ -212,6 +238,9 @@ func (s *Server) scheduleUserJobs(userID int64) {
 				target := count - remove
 				byPool[key] = target
 				current -= remove
+				if agent.Source == "platform" {
+					creditAvailable += int64(remove) * s.agentRate(agent)
+				}
 				changes = append(changes, capacityChange{
 					agent: agent,
 					payload: capacityRequestPayload{
@@ -256,12 +285,28 @@ func (s *Server) scheduleUserJobs(userID int64) {
 			if add <= 0 {
 				continue
 			}
+			rate := int64(0)
+			if agent.Source == "platform" {
+				rate = s.agentRate(agent)
+				if creditAvailable < rate {
+					continue
+				}
+				if slots := creditAvailable / rate; int64(add) > slots {
+					add = int(slots)
+				}
+				if add <= 0 {
+					continue
+				}
+			}
 			if s.allocations[agent.ID] == nil {
 				s.allocations[agent.ID] = map[string]int{}
 			}
 			target := s.allocations[agent.ID][key] + add
 			s.allocations[agent.ID][key] = target
 			current += add
+			if rate > 0 {
+				creditAvailable -= int64(add) * rate
+			}
 			changes = append(changes, capacityChange{
 				agent: agent,
 				payload: capacityRequestPayload{
