@@ -92,7 +92,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		capacityDeclined: map[int64]map[string]time.Time{},
 		capacityRetry:    30 * time.Second,
 	}
-	for _, name := range []string{"login", "dashboard", "runners", "repositories", "agent", "job", "error"} {
+	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -143,7 +143,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /api/v1/agents/runners/remove", s.handleRunnerRemove)
 	mux.HandleFunc("POST /api/v1/github/webhook", s.handleGitHubWebhook)
 	if cfg.CloudEnabled {
+		mux.HandleFunc("GET /cloud", s.handleCloudPage)
 		mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
+		mux.HandleFunc("POST /cloud/gcp/{id}/update", s.handleUpdateCloudAccount)
 		mux.HandleFunc("POST /cloud/gcp/{id}/revoke", s.handleRevokeCloudAccount)
 		mux.HandleFunc("POST /cloud/gcp/{id}/hosts", s.handleProvisionCloudHost)
 	}
@@ -207,6 +209,9 @@ type pageData struct {
 	AgentCommandWindows string
 	CloudAccounts       []store.CloudAccount
 	CloudEnabled        bool
+	CloudFormMode       string
+	CloudEdit           *store.CloudAccount
+	OnPremAgents        []onPremAgent
 	Balance             int64
 	MaxActive           int
 	ActiveNav           string

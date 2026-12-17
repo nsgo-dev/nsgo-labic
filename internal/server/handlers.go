@@ -174,15 +174,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your credits.")
 		return
 	}
-	cloudAccounts := []store.CloudAccount{}
-	if s.cfg.CloudEnabled {
-		cloudAccounts, err = s.store.CloudAccountsByUser(r.Context(), user.ID)
-		if err != nil {
-			slog.Error("load cloud accounts failed", "error", err)
-			s.fail(w, r, http.StatusInternalServerError, "Could not load your cloud accounts.")
-			return
-		}
-	}
 	jobs, jobPager, err := pagedList(r, "/dashboard", "jobs_page", "jobs", "Jobs pagination",
 		func(limit, offset int) ([]store.Job, int, error) {
 			return s.store.JobsPageByUser(r.Context(), user.ID, limit, offset)
@@ -263,7 +254,6 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		AgentBusy:     busyAgentIDs(activeJobs),
 		AgentActive:   activeAgentJobs(activeJobs),
 		Pools:         s.poolViews(pendingJobs, poolAgents),
-		CloudAccounts: cloudAccounts,
 		Balance:       balance,
 		MaxActive:     s.cfg.RunnerMaxActive,
 		CSRF:          s.ensureCSRF(w, r),

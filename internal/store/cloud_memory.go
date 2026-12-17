@@ -28,6 +28,25 @@ func (m *Memory) CreateCloudAccount(_ context.Context, userID int64, name, proje
 	return *account, nil
 }
 
+func (m *Memory) UpdateCloudAccount(_ context.Context, userID, id int64, name, project, zone, machineType, image, network, subnet string, ciphertext []byte, now time.Time) (CloudAccount, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	account, ok := m.cloudAccounts[id]
+	if !ok || account.UserID != userID || !account.IsOpen() {
+		return CloudAccount{}, ErrNotFound
+	}
+	account.Name = name
+	account.Project = project
+	account.Zone = zone
+	account.MachineType = machineType
+	account.Image = image
+	account.Network = network
+	account.Subnet = subnet
+	account.LastValidatedAt = &now
+	m.cloudSecrets[id] = append([]byte(nil), ciphertext...)
+	return *account, nil
+}
+
 func (m *Memory) CloudAccountsByUser(_ context.Context, userID int64) ([]CloudAccount, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

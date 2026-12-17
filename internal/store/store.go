@@ -92,6 +92,7 @@ type Store interface {
 	UserByLogin(ctx context.Context, login string) (User, error)
 
 	CreateCloudAccount(ctx context.Context, userID int64, name, project, zone, machineType, image, network, subnet string, ciphertext []byte, now time.Time) (CloudAccount, error)
+	UpdateCloudAccount(ctx context.Context, userID, id int64, name, project, zone, machineType, image, network, subnet string, ciphertext []byte, now time.Time) (CloudAccount, error)
 	CloudAccountsByUser(ctx context.Context, userID int64) ([]CloudAccount, error)
 	CloudAccountByID(ctx context.Context, userID, id int64) (CloudAccount, error)
 	CloudAccountCredentials(ctx context.Context, userID, id int64) (CloudAccount, []byte, error)
