@@ -223,6 +223,7 @@ func (s *Server) handleCreateAgentToken(w http.ResponseWriter, r *http.Request) 
 	s.render(w, "agent", pageData{
 		Status:              http.StatusOK,
 		User:                &user,
+		ActiveNav:           "agents",
 		AgentToken:          raw,
 		AgentCommand:        command,
 		AgentCommandWindows: commandWindows,

@@ -32,6 +32,23 @@ make test           # unit and handler tests; no network, no database
 make test-db        # migrations and store tests against LABIC_TEST_DATABASE_URL
 ```
 
+### Workspace pages
+
+Signed-in pages share a workspace shell with a grouped sidebar and a top bar
+with the account chip and the theme toggle. Sidebar links open the Dashboard
+sections (Jobs, Cloud, Events, Agents, Queue and Groups) and two dedicated
+pages:
+
+- `/runners` lists the runner slots reported by the account's enrolled agents.
+  Three cards count active, registered and failed runners. A filter form
+  searches by runner, repository, agent or labels and filters by state, source
+  and repository. The list shows ten runners per page; each card expands for
+  details.
+- `/repositories` walks through installing the GitHub App and activating
+  paused repositories. The table lists connected repositories with an Active
+  switch. Paused repositories do not accept queued jobs or runner registration
+  tokens. See [`docs/jobs.md`](docs/jobs.md).
+
 ### Run a host agent
 
 The dashboard generates a single-use enrollment token and shows the install

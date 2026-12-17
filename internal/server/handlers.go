@@ -245,6 +245,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "dashboard", pageData{
 		Status:        http.StatusOK,
 		User:          &user,
+		ActiveNav:     "dashboard",
 		Installations: installations,
 		Repos:         repos,
 		Events:        events,

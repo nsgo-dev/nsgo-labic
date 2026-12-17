@@ -47,12 +47,12 @@ func (p *Postgres) RepositoryOwner(ctx context.Context, fullName string, install
 	var repo Repository
 	var userID int64
 	err := p.pool.QueryRow(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, i.user_id
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active, i.user_id
 		from repositories r
 		join installations i on i.id = r.installation_id
 		where r.full_name = $1 and i.github_id = $2`,
 		fullName, installationGitHubID).
-		Scan(&repo.ID, &repo.InstallationID, &repo.GitHubID, &repo.FullName, &repo.Private, &userID)
+		Scan(&repo.ID, &repo.InstallationID, &repo.GitHubID, &repo.FullName, &repo.Private, &repo.Active, &userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, 0, ErrNotFound
 	}
@@ -63,12 +63,12 @@ func (p *Postgres) RepositoryDispatch(ctx context.Context, fullName string) (Rep
 	var repo Repository
 	var ownerID, installationGitHubID int64
 	err := p.pool.QueryRow(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, i.user_id, i.github_id
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active, i.user_id, i.github_id
 		from repositories r
 		join installations i on i.id = r.installation_id
 		where r.full_name = $1
 		order by r.id limit 1`, fullName).
-		Scan(&repo.ID, &repo.InstallationID, &repo.GitHubID, &repo.FullName, &repo.Private, &ownerID, &installationGitHubID)
+		Scan(&repo.ID, &repo.InstallationID, &repo.GitHubID, &repo.FullName, &repo.Private, &repo.Active, &ownerID, &installationGitHubID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, 0, 0, ErrNotFound
 	}
@@ -100,12 +100,12 @@ func (p *Postgres) RepositoryForUser(ctx context.Context, userID int64, fullName
 	var repo Repository
 	var installationGitHubID int64
 	err := p.pool.QueryRow(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, i.github_id
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active, i.github_id
 		from repositories r
 		join installations i on i.id = r.installation_id
 		where r.full_name = $1 and i.user_id = $2`,
 		fullName, userID).
-		Scan(&repo.ID, &repo.InstallationID, &repo.GitHubID, &repo.FullName, &repo.Private, &installationGitHubID)
+		Scan(&repo.ID, &repo.InstallationID, &repo.GitHubID, &repo.FullName, &repo.Private, &repo.Active, &installationGitHubID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, 0, ErrNotFound
 	}

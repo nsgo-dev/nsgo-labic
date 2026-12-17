@@ -699,3 +699,30 @@
   3. 本地验证：`make test` 全绿；本机以 root 运行 Chromium 需 `--no-sandbox` 且出口代理/证书需包装脚本，经 wrapper 指向 Playwright Chromium 后 `npm test` 16/16 通过；`sh -n scripts/ci-test-db.sh` 通过，本机无 PostgreSQL 工具（`initdb` 等）未实跑临时库脚本，执行返回缺工具提示；`python3` yaml 解析通过并核对两个 job 触发与 `if` 条件。
   4. 说明：真实 hosted job 需 PR 触发后在 GitHub Actions 上验收，本地通过不等于远端 CI 通过。
   5. 风险核对：仅改 CI 工作流、测试脚本与文档，无运行时/API/schema 变更；回滚为 revert。
+
+## TASK-038 · Workspace dashboard shell with runners and repositories pages
+
+- 状态: Done
+- 风险: High — 新增 `repositories.active` 迁移，并改变停用仓库的 job 入队与 runner prepare 判定
+- 合入: PR #33
+- 验收标准:
+  1. `make test`、`go build ./...`、`npm test`（16/16）、`./scripts/ci-test-db.sh` 全绿
+  2. 登录后页面使用 workspace shell：侧栏 WORKSPACE（Dashboard、Runners、Repositories、Jobs、Events，云启用时含 Cloud）与 SETTINGS（Agents、Queue、Groups）；保留 `/dashboard#overview|#agents|#queue|#jobs|#groups|#audit` 及启用时 `#cloud`；顶栏有工作区芯片与主题切换；侧栏底部有首字母头像、登录名与 Sign out；折叠按钮切换 `side-collapsed` 并持久化到 `localStorage("labic-sidebar")`；`/login` 无侧栏
+  3. `/runners` 未登录 302 到 `/login`；统计卡 Active（started/running）、Registered（总数）、Failed（failed）只统计当前用户未撤销 agent 的 runner，不含其他用户
+  4. `/runners` 搜索 `q` 与过滤 `state`（running 含 started/running、configured、stopped、failed）、`source`（user、cloud）、`repository` 生效且 AND 组合，表单保留已选值；每页 10 条，越界页钳制，Previous/Next 保留过滤参数；无结果显示空状态
+  5. Runner 卡片含名称、状态 pill、仓库、agent 与来源、labels、更新时间；原生 `<details>` 展开显示详情与清理失败信息；页面无创建 runner 表单
+  6. `/repositories` 显示 STEP 1 安装按钮（指向 `/install`）、STEP 2 暂停仓库下拉与 Activate 按钮、仓库表外链 `https://github.com/<full_name>`（`target="_blank" rel="noopener noreferrer"`）与 Active 开关，开关与 `Repository.Active` 一致
+  7. `POST /repositories/{id}/active`：未登录跳登录；缺 CSRF 403；非法 id 或 active 值 400；未知或他人仓库 404 且数据不变；成功更新 active、写 `repository_activated` / `repository_paused` 审计并 303 回 `/repositories`；`POST /repositories/activate` 对暂停仓库同样要求登录与 CSRF 并恢复 active=true
+  8. 迁移 019 后已有仓库 active=true；`ReplaceRepositories` 重复同步保留 active=false，新仓库 active=true；Memory/Postgres 测试与迁移 001–019 连跑两次通过
+  9. 停用仓库收到 queued `workflow_job`：不生成 job，生成原因 `repository is not active` 的 IgnoredJob 与 `job_ignored` 审计；未连接仓库仍为 `repository is not connected`；启用仓库行为不变
+  10. 停用仓库调用 runner prepare（自有与 platform agent）返回 403 `repository is not active`；启用仓库行为不变
+  11. 样式表保留全部 `--aui-*` 令牌、暗色主题、减少动效与等宽数字；组件区无裸色值、`rgb(` 或 `gradient`；新页面使用 `{{.Brand}}` 与 Labic 自有文案，不出现参考产品名称、域名、图片或原文案
+- 验收记录（2026-12-17，第 1 轮，full coverage）:
+  1. Con 独立复跑 `go vet ./...`、`go build ./...`、`gofmt -l internal cmd`、`go test -count=1 ./...`、`npm test`（16/16）、`./scripts/ci-test-db.sh` 全部通过；GitHub hosted CI `hosted` job 通过（Go checks、Site tests 16/16、PostgreSQL 临时库测试）。
+  2. 验收项 2–7、11 由 `TestWorkspaceShellNavigation`、`TestRunnersPageStatsAndCards`、`TestRunnersSearchFiltersAndPaging`、`TestRepositoriesPageAndActivation`、`TestWorkspacePagesRequireLogin`、`TestDesignTokensAndNoRawColoursInComponents`、`TestDashboardUsesSidebarAndSections`、`TestStylesheetKeepsSidebarResponsive` 覆盖并通过。
+  3. 验收项 8 由 `TestMemoryRepositoryActive`、`TestPostgresRepositoryActive`（含迁移默认值与重复同步保留 active=false）及迁移 001–019 连跑两次通过。
+  4. 验收项 9 由 `TestInactiveRepositoryIgnoresQueuedJob` 覆盖：停用仓库 queued webhook 不建 job、生成 `repository is not active` IgnoredJob 与 `job_ignored` 审计，启用后恢复建 job。
+  5. 验收项 10 由 `TestInactiveRepositoryBlocksRunnerPrepare` 与 `TestInactiveRepositoryBlocksPlatformPrepare` 覆盖：自有与 platform agent 均返回 403 `repository is not active`，启用后 200。
+  6. 风险核对：实际 diff 含 schema 迁移 019 与 job 入队/prepare 授权判定变更，与 Amy 声明的 High 一致；回滚 revert 5a1be8d，`active` 列为增量列可不删。
+  7. 安全核对：激活接口要求登录 + CSRF，`SetRepositoryActive` 按 user id 作用域过滤，未知/他人仓库 404；模板自动转义，外链带 `rel="noopener noreferrer"`；无凭证或本机路径；新增/修改文件零命中参考源名称、域名或文案。
+  8. 已知限制：停用只阻止新的 queued job 与 runner prepare；停用前已入队的 job 不被取消，已注册 runner 不由平台主动注销；export/import 不携带 active 字段，导入后仓库默认 active=true。

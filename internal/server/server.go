@@ -92,7 +92,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		capacityDeclined: map[int64]map[string]time.Time{},
 		capacityRetry:    30 * time.Second,
 	}
-	for _, name := range []string{"login", "dashboard", "agent", "job", "error"} {
+	for _, name := range []string{"login", "dashboard", "runners", "repositories", "agent", "job", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -108,6 +108,10 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("GET /auth/callback", s.handleCallback)
 	mux.HandleFunc("POST /logout", s.handleLogout)
 	mux.HandleFunc("GET /dashboard", s.handleDashboard)
+	mux.HandleFunc("GET /runners", s.handleRunners)
+	mux.HandleFunc("GET /repositories", s.handleRepositories)
+	mux.HandleFunc("POST /repositories/activate", s.handleRepositoryActivate)
+	mux.HandleFunc("POST /repositories/{id}/active", s.handleRepositoryActive)
 	mux.HandleFunc("GET /jobs/{id}", s.handleJobPage)
 	mux.HandleFunc("GET /jobs/{id}/logs", s.handleJobLogsAPI)
 	mux.HandleFunc("GET /install", s.handleInstall)
@@ -205,6 +209,13 @@ type pageData struct {
 	CloudEnabled        bool
 	Balance             int64
 	MaxActive           int
+	ActiveNav           string
+	Runners             []runnerView
+	RunnerStats         runnerStats
+	RunnerFilter        runnerFilter
+	RunnerRepos         []string
+	RunnerPager         pagerView
+	InactiveRepos       int
 	CSRF                string
 	Message             string
 	Status              int

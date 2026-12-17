@@ -128,18 +128,43 @@ func (p *Postgres) ReplaceRepositories(ctx context.Context, installationID int64
 	}
 	defer tx.Rollback(ctx)
 
+	active := map[int64]bool{}
+	rows, err := tx.Query(ctx, `select github_id, active from repositories where installation_id = $1`, installationID)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id int64
+		var on bool
+		if err := rows.Scan(&id, &on); err != nil {
+			rows.Close()
+			return err
+		}
+		active[id] = on
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
 	if _, err := tx.Exec(ctx, `delete from repositories where installation_id = $1`, installationID); err != nil {
 		return err
 	}
 	for _, repo := range repos {
+		on, known := active[repo.GitHubID]
+		if !known {
+			on = true
+		}
 		if _, err := tx.Exec(ctx, `
-			insert into repositories (installation_id, github_id, full_name, private)
-			values ($1, $2, $3, $4)
+			insert into repositories (installation_id, github_id, full_name, private, active)
+			values ($1, $2, $3, $4, $5)
 			on conflict (github_id) do update
 			set installation_id = excluded.installation_id,
 			    full_name = excluded.full_name,
-			    private = excluded.private`,
-			installationID, repo.GitHubID, repo.FullName, repo.Private); err != nil {
+			    private = excluded.private,
+			    active = excluded.active`,
+			installationID, repo.GitHubID, repo.FullName, repo.Private, on); err != nil {
 			return err
 		}
 	}
@@ -148,7 +173,7 @@ func (p *Postgres) ReplaceRepositories(ctx context.Context, installationID int64
 
 func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repository, error) {
 	rows, err := p.pool.Query(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active
 		from repositories r
 		join installations i on i.id = r.installation_id
 		where i.user_id = $1
@@ -160,7 +185,7 @@ func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repo
 	out := []Repository{}
 	for rows.Next() {
 		var r Repository
-		if err := rows.Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private); err != nil {
+		if err := rows.Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.Active); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -171,11 +196,26 @@ func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repo
 func (p *Postgres) RepositoryByGitHubID(ctx context.Context, userID, githubID int64) (Repository, error) {
 	var r Repository
 	err := p.pool.QueryRow(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active
 		from repositories r
 		join installations i on i.id = r.installation_id
 		where i.user_id = $1 and r.github_id = $2`, userID, githubID).
-		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private)
+		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.Active)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Repository{}, ErrNotFound
+	}
+	return r, err
+}
+
+func (p *Postgres) SetRepositoryActive(ctx context.Context, userID, githubID int64, active bool) (Repository, error) {
+	var r Repository
+	err := p.pool.QueryRow(ctx, `
+		update repositories r set active = $3
+		from installations i
+		where i.id = r.installation_id and i.user_id = $1 and r.github_id = $2
+		returning r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active`,
+		userID, githubID, active).
+		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, ErrNotFound
 	}

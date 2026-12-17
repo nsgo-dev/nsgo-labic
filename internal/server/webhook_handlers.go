@@ -157,11 +157,15 @@ func (s *Server) handleQueuedWebhook(r *http.Request, payload workflowJobEvent) 
 	}
 	repo, userID, err := s.store.RepositoryOwner(r.Context(), payload.Repository.FullName, payload.Installation.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		s.recordIgnoredJob(r.Context(), payload)
+		s.recordIgnoredJob(r.Context(), payload, "repository is not connected")
 		return
 	}
 	if err != nil {
 		slog.Error("resolve webhook repository failed", "error", err)
+		return
+	}
+	if !repo.Active {
+		s.recordIgnoredJob(r.Context(), payload, "repository is not active")
 		return
 	}
 	job, err := s.store.UpsertJob(r.Context(), store.Job{
@@ -284,9 +288,9 @@ func (s *Server) pruneWebhookDeliveries(ctx context.Context) {
 	}
 }
 
-// recordIgnoredJob stores a queued job whose repository is not connected so
-// the account owner sees a notice instead of the job disappearing.
-func (s *Server) recordIgnoredJob(ctx context.Context, payload workflowJobEvent) {
+// recordIgnoredJob stores a queued job that cannot run so the account owner
+// sees a notice instead of the job disappearing.
+func (s *Server) recordIgnoredJob(ctx context.Context, payload workflowJobEvent, reason string) {
 	labels := normalizeDispatchLabels(payload.WorkflowJob.Labels)
 	job := store.IgnoredJob{
 		GitHubJobID:          payload.WorkflowJob.ID,
@@ -294,7 +298,7 @@ func (s *Server) recordIgnoredJob(ctx context.Context, payload workflowJobEvent)
 		Repository:           payload.Repository.FullName,
 		JobName:              payload.WorkflowJob.Name,
 		Labels:               strings.Join(labels, ","),
-		Reason:               "repository is not connected",
+		Reason:               reason,
 	}
 	if owner, err := s.store.UserIDByInstallationGitHubID(ctx, payload.Installation.ID); err == nil {
 		job.UserID = &owner

@@ -1,0 +1,80 @@
+{{define "content"}}
+<section class="head">
+  <div>
+    <h1>Repositories</h1>
+    <p class="lede">Install the {{.Brand}} GitHub App, then keep the repositories that should accept runner capacity active.</p>
+  </div>
+</section>
+
+<div class="tray">
+  <section class="card" id="connect">
+    <p class="eyebrow">Step 1</p>
+    <h2>Connect GitHub</h2>
+    <p class="card-desc">Install the {{.Brand}} GitHub App on the repositories you want to build. GitHub returns here after installation.</p>
+    <div class="actions">
+      <a class="primary" href="/install">Install App on GitHub</a>
+    </div>
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card" id="activate">
+    <p class="eyebrow">Step 2</p>
+    <h2>Activate a repository</h2>
+    <p class="card-desc">Paused repositories do not accept new jobs or runner registrations. Choose one to activate it again.</p>
+    {{if .InactiveRepos}}
+    <form class="create" method="post" action="/repositories/activate">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Repository
+        <select name="repository" required>
+          <option value="">Choose a repository</option>
+          {{range .Repos}}{{if not .Active}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}{{end}}
+        </select>
+      </label>
+      <button class="primary" type="submit">Activate</button>
+    </form>
+    {{else if .Repos}}
+    <p class="muted">All connected repositories are active.</p>
+    {{else}}
+    <p class="muted">No repositories yet. Install the GitHub App in step 1.</p>
+    {{end}}
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card" id="repositories">
+    <header class="card-head">
+      <div>
+        <h2>Activated repositories</h2>
+        <p class="card-desc">Active repositories accept queued self-hosted jobs and runner registration tokens.</p>
+      </div>
+    </header>
+    {{if .Repos}}
+    <div class="table-wrap">
+      <table class="data-table repo-table">
+        <thead><tr><th>Repository</th><th class="switch-col">Active</th></tr></thead>
+        <tbody>
+          {{range .Repos}}
+          <tr>
+            <td data-label="Repository"><a class="mono" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{.FullName}}</a></td>
+            <td data-label="Active" class="switch-cell">
+              <form method="post" action="/repositories/{{.GitHubID}}/active">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="active" value="{{if .Active}}false{{else}}true{{end}}">
+                <button type="submit" class="switch" role="switch" aria-checked="{{if .Active}}true{{else}}false{{end}}" aria-label="{{if .Active}}Pause{{else}}Activate{{end}} {{.FullName}}"><span class="switch-thumb" aria-hidden="true"></span></button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="muted">No repositories yet.</p>
+    {{end}}
+    <footer class="card-foot">
+      <span>Paused repositories keep their history. Resume them at any time.</span>
+    </footer>
+  </section>
+</div>
+{{end}}
