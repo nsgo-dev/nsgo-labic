@@ -729,8 +729,9 @@
 
 ## TASK-039 · Cloud credentials page with credential update and on-prem runners
 
-- 状态: In Progress
+- 状态: Done
 - 风险: High — 新增写入并替换加密云凭证的更新接口，并调整 Cloud 管理入口与撤销接口的归属校验顺序
+- 合入: PR #34
 - 验收标准:
   1. `make test`、`go build ./...`、`go vet ./...`、`npm test`（16/16）、`./scripts/ci-test-db.sh` 全绿
   2. `LABIC_CLOUD_ENABLED=false` 时 `GET /cloud` 为 404 且 Dashboard 侧栏无 Cloud 链接；开启时未登录 `GET /cloud` 302 到 `/login`，登录后 200，侧栏 `href="/cloud"` 且当前页带 `aria-current="page"`
@@ -742,4 +743,13 @@
   8. On-prem 卡片只显示未撤销、`source=user` 且 `LastSeenAt` 在最近一小时内（含恰好一小时边界）的 agent 名称、labels、OS/Arch 与上次在线时间；排除超过一小时、cloud 来源与已撤销 agent；无匹配显示 `No on-prem runners connected in the last hour.`
   9. Dashboard 不再渲染 Cloud accounts 卡片与 `/cloud/gcp` 表单；Agents 卡片 cloud Stop/Start 与其他 dashboard 区块保持；既有 cloud 测试更新 redirect 断言后通过
   10. 组件区仍无裸色值与 `rgb(`/`gradient`；暗色主题与减少动效保留；新增/修改文件与提交信息零命中参考源名称、域名、图片或文案
-- 验收记录: 待 Con 第 1 轮
+- 验收记录（2026-12-17，第 1 轮，full coverage）:
+  1. Con 独立复跑 `gofmt -l internal cmd`（空）、`go vet ./...`、`go build ./...`、`go test -count=1 ./...`、`npm test`（16/16）、`./scripts/ci-test-db.sh` 全部通过；GitHub hosted CI `hosted` job 通过。
+  2. 验收项 2–4 由 `TestCloudPageRequiresLogin`、`TestCloudPageHiddenWhenDisabled`、`TestCloudPageProvidersAndEmptyState`、`TestCloudPageConnectedAccount` 覆盖：开关隐藏/404、五个只读厂商卡片无表单、连接后 Connected 徽标与账号操作齐全。
+  3. 验收项 5–6 由 `TestCloudPageEditAndUpdateCredentials`、`TestUpdateCloudAccountErrors` 覆盖：留空保留密文、新密钥加密替换并审计、校验失败 502 不改库、CSRF 403、非法字段 400、未知/他人账号 404。
+  4. 验收项 7 由 `TestDisconnectOwnershipAndCloudRedirects` 覆盖：他人账号 404（不暴露是否存在 host）、开放 host 409、撤销审计与 `/cloud` 重定向。
+  5. 验收项 8 由 `TestOnPremRunnersCard` 与空状态测试覆盖：一小时边界包含、旧/云/已撤销主机排除。
+  6. 验收项 9 由既有 cloud 测试与 `TestWorkspaceShellNavigation` 覆盖；Dashboard 不再渲染 Cloud accounts 卡片。
+  7. 验收项 10 由 `TestDesignTokensAndNoRawColoursInComponents` 与 diff 扫描覆盖：无裸色值、无本机路径/参考源名称/文案。
+  8. 风险核对：实际 diff 新增加密凭据更新接口与撤销归属校验顺序调整，与 High 定级一致；无迁移，回滚 revert 即可。
+  9. 已知限制：仅 Google Cloud 有适配器，其余厂商为只读占位；更新账号 project/zone 只影响后续 provision；真实 GCP 调用仍由 fake GCP 桩覆盖。
