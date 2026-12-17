@@ -89,6 +89,10 @@ func (s *Server) handleRunnerPrepare(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !repo.Active {
+		writeJSONError(w, http.StatusForbidden, "repository is not active")
+		return
+	}
 	registrationToken, err := s.github.RegistrationToken(r.Context(), installationID, owner, name)
 	if err != nil {
 		slog.Warn("runner registration token failed", "error", err, "repository", repo.ID)
@@ -278,6 +282,7 @@ func (s *Server) handleJobPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "job", pageData{
 		Status:       http.StatusOK,
 		User:         &user,
+		ActiveNav:    "jobs",
 		Job:          &job,
 		JobLedger:    ledger,
 		LedgerPager:  ledgerPager,

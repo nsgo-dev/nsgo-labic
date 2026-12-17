@@ -26,8 +26,26 @@ ignored. A queued job for an installation whose repository is not connected is
 recorded in `ignored_jobs` (keyed by GitHub job id with an occurrence counter
 and last seen time) and shown on the dashboard as **Ignored jobs** for the
 installation owner, with a reminder to connect the repository and rerun the
-workflow. Entries older than seven days are pruned when a new ignored job is
-recorded. An unknown installation is recorded without a user owner.
+workflow. A queued job for a repository that is installed but paused is
+recorded the same way with reason `repository is not active`; activate the
+repository on the Repositories page and rerun the workflow. Entries older than
+seven days are pruned when a new ignored job is recorded. An unknown
+installation is recorded without a user owner.
+
+## Repository activation
+
+Repositories synced from an installation start active. The Repositories page
+lists every connected repository with an Active switch and offers an Activate
+control for paused repositories. The flag is stored in
+`repositories.active`.
+
+- A paused repository does not accept queued jobs. The webhook records an
+  ignored job with reason `repository is not active` instead of creating a job.
+- A paused repository does not issue runner registration tokens. The runner
+  prepare endpoint returns 403 `repository is not active`.
+- A resync keeps the flag of repositories that already exist. A repository
+  that is new to the account starts active.
+- Export and import do not carry the flag; imported repositories start active.
 
 ## Labels
 
@@ -133,7 +151,8 @@ The platform seeds its allocation from running runners in the hello.
 All use `Authorization: Bearer <agent token>`.
 
 `POST /api/v1/agents/runners/prepare` with `repository` and `labels` returns the
-repository URL, labels and a one-time registration token for a new runner.
+repository URL, labels and a one-time registration token for a new runner. A
+paused repository returns 403 `repository is not active`.
 
 `POST /api/v1/agents/runners/events` records runner lifecycle events:
 `started`, `stopped`, `configured` or `failed` with `runner_name`, `repository`,
@@ -206,6 +225,15 @@ runners and assigned agents. The Jobs view lists each job with its repository,
 labels, runner, state and ledger summary. The job page shows the full ledger.
 The Agents view shows the declared labels, the slot limit and the current job
 count. There is no manual runner form.
+
+The workspace shell groups the pages in the sidebar. The Dashboard keeps the
+existing sections. The Runners page shows active, registered and failed runner
+counts with search by runner, repository, agent or labels, filters for state,
+source and repository, and ten runners per page. A runner card expands to show
+its agent, source, labels, state and removal error. The Repositories page
+connects the GitHub App, activates paused repositories and toggles each
+repository Active switch. The shell collapses through the sidebar toggle and
+keeps that choice in `localStorage` under `labic-sidebar`.
 
 ## Failure handling
 

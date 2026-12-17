@@ -51,6 +51,7 @@ type Repository struct {
 	GitHubID       int64
 	FullName       string
 	Private        bool
+	Active         bool
 }
 
 type AuditEvent struct {
@@ -75,6 +76,7 @@ type Store interface {
 	ReplaceRepositories(ctx context.Context, installationID int64, repos []Repository) error
 	RepositoriesByUser(ctx context.Context, userID int64) ([]Repository, error)
 	RepositoryByGitHubID(ctx context.Context, userID, githubID int64) (Repository, error)
+	SetRepositoryActive(ctx context.Context, userID, githubID int64, active bool) (Repository, error)
 
 	SaveGitHubToken(ctx context.Context, userID int64, ciphertext []byte) error
 	GitHubToken(ctx context.Context, userID int64) ([]byte, error)

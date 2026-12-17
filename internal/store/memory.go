@@ -173,7 +173,7 @@ func (m *Memory) ReplaceRepositories(_ context.Context, installationID int64, re
 			existing.Private = repo.Private
 			continue
 		}
-		created := &Repository{ID: m.id(), InstallationID: installationID, GitHubID: repo.GitHubID, FullName: repo.FullName, Private: repo.Private}
+		created := &Repository{ID: m.id(), InstallationID: installationID, GitHubID: repo.GitHubID, FullName: repo.FullName, Private: repo.Private, Active: true}
 		m.repos[created.ID] = created
 	}
 	for id, repo := range m.repos {
@@ -204,6 +204,21 @@ func (m *Memory) RepositoryByGitHubID(_ context.Context, userID, githubID int64)
 			continue
 		}
 		if inst, ok := m.installations[repo.InstallationID]; ok && inst.UserID == userID {
+			return *repo, nil
+		}
+	}
+	return Repository{}, ErrNotFound
+}
+
+func (m *Memory) SetRepositoryActive(_ context.Context, userID, githubID int64, active bool) (Repository, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, repo := range m.repos {
+		if repo.GitHubID != githubID {
+			continue
+		}
+		if inst, ok := m.installations[repo.InstallationID]; ok && inst.UserID == userID {
+			repo.Active = active
 			return *repo, nil
 		}
 	}
