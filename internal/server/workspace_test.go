@@ -66,7 +66,7 @@ func TestWorkspaceShellNavigation(t *testing.T) {
 		`class="side-top"`, `data-side-toggle`, `aria-expanded="true"`,
 		`class="side-label">Workspace</p>`, `class="side-label">Settings</p>`,
 		`href="/runners"`, `href="/repositories"`, `href="/dashboard#jobs"`,
-		`href="/dashboard#audit"`, `href="/dashboard#cloud"`,
+		`href="/dashboard#audit"`, `href="/cloud"`,
 		`href="/dashboard#agents"`, `href="/dashboard#queue"`, `href="/dashboard#groups"`,
 		`class="workspace-chip"`, `class="avatar"`, `data-theme-toggle`,
 		`/static/shell.js`,

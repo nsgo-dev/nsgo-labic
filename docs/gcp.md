@@ -38,20 +38,35 @@ systemd unit.
 
 ## Flow
 
-1. Dashboard → **Connect GCP**: name, project, zone, machine type, image, the
-   service account JSON and optional network/subnet. Labic validates the machine type and image with
-   read-only calls before saving anything.
-2. The key is encrypted with `LABIC_SECRET_KEY` and never returned.
-3. Under Cloud accounts choose **Provision host** with labels and max jobs.
-   Labic creates a placeholder cloud agent, an enrollment token and the
-   instance. The instance appears in the Agents card as `cloud` and switches
-   to its reported hardware after enrollment.
-4. Revoking the agent invalidates the token, marks its open jobs failed and
+1. Sidebar **Cloud** opens `/cloud` (`Cloud credentials`). The provider cards
+   list Google Cloud and the providers that have no adapter yet; those cards
+   are read-only and show `Not available yet`.
+2. **Connect** on Google Cloud opens the form: name, project, zone, machine
+   type, image, the service account JSON and optional network/subnet. Labic
+   validates the machine type and image with read-only calls before saving
+   anything.
+3. The key is encrypted with `LABIC_SECRET_KEY` and never returned. The
+   connected card shows a `Connected` badge and each account.
+4. **Update credentials** opens the form with the non-secret fields filled in.
+   The credentials field is empty; leave it empty to keep the saved key, or
+   paste a new key to replace it. Labic validates the new values before saving
+   and audits `cloud_account_updated`.
+5. Under **Provision host** choose labels and max jobs. Labic creates a
+   placeholder cloud agent, an enrollment token and the instance. The instance
+   appears in the Agents card as `cloud` and switches to its reported hardware
+   after enrollment.
+6. Revoking the agent invalidates the token, marks its open jobs failed and
    deletes the instance. If deletion fails the Agents card shows **Retry
    cleanup** and the failure is audited as `cloud_cleanup_failed`.
-5. Revoking the cloud account is refused while open cloud agents exist. Once
-   the account is revoked its key is deleted, so delete remaining instances
-   with `gcloud compute instances delete`.
+7. **Disconnect** is refused while open cloud agents exist. Once the account is
+   revoked its key is deleted, so delete remaining instances with
+   `gcloud compute instances delete`.
+8. The **On-prem runners** card lists user-enrolled agents seen in the last
+   hour. Stopped and older hosts are not listed.
+
+Updating the project or zone of an account affects later provisioning only;
+existing instances keep their recorded account and instance name.
+
 
 ## Stop and start
 

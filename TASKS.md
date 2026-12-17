@@ -726,3 +726,20 @@
   6. 风险核对：实际 diff 含 schema 迁移 019 与 job 入队/prepare 授权判定变更，与 Amy 声明的 High 一致；回滚 revert 5a1be8d，`active` 列为增量列可不删。
   7. 安全核对：激活接口要求登录 + CSRF，`SetRepositoryActive` 按 user id 作用域过滤，未知/他人仓库 404；模板自动转义，外链带 `rel="noopener noreferrer"`；无凭证或本机路径；新增/修改文件零命中参考源名称、域名或文案。
   8. 已知限制：停用只阻止新的 queued job 与 runner prepare；停用前已入队的 job 不被取消，已注册 runner 不由平台主动注销；export/import 不携带 active 字段，导入后仓库默认 active=true。
+
+## TASK-039 · Cloud credentials page with credential update and on-prem runners
+
+- 状态: In Progress
+- 风险: High — 新增写入并替换加密云凭证的更新接口，并调整 Cloud 管理入口与撤销接口的归属校验顺序
+- 验收标准:
+  1. `make test`、`go build ./...`、`go vet ./...`、`npm test`（16/16）、`./scripts/ci-test-db.sh` 全绿
+  2. `LABIC_CLOUD_ENABLED=false` 时 `GET /cloud` 为 404 且 Dashboard 侧栏无 Cloud 链接；开启时未登录 `GET /cloud` 302 到 `/login`，登录后 200，侧栏 `href="/cloud"` 且当前页带 `aria-current="page"`
+  3. 无账号页面含 `h1` `Cloud credentials`、Google Cloud 卡片（`Not connected` + 链到 `/cloud#gcp-connect` 的 Connect）、五个不支持厂商卡片（AWS、Azure、Oracle Cloud、OpenStack、Vast.ai，各含 `Not available yet` 且无 `<form>`/Connect 按钮）、`Connect Google Cloud` 表单（`action="/cloud/gcp"`、CSRF、完整字段）与 On-prem 空状态文案
+  4. 连接后页面显示 `Connected` 徽标、账号 name 与 `project / zone`、`href="/cloud?edit=<id>#gcp-connect"` 的 Update credentials、带 CSRF 的 `/cloud/gcp/<id>/revoke` Disconnect 按钮与 `/cloud/gcp/<id>/hosts` Provision host 表单；默认不渲染连接表单，`?new=1` 时渲染
+  5. `GET /cloud?edit=<id>` 表单预填非敏感字段、凭证字段为空且不回显密钥、`action="/cloud/gcp/<id>/update"`；POST 带新凭证时字段与密文都更新、旧明文不在库中、校验一次、写 `cloud_account_updated`、重定向 `/cloud`；凭证留空时保留原密文并用已存密钥校验；校验失败 502 且账号字段与密文不变
+  6. 更新接口未登录 302 `/login`、缺 CSRF 403、非法字段 400、未知或他人账号 id 的 GET `?edit=` 与 POST 均 404 且他人账号不变
+  7. 断开接口：存在开放 cloud host 时 409；他人账号 404 且不暴露是否有 host；成功撤销写 `cloud_account_revoked` 并重定向 `/cloud`；创建与 provision 成功也重定向 `/cloud`
+  8. On-prem 卡片只显示未撤销、`source=user` 且 `LastSeenAt` 在最近一小时内（含恰好一小时边界）的 agent 名称、labels、OS/Arch 与上次在线时间；排除超过一小时、cloud 来源与已撤销 agent；无匹配显示 `No on-prem runners connected in the last hour.`
+  9. Dashboard 不再渲染 Cloud accounts 卡片与 `/cloud/gcp` 表单；Agents 卡片 cloud Stop/Start 与其他 dashboard 区块保持；既有 cloud 测试更新 redirect 断言后通过
+  10. 组件区仍无裸色值与 `rgb(`/`gradient`；暗色主题与减少动效保留；新增/修改文件与提交信息零命中参考源名称、域名、图片或文案
+- 验收记录: 待 Con 第 1 轮

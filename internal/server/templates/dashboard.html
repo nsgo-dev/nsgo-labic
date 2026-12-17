@@ -328,63 +328,6 @@
   </section>
 </div>
 
-{{if .CloudEnabled}}
-<div class="tray">
-  <section class="card" id="cloud">
-    <header class="card-head">
-      <div>
-        <h2>Cloud accounts</h2>
-        <p class="card-desc">Google Cloud projects used to provision runner machines.</p>
-      </div>
-    </header>
-    {{if .CloudAccounts}}
-    <ul class="list">
-      {{range .CloudAccounts}}
-      <li>
-        <span class="mono">{{.Name}} · {{.Project}} / {{.Zone}}</span>
-        {{if .IsOpen}}
-        <span class="actions">
-          <form class="row-form" method="post" action="/cloud/gcp/{{.ID}}/hosts">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <input name="labels" value="labic-linux-x64" aria-label="Host labels" required>
-            <input name="max_jobs" type="number" value="1" min="1" max="64" aria-label="Max jobs" required>
-            <button class="primary small" type="submit">Provision host</button>
-          </form>
-          <form method="post" action="/cloud/gcp/{{.ID}}/revoke">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <button class="ghost small" type="submit">Revoke</button>
-          </form>
-        </span>
-        {{else}}
-        <span class="state state-revoked">revoked</span>
-        {{end}}
-      </li>
-      {{end}}
-    </ul>
-    {{else}}
-    <p class="muted">No cloud accounts yet.</p>
-    {{end}}
-    <form class="create" method="post" action="/cloud/gcp">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Name <input name="name" placeholder="gcp-builder" required></label>
-      <label>Project <input name="project" placeholder="my-project" required></label>
-      <label>Zone <input name="zone" value="us-central1-a" required></label>
-      <label>Machine type <input name="machine_type" value="e2-standard-4" required></label>
-      <label>Image <input name="image" placeholder="projects/my-images/global/images/labic-runner" required></label>
-      <label>Network (optional) <input name="network" placeholder="global/networks/default"></label>
-      <label>Subnet (optional) <input name="subnet" placeholder="default"></label>
-      <label class="wide">Service account JSON
-        <textarea name="credentials" rows="4" required placeholder='{"type":"service_account", ...}'></textarea>
-      </label>
-      <button class="primary" type="submit">Connect GCP</button>
-    </form>
-    <footer class="card-foot">
-      <span>The key is encrypted at rest, used only to validate and provision, and never shown again.</span>
-    </footer>
-  </section>
-</div>
-{{end}}
-
 <div class="tray">
   <section class="card" id="audit">
     <header class="card-head">

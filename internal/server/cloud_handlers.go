@@ -41,19 +41,13 @@ func (s *Server) handleCreateCloudAccount(w http.ResponseWriter, r *http.Request
 	subnet := strings.TrimSpace(r.PostFormValue("subnet"))
 	credentials := strings.TrimSpace(r.PostFormValue("credentials"))
 
-	if !machineNamePattern.MatchString(name) || project == "" || zone == "" || machineType == "" || image == "" || credentials == "" {
+	if message := validateCloudFields(name, project, zone, machineType, image, network, subnet); message != "" {
+		s.fail(w, r, http.StatusBadRequest, message)
+		return
+	}
+	if credentials == "" {
 		s.fail(w, r, http.StatusBadRequest, "All fields are required, and the name follows the machine name rules.")
 		return
-	}
-	if !strings.HasPrefix(image, "projects/") {
-		s.fail(w, r, http.StatusBadRequest, "Image must look like projects/<project>/global/images/<name>.")
-		return
-	}
-	for _, value := range []string{network, subnet} {
-		if value != "" && (!networkNamePattern.MatchString(value)) {
-			s.fail(w, r, http.StatusBadRequest, "Network and subnet use letters, digits, dashes, underscores, dots and slashes.")
-			return
-		}
 	}
 
 	if err := s.gcp.Validate(r.Context(), []byte(credentials), project, zone, machineType, image); err != nil {
@@ -76,7 +70,7 @@ func (s *Server) handleCreateCloudAccount(w http.ResponseWriter, r *http.Request
 	if err := s.store.AddAudit(r.Context(), user.ID, "cloud_account_created", fmt.Sprintf("gcp:%d", account.ID)); err != nil {
 		slog.Warn("audit cloud account failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, "/cloud", http.StatusFound)
 }
 
 func (s *Server) handleRevokeCloudAccount(w http.ResponseWriter, r *http.Request) {
@@ -90,11 +84,21 @@ func (s *Server) handleRevokeCloudAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
+	if err != nil || id <= 0 {
 		s.fail(w, r, http.StatusBadRequest, "Unknown cloud account.")
 		return
 	}
-	openAgents, err := s.store.CloudAgentsByAccount(r.Context(), id)
+	owned, err := s.store.CloudAccountByID(r.Context(), user.ID, id)
+	if errors.Is(err, store.ErrNotFound) {
+		s.fail(w, r, http.StatusNotFound, "That cloud account is already revoked.")
+		return
+	}
+	if err != nil {
+		slog.Error("load cloud account failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not load the cloud account.")
+		return
+	}
+	openAgents, err := s.store.CloudAgentsByAccount(r.Context(), owned.ID)
 	if err != nil {
 		slog.Error("load cloud agents failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not check the cloud hosts.")
@@ -104,7 +108,7 @@ func (s *Server) handleRevokeCloudAccount(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, http.StatusConflict, "Revoke the cloud hosts on this account before revoking it.")
 		return
 	}
-	account, err := s.store.RevokeCloudAccount(r.Context(), user.ID, id, s.now())
+	account, err := s.store.RevokeCloudAccount(r.Context(), user.ID, owned.ID, s.now())
 	if errors.Is(err, store.ErrNotFound) {
 		s.fail(w, r, http.StatusNotFound, "That cloud account is already revoked.")
 		return
@@ -117,5 +121,5 @@ func (s *Server) handleRevokeCloudAccount(w http.ResponseWriter, r *http.Request
 	if err := s.store.AddAudit(r.Context(), user.ID, "cloud_account_revoked", fmt.Sprintf("gcp:%d", account.ID)); err != nil {
 		slog.Warn("audit cloud revoke failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, "/cloud", http.StatusFound)
 }

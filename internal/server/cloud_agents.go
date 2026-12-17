@@ -131,7 +131,7 @@ func (s *Server) handleProvisionCloudHost(w http.ResponseWriter, r *http.Request
 	if err := s.store.AddAudit(r.Context(), user.ID, "cloud_host_created", fmt.Sprintf("agent:%d", placeholder.ID)); err != nil {
 		slog.Warn("audit cloud host failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, "/cloud", http.StatusFound)
 }
 
 func (s *Server) deleteCloudAgentInstance(ctx context.Context, userID int64, agent store.Agent) error {

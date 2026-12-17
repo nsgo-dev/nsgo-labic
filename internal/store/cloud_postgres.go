@@ -35,6 +35,23 @@ func (p *Postgres) CreateCloudAccount(ctx context.Context, userID int64, name, p
 	return scanCloud(p.pool.QueryRow(ctx, cloudSelect+` where id = $1`, id))
 }
 
+func (p *Postgres) UpdateCloudAccount(ctx context.Context, userID, id int64, name, project, zone, machineType, image, network, subnet string, ciphertext []byte, now time.Time) (CloudAccount, error) {
+	var updated int64
+	err := p.pool.QueryRow(ctx, `
+		update cloud_accounts
+		set name = $3, project = $4, zone = $5, machine_type = $6, image = $7,
+		    network = $8, subnet = $9, credentials_ciphertext = $10, last_validated_at = $11
+		where id = $1 and user_id = $2 and revoked_at is null
+		returning id`, id, userID, name, project, zone, machineType, image, network, subnet, ciphertext, now).Scan(&updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CloudAccount{}, ErrNotFound
+	}
+	if err != nil {
+		return CloudAccount{}, err
+	}
+	return scanCloud(p.pool.QueryRow(ctx, cloudSelect+` where id = $1`, updated))
+}
+
 func (p *Postgres) CloudAccountsByUser(ctx context.Context, userID int64) ([]CloudAccount, error) {
 	rows, err := p.pool.Query(ctx, cloudSelect+` where user_id = $1 order by id desc`, userID)
 	if err != nil {

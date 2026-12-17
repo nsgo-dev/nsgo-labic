@@ -1,0 +1,163 @@
+{{define "content"}}
+<section class="head">
+  <div>
+    <h1>Cloud credentials</h1>
+    <p class="lede">Connect a cloud account so {{.Brand}} can create runner hosts in your project.</p>
+  </div>
+</section>
+
+<div class="provider-grid">
+  <section class="card provider-card{{if .CloudAccounts}} connected{{end}}" id="provider-gcp">
+    <header class="provider-head">
+      <span class="provider-name"><span class="provider-mark" aria-hidden="true">G</span>Google Cloud</span>
+      {{if .CloudAccounts}}<span class="pill provider-connected">&#10003; Connected</span>{{else}}<span class="pill">Not connected</span>{{end}}
+    </header>
+    {{if .CloudAccounts}}
+    <ul class="provider-accounts">
+      {{range .CloudAccounts}}
+      <li class="account-row">
+        <div class="account-info">
+          <span class="mono">{{.Name}}</span>
+          <span class="sub">{{.Project}} / {{.Zone}}</span>
+          <span class="sub">{{.MachineType}}{{if .Network}} · {{.Network}}{{end}}{{if .Subnet}} / {{.Subnet}}{{end}}</span>
+        </div>
+        <div class="account-actions">
+          <a class="ghost small" href="/cloud?edit={{.ID}}#gcp-connect">Update credentials</a>
+          <form method="post" action="/cloud/gcp/{{.ID}}/revoke">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <button class="danger small" type="submit">Disconnect</button>
+          </form>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    <p class="provider-note"><a href="/cloud?new=1#gcp-connect">Add another Google Cloud account</a></p>
+    {{else}}
+    <p class="provider-note">Not connected yet.</p>
+    <div class="actions">
+      <a class="primary" href="/cloud#gcp-connect">Connect</a>
+    </div>
+    {{end}}
+  </section>
+
+  <section class="card provider-card" id="provider-aws">
+    <header class="provider-head">
+      <span class="provider-name"><span class="provider-mark" aria-hidden="true">A</span>AWS</span>
+      <span class="pill">Not available yet</span>
+    </header>
+    <p class="provider-note">This provider is not available in this build.</p>
+  </section>
+
+  <section class="card provider-card" id="provider-azure">
+    <header class="provider-head">
+      <span class="provider-name"><span class="provider-mark" aria-hidden="true">Az</span>Azure</span>
+      <span class="pill">Not available yet</span>
+    </header>
+    <p class="provider-note">This provider is not available in this build.</p>
+  </section>
+
+  <section class="card provider-card" id="provider-oracle">
+    <header class="provider-head">
+      <span class="provider-name"><span class="provider-mark" aria-hidden="true">O</span>Oracle Cloud</span>
+      <span class="pill">Not available yet</span>
+    </header>
+    <p class="provider-note">This provider is not available in this build.</p>
+  </section>
+
+  <section class="card provider-card" id="provider-openstack">
+    <header class="provider-head">
+      <span class="provider-name"><span class="provider-mark" aria-hidden="true">O</span>OpenStack</span>
+      <span class="pill">Not available yet</span>
+    </header>
+    <p class="provider-note">This provider is not available in this build.</p>
+  </section>
+
+  <section class="card provider-card" id="provider-vast">
+    <header class="provider-head">
+      <span class="provider-name"><span class="provider-mark" aria-hidden="true">V</span>Vast.ai</span>
+      <span class="pill">Not available yet</span>
+    </header>
+    <p class="provider-note">This provider is not available in this build.</p>
+  </section>
+</div>
+
+{{if .CloudFormMode}}
+<div class="tray">
+  <section class="card" id="gcp-connect">
+    <header class="card-head">
+      <div>
+        <h2>{{if eq .CloudFormMode "edit"}}Update Google Cloud credentials{{else}}Connect Google Cloud{{end}}</h2>
+        <p class="card-desc">The service account key is encrypted at rest, used only to validate and provision, and never shown again.</p>
+      </div>
+    </header>
+    <form class="create" method="post" action="{{if eq .CloudFormMode "edit"}}/cloud/gcp/{{.CloudEdit.ID}}/update{{else}}/cloud/gcp{{end}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Name <input name="name" placeholder="gcp-builder" value="{{if .CloudEdit}}{{.CloudEdit.Name}}{{end}}" required></label>
+      <label>Project <input name="project" placeholder="my-project" value="{{if .CloudEdit}}{{.CloudEdit.Project}}{{end}}" required></label>
+      <label>Zone <input name="zone" value="{{if .CloudEdit}}{{.CloudEdit.Zone}}{{else}}us-central1-a{{end}}" required></label>
+      <label>Machine type <input name="machine_type" value="{{if .CloudEdit}}{{.CloudEdit.MachineType}}{{else}}e2-standard-4{{end}}" required></label>
+      <label>Image <input name="image" placeholder="projects/my-images/global/images/labic-runner" value="{{if .CloudEdit}}{{.CloudEdit.Image}}{{end}}" required></label>
+      <label>Network (optional) <input name="network" placeholder="global/networks/default" value="{{if .CloudEdit}}{{.CloudEdit.Network}}{{end}}"></label>
+      <label>Subnet (optional) <input name="subnet" placeholder="default" value="{{if .CloudEdit}}{{.CloudEdit.Subnet}}{{end}}"></label>
+      <label class="wide">Service account JSON
+        <textarea name="credentials" rows="4" placeholder='{"type":"service_account", ...}'{{if ne .CloudFormMode "edit"}} required{{end}}></textarea>
+      </label>
+      <button class="primary" type="submit">{{if eq .CloudFormMode "edit"}}Update credentials{{else}}Connect Google Cloud{{end}}</button>
+    </form>
+    {{if eq .CloudFormMode "edit"}}<p class="muted">Leave the credentials field empty to keep the saved key.</p>{{end}}
+  </section>
+</div>
+{{end}}
+
+{{if .CloudAccounts}}
+<div class="tray">
+  <section class="card" id="provision">
+    <header class="card-head">
+      <div>
+        <h2>Provision host</h2>
+        <p class="card-desc">Create a runner host in a connected Google Cloud project.</p>
+      </div>
+    </header>
+    <ul class="provider-accounts">
+      {{range .CloudAccounts}}
+      <li class="account-row">
+        <div class="account-info">
+          <span class="mono">{{.Name}}</span>
+          <span class="sub">{{.Project}} / {{.Zone}}</span>
+        </div>
+        <form class="row-form" method="post" action="/cloud/gcp/{{.ID}}/hosts">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input name="labels" value="labic-linux-x64" aria-label="Host labels" required>
+          <input name="max_jobs" type="number" value="1" min="1" max="64" aria-label="Max jobs" required>
+          <button class="primary small" type="submit">Provision host</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+</div>
+{{end}}
+
+<div class="tray">
+  <section class="card" id="on-prem">
+    <header class="card-head">
+      <div>
+        <h2>On-prem runners</h2>
+        <p class="card-desc">Hosts enrolled directly with the agent and seen in the last hour.</p>
+      </div>
+    </header>
+    {{if .OnPremAgents}}
+    <ul class="list">
+      {{range .OnPremAgents}}
+      <li>
+        <span class="mono">{{.Name}}{{if .Labels}} · {{.Labels}}{{end}}</span>
+        <span class="muted">{{.OS}}/{{.Arch}} · seen {{.LastSeen}}</span>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="muted">No on-prem runners connected in the last hour.</p>
+    {{end}}
+  </section>
+</div>
+{{end}}

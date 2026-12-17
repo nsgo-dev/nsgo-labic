@@ -36,8 +36,7 @@ make test-db        # migrations and store tests against LABIC_TEST_DATABASE_URL
 
 Signed-in pages share a workspace shell with a grouped sidebar and a top bar
 with the account chip and the theme toggle. Sidebar links open the Dashboard
-sections (Jobs, Cloud, Events, Agents, Queue and Groups) and two dedicated
-pages:
+sections (Jobs, Events, Agents, Queue and Groups) and these dedicated pages:
 
 - `/runners` lists the runner slots reported by the account's enrolled agents.
   Three cards count active, registered and failed runners. A filter form
@@ -48,6 +47,10 @@ pages:
   paused repositories. The table lists connected repositories with an Active
   switch. Paused repositories do not accept queued jobs or runner registration
   tokens. See [`docs/jobs.md`](docs/jobs.md).
+- `/cloud` (shown when `LABIC_CLOUD_ENABLED=true`) lists cloud providers as
+  cards. Google Cloud connects, updates credentials and disconnects; providers
+  without an adapter show `Not available yet`. The bottom card lists on-prem
+  agents seen in the last hour. See [`docs/gcp.md`](docs/gcp.md).
 
 ### Run a host agent
 
@@ -165,13 +168,16 @@ dispatch stays off.
 
 ### Connect a GCP project (disabled by default)
 
-Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. Paste a service
-account key with `roles/compute.instanceAdmin.v1` in the dashboard; the key is
-encrypted at rest and used only to validate and provision. Under Cloud accounts
-choose **Provision host** to create an instance that enrolls as a
-`source=cloud` agent and serves matching pools for the account owner; revoking
-the agent deletes the instance. The platform needs `LABIC_AGENT_DIST_DIR` so
-the VM startup script can download the agent. See
+Cloud hosts are hidden until `LABIC_CLOUD_ENABLED=true`. Open **Cloud** in the
+sidebar (`/cloud`) and paste a service account key with
+`roles/compute.instanceAdmin.v1`; the key is encrypted at rest and used only to
+validate and provision. A connected account offers **Update credentials**,
+**Disconnect** and **Provision host**. Updating fields validates the new values;
+an empty credentials field keeps the saved key. Provisioning creates an
+instance that enrolls as a `source=cloud` agent and serves matching pools for
+the account owner; revoking the agent deletes the instance. Disconnect is
+refused while an open cloud host exists. The platform needs
+`LABIC_AGENT_DIST_DIR` so the VM startup script can download the agent. See
 [`docs/gcp.md`](docs/gcp.md) for the image contract and troubleshooting.
 
 ```text
