@@ -177,7 +177,7 @@ func applySecrets(secrets []Secret, source string) ([]string, error) {
 			env = append(env, secret.Name+"="+string(secret.Value))
 		case SecretFile:
 			name := filepath.FromSlash(secret.Name)
-			if err := root.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+			if err := makeParent(root, name, 0o700); err != nil {
 				return nil, fmt.Errorf("write signing file %s: %w", secret.Name, err)
 			}
 			if err := writeFile(root, name, bytes.NewReader(secret.Value), 0o600); err != nil {
