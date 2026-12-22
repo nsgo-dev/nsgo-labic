@@ -112,6 +112,47 @@ func testBuildCredits(t *testing.T, st Store) {
 	}
 }
 
+func TestMemoryAccountState(t *testing.T)   { testAccountState(t, NewMemory()) }
+func TestPostgresAccountState(t *testing.T) { testAccountState(t, testStore(t)) }
+
+func testAccountState(t *testing.T, st Store) {
+	ctx := context.Background()
+	user, err := st.UpsertUser(ctx, 932, "state-user", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := st.PersonalWorkspace(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	if user, _ = st.UserByID(ctx, user.ID); user.GitHubCreatedAt != nil {
+		t.Fatalf("user = %+v", user)
+	}
+	if err := st.SetGitHubCreatedAt(ctx, user.ID, made); err != nil {
+		t.Fatal(err)
+	}
+	if user, _ = st.UserByID(ctx, user.ID); user.GitHubCreatedAt == nil || !user.GitHubCreatedAt.Equal(made) {
+		t.Fatalf("user = %+v", user)
+	}
+	if err := st.SuspendWorkspace(ctx, w.ID, "why"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetSubscriptionPlan(ctx, w.ID, "team", true, &made); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ = st.WorkspaceByID(ctx, w.ID); w.Suspended != "why" || w.Plan != "team" || !w.PlanPastDue || w.PlanEndsAt == nil || !w.PlanEndsAt.Equal(made) {
+		t.Fatalf("workspace = %+v", w)
+	}
+	// A plan set by an operator has no subscription state.
+	if err := st.SetWorkspacePlan(ctx, w.ID, "starter"); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ = st.WorkspaceByID(ctx, w.ID); w.PlanPastDue || w.PlanEndsAt != nil || w.Suspended != "why" {
+		t.Fatalf("workspace = %+v", w)
+	}
+}
+
 func TestPrepaidShare(t *testing.T) {
 	for _, tc := range []struct {
 		included, credits, used, prepaid, balance, want int64

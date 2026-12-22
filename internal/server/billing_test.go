@@ -243,6 +243,10 @@ func TestPrepaidCredits(t *testing.T) {
 			t.Fatalf("%s = %d, balance %d, want %d", step.name, got, balance(), step.want)
 		}
 	}
+	workspace, _ := h.store.WorkspaceByID(ctx, h.workspaceID)
+	if !strings.Contains(workspace.Suspended, "disputed") {
+		t.Fatal("a dispute did not stop the builds")
+	}
 	fake.price = "price_other"
 	h.stripeEvent(t, "checkout.session.completed", `{"id":"cs_2","customer":"cus_1"}`, "whsec", false)
 	if balance() != 1000 {

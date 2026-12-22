@@ -45,11 +45,16 @@ func (p *Postgres) UpsertUser(ctx context.Context, githubID int64, login, name, 
 	return u, err
 }
 
+func (p *Postgres) SetGitHubCreatedAt(ctx context.Context, userID int64, at time.Time) error {
+	_, err := p.pool.Exec(ctx, `update users set github_created_at = $2 where id = $1`, userID, at)
+	return err
+}
+
 func (p *Postgres) UserByID(ctx context.Context, id int64) (User, error) {
 	var u User
 	err := p.pool.QueryRow(ctx, `
-		select id, github_id, login, name, avatar_url, created_at from users where id = $1`, id).
-		Scan(&u.ID, &u.GitHubID, &u.Login, &u.Name, &u.AvatarURL, &u.CreatedAt)
+		select id, github_id, login, name, avatar_url, created_at, github_created_at from users where id = $1`, id).
+		Scan(&u.ID, &u.GitHubID, &u.Login, &u.Name, &u.AvatarURL, &u.CreatedAt, &u.GitHubCreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound
 	}

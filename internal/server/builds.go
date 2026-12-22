@@ -57,12 +57,27 @@ func (s *Server) auditWorkspace(ctx context.Context, workspaceID int64, actor, a
 	}
 }
 
+// workspacePlan returns the plan, which runs no builds while the workspace is
+// suspended.
 func (s *Server) workspacePlan(ctx context.Context, workspaceID int64) (plans.Plan, error) {
 	workspace, err := s.store.WorkspaceByID(ctx, workspaceID)
 	if err != nil {
 		return plans.Plan{}, err
 	}
-	return plans.ForWorkspace(workspace), nil
+	plan := plans.ForWorkspace(workspace)
+	if workspace.Suspended != "" {
+		plan.Concurrency = 0
+	}
+	return plan, nil
+}
+
+// machinesFor returns how many machines may run on the platform when a build of
+// the plan starts. Free builds leave half of them to paying customers.
+func (s *Server) machinesFor(plan plans.Plan) int {
+	if plan.Paid() {
+		return s.cfg.Builds.MaxRunners
+	}
+	return max(s.cfg.Builds.MaxRunners/2, 1)
 }
 
 // secretContext ties a signing secret to its workspace, repository and name.
@@ -87,7 +102,7 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 			return
 		}
 		build, err := s.store.LaunchNextBuild(ctx, workspaceID, store.Launch{
-			WorkspaceMax: plan.Concurrency, PlatformMax: s.cfg.Builds.MaxRunners, TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
+			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
 		}, s.now())
 		if errors.Is(err, store.ErrNotFound) {
 			return
@@ -173,7 +188,19 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 		return err
 	}
 	workspaces, seen := []int64{}, map[int64]bool{}
+	suspended := map[int64]bool{}
 	for _, build := range open {
+		if _, known := suspended[build.WorkspaceID]; !known {
+			workspace, err := s.store.WorkspaceByID(ctx, build.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			suspended[build.WorkspaceID] = workspace.Suspended != ""
+		}
+		if suspended[build.WorkspaceID] {
+			s.endBuild(ctx, build.ID, store.BuildCancelled, "Builds of this workspace were stopped.")
+			continue
+		}
 		if status, reason, overdue := overdueBuild(build, now); overdue {
 			s.endBuild(ctx, build.ID, status, reason)
 		}

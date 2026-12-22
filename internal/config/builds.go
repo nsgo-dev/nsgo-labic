@@ -22,6 +22,8 @@ type Builds struct {
 	RunnerURL string
 	// CommitStatus shows results on GitHub commits.
 	CommitStatus bool
+	// FreeAccountDays is how old a GitHub account must be for free builds.
+	FreeAccountDays int
 	// MaxRunners caps machines across all accounts, which caps spending.
 	MaxRunners    int
 	Launcher      string
@@ -67,12 +69,13 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			KeyID:     getenv("LABIC_BUILD_S3_ACCESS_KEY_ID"),
 			SecretKey: getenv("LABIC_BUILD_S3_SECRET_ACCESS_KEY"),
 		},
-		RunnerURL:     strings.TrimRight(getenv("LABIC_BUILD_RUNNER_URL"), "/"),
-		CommitStatus:  getenv("LABIC_BUILD_COMMIT_STATUS") == "true" || getenv("LABIC_BUILD_COMMIT_STATUS") == "1",
-		MaxRunners:    10,
-		Launcher:      getenv("LABIC_BUILD_LAUNCHER"),
-		DockerImage:   getenv("LABIC_BUILD_DOCKER_IMAGE"),
-		DockerNetwork: getenv("LABIC_BUILD_DOCKER_NETWORK"),
+		RunnerURL:       strings.TrimRight(getenv("LABIC_BUILD_RUNNER_URL"), "/"),
+		CommitStatus:    getenv("LABIC_BUILD_COMMIT_STATUS") == "true" || getenv("LABIC_BUILD_COMMIT_STATUS") == "1",
+		MaxRunners:      10,
+		FreeAccountDays: 30,
+		Launcher:        getenv("LABIC_BUILD_LAUNCHER"),
+		DockerImage:     getenv("LABIC_BUILD_DOCKER_IMAGE"),
+		DockerNetwork:   getenv("LABIC_BUILD_DOCKER_NETWORK"),
 		GCP: BuildsGCP{
 			CredentialsFile: getenv("LABIC_BUILD_GCP_CREDENTIALS_FILE"),
 			Project:         getenv("LABIC_BUILD_GCP_PROJECT"),
@@ -118,6 +121,13 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_MAX_RUNNERS must be a positive integer")
 		}
 		b.MaxRunners = limit
+	}
+	if value := getenv("LABIC_BUILD_FREE_ACCOUNT_DAYS"); value != "" {
+		days, err := strconv.Atoi(value)
+		if err != nil || days < 0 {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_FREE_ACCOUNT_DAYS must be zero or a positive integer")
+		}
+		b.FreeAccountDays = days
 	}
 	b.StripeKey = getenv("LABIC_STRIPE_KEY")
 	if b.StripeKey != "" {

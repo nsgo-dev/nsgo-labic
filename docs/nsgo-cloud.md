@@ -129,6 +129,7 @@ members. Team workspaces have members with one role each:
 | A database leak exposes certificates | AES-256-GCM encryption with a key kept outside the database |
 | A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine |
 | A former collaborator builds a repository they lost | Access is checked again with GitHub under the user's own authorization on each build |
+| Someone mines or collects free credits | Account age, half of the capacity kept for paid plans, suspension; see [`builds.md`](builds.md#prevent-abuse) |
 | Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
 
 A customer's own build code can read that customer's own signing secrets, as in
@@ -297,8 +298,7 @@ and must not run builds from more than one customer.
    Payment Services Act, apply to credits that do not expire.
 6. Publish terms, a privacy policy and a data processing agreement.
 7. Commission an external security review of runner isolation and secrets.
-8. Add monitoring, backups, an incident process and abuse controls for the free
-   plan.
+8. Add monitoring, backups and an incident process.
 
 ## Roadmap
 

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type User struct {
@@ -20,6 +21,8 @@ type User struct {
 	Login     string `json:"login"`
 	Name      string `json:"name"`
 	AvatarURL string `json:"avatar_url"`
+	// CreatedAt is zero when GitHub does not tell.
+	CreatedAt time.Time `json:"created_at"`
 }
 
 type Repo struct {

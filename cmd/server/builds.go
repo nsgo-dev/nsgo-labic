@@ -114,6 +114,61 @@ func runBuildCredits(args []string) error {
 	return nil
 }
 
+// runSuspend stops the builds of a workspace, or allows them again.
+func runSuspend(args []string) error {
+	flags := flag.NewFlagSet("suspend", flag.ExitOnError)
+	workspaceID := flags.Int64("workspace", 0, "workspace id")
+	reason := flags.String("reason", "", "text the customer sees")
+	lift := flags.Bool("lift", false, "allow builds again")
+	flags.Parse(args)
+	if *workspaceID == 0 || (*reason == "") != *lift {
+		return errors.New("--workspace and either --reason or --lift are required")
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := db.SuspendWorkspace(ctx, *workspaceID, *reason); err != nil {
+		return err
+	}
+	action, result := "workspace_suspended", "is suspended; open builds end within a minute"
+	if *lift {
+		action, result = "workspace_resumed", "may build again"
+	}
+	if err := db.AddWorkspaceEvent(ctx, store.WorkspaceEvent{
+		WorkspaceID: *workspaceID, Actor: "operator", Action: action, Subject: *reason, CreatedAt: time.Now(),
+	}); err != nil {
+		return err
+	}
+	fmt.Printf("workspace %d %s\n", *workspaceID, result)
+	return nil
+}
+
+// runBuildActivity lists the workspaces that build the most.
+func runBuildActivity(args []string) error {
+	flags := flag.NewFlagSet("build-activity", flag.ExitOnError)
+	days := flags.Int("days", 7, "how many days to look back")
+	limit := flags.Int("limit", 20, "how many workspaces to list")
+	flags.Parse(args)
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	rows, err := db.BuildActivitySince(ctx, time.Now().AddDate(0, 0, -*days), *limit)
+	if err != nil {
+		return err
+	}
+	fmt.Println("workspace\tname\tplan\tbuilds\tfailed\tminutes\tcredits\tsuspended")
+	for _, a := range rows {
+		fmt.Printf("%d\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n", a.WorkspaceID, a.Name, a.Plan, a.Builds, a.Failed, a.Minutes, a.Credits, a.Suspended)
+	}
+	return nil
+}
+
 // runBuildHost adds, lists and revokes the platform's build hosts.
 func runBuildHost(args []string) error {
 	flags := flag.NewFlagSet("build-host", flag.ExitOnError)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -81,6 +82,12 @@ func (s *Server) buildUser(w http.ResponseWriter, r *http.Request) (store.User, 
 		return store.User{}, false
 	}
 	if r.Method == http.MethodPost {
+		// Many of these forms start builds or make requests to GitHub.
+		if ok, wait := s.formLimiter.allow(strconv.FormatInt(user.ID, 10)); !ok {
+			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
+			s.fail(w, r, http.StatusTooManyRequests, "Too many requests. Wait a moment and try again.")
+			return store.User{}, false
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, 2*maxSecretBytes)
 		if !s.validCSRF(r) {
 			s.fail(w, r, http.StatusForbidden, "The form expired. Reload the page.")
@@ -332,6 +339,18 @@ type buildRefusal struct {
 
 func (e *buildRefusal) Error() string { return "server: build refused: " + e.Message }
 
+// oldEnoughForFree makes it costly to collect free credits with new accounts.
+func (s *Server) oldEnoughForFree(ctx context.Context, userID int64) (bool, error) {
+	if s.cfg.Builds.FreeAccountDays <= 0 {
+		return true, nil
+	}
+	user, err := s.store.UserByID(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	return user.GitHubCreatedAt != nil && !user.GitHubCreatedAt.After(s.now().AddDate(0, 0, -s.cfg.Builds.FreeAccountDays)), nil
+}
+
 // startBuild applies the plan, creates a build and starts it when a slot is
 // free. The caller has checked the request's form and the user's access. actor
 // is who the audit log names.
@@ -340,11 +359,27 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 		s.auditWorkspace(ctx, workspace.ID, actor, "build_refused", repo.FullName+" "+build.Target+": "+message)
 		return store.Build{}, &buildRefusal{Status: status, Message: message}
 	}
+	if workspace.Suspended != "" {
+		return refuse(http.StatusForbidden, "Builds of this workspace are stopped: "+workspace.Suspended)
+	}
 	plan := plans.ForWorkspace(workspace)
 	if plan.ID == plans.None.ID {
 		return refuse(http.StatusPaymentRequired, "Team workspaces need a paid plan to build.")
 	}
+	if !plan.Paid() {
+		old, err := s.oldEnoughForFree(ctx, build.UserID)
+		if err != nil {
+			return store.Build{}, err
+		}
+		if !old {
+			return refuse(http.StatusForbidden, fmt.Sprintf(
+				"Free builds need a GitHub account that is at least %d days old. If yours is, sign out and in again. Paid plans have no such limit.", s.cfg.Builds.FreeAccountDays))
+		}
+	}
 	target, ok := lookupTarget(build.Target)
+	if target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !plan.Apple {
+		return refuse(http.StatusPaymentRequired, "Apple targets need a paid plan.")
+	}
 	platform, own, err := s.offeredTargets(ctx, workspace.ID, plan)
 	if err != nil {
 		return store.Build{}, err

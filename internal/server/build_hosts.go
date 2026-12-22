@@ -69,7 +69,7 @@ func (s *Server) offeredTargets(ctx context.Context, workspaceID int64, plan pla
 		return nil, nil, err
 	}
 	for _, host := range hosts {
-		platform[host.OS] = true
+		platform[host.OS] = host.OS != store.OSMacOS || plan.Apple
 	}
 	if plan.SelfHosted {
 		if hosts, err = s.store.BuildHosts(ctx, workspaceID); err != nil {
@@ -179,7 +179,7 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 			return resp, err
 		}
 		build, err := s.store.LaunchHostBuild(ctx, id, host, store.Launch{
-			WorkspaceMax: plan.Concurrency, PlatformMax: s.cfg.Builds.MaxRunners, TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
+			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
 		}, s.now())
 		if errors.Is(err, store.ErrNotFound) {
 			continue

@@ -27,6 +27,9 @@ type User struct {
 	Name      string
 	AvatarURL string
 	CreatedAt time.Time
+	// GitHubCreatedAt is when the GitHub account was made. Only UserByID sets it,
+	// and it is nil until the next sign-in of older users.
+	GitHubCreatedAt *time.Time
 }
 
 type Session struct {
@@ -65,6 +68,7 @@ type AuditEvent struct {
 type Store interface {
 	UpsertUser(ctx context.Context, githubID int64, login, name, avatarURL string) (User, error)
 	UserByID(ctx context.Context, id int64) (User, error)
+	SetGitHubCreatedAt(ctx context.Context, userID int64, at time.Time) error
 
 	CreateSession(ctx context.Context, userID int64, tokenHash string, expiresAt time.Time) (Session, error)
 	SessionByHash(ctx context.Context, tokenHash string) (Session, error)

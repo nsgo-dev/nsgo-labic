@@ -65,6 +65,33 @@ func buildUsage(ctx context.Context, q rowQuerier, workspaceID int64, periodStar
 	return u, err
 }
 
+// BuildActivity is what one workspace did in a period.
+type BuildActivity struct {
+	WorkspaceID int64
+	Name        string
+	Plan        string
+	Suspended   string
+	Builds      int64
+	Failed      int64
+	Minutes     int64
+	Credits     int64
+}
+
+// BuildActivitySince lists the workspaces that used the most minutes, for
+// operators.
+func (p *Postgres) BuildActivitySince(ctx context.Context, since time.Time, limit int) ([]BuildActivity, error) {
+	rows, err := p.pool.Query(ctx, `
+		select w.id, w.name, w.plan, w.suspended, count(*), count(*) filter (where b.status = 'failed'),
+		       sum(b.billed_minutes)::bigint, sum(b.billed_credits)::bigint
+		from builds b join workspaces w on w.id = b.workspace_id
+		where b.created_at >= $1
+		group by w.id order by sum(b.billed_minutes) desc, w.id limit $2`, since, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[BuildActivity])
+}
+
 func (p *Postgres) BuildUsage(ctx context.Context, workspaceID int64, periodStart time.Time) (BuildUsage, error) {
 	return buildUsage(ctx, p.pool, workspaceID, periodStart)
 }
