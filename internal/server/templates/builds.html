@@ -148,41 +148,142 @@
 {{if $page.CanManage}}
 <div class="tray">
   <section class="card" id="signing">
-    <h2>Signing secrets</h2>
-    <p class="card-desc">Values are encrypted, sent only to your build machine, and never shown again. Anyone who can change the code you build can use them.</p>
+    <h2>Signing</h2>
+    <p class="card-desc">Use your own certificates. They are checked, encrypted, sent only to the build machine of a target that needs them, and never shown again. Anyone who can change the code of a ref that may sign can use them.</p>
     {{if $plan.Signing}}
-    <form class="create" method="post" action="/builds/secrets">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <label>Repository
-        <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
-      </label>
-      <label>Type
-        <select name="kind"><option value="env">Variable</option><option value="file">File (base64)</option></select>
-      </label>
-      <label>Variable or file path <input name="name" required maxlength="200" placeholder="NSGO_CERTIFICATE_PASSWORD" autocomplete="off"></label>
-      <label class="wide">Value <textarea name="value" rows="3" required autocomplete="off" spellcheck="false"></textarea></label>
-      <button class="primary" type="submit">Save secret</button>
-    </form>
+    <details>
+      <summary>Apple certificate</summary>
+      <p class="card-desc">A .p12 file with an Apple Distribution, Developer ID Application or Mac Installer Distribution certificate and its private key.</p>
+      <form class="create" method="post" action="/builds/credentials" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+        <input type="hidden" name="kind" value="apple_certificate">
+        <label>Repository
+          <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+        </label>
+        <label>Certificate <input type="file" name="file" accept=".p12,.pfx" required></label>
+        <label>File password <input type="password" name="password" maxlength="200" autocomplete="off"></label>
+        <button class="primary" type="submit">Save certificate</button>
+      </form>
+    </details>
+    <details>
+      <summary>Apple provisioning profile</summary>
+      <p class="card-desc">For App Store and ad hoc packages. Without one, an App Store Connect key can get App Store profiles during the build.</p>
+      <form class="create" method="post" action="/builds/credentials" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+        <input type="hidden" name="kind" value="apple_profile">
+        <label>Repository
+          <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+        </label>
+        <label>Signs
+          <select name="role" required>{{range $page.Profiles}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
+        </label>
+        <label>Profile <input type="file" name="file" accept=".mobileprovision,.provisionprofile" required></label>
+        <button class="primary" type="submit">Save profile</button>
+      </form>
+    </details>
+    <details>
+      <summary>App Store Connect key</summary>
+      <p class="card-desc">A team API key. It notarizes Mac apps that a Developer ID certificate signs. For App Store packages without a profile, it registers the app's bundle IDs and creates App Store profiles in your Apple account.</p>
+      <form class="create" method="post" action="/builds/credentials" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+        <input type="hidden" name="kind" value="apple_api_key">
+        <label>Repository
+          <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+        </label>
+        <label>Key file <input type="file" name="file" accept=".p8" required></label>
+        <label>Key ID <input name="key_id" required maxlength="10" autocomplete="off"></label>
+        <label>Issuer ID <input name="issuer" required maxlength="36" autocomplete="off"></label>
+        <button class="primary" type="submit">Save key</button>
+      </form>
+    </details>
+    <details>
+      <summary>Windows certificate</summary>
+      <p class="card-desc">A .pfx file with a code signing certificate and its private key. A certificate on a hardware token cannot be uploaded.</p>
+      <form class="create" method="post" action="/builds/credentials" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+        <input type="hidden" name="kind" value="windows_certificate">
+        <label>Repository
+          <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+        </label>
+        <label>Certificate <input type="file" name="file" accept=".pfx,.p12" required></label>
+        <label>File password <input type="password" name="password" maxlength="200" autocomplete="off"></label>
+        <button class="primary" type="submit">Save certificate</button>
+      </form>
+    </details>
+    <details>
+      <summary>Android keystore</summary>
+      <p class="card-desc">A JKS or PKCS#12 keystore. Keep your own copy: Google Play accepts updates only from the same key.</p>
+      <form class="create" method="post" action="/builds/credentials" enctype="multipart/form-data">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+        <input type="hidden" name="kind" value="android_keystore">
+        <label>Repository
+          <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+        </label>
+        <label>Keystore <input type="file" name="file" accept=".jks,.keystore,.p12" required></label>
+        <label>Keystore password <input type="password" name="password" required maxlength="200" autocomplete="off"></label>
+        <label>Key alias, if the keystore has several keys <input name="alias" maxlength="100" autocomplete="off"></label>
+        <label>Key password, if different <input type="password" name="key_password" maxlength="200" autocomplete="off"></label>
+        <button class="primary" type="submit">Save keystore</button>
+      </form>
+    </details>
+    <details>
+      <summary>Other variable or file</summary>
+      <p class="card-desc">For other values that your nsgo.yaml reads.</p>
+      <form class="create" method="post" action="/builds/secrets">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+        <label>Repository
+          <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+        </label>
+        <label>Type
+          <select name="kind"><option value="env">Variable</option><option value="file">File (base64)</option></select>
+        </label>
+        <label>Variable or file path <input name="name" required maxlength="200" placeholder="NSGO_EXAMPLE" autocomplete="off"></label>
+        <label class="wide">Value <textarea name="value" rows="3" required autocomplete="off" spellcheck="false"></textarea></label>
+        <button class="primary" type="submit">Save value</button>
+      </form>
+    </details>
+    <details>
+      <summary>Refs that may sign</summary>
+      <p class="card-desc">Branch and tag names, separated by spaces. A star matches any text without a slash, such as v*. Leave it empty to allow every ref. Protect these branches and tags on GitHub too.</p>
+      <form class="create" method="post" action="/builds/signing-refs">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}">
+        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+        <label>Repository
+          <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+        </label>
+        <label>Refs <input name="refs" maxlength="500" placeholder="main v*" autocomplete="off"></label>
+        <button class="primary" type="submit">Save refs</button>
+      </form>
+    </details>
+    <ul class="list">
+      {{range $page.Repos}}{{if .SigningRefs}}<li><span>{{.FullName}}</span><span class="muted">signs {{.SigningRefs}}</span></li>{{end}}{{end}}
+    </ul>
     {{else}}
     <p class="muted">Signing needs a paid plan.</p>
     {{end}}
     {{if $page.Secrets}}
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>Repository</th><th>Name</th><th>Type</th><th>Updated (UTC)</th><th>Action</th></tr></thead>
+        <thead><tr><th>Repository</th><th>Credential</th><th>Name</th><th>Expires</th><th>Updated (UTC)</th><th>Action</th></tr></thead>
         <tbody>
           {{range $page.Secrets}}
           <tr>
             <td data-label="Repository">{{.Repository}}</td>
-            <td class="mono" data-label="Name">{{.Name}}</td>
-            <td data-label="Type">{{.Kind}}</td>
+            <td data-label="Credential">{{.Label}}</td>
+            <td data-label="Name">{{if .Detail}}{{.Detail}}{{else}}<span class="mono">{{.Name}}</span>{{end}}</td>
+            <td data-label="Expires">{{if .ExpiresAt}}{{.ExpiresAt.UTC.Format "2006-01-02"}}{{if .Expiring}} <strong>(replace soon)</strong>{{end}}{{else}}-{{end}}</td>
             <td class="mono" data-label="Updated (UTC)">{{.UpdatedAt.UTC.Format "2006-01-02 15:04"}}</td>
             <td data-label="Action">
               <form method="post" action="/builds/secrets/{{.ID}}/delete">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-                <button class="ghost small" type="submit" aria-label="Delete {{.Name}}">Delete</button>
+                <button class="ghost small" type="submit" aria-label="Delete {{.Label}} {{.Name}}">Delete</button>
               </form>
             </td>
           </tr>

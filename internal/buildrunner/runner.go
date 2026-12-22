@@ -15,8 +15,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 )
 
 // Runner runs exactly one build and returns.
@@ -27,7 +30,9 @@ type Runner struct {
 	WorkDir string
 	// Command is the nsgo executable.
 	Command string
-	HTTP    *http.Client
+	// Security is the macOS security executable.
+	Security string
+	HTTP     *http.Client
 }
 
 type statusError struct {
@@ -89,7 +94,7 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	buildCtx, cancel := context.WithTimeout(ctx, time.Duration(spec.MaxMinutes)*time.Minute)
 	defer cancel()
-	logs := newLogWriter(spec.Secrets)
+	logs := newLogWriter(spec.Secrets, spec.Signing)
 	send := func(ctx context.Context, lines []string) error {
 		return r.post(ctx, LogsPath, spec.SessionToken, Logs{Lines: lines}, nil)
 	}
@@ -130,6 +135,9 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 			return err
 		}
 	}
+	for _, note := range spec.Notes {
+		fmt.Fprintln(logs, note)
+	}
 	fmt.Fprintf(logs, "Fetching %s at %s\n", spec.Repository, spec.CommitSHA)
 	if err := fetchSource(ctx, r.HTTP, spec, source); err != nil {
 		return err
@@ -146,13 +154,35 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 		}
 	}
 
+	sign, err := r.prepareSigning(ctx, spec, env, logs)
+	defer sign.close()
+	if err != nil {
+		return err
+	}
+
 	args := []string{"build", "-target", spec.Target, "-output", output}
 	if spec.Channel != "" {
 		args = append(args, "-channel", spec.Channel)
 	}
+	appDir := filepath.Join(source, filepath.FromSlash(spec.AppDir))
+	if sign.fetchProfiles {
+		fmt.Fprintln(logs, "Running nsgo sign to get provisioning profiles from App Store Connect")
+		if err := r.nsgo(ctx, appDir, append(slices.Clone(env), sign.fetchEnv...), logs, "sign", "-target", signing.AppleTarget(spec.Target), "."); err != nil {
+			return err
+		}
+	}
 	fmt.Fprintf(logs, "Running nsgo %s\n", strings.Join(append(args[:3:3], args[5:]...), " "))
-	cmd := exec.CommandContext(ctx, r.Command, append(args, ".")...)
-	cmd.Dir = filepath.Join(source, filepath.FromSlash(spec.AppDir))
+	args = append(append(args, sign.args...), ".")
+	if err := r.nsgo(ctx, appDir, append(slices.Clone(env), sign.env...), logs, args...); err != nil {
+		return err
+	}
+	return r.upload(ctx, spec, filepath.Join(output, "releases"), logs)
+}
+
+// nsgo runs the tool in the app's directory.
+func (r *Runner) nsgo(ctx context.Context, dir string, env []string, logs io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, r.Command, args...)
+	cmd.Dir = dir
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, logs, logs
 	killTree(cmd)
 	// Without a delay, a child that keeps the output open would block Wait.
@@ -161,9 +191,9 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 		if ctx.Err() != nil {
 			return errors.New("the build was stopped before it finished")
 		}
-		return fmt.Errorf("nsgo build failed: %w", err)
+		return fmt.Errorf("nsgo %s failed: %w", args[0], err)
 	}
-	return r.upload(ctx, spec, filepath.Join(output, "releases"), logs)
+	return nil
 }
 
 // applySecrets writes file secrets into the source and returns the variables.

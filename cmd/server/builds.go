@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
+	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -123,5 +124,33 @@ func runBuildHost(args []string) error {
 			fmt.Printf("%d\t%s\t%s\t%d slots\tlast seen %s\n", host.ID, host.Name, host.OS, host.Slots, seen)
 		}
 	}
+	return nil
+}
+
+// runRotateSecrets encrypts all signing credentials with the current key. After
+// it succeeds, the old keys can be removed from the configuration.
+func runRotateSecrets() error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if !cfg.Builds.Enabled {
+		return errors.New("builds are off")
+	}
+	box, err := secretbox.New(cfg.Builds.SecretsKey, cfg.Builds.OldSecretsKeys...)
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	count, err := server.RotateBuildSecrets(ctx, db, box)
+	if err != nil {
+		return fmt.Errorf("after %d credentials: %w", count, err)
+	}
+	fmt.Printf("%d credentials are encrypted with the current key\n", count)
 	return nil
 }

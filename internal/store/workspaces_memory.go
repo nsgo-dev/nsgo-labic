@@ -287,12 +287,25 @@ func (m *Memory) SaveWorkspaceRepository(_ context.Context, repo WorkspaceReposi
 	defer m.mu.Unlock()
 	for i, other := range m.workspaces.repos {
 		if other.WorkspaceID == repo.WorkspaceID && other.GitHubID == repo.GitHubID {
+			repo.SigningRefs = other.SigningRefs
 			m.workspaces.repos[i] = repo
 			return nil
 		}
 	}
 	m.workspaces.repos = append(m.workspaces.repos, repo)
 	return nil
+}
+
+func (m *Memory) SetSigningRefs(_ context.Context, workspaceID, githubID int64, refs string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.workspaces.repos {
+		if repo := &m.workspaces.repos[i]; repo.WorkspaceID == workspaceID && repo.GitHubID == githubID {
+			repo.SigningRefs = refs
+			return nil
+		}
+	}
+	return ErrNotFound
 }
 
 func (m *Memory) WorkspaceRepositories(_ context.Context, workspaceID int64) ([]WorkspaceRepository, error) {

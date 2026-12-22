@@ -170,12 +170,19 @@ func testBuilds(t *testing.T, st Store) {
 
 	secret := BuildSecret{WorkspaceID: mine.ID, RepositoryGitHubID: 7, Kind: "env", Name: "NSGO_KEY_PASSWORD", Ciphertext: []byte("one"), UpdatedAt: now}
 	must(st.SetBuildSecret(ctx, secret))
-	secret.Ciphertext = []byte("two")
+	expires := now.AddDate(1, 0, 0)
+	secret.Ciphertext, secret.Detail, secret.ExpiresAt = []byte("two"), "Example", &expires
 	must(st.SetBuildSecret(ctx, secret))
 	secrets, err := st.BuildSecrets(ctx, mine.ID, 7)
 	must(err)
-	if len(secrets) != 1 || string(secrets[0].Ciphertext) != "two" {
+	if len(secrets) != 1 || string(secrets[0].Ciphertext) != "two" || secrets[0].Detail != "Example" || secrets[0].ExpiresAt == nil || !secrets[0].ExpiresAt.Equal(expires) {
 		t.Fatalf("secrets = %+v", secrets)
+	}
+	// A rotation that read an old value must not overwrite a newer one.
+	must(st.ReplaceBuildSecretCiphertext(ctx, secrets[0].ID, []byte("one"), []byte("stale")))
+	must(st.ReplaceBuildSecretCiphertext(ctx, secrets[0].ID, []byte("two"), []byte("three")))
+	if all, err := st.AllBuildSecrets(ctx); err != nil || len(all) != 1 || string(all[0].Ciphertext) != "three" {
+		t.Fatalf("all secrets = %+v, %v", all, err)
 	}
 	if leaked, _ := st.BuildSecrets(ctx, other.ID, 7); len(leaked) != 0 {
 		t.Fatalf("bob reads %+v", leaked)

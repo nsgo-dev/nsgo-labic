@@ -352,27 +352,32 @@ func (p *Postgres) DeleteBuildArtifact(ctx context.Context, id int64) error {
 
 func (p *Postgres) SetBuildSecret(ctx context.Context, s BuildSecret) error {
 	_, err := p.pool.Exec(ctx, `
-		insert into build_secrets (workspace_id, repository_github_id, kind, name, ciphertext, updated_at)
-		values ($1, $2, $3, $4, $5, $6)
+		insert into build_secrets (workspace_id, repository_github_id, kind, name, ciphertext, detail, expires_at, updated_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8)
 		on conflict (workspace_id, repository_github_id, kind, name) do update
-		set ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`,
-		s.WorkspaceID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.UpdatedAt)
+		set ciphertext = excluded.ciphertext, detail = excluded.detail, expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
+		s.WorkspaceID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.Detail, s.ExpiresAt, s.UpdatedAt)
 	return err
 }
 
-const secretColumns = `id, workspace_id, repository_github_id, kind, name, ciphertext, updated_at`
+const secretColumns = `id, workspace_id, repository_github_id, kind, name, ciphertext, detail, expires_at, updated_at`
 
-func (p *Postgres) BuildSecrets(ctx context.Context, workspaceID, repositoryGitHubID int64) ([]BuildSecret, error) {
-	rows, err := p.pool.Query(ctx, `select `+secretColumns+` from build_secrets
-		where workspace_id = $1 and repository_github_id = $2 order by kind, name`, workspaceID, repositoryGitHubID)
+func scanSecret(row pgx.Row) (BuildSecret, error) {
+	var s BuildSecret
+	err := row.Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.Detail, &s.ExpiresAt, &s.UpdatedAt)
+	return s, notFound(err)
+}
+
+func (p *Postgres) querySecrets(ctx context.Context, sql string, args ...any) ([]BuildSecret, error) {
+	rows, err := p.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []BuildSecret{}
 	for rows.Next() {
-		var s BuildSecret
-		if err := rows.Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.UpdatedAt); err != nil {
+		s, err := scanSecret(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -380,14 +385,22 @@ func (p *Postgres) BuildSecrets(ctx context.Context, workspaceID, repositoryGitH
 	return out, rows.Err()
 }
 
+func (p *Postgres) BuildSecrets(ctx context.Context, workspaceID, repositoryGitHubID int64) ([]BuildSecret, error) {
+	return p.querySecrets(ctx, `select `+secretColumns+` from build_secrets
+		where workspace_id = $1 and repository_github_id = $2 order by kind, name`, workspaceID, repositoryGitHubID)
+}
+
+func (p *Postgres) AllBuildSecrets(ctx context.Context) ([]BuildSecret, error) {
+	return p.querySecrets(ctx, `select `+secretColumns+` from build_secrets order by id`)
+}
+
+func (p *Postgres) ReplaceBuildSecretCiphertext(ctx context.Context, id int64, old, replacement []byte) error {
+	_, err := p.pool.Exec(ctx, `update build_secrets set ciphertext = $3 where id = $1 and ciphertext = $2`, id, old, replacement)
+	return err
+}
+
 func (p *Postgres) DeleteBuildSecret(ctx context.Context, workspaceID, id int64) (BuildSecret, error) {
-	var s BuildSecret
-	err := p.pool.QueryRow(ctx, `delete from build_secrets where id = $1 and workspace_id = $2 returning `+secretColumns, id, workspaceID).
-		Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.UpdatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return BuildSecret{}, ErrNotFound
-	}
-	return s, err
+	return scanSecret(p.pool.QueryRow(ctx, `delete from build_secrets where id = $1 and workspace_id = $2 returning `+secretColumns, id, workspaceID))
 }
 
 // buildRunnerID names the machine of a build. It matches the SQL in

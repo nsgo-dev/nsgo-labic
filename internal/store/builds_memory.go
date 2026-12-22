@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"slices"
 	"sort"
@@ -388,6 +389,23 @@ func (m *Memory) BuildSecrets(_ context.Context, workspaceID, repositoryGitHubID
 		}
 	}
 	return out, nil
+}
+
+func (m *Memory) AllBuildSecrets(context.Context) ([]BuildSecret, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.builds.secrets), nil
+}
+
+func (m *Memory) ReplaceBuildSecretCiphertext(_ context.Context, id int64, old, replacement []byte) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.builds.secrets {
+		if s := &m.builds.secrets[i]; s.ID == id && bytes.Equal(s.Ciphertext, old) {
+			s.Ciphertext = replacement
+		}
+	}
+	return nil
 }
 
 func (m *Memory) DeleteBuildSecret(_ context.Context, workspaceID, id int64) (BuildSecret, error) {

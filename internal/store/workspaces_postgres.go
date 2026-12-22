@@ -285,9 +285,18 @@ func (p *Postgres) SaveWorkspaceRepository(ctx context.Context, r WorkspaceRepos
 	return err
 }
 
+func (p *Postgres) SetSigningRefs(ctx context.Context, workspaceID, githubID int64, refs string) error {
+	tag, err := p.pool.Exec(ctx, `
+		update workspace_repositories set signing_refs = $3 where workspace_id = $1 and repository_github_id = $2`, workspaceID, githubID, refs)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
 func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error) {
 	rows, err := p.pool.Query(ctx, `
-		select workspace_id, repository_github_id, installation_github_id, full_name, private
+		select workspace_id, repository_github_id, installation_github_id, full_name, private, signing_refs
 		from workspace_repositories where workspace_id = $1 order by lower(full_name)`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -296,7 +305,7 @@ func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64)
 	out := []WorkspaceRepository{}
 	for rows.Next() {
 		var r WorkspaceRepository
-		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private); err != nil {
+		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private, &r.SigningRefs); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

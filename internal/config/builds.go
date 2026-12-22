@@ -12,8 +12,10 @@ type Builds struct {
 	Enabled bool
 	// SecretsKey encrypts signing secrets. It is separate from SecretKey, so
 	// rotating or leaking one does not affect the other.
-	SecretsKey  []byte
-	ArtifactDir string
+	SecretsKey []byte
+	// OldSecretsKeys can still open secrets until they are rotated.
+	OldSecretsKeys [][]byte
+	ArtifactDir    string
 	// RunnerURL is the control plane address that runners use.
 	RunnerURL string
 	// MaxRunners caps machines across all accounts, which caps spending.
@@ -66,6 +68,9 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	}
 	if string(b.SecretsKey) == string(cfg.SecretKey) {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SECRETS_KEY must differ from LABIC_SECRET_KEY")
+	}
+	for _, key := range strings.Fields(getenv("LABIC_BUILD_SECRETS_OLD_KEYS")) {
+		b.OldSecretsKeys = append(b.OldSecretsKeys, []byte(key))
 	}
 	if b.ArtifactDir == "" {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_ARTIFACT_DIR is required for builds")

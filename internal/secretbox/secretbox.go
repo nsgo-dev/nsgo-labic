@@ -10,21 +10,35 @@ import (
 	"io"
 )
 
+// Box seals with one key and can also open what earlier keys sealed.
 type Box struct {
 	aead cipher.AEAD
+	old  []cipher.AEAD
 }
 
-func New(key []byte) (*Box, error) {
+func New(key []byte, oldKeys ...[]byte) (*Box, error) {
+	current, err := newAEAD(key)
+	if err != nil {
+		return nil, err
+	}
+	box := &Box{aead: current}
+	for _, key := range oldKeys {
+		old, err := newAEAD(key)
+		if err != nil {
+			return nil, err
+		}
+		box.old = append(box.old, old)
+	}
+	return box, nil
+}
+
+func newAEAD(key []byte) (cipher.AEAD, error) {
 	sum := sha256.Sum256(key)
 	block, err := aes.NewCipher(sum[:])
 	if err != nil {
 		return nil, err
 	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	return &Box{aead: aead}, nil
+	return cipher.NewGCM(block)
 }
 
 func (b *Box) Seal(plain []byte) ([]byte, error) { return b.SealFor("", plain) }
@@ -47,6 +61,12 @@ func (b *Box) OpenFor(context string, ciphertext []byte) ([]byte, error) {
 		return nil, fmt.Errorf("secretbox: ciphertext too short")
 	}
 	plain, err := b.aead.Open(nil, ciphertext[:size], ciphertext[size:], []byte(context))
+	for _, old := range b.old {
+		if err == nil {
+			break
+		}
+		plain, err = old.Open(nil, ciphertext[:size], ciphertext[size:], []byte(context))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("secretbox: %w", err)
 	}

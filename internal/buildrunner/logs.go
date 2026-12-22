@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 )
 
 const (
@@ -28,7 +30,7 @@ type logWriter struct {
 	dropped bool
 }
 
-func newLogWriter(secrets []Secret) *logWriter {
+func newLogWriter(secrets []Secret, credentials []signing.Credential) *logWriter {
 	pairs := []string{}
 	add := func(value string) {
 		// Very short values would mask ordinary text.
@@ -43,6 +45,15 @@ func newLogWriter(secrets []Secret) *logWriter {
 		// Output is handled by line, so a multi-line value is masked by line.
 		for _, line := range strings.Split(value, "\n") {
 			add(line)
+		}
+	}
+	for _, credential := range credentials {
+		for _, value := range credential.Secrets() {
+			add(value)
+			add(base64.StdEncoding.EncodeToString([]byte(value)))
+			for _, line := range strings.Split(value, "\n") {
+				add(line)
+			}
 		}
 	}
 	return &logWriter{mask: strings.NewReplacer(pairs...)}

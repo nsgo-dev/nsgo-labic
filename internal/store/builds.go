@@ -119,8 +119,9 @@ type BuildLogLine struct {
 	Text string
 }
 
-// BuildSecret is one encrypted signing input of a repository. Kind is "env" or
-// "file"; Name is the variable or the path in the repository.
+// BuildSecret is one encrypted signing input of a repository. Kind is "env",
+// "file" or a kind of package signing. Name is the variable, the path in the
+// repository or the role of the credential.
 type BuildSecret struct {
 	ID                 int64
 	WorkspaceID        int64
@@ -128,7 +129,10 @@ type BuildSecret struct {
 	Kind               string
 	Name               string
 	Ciphertext         []byte
-	UpdatedAt          time.Time
+	// Detail and ExpiresAt describe a credential without revealing it.
+	Detail    string
+	ExpiresAt *time.Time
+	UpdatedAt time.Time
 }
 
 // BuildLimits are the plan limits applied when a build is created. A negative
@@ -240,5 +244,10 @@ type BuildStore interface {
 
 	SetBuildSecret(ctx context.Context, secret BuildSecret) error
 	BuildSecrets(ctx context.Context, workspaceID, repositoryGitHubID int64) ([]BuildSecret, error)
+	// AllBuildSecrets returns the secrets of every workspace, for key rotation.
+	AllBuildSecrets(ctx context.Context) ([]BuildSecret, error)
+	// ReplaceBuildSecretCiphertext stores the same value under another key. It
+	// changes nothing when the secret was changed since old was read.
+	ReplaceBuildSecretCiphertext(ctx context.Context, id int64, old, replacement []byte) error
 	DeleteBuildSecret(ctx context.Context, workspaceID, id int64) (BuildSecret, error)
 }

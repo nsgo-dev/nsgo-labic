@@ -55,3 +55,29 @@ func TestContextIsAuthenticated(t *testing.T) {
 		t.Fatal("ciphertext opened in another context")
 	}
 }
+
+func TestOldKeysOnlyOpen(t *testing.T) {
+	before, after := bytes.Repeat([]byte("a"), 32), bytes.Repeat([]byte("b"), 32)
+	old, _ := New(before)
+	sealed, err := old.SealFor("row", []byte("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	box, err := New(after, before)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, err := box.OpenFor("row", sealed); err != nil || string(plain) != "secret" {
+		t.Fatalf("open = %q, %v", plain, err)
+	}
+	if _, err := box.OpenFor("other row", sealed); err == nil {
+		t.Fatal("the context was ignored")
+	}
+	resealed, err := box.SealFor("row", []byte("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.OpenFor("row", resealed); err == nil {
+		t.Fatal("a new value was sealed with an old key")
+	}
+}

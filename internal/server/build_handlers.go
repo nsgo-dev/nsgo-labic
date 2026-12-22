@@ -19,6 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
+	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -53,6 +54,7 @@ type buildsView struct {
 	Targets    []buildTarget
 	SelfHosted bool
 	Secrets    []repoSecret
+	Profiles   []signing.ProfileRole
 	// Prices holds the plans for sale online. It is empty without Stripe.
 	Prices     map[string]string
 	Subscribed bool
@@ -101,7 +103,7 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	period := buildPeriodStart(s.now())
 	view := &buildsView{
-		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All,
+		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All, Profiles: signing.Profiles,
 		CanBuild: workspace.Role.AtLeast(store.RoleDeveloper), CanManage: workspace.Role.AtLeast(store.RoleAdmin), CanPay: workspace.Role == store.RoleOwner,
 		Resets: period.AddDate(0, 1, 0),
 		Prices: s.cfg.Builds.StripePrices, Subscribed: workspace.StripeCustomer != "",
@@ -476,19 +478,8 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleSetBuildSecret(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
+	user, _, repo, ok := s.signingRepository(w, r)
 	if !ok {
-		return
-	}
-	ctx := r.Context()
-	if !plans.ForWorkspace(workspace.Workspace).Signing {
-		s.fail(w, r, http.StatusPaymentRequired, "Signing needs a paid plan.")
-		return
-	}
-	repositoryID, _ := strconv.ParseInt(r.PostFormValue("repository"), 10, 64)
-	repo, err := s.buildRepository(ctx, user.ID, workspace.ID, repositoryID)
-	if err != nil {
-		s.failRepository(w, r, err)
 		return
 	}
 	kind, name := r.PostFormValue("kind"), strings.TrimSpace(r.PostFormValue("name"))
@@ -504,42 +495,21 @@ func (s *Server) handleSetBuildSecret(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, http.StatusBadRequest, "Enter a file path inside the repository, such as assets/codesign.pfx.")
 			return
 		}
-		value, err = base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(value)), ""))
+		decoded, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(string(value)), ""))
 		if err != nil {
 			s.fail(w, r, http.StatusBadRequest, "File contents must be base64.")
 			return
 		}
+		value = decoded
 	default:
 		s.fail(w, r, http.StatusBadRequest, "Choose a variable or a file.")
 		return
 	}
-	if len(value) == 0 || len(value) > maxSecretBytes || strings.Contains(name, "\x00") {
+	if len(value) == 0 || len(value) > maxSecretBytes || strings.Contains(string(value), "\x00") && kind == buildrunner.SecretEnv {
 		s.fail(w, r, http.StatusBadRequest, "The value must be between 1 byte and 64 KiB.")
 		return
 	}
-	existing, err := s.store.BuildSecrets(ctx, workspace.ID, repo.GitHubID)
-	if err != nil {
-		s.buildFailure(w, r, "Could not load your signing secrets.", err)
-		return
-	}
-	replaces := slices.ContainsFunc(existing, func(e store.BuildSecret) bool { return e.Kind == kind && e.Name == name })
-	if !replaces && len(existing) >= maxSecretsPerRepo {
-		s.fail(w, r, http.StatusBadRequest, "This repository has the most signing secrets allowed.")
-		return
-	}
-	ciphertext, err := s.buildBox.SealFor(secretContext(workspace.ID, repo.GitHubID, kind, name), value)
-	if err != nil {
-		s.buildFailure(w, r, "Could not encrypt the value.", err)
-		return
-	}
-	if err := s.store.SetBuildSecret(ctx, store.BuildSecret{
-		WorkspaceID: workspace.ID, RepositoryGitHubID: repo.GitHubID, Kind: kind, Name: name, Ciphertext: ciphertext, UpdatedAt: s.now(),
-	}); err != nil {
-		s.buildFailure(w, r, "Could not save the value.", err)
-		return
-	}
-	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_secret_saved", repo.FullName+" "+name)
-	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+	s.saveSecret(w, r, user, repo, store.BuildSecret{Kind: kind, Name: name}, value)
 }
 
 func (s *Server) handleDeleteBuildSecret(w http.ResponseWriter, r *http.Request) {
@@ -557,6 +527,6 @@ func (s *Server) handleDeleteBuildSecret(w http.ResponseWriter, r *http.Request)
 		s.buildFailure(w, r, "Could not delete the secret.", err)
 		return
 	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_secret_deleted", secret.Name)
+	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_secret_deleted", secretLabel(secret))
 	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
 }

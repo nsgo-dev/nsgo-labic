@@ -2,6 +2,8 @@
 // the protocol it speaks with the control plane.
 package buildrunner
 
+import "github.com/nsgo-dev/nsgo-labic/internal/signing"
+
 // Paths of the runner API. Claim takes the launch token and the others take the
 // session token that claim returns, all as bearer tokens.
 const (
@@ -35,6 +37,10 @@ type Spec struct {
 	Channel      string   `json:"channel"`
 	MaxMinutes   int64    `json:"max_minutes"`
 	Secrets      []Secret `json:"secrets"`
+	// Signing holds the credentials that this target needs.
+	Signing []signing.Credential `json:"signing"`
+	// Notes are written to the start of the log.
+	Notes []string `json:"notes"`
 }
 
 // Secret kinds. An env secret is set for the build; a file secret is written to
