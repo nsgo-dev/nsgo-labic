@@ -38,3 +38,20 @@ func TestWrongKeyFails(t *testing.T) {
 		t.Fatal("short ciphertext must fail")
 	}
 }
+
+func TestContextIsAuthenticated(t *testing.T) {
+	box, err := New([]byte("0123456789abcdef0123456789abcdef"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := box.SealFor("repo:1", []byte("value"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, err := box.OpenFor("repo:1", sealed); err != nil || string(plain) != "value" {
+		t.Fatalf("open = %q, %v", plain, err)
+	}
+	if _, err := box.OpenFor("repo:2", sealed); err == nil {
+		t.Fatal("ciphertext opened in another context")
+	}
+}
