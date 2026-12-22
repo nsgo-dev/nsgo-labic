@@ -53,14 +53,14 @@ func TestFreeBuildsNeedAnOldAccount(t *testing.T) {
 		t.Fatalf("unknown age = %d", got)
 	}
 	for age, want := range map[int]int{29: http.StatusForbidden, 31: http.StatusSeeOther} {
-		if err := h.store.SetGitHubCreatedAt(ctx, user.ID, time.Now().AddDate(0, 0, -age)); err != nil {
+		if err := h.store.SetGitHubCreatedAt(ctx, user.ID, h.clock.AddDate(0, 0, -age)); err != nil {
 			t.Fatal(err)
 		}
 		if got := try(); got != want {
 			t.Errorf("%d days = %d, want %d", age, got, want)
 		}
 	}
-	if err := h.store.SetGitHubCreatedAt(ctx, user.ID, time.Now()); err != nil {
+	if err := h.store.SetGitHubCreatedAt(ctx, user.ID, h.clock); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.store.SetWorkspacePlan(ctx, h.workspaceID, "starter"); err != nil {
