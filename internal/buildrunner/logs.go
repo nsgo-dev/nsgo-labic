@@ -114,9 +114,16 @@ func (w *logWriter) take(final bool) []string {
 	return batch
 }
 
+// putBack returns lines that were not stored to the front of the queue.
+func (w *logWriter) putBack(batch []string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.lines = append(batch[:len(batch):len(batch)], w.lines...)
+}
+
 // stream uploads lines until ctx ends. It calls lost when the control plane no
 // longer accepts the session, which means the build was cancelled or timed out.
-func (w *logWriter) stream(ctx context.Context, send func(context.Context, []string) error, lost func()) {
+func (w *logWriter) stream(ctx context.Context, send func([]string) error, lost func()) {
 	ticker := time.NewTicker(logInterval)
 	defer ticker.Stop()
 	last := time.Now()
@@ -129,9 +136,14 @@ func (w *logWriter) stream(ctx context.Context, send func(context.Context, []str
 			if len(batch) == 0 && time.Since(last) < heartbeat {
 				continue
 			}
-			if err := send(ctx, batch); isGone(err) {
+			err := send(batch)
+			if isGone(err) {
 				lost()
 				return
+			}
+			if temporary(err) {
+				w.putBack(batch)
+				continue
 			}
 			last = time.Now()
 		}

@@ -127,7 +127,7 @@ members. Team workspaces have members with one role each:
 | A stolen runner token starts or reads another build | The launch token is single use and bound to one build; its replacement stops working when the build ends |
 | A repository token leaks | It is limited to one repository and `contents: read`, expires within an hour, and is revoked before customer code runs |
 | A database leak exposes certificates | AES-256-GCM encryption with a key kept outside the database |
-| A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine |
+| A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine. A runner that goes silent is charged until its last contact, so stopping it does not make a build free |
 | A former collaborator builds a repository they lost | Access is checked again with GitHub under the user's own authorization on each build |
 | Someone mines or collects free credits | Account age, half of the capacity kept for paid plans, suspension; see [`builds.md`](builds.md#prevent-abuse) |
 | Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
@@ -176,7 +176,8 @@ the account and follow the same retention as packages.
   Connect keys, Windows certificates and Android keystores, checked when they are
   saved. [`cloud/signing.md`](cloud/signing.md) describes them.
 - A build gets only the credentials that its target needs, and none when its ref
-  may not sign.
+  may not sign. A ref must be the name of a branch or tag: GitHub also finds the
+  commits of forks by id, and their authors may not push.
 - Encryption uses `LABIC_BUILD_SECRETS_KEY`, separate from the session key. The
   account, repository and secret name are authenticated with the ciphertext, so
   a row copied to another repository does not decrypt.
@@ -256,7 +257,11 @@ repository and audit model.
 `error`.
 
 `failed` is the customer's build failing, including running out of time, and is
-charged. `error` is a platform fault and costs no credits.
+charged. `error` is a platform fault and costs no credits: the machine did not
+start, the build could not be prepared, or a package could not be stored. A runner
+that stops responding counts as `failed`, because the build runs as the same user
+and can stop it. After a real fault of the machine, an operator gives the credits
+back with `labic-server build-credits`.
 
 A build reserves its longest possible cost when it is created. Usage plus
 reservations can never exceed the plan, and the build's deadline shrinks to what

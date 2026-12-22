@@ -32,6 +32,7 @@ func TestSourceTokenIsScopedAndRevoked(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		w.Write([]byte(`{"token":"scoped"}`))
 	})
+	mux.HandleFunc("GET /repos/acme/one/git/ref/tags/release/1", func(w http.ResponseWriter, r *http.Request) {})
 	mux.HandleFunc("GET /repos/acme/one/commits/{ref}", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer scoped" || r.PathValue("ref") != "feature/x" {
 			w.WriteHeader(http.StatusUnprocessableEntity)
@@ -53,7 +54,12 @@ func TestSourceTokenIsScopedAndRevoked(t *testing.T) {
 	if _, err := client.ResolveCommit(context.Background(), 10, 101, "acme/one", "none"); !errors.Is(err, ErrRefNotFound) {
 		t.Fatalf("missing ref = %v", err)
 	}
-	if revoked != 2 {
+	for ref, want := range map[string]bool{"release/1": true, sha: false, "pull/5/head": false} {
+		if got, err := client.IsBranchOrTag(context.Background(), 10, 101, "acme/one", ref); err != nil || got != want {
+			t.Fatalf("%s is a branch or tag = %v, %v", ref, got, err)
+		}
+	}
+	if revoked != 5 {
 		t.Fatalf("revoked = %d", revoked)
 	}
 }

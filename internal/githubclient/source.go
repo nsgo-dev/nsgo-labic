@@ -168,6 +168,33 @@ func (c *HTTPClient) resolveCommit(ctx context.Context, token, fullName, ref str
 	return sha, nil
 }
 
+func (c *HTTPClient) IsBranchOrTag(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (bool, error) {
+	parts := strings.Split(ref, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	found := false
+	err := c.withToken(ctx, installationID, repositoryID, "contents", "read", func(token string) error {
+		for _, kind := range []string{"heads", "tags"} {
+			resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/git/ref/"+kind+"/"+strings.Join(parts, "/"), token, "application/vnd.github+json", nil)
+			if err != nil {
+				return err
+			}
+			resp.Body.Close()
+			switch resp.StatusCode {
+			case http.StatusOK:
+				found = true
+				return nil
+			case http.StatusNotFound:
+			default:
+				return fmt.Errorf("github look up ref: %s", resp.Status)
+			}
+		}
+		return nil
+	})
+	return found, err
+}
+
 func (c *HTTPClient) send(ctx context.Context, method, path, token, accept string, body []byte) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.apiBase+path, bytes.NewReader(body))
 	if err != nil {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -268,4 +269,65 @@ func TestPlatformReservationReleasedAfterJobSettlement(t *testing.T) {
 		t.Fatalf("capacity after settlement = %+v, want 2", req)
 	}
 	waitAllocation(t, h, agent.AgentID, key, 2)
+}
+
+// pausedStore holds the first read of the queue until resume is closed.
+type pausedStore struct {
+	store.Store
+	paused       atomic.Bool
+	read, resume chan struct{}
+}
+
+func (p *pausedStore) PendingJobs(ctx context.Context, userID int64) ([]store.Job, error) {
+	jobs, err := p.Store.PendingJobs(ctx, userID)
+	if p.paused.CompareAndSwap(false, true) {
+		close(p.read)
+		<-p.resume
+	}
+	return jobs, err
+}
+
+// A scheduling pass that read an older queue must not take back capacity that a
+// newer pass gave.
+func TestSchedulingPassesTakeTurns(t *testing.T) {
+	h := capacityHarness(t)
+	agent := h.enrollPoolAgent(t, []string{"labic-linux-x64"}, 2)
+	conn, _, err := h.dialAgent(t, agent.AgentToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseNow()
+	createReservationJob(t, h, 7161, store.JobPending, nil)
+	h.app.scheduleUserJobs(1)
+	waitAllocation(t, h, agent.AgentID, reservationKey(), 1)
+
+	paused := &pausedStore{Store: h.app.store, read: make(chan struct{}), resume: make(chan struct{})}
+	older, newer := make(chan struct{}), make(chan struct{})
+	h.app.scheduleMu.Lock()
+	h.app.store = paused
+	h.app.scheduleMu.Unlock()
+	go func() {
+		defer close(older)
+		h.app.scheduleUserJobs(1)
+	}()
+	<-paused.read
+	createReservationJob(t, h, 7162, store.JobPending, nil)
+	go func() {
+		defer close(newer)
+		h.app.scheduleUserJobs(1)
+	}()
+	// Without turns, the newer pass would finish here.
+	select {
+	case <-newer:
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(paused.resume)
+	<-older
+	<-newer
+	h.app.jobMu.Lock()
+	got := h.app.allocations[agent.AgentID][reservationKey()]
+	h.app.jobMu.Unlock()
+	if got != 2 {
+		t.Fatalf("allocation = %d, want 2", got)
+	}
 }

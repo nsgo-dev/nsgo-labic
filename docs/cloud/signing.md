@@ -43,6 +43,9 @@ that may sign**, list the branches and tags that you protect on GitHub, such as
 `main v*`. Builds of other refs run without credentials and say so in the log. A
 tag and a branch can have the same name, so protect both.
 
+A build that you start with a commit id never gets credentials, even without a
+list. Use the name of a branch or tag.
+
 ## How credentials are protected
 
 1. An upload is checked: the password must open the file, the certificate must

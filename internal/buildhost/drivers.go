@@ -56,7 +56,7 @@ func (t Tart) Run(ctx context.Context, m Machine) (err error) {
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTime)
 		defer cancel()
-		err = errors.Join(err, t.destroy(cleanup, m.ID))
+		err = errors.Join(err, t.Destroy(cleanup, m.ID))
 	}()
 	if _, err := output(ctx, "", t.Command, "clone", t.Image, m.ID); err != nil {
 		return err
@@ -98,7 +98,7 @@ func (t Tart) Run(ctx context.Context, m Machine) (err error) {
 
 func quote(value string) string { return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'" }
 
-func (t Tart) destroy(ctx context.Context, id string) error {
+func (t Tart) Destroy(ctx context.Context, id string) error {
 	list, err := output(ctx, "", t.Command, "list", "--source", "local", "--quiet")
 	if err != nil {
 		return err
@@ -119,7 +119,7 @@ func (t Tart) Clean(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return removeListed(list, func(name string) error { return t.destroy(ctx, name) })
+	return removeListed(list, func(name string) error { return t.Destroy(ctx, name) })
 }
 
 // Docker runs each build in a new container. Containers share the host's
@@ -134,7 +134,7 @@ func (d Docker) Run(ctx context.Context, m Machine) (err error) {
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTime)
 		defer cancel()
-		err = errors.Join(err, d.destroy(cleanup, m.ID))
+		err = errors.Join(err, d.Destroy(cleanup, m.ID))
 	}()
 	args := append([]string{"run", "--rm", "--name", m.ID, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--pids-limit", "4096", "--env", "LABIC_URL", "--env", "LABIC_LAUNCH_TOKEN"}, d.RunArgs...)
@@ -149,7 +149,7 @@ func (d Docker) Run(ctx context.Context, m Machine) (err error) {
 	return nil
 }
 
-func (d Docker) destroy(ctx context.Context, id string) error {
+func (d Docker) Destroy(ctx context.Context, id string) error {
 	out, err := output(ctx, "", d.Command, "rm", "--force", id)
 	if err != nil && strings.Contains(out, "No such container") {
 		return nil
@@ -162,7 +162,7 @@ func (d Docker) Clean(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return removeListed(list, func(name string) error { return d.destroy(ctx, name) })
+	return removeListed(list, func(name string) error { return d.Destroy(ctx, name) })
 }
 
 // Process runs the runner directly on the host. Nothing isolates builds from
@@ -184,5 +184,8 @@ func (p Process) Run(ctx context.Context, m Machine) error {
 	}
 	return nil
 }
+
+// Destroy has nothing to do: Run waits for the runner, which deletes its files.
+func (Process) Destroy(context.Context, string) error { return nil }
 
 func (Process) Clean(context.Context) error { return nil }

@@ -11,18 +11,28 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 type fakeDriver struct {
 	started chan string
+	// failures is how often destroying a machine fails first.
+	failures *atomic.Int32
 }
 
 func (f fakeDriver) Run(ctx context.Context, m Machine) error {
 	f.started <- m.ID
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+func (f fakeDriver) Destroy(context.Context, string) error {
+	if f.failures.Add(-1) >= 0 {
+		return errors.New("the disk is busy")
+	}
+	return nil
 }
 
 func (fakeDriver) Clean(context.Context) error { return nil }
@@ -46,7 +56,8 @@ func TestHostStartsAndStopsMachines(t *testing.T) {
 		json.NewEncoder(w).Encode(answer)
 	}))
 	defer control.Close()
-	driver := fakeDriver{started: make(chan string, 1)}
+	driver := fakeDriver{started: make(chan string, 1), failures: &atomic.Int32{}}
+	driver.failures.Store(1)
 	host := &Host{URL: control.URL, Token: "token", Slots: 1, Interval: time.Millisecond, Driver: driver, HTTP: control.Client()}
 	served := make(chan error, 1)
 	go func() { served <- host.Serve(t.Context()) }()
@@ -68,6 +79,9 @@ func TestHostStartsAndStopsMachines(t *testing.T) {
 		if len(req.Running) == 0 {
 			if !slices.Equal(req.Ended, []string{id}) {
 				t.Fatalf("report = %+v", req)
+			}
+			if driver.failures.Load() >= 0 {
+				t.Fatal("a machine that still exists was reported as ended")
 			}
 			break
 		}

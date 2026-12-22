@@ -16,7 +16,8 @@ const (
 	BuildSucceeded BuildStatus = "succeeded"
 	BuildFailed    BuildStatus = "failed"
 	BuildCancelled BuildStatus = "cancelled"
-	// BuildError is a platform fault. It is never charged.
+	// BuildError is a platform fault that the build's own code cannot cause. It is
+	// never charged.
 	BuildError BuildStatus = "error"
 )
 
@@ -185,12 +186,19 @@ func admitBuild(limits BuildLimits, usage BuildUsage, rate int64) (int64, error)
 	return minutes, nil
 }
 
+// LostAfter is how long a runner may stay silent before it counts as lost.
+const LostAfter = 3 * time.Minute
+
 // buildCharge returns the minutes to bill for a build that ends at now. Time
 // counts from the claim, rounds up to a minute and never exceeds the deadline
-// that was reserved.
+// that was reserved. A lost runner is charged until its last contact; a success is
+// reported by the runner, so it is a contact itself.
 func buildCharge(b Build, status BuildStatus, now time.Time) int64 {
 	if b.ClaimedAt == nil || status == BuildError {
 		return 0
+	}
+	if status != BuildSucceeded && b.LastSeenAt != nil && now.Sub(*b.LastSeenAt) > LostAfter {
+		now = *b.LastSeenAt
 	}
 	elapsed := now.Sub(*b.ClaimedAt)
 	minutes := max(int64((elapsed+time.Minute-1)/time.Minute), 1)

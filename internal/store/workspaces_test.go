@@ -35,7 +35,7 @@ func testWorkspaces(t *testing.T, st Store) {
 		t.Fatalf("team = %+v", team)
 	}
 	must(st.SetWorkspacePlan(ctx, team.ID, "team"))
-	must(st.SetStripeCustomer(ctx, team.ID, "cus_1"))
+	must(st.SetStripeCustomer(ctx, team.ID, "cus_1", false))
 	must(st.RenameWorkspace(ctx, team.ID, "Acme Inc"))
 	found, err := st.WorkspaceByStripeCustomer(ctx, "cus_1")
 	if err != nil || found.ID != team.ID || found.Plan != "team" || found.Name != "Acme Inc" {
@@ -174,6 +174,63 @@ func testWorkspaces(t *testing.T, st Store) {
 	}
 	if foreign, _ := st.WorkspaceEvents(ctx, personal.ID, 0, 2); len(foreign) != 0 {
 		t.Fatalf("foreign events = %+v", foreign)
+	}
+}
+
+// Test purchases must not turn into paid plans when live mode starts.
+func TestPostgresStripeModes(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	user, err := st.UpsertUser(ctx, 904, "mode-dave", "", "")
+	must(err)
+	workspace := func(customer, plan string, fromStripe bool) int64 {
+		t.Helper()
+		w, err := st.CreateWorkspace(ctx, user.ID, customer, time.Now())
+		must(err)
+		must(st.SetStripeCustomer(ctx, w.ID, customer, false))
+		if fromStripe {
+			must(st.SetSubscriptionPlan(ctx, w.ID, plan, true, nil))
+		} else {
+			must(st.SetWorkspacePlan(ctx, w.ID, plan))
+		}
+		for key, credits := range map[string]int64{"checkout:": 1000, "build:": -300, "operator:": 50} {
+			_, err := st.SetBuildCredits(ctx, CreditEntry{WorkspaceID: w.ID, Key: key + customer, Credits: credits, CreatedAt: time.Now()})
+			must(err)
+		}
+		return w.ID
+	}
+	bought, given := workspace("cus_a", "team", true), workspace("cus_b", "enterprise", false)
+	if n, err := st.UseStripeMode(ctx, false); err != nil || n != 0 {
+		t.Fatalf("test mode = %d, %v", n, err)
+	}
+	if n, err := st.UseStripeMode(ctx, true); err != nil || n != 2 {
+		t.Fatalf("going live = %d, %v", n, err)
+	}
+	for id, plan := range map[int64]string{bought: "", given: "enterprise"} {
+		w, err := st.WorkspaceByID(ctx, id)
+		must(err)
+		usage, err := st.BuildUsage(ctx, id, MonthStart(time.Now()))
+		must(err)
+		if w.Plan != plan || w.StripeCustomer != "" || w.PlanPastDue || usage.Balance != 50 {
+			t.Fatalf("workspace = %+v, balance %d", w, usage.Balance)
+		}
+	}
+	must(st.SetStripeCustomer(ctx, bought, "cus_live", true))
+	must(st.SetSubscriptionPlan(ctx, bought, "team", false, nil))
+	if n, err := st.UseStripeMode(ctx, true); err != nil || n != 0 {
+		t.Fatalf("second start = %d, %v", n, err)
+	}
+	if w, _ := st.WorkspaceByID(ctx, bought); w.Plan != "team" || w.StripeCustomer != "cus_live" {
+		t.Fatalf("a live customer changed: %+v", w)
+	}
+	if _, err := st.UseStripeMode(ctx, false); !errors.Is(err, ErrLiveCustomers) {
+		t.Fatalf("back to test mode = %v", err)
 	}
 }
 

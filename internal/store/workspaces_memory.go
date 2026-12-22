@@ -131,20 +131,22 @@ func (m *Memory) RenameWorkspace(_ context.Context, id int64, name string) error
 	return m.editWorkspace(id, func(w *Workspace) { w.Name = name })
 }
 
-func (m *Memory) SetWorkspacePlan(ctx context.Context, id int64, plan string) error {
-	return m.SetSubscriptionPlan(ctx, id, plan, false, nil)
+func (m *Memory) SetWorkspacePlan(_ context.Context, id int64, plan string) error {
+	return m.editWorkspace(id, func(w *Workspace) { w.Plan, w.PlanPastDue, w.PlanEndsAt, w.PlanFromStripe = plan, false, nil, false })
 }
 
 func (m *Memory) SetSubscriptionPlan(_ context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error {
-	return m.editWorkspace(id, func(w *Workspace) { w.Plan, w.PlanPastDue, w.PlanEndsAt = plan, pastDue, endsAt })
+	return m.editWorkspace(id, func(w *Workspace) {
+		w.Plan, w.PlanPastDue, w.PlanEndsAt, w.PlanFromStripe = plan, pastDue, endsAt, true
+	})
 }
 
 func (m *Memory) SuspendWorkspace(_ context.Context, id int64, reason string) error {
 	return m.editWorkspace(id, func(w *Workspace) { w.Suspended = reason })
 }
 
-func (m *Memory) SetStripeCustomer(_ context.Context, id int64, customerID string) error {
-	return m.editWorkspace(id, func(w *Workspace) { w.StripeCustomer = customerID })
+func (m *Memory) SetStripeCustomer(_ context.Context, id int64, customerID string, live bool) error {
+	return m.editWorkspace(id, func(w *Workspace) { w.StripeCustomer, w.StripeLive = customerID, live })
 }
 
 func (m *Memory) WorkspaceMembers(_ context.Context, id int64) ([]Member, error) {

@@ -311,6 +311,57 @@ func testBuildHosts(t *testing.T, st Store) {
 	}
 }
 
+// A build that is cancelled while another request starts it must not run.
+func TestPostgresCancelledBuildIsNotLaunched(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+	now := time.Now()
+	user, err := st.UpsertUser(ctx, 903, "build-carol", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := st.PersonalWorkspace(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build, err := st.CreateBuild(ctx, Build{WorkspaceID: workspace.ID, UserID: user.ID, Repository: "acme/app", Ref: "main", CommitSHA: "abc", AppDir: ".",
+		Target: "linux_x64", HostOS: OSLinux, Pool: PoolPlatform, CreditsPerMinute: 1}, BuildLimits{Credits: -1, Builds: -1, MaxMinutes: 5}, MonthStart(now), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := st.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `update builds set status = 'cancelled' where id = $1`, build.ID); err != nil {
+		t.Fatal(err)
+	}
+	launched := make(chan error, 1)
+	go func() {
+		_, err := st.LaunchNextBuild(ctx, workspace.ID, Launch{WorkspaceMax: 1, PlatformMax: 1, TokenHash: "race", RunnerSuffix: "aa"}, now)
+		launched <- err
+	}()
+	// Wait until the launch waits for the row.
+	for waiting := 0; waiting == 0; time.Sleep(10 * time.Millisecond) {
+		if err := st.pool.QueryRow(ctx, `select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock' and query like '%update builds set status = ''launching''%'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-launched:
+			t.Fatalf("the launch did not wait: %v", err)
+		default:
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-launched; !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a cancelled build was launched: %v", err)
+	}
+}
+
 func TestBuildChargeIsCappedAndRoundsUp(t *testing.T) {
 	start := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	b := Build{ClaimedAt: &start, MaxMinutes: 10}
@@ -329,6 +380,14 @@ func TestBuildChargeIsCappedAndRoundsUp(t *testing.T) {
 		if got := buildCharge(b, tc.status, start.Add(tc.after)); got != tc.want {
 			t.Errorf("%s after %s = %d, want %d", tc.status, tc.after, got, tc.want)
 		}
+	}
+	seen := start.Add(4 * time.Minute)
+	b.LastSeenAt = &seen
+	if got := buildCharge(b, BuildFailed, start.Add(8*time.Minute)); got != 4 {
+		t.Errorf("a lost runner was charged %d minutes, want 4", got)
+	}
+	if got := buildCharge(b, BuildSucceeded, start.Add(8*time.Minute)); got != 8 {
+		t.Errorf("a build that reported success was charged %d minutes, want 8", got)
 	}
 	if got := buildCharge(Build{MaxMinutes: 10}, BuildCancelled, start); got != 0 {
 		t.Errorf("unclaimed build charged %d", got)

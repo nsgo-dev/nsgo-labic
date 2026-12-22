@@ -47,9 +47,13 @@ type Workspace struct {
 	// PlanPastDue is set while Stripe retries a failed payment.
 	PlanPastDue bool
 	// PlanEndsAt is set when the subscription was cancelled and still runs.
-	PlanEndsAt     *time.Time
+	PlanEndsAt *time.Time
+	// PlanFromStripe is set when a subscription set the plan, not an operator.
+	PlanFromStripe bool
 	StripeCustomer string
-	CreatedAt      time.Time
+	// StripeLive says whether StripeCustomer is from live mode.
+	StripeLive bool
+	CreatedAt  time.Time
 	// Suspended says why the workspace may not build. Empty means it may.
 	Suspended string
 }
@@ -114,10 +118,11 @@ type WorkspaceStore interface {
 	RenameWorkspace(ctx context.Context, id int64, name string) error
 	// SetWorkspacePlan sets a plan that no subscription pays for.
 	SetWorkspacePlan(ctx context.Context, id int64, plan string) error
+	// SetSubscriptionPlan sets the plan that the subscriptions pay for.
 	SetSubscriptionPlan(ctx context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error
 	// SuspendWorkspace stops builds for a reason. An empty reason allows them.
 	SuspendWorkspace(ctx context.Context, id int64, reason string) error
-	SetStripeCustomer(ctx context.Context, id int64, customerID string) error
+	SetStripeCustomer(ctx context.Context, id int64, customerID string, live bool) error
 	WorkspaceByStripeCustomer(ctx context.Context, customerID string) (Workspace, error)
 
 	WorkspaceMembers(ctx context.Context, id int64) ([]Member, error)

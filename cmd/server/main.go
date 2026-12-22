@@ -229,6 +229,16 @@ func run() error {
 			if err != nil {
 				return err
 			}
+			cleared, err := db.UseStripeMode(ctx, cfg.Builds.StripeLive)
+			if errors.Is(err, store.ErrLiveCustomers) {
+				return errors.New("this database has paying Stripe customers: set LABIC_STRIPE_LIVE=true and the live key, or use another database for tests")
+			}
+			if err != nil {
+				return fmt.Errorf("prepare the Stripe mode: %w", err)
+			}
+			if cleared > 0 {
+				slog.Warn("removed test purchases before live mode", "workspaces", cleared)
+			}
 			app.UseStripe(payments)
 		}
 	}

@@ -18,8 +18,6 @@ import (
 const (
 	// buildLaunchTimeout is how long a machine may take to claim its build.
 	buildLaunchTimeout = 10 * time.Minute
-	// buildSilence is how long a runner may stay silent before it counts as lost.
-	buildSilence = 3 * time.Minute
 	// buildGrace lets a runner report its own timeout before the platform does.
 	buildGrace = 2 * time.Minute
 	// buildQueueTimeout ends builds that no machine became free for.
@@ -136,14 +134,20 @@ func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatu
 		slog.Error("finish build failed", "build", id, "error", err)
 		return false
 	}
-	if !changed {
-		return false
+	if changed {
+		s.afterBuild(ctx, build)
 	}
-	s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_"+string(status), buildSubject(id))
+	return changed
+}
+
+// afterBuild records the end of a build, destroys its machine and reports the
+// result to GitHub.
+func (s *Server) afterBuild(ctx context.Context, build store.Build) {
+	s.storeFaults.Delete(build.ID)
+	s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_"+string(build.Status), buildSubject(build.ID))
 	s.releaseRunner(ctx, build)
 	background := context.WithoutCancel(ctx)
 	s.background(func() { s.reportStatus(background, build) })
-	return true
 }
 
 // releaseRunner destroys a machine of the launcher. A failure leaves the build
@@ -164,8 +168,11 @@ func (s *Server) releaseRunner(ctx context.Context, build store.Build) {
 	}
 }
 
-// overdueBuild decides whether an open build must end, and how.
-func overdueBuild(b store.Build, now time.Time) (store.BuildStatus, string, bool) {
+// overdueBuild decides whether an open build must end, and how. started is when
+// the control plane began to listen, because its own downtime is not a runner's
+// silence. A lost runner is charged: the build's code can stop it on purpose, and
+// an operator can give credits back after a real fault.
+func overdueBuild(b store.Build, started, now time.Time) (store.BuildStatus, string, bool) {
 	switch {
 	case b.Status == store.BuildQueued && now.Sub(b.CreatedAt) > buildQueueTimeout:
 		return store.BuildError, "No build machine became free in time. This build was not charged.", true
@@ -173,8 +180,8 @@ func overdueBuild(b store.Build, now time.Time) (store.BuildStatus, string, bool
 		return store.BuildError, "The build machine did not start in time. This build was not charged.", true
 	case b.Status == store.BuildRunning && b.ClaimedAt != nil && now.Sub(*b.ClaimedAt) > time.Duration(b.MaxMinutes)*time.Minute+buildGrace:
 		return store.BuildFailed, fmt.Sprintf("The build reached its limit of %d minutes.", b.MaxMinutes), true
-	case b.Status == store.BuildRunning && b.LastSeenAt != nil && now.Sub(*b.LastSeenAt) > buildSilence:
-		return store.BuildError, "The build machine stopped responding. No credits were charged.", true
+	case b.Status == store.BuildRunning && b.LastSeenAt != nil && now.Sub(*b.LastSeenAt) > store.LostAfter && now.Sub(started) > store.LostAfter:
+		return store.BuildFailed, "The build machine stopped responding. A build that uses all memory or stops its own runner can cause this. The time until its last contact was charged.", true
 	}
 	return "", "", false
 }
@@ -201,7 +208,7 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 			s.endBuild(ctx, build.ID, store.BuildCancelled, "Builds of this workspace were stopped.")
 			continue
 		}
-		if status, reason, overdue := overdueBuild(build, now); overdue {
+		if status, reason, overdue := overdueBuild(build, s.started, now); overdue {
 			s.endBuild(ctx, build.ID, status, reason)
 		}
 		if !seen[build.WorkspaceID] {

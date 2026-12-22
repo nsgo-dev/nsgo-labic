@@ -54,6 +54,10 @@ func poolKey(repository string, labels []string) string {
 // queue. The platform does not choose which job a runner runs; it only provides
 // enough matching capacity for the queue.
 func (s *Server) scheduleUserJobs(userID int64) {
+	// A pass decides from the queue and the balance that it read. Another pass in
+	// between would be undone with older numbers.
+	s.scheduleMu.Lock()
+	defer s.scheduleMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 

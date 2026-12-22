@@ -46,7 +46,7 @@ plan.
 | `launching` | The machine is starting | no |
 | `running` | Your build runs | counted when it ends |
 | `succeeded` | Packages are ready | yes |
-| `failed` | `nsgo build` failed or ran out of time | yes |
+| `failed` | `nsgo build` failed, ran out of time, or stopped the machine from responding | yes |
 | `cancelled` | Someone cancelled it | for the time it ran |
 | `error` | A fault of NSGo Cloud | no |
 

@@ -63,7 +63,8 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_GCP_NETWORK`, `LABIC_BUILD_GCP_SUBNET` | default network | Network |
 
 `LABIC_CREDITS_PER_MINUTE_LINUX` and `LABIC_CREDITS_PER_MINUTE_MACOS` set the
-rates of a build minute.
+rates of a build minute. With `LABIC_BUILD_SITE`, the Linux rate must be 1, because
+the site says that a credit is one Linux minute.
 
 ## Builds on push
 
@@ -129,7 +130,9 @@ invoices in Stripe's customer portal.
 1. Create a Stripe sandbox with three products and one price each: Starter and
    Team (monthly), and Build credits (one-time, for one pack).
 2. Turn on the customer portal: payment methods, invoices, cancellation at the
-   end of the period, and switching between the two plans.
+   end of the period, and switching between the two plans. An upgrade gives the
+   larger plan's credits at once, so charge the difference immediately and let
+   downgrades wait for the end of the period.
 3. In the subscription settings, limit customers to one subscription, and cancel
    a subscription when all retries of a payment fail. The plan stays active
    during the retries, so keep them within about a week.
@@ -146,9 +149,15 @@ invoices in Stripe's customer portal.
 |----------|---------|
 | `LABIC_STRIPE_KEY` | Restricted key that can write customers, Checkout sessions and portal sessions, and read subscriptions, PaymentIntents, charges and disputes |
 | `LABIC_STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint |
-| `LABIC_STRIPE_PRICE_STARTER`, `LABIC_STRIPE_PRICE_TEAM`, `LABIC_STRIPE_PRICE_CREDITS` | Price ids |
+| `LABIC_STRIPE_PRICE_STARTER`, `LABIC_STRIPE_PRICE_TEAM`, `LABIC_STRIPE_PRICE_CREDITS` | Price ids. To change a price, put the new id first and keep the old ones after it, separated by spaces: subscriptions keep the price they started with |
 | `LABIC_STRIPE_TAX` | `true` lets Stripe Tax add tax, and collects addresses and tax ids |
 | `LABIC_STRIPE_LIVE` | `true` accepts a restricted live key and charges real cards. Leave it unset until launch |
+
+**Go live.** The first start with `LABIC_STRIPE_LIVE=true` removes the customers,
+plans and credits that came from test mode. Plans and credits that an operator gave
+stay. After that, the control plane refuses to start with a test key on the same
+database. Run one control plane process: events take turns inside it, and two
+processes could overwrite each other's result.
 
 An event only tells the control plane what changed. It then reads the current
 state from Stripe, so repeated or late events cannot set a wrong plan or add
@@ -157,6 +166,7 @@ credits again.
 | What happens | Result |
 |--------------|--------|
 | A payment for a plan fails | The plan stays while Stripe retries; the Billing page shows a notice |
+| A subscription has an unknown price | The plan stays and an error is logged. Add the price id to the settings |
 | A subscription ends | The workspace returns to the free plan, or to no plan for a team |
 | A credit purchase is refunded | The same share of its credits is taken back |
 | A credit purchase is disputed | All its credits are taken back, and returned if the dispute is won |

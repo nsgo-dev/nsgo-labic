@@ -99,6 +99,10 @@ func (f *fakeGitHub) ResolveCommit(_ context.Context, _, _ int64, _, ref string)
 	return strings.Repeat("a", 40), nil
 }
 
+func (f *fakeGitHub) IsBranchOrTag(_ context.Context, _, _ int64, _, ref string) (bool, error) {
+	return !strings.HasPrefix(ref, "pull/") && len(ref) < 40, nil
+}
+
 func (f *fakeGitHub) CanRead(_ context.Context, installationID, repositoryID int64, _ string, user githubclient.User) (bool, error) {
 	for token, known := range f.users {
 		if known.ID != user.ID {
