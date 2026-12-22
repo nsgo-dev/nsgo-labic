@@ -47,8 +47,10 @@ on a Linux host, so a Windows package normally costs the Linux rate.
 | Runners | shared pool | shared pool | shared pool | self-hosted option |
 
 Credits reset on the first day of each UTC month and do not roll over. When
-they run out, new builds are refused; there is no surprise bill. Prepaid
-overage at **$0.015 per credit** ($0.09 per macOS minute) is planned.
+they run out, new builds are refused; there is no surprise bill. Starter and Team
+can buy prepaid credits at **$15 for 1,000** ($0.09 per macOS minute). They are
+used after the plan's credits, do not expire, and lift the monthly number of
+builds while some are left.
 
 For comparison: Expo EAS charges $19 and $199 per month plus usage, and
 Codemagic charges $0.095 per macOS minute and $0.045 per Linux or Windows
@@ -76,7 +78,7 @@ Margins if a customer uses **every** included credit:
 | Free | $0.50 | cost of acquisition | not offered | - |
 | Starter, $19 | $3.00 + $0.98 fees | 79% | $6.67 + $0.98 fees | 60% |
 | Team, $149 | $20.00 + $5.66 fees | 83% | $44.40 + $5.66 fees | 66% |
-| Overage, per credit | $0.005 | 67% before fees | $0.011 | 26% before fees |
+| Prepaid, per credit | $0.005 | 67% before fees | $0.011 | 26% before fees |
 
 These margins exclude support, tax, the always-on control plane and engineering
 time. macOS utilisation is the largest risk: at 10%, a macOS minute costs $0.167
@@ -274,13 +276,12 @@ Included:
   sign
 - Builds on push of a branch or tag, and commit statuses
 - Metering, plan limits, concurrency, retention, cancellation and audit
-- Plans set by an operator, and Stripe Checkout in **test mode only**
+- Plans, prepaid credits, invoices, tax, refunds and disputes through Stripe. Live
+  payments need a separate switch, which is off
 - An end-to-end test in CI that builds a real NSGo app in a disposable container
 
 Docker containers share the host's kernel. They are for demonstrations and CI
 and must not run builds from more than one customer.
-
-Not included yet: prepaid overage.
 
 ## Before charging money
 
@@ -291,8 +292,9 @@ Not included yet: prepaid overage.
 3. Move the secrets key to a KMS, and create the package bucket with encryption
    and lifecycle rules.
 4. Replace assumed costs with measured ones.
-5. Create the live Stripe account, prices, tax settings and refund policy, and
-   lift the test-mode restriction in code.
+5. Create the live Stripe account, prices, tax settings and refund policy. Check
+   with a lawyer whether rules for prepaid payment instruments, such as Japan's
+   Payment Services Act, apply to credits that do not expire.
 6. Publish terms, a privacy policy and a data processing agreement.
 7. Commission an external security review of runner isolation and secrets.
 8. Add monitoring, backups, an incident process and abuse controls for the free
@@ -303,7 +305,7 @@ Not included yet: prepaid overage.
 | Phase | Work |
 |-------|------|
 | 1. Private beta | Items 1 to 4 above, invited customers |
-| 2. Paid launch | Items 5 to 8, prepaid overage, build caches isolated per repository |
+| 2. Paid launch | Items 5 to 8, build caches isolated per repository |
 | 3. Apple | Contracted macOS hosts, TestFlight upload |
 | 4. Teams | Approval of single builds before they sign |
 | 5. Enterprise | SSO, SLA |

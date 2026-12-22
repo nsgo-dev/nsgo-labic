@@ -53,7 +53,12 @@ type Build struct {
 	MaxMinutes       int64
 	BilledMinutes    int64
 	BilledCredits    int64
-	RetentionDays    int
+	// IncludedCredits is the plan's monthly credits when the build was created.
+	// A negative value means no limit.
+	IncludedCredits int64
+	// PrepaidCredits is the part of BilledCredits paid from the balance.
+	PrepaidCredits int64
+	RetentionDays  int
 	// OnPush marks a build that a trigger started.
 	OnPush         bool
 	RunnerID       string
@@ -151,6 +156,11 @@ type BuildUsage struct {
 	Builds   int64
 	Credits  int64
 	Reserved int64
+	// PrepaidUsed is the part of Credits paid from the balance.
+	PrepaidUsed int64
+	// Balance is the prepaid credits left now, in any period. A refund of used
+	// credits can make it negative.
+	Balance int64
 }
 
 // QuotaError reports that a plan limit refused a build.
@@ -161,15 +171,16 @@ func (e *QuotaError) Error() string { return "store: quota: " + e.Reason }
 // admitBuild applies the limits to the current usage and returns how many
 // minutes the build may run.
 func admitBuild(limits BuildLimits, usage BuildUsage, rate int64) (int64, error) {
-	if limits.Builds >= 0 && usage.Builds >= limits.Builds {
+	if limits.Builds >= 0 && usage.Builds >= limits.Builds && usage.Balance <= 0 {
 		return 0, &QuotaError{Reason: fmt.Sprintf("Your plan includes %d builds per month and all are used.", limits.Builds)}
 	}
 	minutes := limits.MaxMinutes
 	if limits.Credits >= 0 && rate > 0 {
-		minutes = min(minutes, (limits.Credits-usage.Credits-usage.Reserved)/rate)
+		included := max(limits.Credits-(usage.Credits-usage.PrepaidUsed), 0)
+		minutes = min(minutes, (included+max(usage.Balance, 0)-usage.Reserved)/rate)
 	}
 	if minutes < 1 {
-		return 0, &QuotaError{Reason: "Your plan's build credits for this month are used or reserved by builds in progress."}
+		return 0, &QuotaError{Reason: "The build credits of your plan for this month and your prepaid credits are used or reserved by builds in progress."}
 	}
 	return minutes, nil
 }

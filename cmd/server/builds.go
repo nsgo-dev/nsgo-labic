@@ -78,6 +78,42 @@ func runPlan(args []string) error {
 	return nil
 }
 
+// runBuildCredits gives a workspace prepaid build credits, for example after a
+// fault, or takes them back with a negative number.
+func runBuildCredits(args []string) error {
+	flags := flag.NewFlagSet("build-credits", flag.ExitOnError)
+	workspaceID := flags.Int64("workspace", 0, "workspace id")
+	credits := flags.Int64("credits", 0, "credits to add; a negative number takes them back")
+	reason := flags.String("reason", "", "text the customer sees")
+	flags.Parse(args)
+	if *workspaceID == 0 || *credits == 0 || *reason == "" {
+		return errors.New("--workspace, --credits and --reason are required")
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	now := time.Now()
+	if _, err := db.SetBuildCredits(ctx, store.CreditEntry{
+		WorkspaceID: *workspaceID, Key: fmt.Sprintf("operator:%d:%d", *workspaceID, now.UnixNano()), Credits: *credits, Description: *reason, CreatedAt: now,
+	}); err != nil {
+		return err
+	}
+	if err := db.AddWorkspaceEvent(ctx, store.WorkspaceEvent{
+		WorkspaceID: *workspaceID, Actor: "operator", Action: "credits_changed", Subject: fmt.Sprintf("%+d %s", *credits, *reason), CreatedAt: now,
+	}); err != nil {
+		return err
+	}
+	usage, err := db.BuildUsage(ctx, *workspaceID, store.MonthStart(now))
+	if err != nil {
+		return err
+	}
+	fmt.Printf("workspace %d has %d prepaid credits\n", *workspaceID, usage.Balance)
+	return nil
+}
+
 // runBuildHost adds, lists and revokes the platform's build hosts.
 func runBuildHost(args []string) error {
 	flags := flag.NewFlagSet("build-host", flag.ExitOnError)

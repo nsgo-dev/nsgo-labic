@@ -1,0 +1,361 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/plans"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
+	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
+)
+
+// packCredits is how many build credits one pack holds. The Stripe price is for
+// one pack.
+const packCredits = 1000
+
+const maxPacks = 50
+
+type billingView struct {
+	Workspace store.Membership
+	Plan      plans.Plan
+	Plans     []plans.Plan
+	Usage     store.BuildUsage
+	Resets    time.Time
+	Entries   []store.CreditEntry
+	// Prices holds what is for sale online. It is empty without Stripe.
+	Prices      map[string]string
+	Live        bool
+	CanPay      bool
+	PackCredits int
+	MaxPacks    int
+}
+
+func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
+	if !ok {
+		return
+	}
+	period := buildPeriodStart(s.now())
+	view := &billingView{
+		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All, Resets: period.AddDate(0, 1, 0),
+		Prices: s.cfg.Builds.StripePrices, Live: s.cfg.Builds.StripeLive, CanPay: workspace.Role == store.RoleOwner,
+		PackCredits: packCredits, MaxPacks: maxPacks,
+	}
+	var err error
+	if view.Usage, err = s.store.BuildUsage(r.Context(), workspace.ID, period); err != nil {
+		s.buildFailure(w, r, "Could not load your usage.", err)
+		return
+	}
+	if view.Entries, err = s.store.BuildCreditEntries(r.Context(), workspace.ID, 50); err != nil {
+		s.buildFailure(w, r, "Could not load your credits.", err)
+		return
+	}
+	if s.stripe != nil {
+		allowStripeRedirect(w)
+	}
+	s.render(w, "billing", pageData{
+		Status: http.StatusOK, User: &user, ActiveNav: "billing", CSRF: s.ensureCSRF(w, r), BillingPage: view,
+	})
+}
+
+// UseStripe turns on self-service plans and credits.
+func (s *Server) UseStripe(client *stripe.Client) { s.stripe = client }
+
+// allowStripeRedirect lets forms on this page lead to Stripe's hosted pages,
+// because form-action also covers redirects.
+func allowStripeRedirect(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", strings.Replace(h.Get("Content-Security-Policy"), "form-action 'self'",
+		"form-action 'self' https://checkout.stripe.com https://billing.stripe.com", 1))
+}
+
+func (s *Server) handlePlanCheckout(w http.ResponseWriter, r *http.Request) {
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleOwner)
+	if !ok {
+		return
+	}
+	plan, known := plans.Lookup(r.PostFormValue("plan"))
+	price := s.cfg.Builds.StripePrices[plan.ID]
+	if !known || price == "" {
+		s.fail(w, r, http.StatusBadRequest, "That plan is not for sale online.")
+		return
+	}
+	ctx, cancel := contextWithTimeout(r, 20*time.Second)
+	defer cancel()
+	// A second subscription would charge twice. Changes go through the portal.
+	if plans.ForWorkspace(workspace.Workspace).Paid() {
+		s.fail(w, r, http.StatusConflict, "This workspace already has a paid plan. Use Manage subscription to change it.")
+		return
+	}
+	customer, err := s.stripeCustomer(ctx, workspace)
+	if err != nil {
+		s.stripeFailure(w, r, err)
+		return
+	}
+	// The stored plan is late when a webhook is, so Stripe is asked too.
+	current, err := s.stripe.Subscriptions(ctx, customer)
+	if err != nil {
+		s.stripeFailure(w, r, err)
+		return
+	}
+	if len(current) > 0 {
+		s.fail(w, r, http.StatusConflict, "This workspace already has a subscription. Reload the page in a minute.")
+		return
+	}
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "checkout_opened", plan.ID)
+	target, err := s.stripe.Checkout(ctx, customer, price, s.cfg.BaseURL+"/billing")
+	if err != nil {
+		s.stripeFailure(w, r, err)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (s *Server) stripeCustomer(ctx context.Context, workspace store.Membership) (string, error) {
+	if workspace.StripeCustomer != "" {
+		return workspace.StripeCustomer, nil
+	}
+	customer, err := s.stripe.CreateCustomer(ctx, workspace.ID, workspace.Name)
+	if err != nil {
+		return "", err
+	}
+	return customer, s.store.SetStripeCustomer(ctx, workspace.ID, customer)
+}
+
+func (s *Server) handleCreditCheckout(w http.ResponseWriter, r *http.Request) {
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleOwner)
+	if !ok {
+		return
+	}
+	packs, err := strconv.Atoi(r.PostFormValue("packs"))
+	if err != nil || packs < 1 || packs > maxPacks {
+		s.fail(w, r, http.StatusBadRequest, "Choose between 1 and "+strconv.Itoa(maxPacks)+" packs.")
+		return
+	}
+	if plan := plans.ForWorkspace(workspace.Workspace); !plan.Paid() || plan.Credits < 0 {
+		s.fail(w, r, http.StatusConflict, "Prepaid credits extend the Starter and Team plans.")
+		return
+	}
+	ctx, cancel := contextWithTimeout(r, 20*time.Second)
+	defer cancel()
+	customer, err := s.stripeCustomer(ctx, workspace)
+	if err != nil {
+		s.stripeFailure(w, r, err)
+		return
+	}
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "checkout_opened", strconv.Itoa(packs*packCredits)+" credits")
+	target, err := s.stripe.CheckoutPacks(ctx, customer, s.cfg.Builds.StripePrices["credits"], packs, s.cfg.BaseURL+"/billing")
+	if err != nil {
+		s.stripeFailure(w, r, err)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (s *Server) handlePlanPortal(w http.ResponseWriter, r *http.Request) {
+	_, workspace, ok := s.workspaceUser(w, r, store.RoleOwner)
+	if !ok {
+		return
+	}
+	ctx, cancel := contextWithTimeout(r, 20*time.Second)
+	defer cancel()
+	if workspace.StripeCustomer == "" {
+		s.fail(w, r, http.StatusNotFound, "This workspace has no subscription to manage.")
+		return
+	}
+	target, err := s.stripe.Portal(ctx, workspace.StripeCustomer, s.cfg.BaseURL+"/billing")
+	if err != nil {
+		s.stripeFailure(w, r, err)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (s *Server) stripeFailure(w http.ResponseWriter, r *http.Request, err error) {
+	slog.Error("stripe request failed", "error", err)
+	s.fail(w, r, http.StatusBadGateway, "The payment service did not answer. Try again.")
+}
+
+func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
+	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	event, err := s.stripe.ParseEvent(payload, r.Header.Get("Stripe-Signature"), s.now())
+	if err != nil {
+		writeJSONError(w, http.StatusBadRequest, "event refused")
+		return
+	}
+	// An error makes Stripe send the event again.
+	if err := s.applyStripeEvent(r.Context(), event); err != nil {
+		slog.Error("apply stripe event failed", "event", event.ID, "type", event.Type, "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "could not apply the event")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// applyStripeEvent reads the current state of what an event is about. Repeated
+// and late events therefore cannot set a wrong state.
+func (s *Server) applyStripeEvent(ctx context.Context, event stripe.Event) error {
+	switch event.Type {
+	case "checkout.session.completed", "checkout.session.async_payment_succeeded":
+		if err := s.syncPurchase(ctx, event.ObjectID); err != nil {
+			return err
+		}
+		return s.syncStripePlan(ctx, event.Customer)
+	case "charge.refunded", "charge.dispute.created", "charge.dispute.closed":
+		return s.syncPayment(ctx, event.PaymentIntent)
+	case "radar.early_fraud_warning.created":
+		// A refund now can prevent a dispute, and a person decides about it.
+		slog.Warn("stripe reports a possibly fraudulent payment", "charge", event.Charge)
+		return nil
+	case "invoice.paid", "invoice.payment_failed":
+		return s.syncStripePlan(ctx, event.Customer)
+	}
+	if strings.HasPrefix(event.Type, "customer.subscription.") {
+		return s.syncStripePlan(ctx, event.Customer)
+	}
+	return nil
+}
+
+// syncPurchase adds the credits of a paid Checkout session once.
+func (s *Server) syncPurchase(ctx context.Context, sessionID string) error {
+	purchase, err := s.stripe.Purchase(ctx, sessionID, s.cfg.Builds.StripePrices["credits"])
+	if err != nil || purchase.Packs == 0 {
+		return err
+	}
+	workspace, err := s.store.WorkspaceByStripeCustomer(ctx, purchase.Customer)
+	if errors.Is(err, store.ErrNotFound) {
+		slog.Error("credits were paid by an unknown customer", "session", sessionID)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	credits := purchase.Packs * packCredits
+	added, err := s.store.SetBuildCredits(ctx, store.CreditEntry{
+		WorkspaceID: workspace.ID, Key: "checkout:" + sessionID, Credits: credits, Description: "Purchase",
+		PaymentIntent: purchase.PaymentIntent, CreatedAt: s.now(),
+	})
+	if err != nil {
+		return err
+	}
+	if added {
+		s.auditWorkspace(ctx, workspace.ID, "stripe", "credits_purchased", strconv.FormatInt(credits, 10))
+	}
+	// A refund that Stripe reported first found no purchase then.
+	return s.syncPayment(ctx, purchase.PaymentIntent)
+}
+
+// syncPayment takes back the credits of refunded and disputed purchases, and
+// records refunds and disputes of plans.
+func (s *Server) syncPayment(ctx context.Context, paymentIntent string) error {
+	if paymentIntent == "" {
+		return nil
+	}
+	payment, err := s.stripe.Payment(ctx, paymentIntent)
+	if err != nil {
+		return err
+	}
+	workspace, err := s.store.WorkspaceByStripeCustomer(ctx, payment.Customer)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	action := ""
+	switch {
+	case payment.Disputed:
+		action = "payment_disputed"
+	case payment.Refunded > 0:
+		action = "payment_refunded"
+	}
+	purchase, err := s.store.CreditPurchase(ctx, paymentIntent)
+	if errors.Is(err, store.ErrNotFound) {
+		if action != "" {
+			slog.Warn("a plan payment was refunded or disputed", "workspace", workspace.ID, "action", action)
+			s.auditWorkspace(ctx, workspace.ID, "stripe", action, "plan")
+		}
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	taken := int64(0)
+	if payment.Disputed {
+		taken = purchase.Credits
+	} else if payment.Amount > 0 {
+		// Rounded up, so a refund never leaves credits that nobody paid for.
+		taken = min((purchase.Credits*payment.Refunded+payment.Amount-1)/payment.Amount, purchase.Credits)
+	}
+	entry := store.CreditEntry{
+		WorkspaceID: workspace.ID, Key: "reversal:" + paymentIntent, Credits: -taken, Description: "Refunded or disputed purchase", CreatedAt: s.now(),
+	}
+	if taken == 0 && action == "" {
+		// Nothing was taken back, unless a dispute that is now won did so.
+		entry.Description = "Dispute won"
+		entries, err := s.store.BuildCreditEntries(ctx, workspace.ID, 1000)
+		if err != nil || !slices.ContainsFunc(entries, func(e store.CreditEntry) bool { return e.Key == entry.Key }) {
+			return err
+		}
+		action = "payment_dispute_won"
+	}
+	changed, err := s.store.SetBuildCredits(ctx, entry)
+	if changed {
+		s.auditWorkspace(ctx, workspace.ID, "stripe", action, strconv.FormatInt(taken, 10)+" credits")
+	}
+	return err
+}
+
+// syncStripePlan sets a workspace's plan to what its subscriptions pay for now.
+func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
+	if customer == "" {
+		return nil
+	}
+	workspace, err := s.store.WorkspaceByStripeCustomer(ctx, customer)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Enterprise follows a contract, so Stripe events never change it.
+	if workspace.Plan == "enterprise" {
+		return nil
+	}
+	subscriptions, err := s.stripe.Subscriptions(ctx, customer)
+	if err != nil {
+		return err
+	}
+	next, state := plans.All[0], stripe.Subscription{}
+	for _, plan := range plans.All {
+		for _, subscription := range subscriptions {
+			if price := s.cfg.Builds.StripePrices[plan.ID]; price != "" && slices.Contains(subscription.Prices, price) {
+				next, state = plan, subscription
+			}
+		}
+	}
+	if len(subscriptions) > 1 {
+		slog.Error("a customer has several subscriptions", "workspace", workspace.ID)
+	}
+	if err := s.store.SetSubscriptionPlan(ctx, workspace.ID, next.ID, state.PastDue, state.EndsAt); err != nil {
+		return err
+	}
+	if next.ID != workspace.Plan {
+		s.auditWorkspace(ctx, workspace.ID, "stripe", "plan_changed", next.ID)
+	}
+	if state.PastDue && !workspace.PlanPastDue {
+		s.auditWorkspace(ctx, workspace.ID, "stripe", "payment_failed", next.ID)
+	}
+	return nil
+}

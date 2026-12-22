@@ -1,0 +1,109 @@
+{{define "content"}}
+{{$page := .BillingPage}}{{$plan := $page.Plan}}{{$workspace := $page.Workspace}}
+<section class="head">
+  <div>
+    <h1>Billing</h1>
+    <p class="lede">Plan, credits and invoices of {{$workspace.Name}}. Only owners can buy or change something.</p>
+  </div>
+</section>
+
+{{if and $page.Prices (not $page.Live)}}<p class="note">Payments run in Stripe test mode. No real card is charged.</p>{{end}}
+{{if $workspace.PlanPastDue}}
+<div class="tray"><section class="card" id="past-due">
+  <h2>The last payment failed</h2>
+  <p class="card-desc">Stripe tries again during the next days. The plan ends if every try fails. Update the payment method under Manage subscription.</p>
+</section></div>
+{{end}}
+
+<div class="stat-grid">
+  <section class="card stat-card"><div>
+    <p class="stat-label">Plan</p>
+    <p class="stat-value">{{$plan.Name}}</p>
+    <p class="stat-desc">{{$plan.Price}}{{if $workspace.PlanEndsAt}}, ends {{$workspace.PlanEndsAt.UTC.Format "2006-01-02"}}{{end}}</p>
+  </div></section>
+  <section class="card stat-card"><div>
+    <p class="stat-label">Credits used this month</p>
+    <p class="stat-value">{{$page.Usage.Credits}}{{if ge $plan.Credits 0}} / {{$plan.Credits}}{{end}}</p>
+    <p class="stat-desc">{{if $page.Usage.PrepaidUsed}}{{$page.Usage.PrepaidUsed}} of them prepaid. {{end}}The plan's credits return on {{$page.Resets.Format "2006-01-02"}} UTC.</p>
+  </div></section>
+  <section class="card stat-card"><div>
+    <p class="stat-label">Prepaid credits</p>
+    <p class="stat-value">{{$page.Usage.Balance}}</p>
+    <p class="stat-desc">Used after the plan's credits. They stay until you use them.</p>
+  </div></section>
+</div>
+
+<div class="tray">
+  <section class="card" id="plans">
+    <h2>Plans</h2>
+    <p class="card-desc">Prices are in US dollars and exclude tax.</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Plan</th><th>Price</th><th>Credits</th><th>Builds</th><th>Repositories</th><th>Action</th></tr></thead>
+        <tbody>
+          {{range $page.Plans}}
+          <tr>
+            <td data-label="Plan">{{.Name}}</td>
+            <td data-label="Price">{{.Price}}</td>
+            <td class="mono" data-label="Credits">{{if ge .Credits 0}}{{.Credits}}{{else}}by contract{{end}}</td>
+            <td class="mono" data-label="Builds">{{if ge .Builds 0}}{{.Builds}}{{else}}no limit{{end}}</td>
+            <td data-label="Repositories">{{if .Private}}public and private{{else}}public{{end}}</td>
+            <td data-label="Action">
+              {{if eq .ID $plan.ID}}Current plan
+              {{else if and (index $page.Prices .ID) (not $plan.Paid) $page.CanPay}}
+              <form method="post" action="/billing/plan">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+                <input type="hidden" name="plan" value="{{.ID}}">
+                <button class="primary" type="submit">Choose {{.Name}}</button>
+              </form>
+              {{else}}<span class="muted">&mdash;</span>{{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if and $page.Prices $workspace.StripeCustomer $page.CanPay}}
+    <form method="post" action="/billing/manage">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      <button class="ghost small" type="submit">Manage subscription and invoices</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card" id="credits">
+    <h2>Prepaid credits</h2>
+    {{if and $page.Prices $plan.Paid (ge $plan.Credits 0) $page.CanPay}}
+    <p class="card-desc">One pack holds {{$page.PackCredits}} credits. While prepaid credits are left, the plan's monthly number of builds does not limit you.</p>
+    <form class="create" method="post" action="/billing/credits">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      <label>Packs <input type="number" name="packs" value="1" min="1" max="{{$page.MaxPacks}}" required></label>
+      <button class="primary" type="submit">Buy credits</button>
+    </form>
+    {{end}}
+    {{if $page.Entries}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Date (UTC)</th><th>Reason</th><th>Credits</th></tr></thead>
+        <tbody>
+          {{range $page.Entries}}
+          <tr>
+            <td class="mono" data-label="Date (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
+            <td data-label="Reason">{{.Description}}</td>
+            <td class="mono" data-label="Credits">{{printf "%+d" .Credits}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="muted">No prepaid credits yet.</p>
+    {{end}}
+  </section>
+</div>
+{{end}}
