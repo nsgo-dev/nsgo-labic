@@ -150,6 +150,10 @@ func TestTeamWorkspace(t *testing.T) {
 			}
 		}
 	}
+	// The loop above ends with any of the roles.
+	if err := h.store.SetMemberRole(ctx, team.ID, member.ID, store.RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
 	// With access on GitHub, bob builds the shared repository without owning
 	// the installation.
 	h.github.repos["bob-token"][10] = []githubclient.Repo{{ID: 101, FullName: "acme/one", Private: true}}
