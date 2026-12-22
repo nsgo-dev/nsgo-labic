@@ -131,8 +131,12 @@ func (m *Memory) RenameWorkspace(_ context.Context, id int64, name string) error
 	return m.editWorkspace(id, func(w *Workspace) { w.Name = name })
 }
 
-func (m *Memory) SetWorkspacePlan(_ context.Context, id int64, plan string) error {
-	return m.editWorkspace(id, func(w *Workspace) { w.Plan = plan })
+func (m *Memory) SetWorkspacePlan(ctx context.Context, id int64, plan string) error {
+	return m.SetSubscriptionPlan(ctx, id, plan, false, nil)
+}
+
+func (m *Memory) SetSubscriptionPlan(_ context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error {
+	return m.editWorkspace(id, func(w *Workspace) { w.Plan, w.PlanPastDue, w.PlanEndsAt = plan, pastDue, endsAt })
 }
 
 func (m *Memory) SetStripeCustomer(_ context.Context, id int64, customerID string) error {

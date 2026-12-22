@@ -8,10 +8,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at`
+const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at, w.plan_past_due, w.plan_ends_at`
 
 func workspaceFields(w *Workspace) []any {
-	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt}
+	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt, &w.PlanPastDue, &w.PlanEndsAt}
 }
 
 func notFound(err error) error {
@@ -124,7 +124,11 @@ func (p *Postgres) RenameWorkspace(ctx context.Context, id int64, name string) e
 }
 
 func (p *Postgres) SetWorkspacePlan(ctx context.Context, id int64, plan string) error {
-	return p.execOne(ctx, `update workspaces set plan = $2 where id = $1`, id, plan)
+	return p.SetSubscriptionPlan(ctx, id, plan, false, nil)
+}
+
+func (p *Postgres) SetSubscriptionPlan(ctx context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error {
+	return p.execOne(ctx, `update workspaces set plan = $2, plan_past_due = $3, plan_ends_at = $4 where id = $1`, id, plan, pastDue, endsAt)
 }
 
 func (p *Postgres) SetStripeCustomer(ctx context.Context, id int64, customerID string) error {

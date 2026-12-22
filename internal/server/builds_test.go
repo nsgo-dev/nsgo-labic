@@ -132,7 +132,7 @@ func newBuildHarness(t *testing.T, githubAPI, plan string) *buildHarness {
 func newBuildHarnessWithStripe(t *testing.T) *buildHarness {
 	t.Helper()
 	return buildHarnessWith(t, "", "", func(b *config.Builds) {
-		b.StripeKey, b.StripePrices = "rk_test_x", map[string]string{"starter": "price_starter", "team": "price_team"}
+		b.StripeKey, b.StripePrices = "rk_test_x", map[string]string{"starter": "price_starter", "team": "price_team", "credits": "price_credits"}
 	})
 }
 

@@ -44,6 +44,10 @@ type Workspace struct {
 	// PersonalUserID is zero for team workspaces.
 	PersonalUserID int64
 	Plan           string
+	// PlanPastDue is set while Stripe retries a failed payment.
+	PlanPastDue bool
+	// PlanEndsAt is set when the subscription was cancelled and still runs.
+	PlanEndsAt     *time.Time
 	StripeCustomer string
 	CreatedAt      time.Time
 }
@@ -106,7 +110,9 @@ type WorkspaceStore interface {
 	WorkspacesByUser(ctx context.Context, userID int64) ([]Membership, error)
 	WorkspaceByID(ctx context.Context, id int64) (Workspace, error)
 	RenameWorkspace(ctx context.Context, id int64, name string) error
+	// SetWorkspacePlan sets a plan that no subscription pays for.
 	SetWorkspacePlan(ctx context.Context, id int64, plan string) error
+	SetSubscriptionPlan(ctx context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error
 	SetStripeCustomer(ctx context.Context, id int64, customerID string) error
 	WorkspaceByStripeCustomer(ctx context.Context, customerID string) (Workspace, error)
 

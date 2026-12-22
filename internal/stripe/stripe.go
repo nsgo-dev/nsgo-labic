@@ -1,5 +1,5 @@
-// Package stripe sells NSGo Cloud plans through Stripe Checkout. It works with
-// test keys only; live keys are refused until the product launches.
+// Package stripe sells NSGo Cloud plans and build credits through Stripe
+// Checkout. A live key works only when the operator allows it explicitly.
 package stripe
 
 import (
@@ -25,6 +25,9 @@ const (
 	tolerance     = 5 * time.Minute
 )
 
+// ErrMode reports an event of the other mode, live or test.
+var ErrMode = errors.New("stripe: the event is from the other mode")
+
 // ErrSignature reports a webhook that Stripe did not sign.
 var ErrSignature = errors.New("stripe: invalid webhook signature")
 
@@ -32,23 +35,42 @@ type Client struct {
 	key           string
 	webhookSecret string
 	base          string
+	live          bool
+	tax           bool
 	http          *http.Client
 }
 
-// ValidTestKey reports whether a key is a test key.
-func ValidTestKey(key string) bool {
+// Options are the settings of an account.
+type Options struct {
+	Key           string
+	WebhookSecret string
+	// Live must be set for a live key, which charges real cards.
+	Live bool
+	// Tax turns on Stripe Tax and collects addresses and tax ids.
+	Tax bool
+	// Base replaces the address of the Stripe API in tests.
+	Base string
+}
+
+// validKey reports whether the key fits the mode. A live key must be
+// restricted, because it can move real money.
+func validKey(key string, live bool) bool {
+	if live {
+		return strings.HasPrefix(key, "rk_live_")
+	}
 	return strings.HasPrefix(key, "rk_test_") || strings.HasPrefix(key, "sk_test_")
 }
 
-// New returns a client. An empty base uses the Stripe API.
-func New(key, webhookSecret, base string, hc *http.Client) (*Client, error) {
-	if !ValidTestKey(key) {
-		return nil, errors.New("stripe: only test keys are accepted")
+// New returns a client.
+func New(o Options, hc *http.Client) (*Client, error) {
+	if !validKey(o.Key, o.Live) {
+		return nil, errors.New("stripe: the key does not fit the mode")
 	}
+	base := o.Base
 	if base == "" {
 		base = "https://api.stripe.com"
 	}
-	return &Client{key: key, webhookSecret: webhookSecret, base: strings.TrimRight(base, "/"), http: hc}, nil
+	return &Client{key: o.Key, webhookSecret: o.WebhookSecret, base: strings.TrimRight(base, "/"), live: o.Live, tax: o.Tax, http: hc}, nil
 }
 
 func (c *Client) call(ctx context.Context, method, path string, form url.Values, idempotencyKey string, into any) error {
@@ -115,14 +137,114 @@ func (c *Client) redirect(ctx context.Context, path string, form url.Values) (st
 	return session.URL, err
 }
 
-// Checkout returns the address of a hosted page that subscribes the customer.
-func (c *Client) Checkout(ctx context.Context, customerID, priceID, returnURL string) (string, error) {
-	return c.redirect(ctx, "/v1/checkout/sessions", url.Values{
-		"mode": {"subscription"}, "customer": {customerID},
-		"line_items[0][price]": {priceID}, "line_items[0][quantity]": {"1"},
+func (c *Client) checkout(ctx context.Context, mode, customerID, priceID string, quantity int, returnURL string, extra url.Values) (string, error) {
+	form := url.Values{
+		"mode": {mode}, "customer": {customerID},
+		"line_items[0][price]": {priceID}, "line_items[0][quantity]": {strconv.Itoa(quantity)},
 		"success_url": {returnURL}, "cancel_url": {returnURL},
 		"integration_identifier": {integrationID},
-	})
+	}
+	if c.tax {
+		form.Set("automatic_tax[enabled]", "true")
+		form.Set("tax_id_collection[enabled]", "true")
+		form.Set("billing_address_collection", "required")
+		form.Set("customer_update[address]", "auto")
+		form.Set("customer_update[name]", "auto")
+	}
+	for name, values := range extra {
+		form[name] = values
+	}
+	return c.redirect(ctx, "/v1/checkout/sessions", form)
+}
+
+// Checkout returns the address of a hosted page that subscribes the customer.
+func (c *Client) Checkout(ctx context.Context, customerID, priceID, returnURL string) (string, error) {
+	return c.checkout(ctx, "subscription", customerID, priceID, 1, returnURL, nil)
+}
+
+// CheckoutPacks returns the address of a hosted page that sells packs once and
+// writes an invoice.
+func (c *Client) CheckoutPacks(ctx context.Context, customerID, priceID string, quantity int, returnURL string) (string, error) {
+	return c.checkout(ctx, "payment", customerID, priceID, quantity, returnURL, url.Values{"invoice_creation[enabled]": {"true"}})
+}
+
+// Purchase is a Checkout session for packs.
+type Purchase struct {
+	Customer      string
+	PaymentIntent string
+	// Packs is zero until the money has arrived.
+	Packs int64
+}
+
+// Purchase reads a finished session and counts the packs with the price.
+func (c *Client) Purchase(ctx context.Context, sessionID, priceID string) (Purchase, error) {
+	var session struct {
+		Mode          string `json:"mode"`
+		PaymentStatus string `json:"payment_status"`
+		Customer      string `json:"customer"`
+		PaymentIntent string `json:"payment_intent"`
+		LineItems     struct {
+			Data []struct {
+				Quantity int64 `json:"quantity"`
+				Price    struct {
+					ID string `json:"id"`
+				} `json:"price"`
+			} `json:"data"`
+		} `json:"line_items"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/v1/checkout/sessions/"+url.PathEscape(sessionID), url.Values{"expand[]": {"line_items"}}, "", &session); err != nil {
+		return Purchase{}, err
+	}
+	purchase := Purchase{Customer: session.Customer, PaymentIntent: session.PaymentIntent}
+	if session.Mode == "payment" && session.PaymentStatus == "paid" {
+		for _, item := range session.LineItems.Data {
+			if item.Price.ID == priceID {
+				purchase.Packs += item.Quantity
+			}
+		}
+	}
+	return purchase, nil
+}
+
+// Payment is what became of a payment.
+type Payment struct {
+	Customer string
+	Amount   int64
+	Refunded int64
+	// Disputed is set while a dispute is open or after it was lost.
+	Disputed bool
+}
+
+// Payment reads the refunds and disputes of a payment.
+func (c *Client) Payment(ctx context.Context, paymentIntent string) (Payment, error) {
+	var intent struct {
+		Customer     string `json:"customer"`
+		LatestCharge struct {
+			Amount         int64 `json:"amount"`
+			AmountRefunded int64 `json:"amount_refunded"`
+		} `json:"latest_charge"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/v1/payment_intents/"+url.PathEscape(paymentIntent), url.Values{"expand[]": {"latest_charge"}}, "", &intent); err != nil {
+		return Payment{}, err
+	}
+	var disputes struct {
+		Data []struct {
+			Status string `json:"status"`
+		} `json:"data"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/v1/disputes", url.Values{"payment_intent": {paymentIntent}, "limit": {"100"}}, "", &disputes); err != nil {
+		return Payment{}, err
+	}
+	payment := Payment{Customer: intent.Customer, Amount: intent.LatestCharge.Amount, Refunded: intent.LatestCharge.AmountRefunded}
+	for _, dispute := range disputes.Data {
+		switch dispute.Status {
+		case "won", "prevented", "warning_needs_response", "warning_under_review", "warning_closed":
+			// The money is not withdrawn, or it came back.
+		default:
+			payment.Disputed = true
+		}
+	}
+	return payment, nil
 }
 
 // Portal returns the address where the customer changes or cancels the plan.
@@ -130,13 +252,23 @@ func (c *Client) Portal(ctx context.Context, customerID, returnURL string) (stri
 	return c.redirect(ctx, "/v1/billing_portal/sessions", url.Values{"customer": {customerID}, "return_url": {returnURL}})
 }
 
-// ActivePrices returns the prices the customer has a paid subscription to.
-// A past due subscription stays active while Stripe retries the payment.
-func (c *Client) ActivePrices(ctx context.Context, customerID string) ([]string, error) {
+// Subscription is a subscription that still gives access.
+type Subscription struct {
+	Prices []string
+	// PastDue is set while Stripe retries a failed payment.
+	PastDue bool
+	// EndsAt is set when the subscription was cancelled and still runs.
+	EndsAt *time.Time
+}
+
+// Subscriptions returns the customer's subscriptions that give access. A past
+// due subscription does so until the account's settings cancel it.
+func (c *Client) Subscriptions(ctx context.Context, customerID string) ([]Subscription, error) {
 	var list struct {
 		Data []struct {
-			Status string `json:"status"`
-			Items  struct {
+			Status   string `json:"status"`
+			CancelAt int64  `json:"cancel_at"`
+			Items    struct {
 				Data []struct {
 					Price struct {
 						ID string `json:"id"`
@@ -148,16 +280,22 @@ func (c *Client) ActivePrices(ctx context.Context, customerID string) ([]string,
 	if err := c.call(ctx, http.MethodGet, "/v1/subscriptions", url.Values{"customer": {customerID}, "limit": {"100"}}, "", &list); err != nil {
 		return nil, err
 	}
-	prices := []string{}
-	for _, subscription := range list.Data {
-		switch subscription.Status {
+	out := []Subscription{}
+	for _, row := range list.Data {
+		switch row.Status {
 		case "active", "trialing", "past_due":
-			for _, item := range subscription.Items.Data {
-				prices = append(prices, item.Price.ID)
+			subscription := Subscription{PastDue: row.Status == "past_due"}
+			if row.CancelAt != 0 {
+				at := time.Unix(row.CancelAt, 0).UTC()
+				subscription.EndsAt = &at
 			}
+			for _, item := range row.Items.Data {
+				subscription.Prices = append(subscription.Prices, item.Price.ID)
+			}
+			out = append(out, subscription)
 		}
 	}
-	return prices, nil
+	return out, nil
 }
 
 // Event is the part of a webhook the control plane needs. It only says which
@@ -166,11 +304,15 @@ func (c *Client) ActivePrices(ctx context.Context, customerID string) ([]string,
 type Event struct {
 	ID       string
 	Type     string
-	Live     bool
+	ObjectID string
 	Customer string
+	// PaymentIntent and Charge are set for charges, disputes and warnings.
+	PaymentIntent string
+	Charge        string
 }
 
-// ParseEvent checks the signature and reads the event.
+// ParseEvent checks the signature and the mode, and reads the event. Events
+// that the control plane does not subscribe to can have other shapes and fail.
 func (c *Client) ParseEvent(payload []byte, header string, now time.Time) (Event, error) {
 	timestamp, signatures := "", []string{}
 	for _, part := range strings.Split(header, ",") {
@@ -204,12 +346,19 @@ func (c *Client) ParseEvent(payload []byte, header string, now time.Time) (Event
 		Livemode bool   `json:"livemode"`
 		Data     struct {
 			Object struct {
-				Customer string `json:"customer"`
+				ID            string `json:"id"`
+				Customer      string `json:"customer"`
+				PaymentIntent string `json:"payment_intent"`
+				Charge        string `json:"charge"`
 			} `json:"object"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(payload, &event); err != nil {
 		return Event{}, err
 	}
-	return Event{ID: event.ID, Type: event.Type, Live: event.Livemode, Customer: event.Data.Object.Customer}, nil
+	if event.Livemode != c.live {
+		return Event{}, ErrMode
+	}
+	object := event.Data.Object
+	return Event{ID: event.ID, Type: event.Type, ObjectID: object.ID, Customer: object.Customer, PaymentIntent: object.PaymentIntent, Charge: object.Charge}, nil
 }

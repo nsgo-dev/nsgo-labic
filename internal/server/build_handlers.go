@@ -43,10 +43,8 @@ type buildsView struct {
 	Workspaces []store.Membership
 	CanBuild   bool
 	CanManage  bool
-	CanPay     bool
 	Repos      []store.WorkspaceRepository
 	Plan       plans.Plan
-	Plans      []plans.Plan
 	Usage      store.BuildUsage
 	Resets     time.Time
 	Builds     []store.Build
@@ -55,9 +53,6 @@ type buildsView struct {
 	Triggers   []triggerView
 	Secrets    []repoSecret
 	Profiles   []signing.ProfileRole
-	// Prices holds the plans for sale online. It is empty without Stripe.
-	Prices     map[string]string
-	Subscribed bool
 }
 
 type repoSecret struct {
@@ -108,10 +103,9 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	period := buildPeriodStart(s.now())
 	view := &buildsView{
-		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All, Profiles: signing.Profiles,
-		CanBuild: workspace.Role.AtLeast(store.RoleDeveloper), CanManage: workspace.Role.AtLeast(store.RoleAdmin), CanPay: workspace.Role == store.RoleOwner,
+		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Profiles: signing.Profiles,
+		CanBuild: workspace.Role.AtLeast(store.RoleDeveloper), CanManage: workspace.Role.AtLeast(store.RoleAdmin),
 		Resets: period.AddDate(0, 1, 0),
-		Prices: s.cfg.Builds.StripePrices, Subscribed: workspace.StripeCustomer != "",
 	}
 	var err error
 	if view.Workspaces, err = s.store.WorkspacesByUser(ctx, user.ID); err != nil {
@@ -165,9 +159,6 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 				view.Secrets = append(view.Secrets, repoSecret{BuildSecret: row, Repository: repo.FullName})
 			}
 		}
-	}
-	if s.stripe != nil {
-		allowStripeRedirect(w)
 	}
 	s.render(w, "builds", pageData{
 		Status: http.StatusOK, User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), BuildsPage: view,

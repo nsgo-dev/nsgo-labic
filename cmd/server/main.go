@@ -47,6 +47,8 @@ func main() {
 			err = runCredit(os.Args[2:])
 		case "plan":
 			err = runPlan(os.Args[2:])
+		case "build-credits":
+			err = runBuildCredits(os.Args[2:])
 		case "rotate-secrets":
 			err = runRotateSecrets()
 		case "build-host":
@@ -217,7 +219,9 @@ func run() error {
 			app.UsePackageStore(packages)
 		}
 		if cfg.Builds.StripeKey != "" {
-			payments, err := stripe.New(cfg.Builds.StripeKey, cfg.Builds.StripeWebhookSecret, "", &http.Client{Timeout: 15 * time.Second})
+			payments, err := stripe.New(stripe.Options{
+				Key: cfg.Builds.StripeKey, WebhookSecret: cfg.Builds.StripeWebhookSecret, Live: cfg.Builds.StripeLive, Tax: cfg.Builds.StripeTax,
+			}, &http.Client{Timeout: 15 * time.Second})
 			if err != nil {
 				return err
 			}

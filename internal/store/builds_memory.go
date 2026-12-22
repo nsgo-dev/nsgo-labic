@@ -21,19 +21,26 @@ type memoryBuilds struct {
 	secrets   []BuildSecret
 	hosts     []*memoryHost
 	triggers  []BuildTrigger
+	credits   []CreditEntry
 }
 
 func (m *Memory) buildUsageLocked(workspaceID int64, periodStart time.Time) BuildUsage {
 	var u BuildUsage
+	for _, e := range m.builds.credits {
+		if e.WorkspaceID == workspaceID {
+			u.Balance += e.Credits
+		}
+	}
 	for _, b := range m.builds.builds {
 		if b.WorkspaceID != workspaceID {
 			continue
 		}
-		if !b.CreatedAt.Before(periodStart) {
+		if !b.CreatedAt.Before(periodStart) && b.CreatedAt.Before(periodStart.AddDate(0, 1, 0)) {
 			if b.Status != BuildError || b.ClaimedAt != nil {
 				u.Builds++
 			}
 			u.Credits += b.BilledCredits
+			u.PrepaidUsed += b.PrepaidCredits
 		}
 		if !b.Status.Terminal() {
 			u.Reserved += b.MaxMinutes * b.CreditsPerMinute
@@ -58,7 +65,7 @@ func (m *Memory) CreateBuild(_ context.Context, b Build, limits BuildLimits, per
 	if err != nil {
 		return Build{}, err
 	}
-	b.ID, b.Status, b.MaxMinutes, b.CreatedAt = m.id(), BuildQueued, minutes, now
+	b.ID, b.Status, b.MaxMinutes, b.CreatedAt, b.IncludedCredits = m.id(), BuildQueued, minutes, now, limits.Credits
 	m.builds.builds = append(m.builds.builds, &buildRow{Build: b})
 	return b, nil
 }
@@ -209,8 +216,14 @@ func (m *Memory) FinishBuild(_ context.Context, id int64, status BuildStatus, re
 		if b.Status.Terminal() {
 			return b.Build, false, nil
 		}
-		b.BilledMinutes = buildCharge(b.Build, status, now)
-		b.BilledCredits = b.BilledMinutes * b.CreditsPerMinute
+		minutes := buildCharge(b.Build, status, now)
+		prepaid := prepaidShare(b.Build, minutes*b.CreditsPerMinute, m.buildUsageLocked(b.WorkspaceID, MonthStart(b.CreatedAt)))
+		if prepaid > 0 {
+			if _, err := m.setCreditsLocked(buildCreditEntry(b.Build, prepaid, now)); err != nil {
+				return Build{}, false, err
+			}
+		}
+		b.BilledMinutes, b.BilledCredits, b.PrepaidCredits = minutes, minutes*b.CreditsPerMinute, prepaid
 		b.Status, b.Reason, b.FinishedAt = status, reason, &now
 		b.launchHash, b.sessionHash = "", ""
 		return b.Build, true, nil

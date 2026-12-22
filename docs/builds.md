@@ -116,26 +116,60 @@ The launcher has unit tests only. It has not run against a real project, and no
 image is published. Use a dedicated project, and a network that blocks inbound
 traffic and access to other internal hosts.
 
-## Plans through Stripe (test mode only)
+## Payments through Stripe
 
-Without Stripe, an operator sets plans with `labic-server plan`. To try the
-purchase flow, create a Stripe sandbox with two products, Starter and Team, each
-with one monthly price, turn on the customer portal, and set:
+Without Stripe, an operator sets plans with `labic-server plan` and gives credits
+with `labic-server build-credits --workspace <id> --credits <n> --reason <text>`.
+With Stripe, owners buy plans and packs of 1,000 prepaid credits on the
+**Billing** page. They change or cancel the plan, update the card and read
+invoices in Stripe's customer portal.
+
+1. Create a Stripe sandbox with three products and one price each: Starter and
+   Team (monthly), and Build credits (one-time, for one pack).
+2. Turn on the customer portal: payment methods, invoices, cancellation at the
+   end of the period, and switching between the two plans.
+3. In the subscription settings, limit customers to one subscription, and cancel
+   a subscription when all retries of a payment fail. The plan stays active
+   during the retries, so keep them within about a week.
+4. Send these events to `<base-url>/api/v1/stripe/webhook`, with the API version
+   in `internal/stripe`: `checkout.session.completed`,
+   `checkout.session.async_payment_succeeded`, `customer.subscription.created`,
+   `customer.subscription.updated`, `customer.subscription.deleted`,
+   `invoice.paid`, `invoice.payment_failed`, `charge.refunded`,
+   `charge.dispute.created`, `charge.dispute.closed`,
+   `radar.early_fraud_warning.created`.
+5. Set:
 
 | Variable | Purpose |
 |----------|---------|
-| `LABIC_STRIPE_KEY` | Restricted test key (`rk_test_`) that can write customers, Checkout sessions and portal sessions and read subscriptions |
+| `LABIC_STRIPE_KEY` | Restricted key that can write customers, Checkout sessions and portal sessions, and read subscriptions, PaymentIntents, charges and disputes |
 | `LABIC_STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint |
-| `LABIC_STRIPE_PRICE_STARTER`, `LABIC_STRIPE_PRICE_TEAM` | Price ids |
+| `LABIC_STRIPE_PRICE_STARTER`, `LABIC_STRIPE_PRICE_TEAM`, `LABIC_STRIPE_PRICE_CREDITS` | Price ids |
+| `LABIC_STRIPE_TAX` | `true` lets Stripe Tax add tax, and collects addresses and tax ids |
+| `LABIC_STRIPE_LIVE` | `true` accepts a restricted live key and charges real cards. Leave it unset until launch |
 
-Send `checkout.session.completed`, `checkout.session.async_payment_succeeded` and
-`customer.subscription.*` events to `<base-url>/api/v1/stripe/webhook`. An event
-only tells the control plane which customer changed. It then reads the current
-subscriptions from Stripe, so repeated or late events cannot set a wrong plan.
+An event only tells the control plane what changed. It then reads the current
+state from Stripe, so repeated or late events cannot set a wrong plan or add
+credits again.
 
-Live keys and live events are refused. Tax, refunds, disputes and invoices are
-not handled yet, and must be before launch. The flow has been tested against a
-stand-in for the Stripe API, not a real sandbox.
+| What happens | Result |
+|--------------|--------|
+| A payment for a plan fails | The plan stays while Stripe retries; the Billing page shows a notice |
+| A subscription ends | The workspace returns to the free plan, or to no plan for a team |
+| A credit purchase is refunded | The same share of its credits is taken back |
+| A credit purchase is disputed | All its credits are taken back, and returned if the dispute is won |
+| A payment for a plan is refunded or disputed | It is logged and audited. Cancel the subscription in Stripe if the plan should end |
+| Stripe warns of fraud | It is logged; a person decides about a refund |
+
+A refund of credits that were already used makes the balance negative. The next
+purchase fills it first.
+
+**Tax.** Stripe Tax collects nothing until the account has a head office address
+and an active registration for the customer's location, and it gives no error.
+Set a tax code on each product and the tax behavior on each price, then check a
+test purchase. Where to register is a question for a tax advisor.
+
+The flow is tested against a stand-in for the Stripe API, not a real sandbox yet.
 
 ## Workspaces
 

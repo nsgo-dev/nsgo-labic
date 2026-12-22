@@ -19,14 +19,14 @@
     <div>
       <p class="stat-label">Plan</p>
       <p class="stat-value">{{$plan.Name}}</p>
-      <p class="stat-desc">{{if $plan.Private}}Public and private repositories.{{else if eq $plan.ID "none"}}Team workspaces need a paid plan to build.{{else}}Public repositories only.{{end}}</p>
+      <p class="stat-desc">{{if $plan.Private}}Public and private repositories.{{else if eq $plan.ID "none"}}Team workspaces need a paid plan to build.{{else}}Public repositories only.{{end}}{{if $page.CanManage}} <a href="/billing">Billing</a>{{end}}</p>
     </div>
   </section>
   <section class="card stat-card">
     <div>
       <p class="stat-label">Build credits</p>
       <p class="stat-value">{{$page.Usage.Credits}}{{if ge $plan.Credits 0}} / {{$plan.Credits}}{{end}}</p>
-      <p class="stat-desc">{{if $page.Usage.Reserved}}{{$page.Usage.Reserved}} reserved by open builds. {{end}}Resets {{$page.Resets.Format "2006-01-02"}} UTC.</p>
+      <p class="stat-desc">{{if $page.Usage.Reserved}}{{$page.Usage.Reserved}} reserved by open builds. {{end}}{{if gt $page.Usage.Balance 0}}{{$page.Usage.Balance}} prepaid credits left. {{end}}Resets {{$page.Resets.Format "2006-01-02"}} UTC.</p>
     </div>
   </section>
   <section class="card stat-card">
@@ -163,49 +163,6 @@
     {{end}}
   </section>
 </div>
-
-{{if $page.Prices}}
-<div class="tray">
-  <section class="card" id="plans">
-    <h2>Plans</h2>
-    <p class="card-desc">Payments run in Stripe test mode. No real card is charged.</p>
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Plan</th><th>Price</th><th>Credits</th><th>Builds</th><th>Repositories</th><th>Action</th></tr></thead>
-        <tbody>
-          {{range $page.Plans}}
-          <tr>
-            <td data-label="Plan">{{.Name}}</td>
-            <td data-label="Price">{{.Price}}</td>
-            <td class="mono" data-label="Credits">{{if ge .Credits 0}}{{.Credits}}{{else}}by contract{{end}}</td>
-            <td class="mono" data-label="Builds">{{if ge .Builds 0}}{{.Builds}}{{else}}no limit{{end}}</td>
-            <td data-label="Repositories">{{if .Private}}public and private{{else}}public{{end}}</td>
-            <td data-label="Action">
-              {{if eq .ID $plan.ID}}Current plan
-              {{else if and (index $page.Prices .ID) (not $plan.Paid) $page.CanPay}}
-              <form method="post" action="/builds/plan">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-                <input type="hidden" name="plan" value="{{.ID}}">
-                <button class="primary" type="submit">Choose {{.Name}}</button>
-              </form>
-              {{else}}<span class="muted">&mdash;</span>{{end}}
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{if and $page.Subscribed $page.CanPay}}
-    <form method="post" action="/builds/plan/manage">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <button class="ghost small" type="submit">Manage subscription</button>
-    </form>
-    {{end}}
-  </section>
-</div>
-{{end}}
 
 {{if $page.CanManage}}
 <div class="tray">

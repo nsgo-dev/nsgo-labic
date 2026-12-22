@@ -42,8 +42,7 @@ func (s *Server) UseBuilds(l launcher.Launcher, box *secretbox.Box) {
 func (s *Server) UsePackageStore(packages blob.Store) { s.packages = packages }
 
 func buildPeriodStart(now time.Time) time.Time {
-	now = now.UTC()
-	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return store.MonthStart(now)
 }
 
 func buildSubject(id int64) string { return "build:" + strconv.FormatInt(id, 10) }

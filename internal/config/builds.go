@@ -32,6 +32,10 @@ type Builds struct {
 	StripeKey           string
 	StripeWebhookSecret string
 	StripePrices        map[string]string
+	// StripeLive allows a live key, which charges real cards.
+	StripeLive bool
+	// StripeTax lets Stripe Tax calculate tax in Checkout.
+	StripeTax bool
 }
 
 // BuildsS3 is the bucket for packages.
@@ -121,12 +125,18 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		b.StripePrices = map[string]string{
 			"starter": getenv("LABIC_STRIPE_PRICE_STARTER"),
 			"team":    getenv("LABIC_STRIPE_PRICE_TEAM"),
+			"credits": getenv("LABIC_STRIPE_PRICE_CREDITS"),
 		}
-		if !strings.HasPrefix(b.StripeKey, "rk_test_") && !strings.HasPrefix(b.StripeKey, "sk_test_") {
-			return Builds{}, fmt.Errorf("LABIC_STRIPE_KEY must be a test key; live payments are not supported yet")
+		b.StripeLive = getenv("LABIC_STRIPE_LIVE") == "true"
+		b.StripeTax = getenv("LABIC_STRIPE_TAX") == "true"
+		if b.StripeLive && !strings.HasPrefix(b.StripeKey, "rk_live_") {
+			return Builds{}, fmt.Errorf("LABIC_STRIPE_LIVE=true needs a restricted live key (rk_live_)")
 		}
-		if b.StripeWebhookSecret == "" || b.StripePrices["starter"] == "" || b.StripePrices["team"] == "" {
-			return Builds{}, fmt.Errorf("LABIC_STRIPE_WEBHOOK_SECRET, LABIC_STRIPE_PRICE_STARTER and LABIC_STRIPE_PRICE_TEAM are required with LABIC_STRIPE_KEY")
+		if !b.StripeLive && !strings.HasPrefix(b.StripeKey, "rk_test_") && !strings.HasPrefix(b.StripeKey, "sk_test_") {
+			return Builds{}, fmt.Errorf("LABIC_STRIPE_KEY must be a test key unless LABIC_STRIPE_LIVE=true")
+		}
+		if b.StripeWebhookSecret == "" || b.StripePrices["starter"] == "" || b.StripePrices["team"] == "" || b.StripePrices["credits"] == "" {
+			return Builds{}, fmt.Errorf("LABIC_STRIPE_WEBHOOK_SECRET, LABIC_STRIPE_PRICE_STARTER, LABIC_STRIPE_PRICE_TEAM and LABIC_STRIPE_PRICE_CREDITS are required with LABIC_STRIPE_KEY")
 		}
 	}
 	switch b.Launcher {

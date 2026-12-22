@@ -106,7 +106,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		capacityRetry:    30 * time.Second,
 		background:       func(work func()) { go work() },
 	}
-	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "error"} {
+	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -179,6 +179,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST "+buildhost.SyncPath, s.handleBuildHostSync)
 		mux.HandleFunc("POST /workspace/hosts", s.handleCreateBuildHost)
 		mux.HandleFunc("POST /workspace/hosts/{id}/revoke", s.handleRevokeBuildHost)
+		mux.HandleFunc("GET /billing", s.handleBillingPage)
 		mux.HandleFunc("GET /workspace", s.handleWorkspacePage)
 		mux.HandleFunc("GET /workspace/audit.csv", s.handleWorkspaceAuditCSV)
 		mux.HandleFunc("POST /workspaces", s.handleCreateWorkspace)
@@ -192,8 +193,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /invitations/{id}/accept", s.handleAcceptInvitation)
 		mux.HandleFunc("POST /invitations/{id}/decline", s.handleDeclineInvitation)
 		if cfg.Builds.StripeKey != "" {
-			mux.HandleFunc("POST /builds/plan", s.handlePlanCheckout)
-			mux.HandleFunc("POST /builds/plan/manage", s.handlePlanPortal)
+			mux.HandleFunc("POST /billing/plan", s.handlePlanCheckout)
+			mux.HandleFunc("POST /billing/credits", s.handleCreditCheckout)
+			mux.HandleFunc("POST /billing/manage", s.handlePlanPortal)
 			mux.HandleFunc("POST /api/v1/stripe/webhook", s.handleStripeWebhook)
 		}
 		mux.HandleFunc("POST "+buildrunner.ClaimPath, s.handleBuildClaim)
@@ -265,6 +267,7 @@ type pageData struct {
 	BuildsPage          *buildsView
 	Build               *buildView
 	WorkspacePage       *workspaceView
+	BillingPage         *billingView
 	CloudFormMode       string
 	CloudEdit           *store.CloudAccount
 	OnPremAgents        []onPremAgent

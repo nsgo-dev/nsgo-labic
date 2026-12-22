@@ -15,14 +15,14 @@ const launchLock = 727002
 
 const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
-	billed_minutes, billed_credits, retention_days, on_push, runner_id, runner_released,
+	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
 	created_at, launched_at, claimed_at, last_seen_at, finished_at`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
-		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.RunnerID, &b.RunnerReleased,
+		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
 		&b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
@@ -51,15 +51,17 @@ type rowQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// buildUsage counts builds created in the period. A platform fault before the
+// buildUsage counts builds created in the month from periodStart. A platform fault before the
 // runner started does not use up a build.
 func buildUsage(ctx context.Context, q rowQuerier, workspaceID int64, periodStart time.Time) (BuildUsage, error) {
 	var u BuildUsage
 	err := q.QueryRow(ctx, `
-		select count(*) filter (where created_at >= $2 and not (status = 'error' and claimed_at is null)),
-		       coalesce(sum(billed_credits) filter (where created_at >= $2), 0)::bigint,
-		       coalesce(sum(max_minutes * credits_per_minute) filter (where status in ('queued', 'launching', 'running')), 0)::bigint
-		from builds where workspace_id = $1`, workspaceID, periodStart).Scan(&u.Builds, &u.Credits, &u.Reserved)
+		select count(*) filter (where created_at >= $2 and created_at < $3 and not (status = 'error' and claimed_at is null)),
+		       coalesce(sum(billed_credits) filter (where created_at >= $2 and created_at < $3), 0)::bigint,
+		       coalesce(sum(prepaid_credits) filter (where created_at >= $2 and created_at < $3), 0)::bigint,
+		       coalesce(sum(max_minutes * credits_per_minute) filter (where status in ('queued', 'launching', 'running')), 0)::bigint,
+		       (select coalesce(sum(credits), 0)::bigint from build_credits where workspace_id = $1)
+		from builds where workspace_id = $1`, workspaceID, periodStart, periodStart.AddDate(0, 1, 0)).Scan(&u.Builds, &u.Credits, &u.PrepaidUsed, &u.Reserved, &u.Balance)
 	return u, err
 }
 
@@ -91,11 +93,11 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	}
 	created, err := scanBuild(tx.QueryRow(ctx, `
 		insert into builds (workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 		returning `+buildColumns,
 		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
-		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush))
+		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits))
 	if err != nil {
 		return Build{}, err
 	}
@@ -219,10 +221,24 @@ func (p *Postgres) FinishBuild(ctx context.Context, id int64, status BuildStatus
 		return b, false, nil
 	}
 	minutes := buildCharge(b, status, now)
+	var locked int64
+	if err := tx.QueryRow(ctx, `select id from workspaces where id = $1 for update`, b.WorkspaceID).Scan(&locked); err != nil {
+		return Build{}, false, err
+	}
+	usage, err := buildUsage(ctx, tx, b.WorkspaceID, MonthStart(b.CreatedAt))
+	if err != nil {
+		return Build{}, false, err
+	}
+	prepaid := prepaidShare(b, minutes*b.CreditsPerMinute, usage)
+	if prepaid > 0 {
+		if _, err := setCredits(ctx, tx, buildCreditEntry(b, prepaid, now)); err != nil {
+			return Build{}, false, err
+		}
+	}
 	b, err = scanBuild(tx.QueryRow(ctx, `
 		update builds set status = $2, reason = $3, finished_at = $4, billed_minutes = $5,
-			billed_credits = $5 * credits_per_minute, launch_token_hash = null, session_token_hash = null
-		where id = $1 returning `+buildColumns, id, string(status), reason, now, minutes))
+			billed_credits = $5 * credits_per_minute, prepaid_credits = $6, launch_token_hash = null, session_token_hash = null
+		where id = $1 returning `+buildColumns, id, string(status), reason, now, minutes, prepaid))
 	if err != nil {
 		return Build{}, false, err
 	}

@@ -177,6 +177,7 @@ type Store interface {
 	WorkspaceStore
 	BuildStore
 	BuildTriggerStore
+	BuildCreditStore
 
 	Ping(ctx context.Context) error
 	Close()
