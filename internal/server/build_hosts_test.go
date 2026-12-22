@@ -64,14 +64,17 @@ func (b *buildHarness) startTarget(t *testing.T, changes url.Values) store.Build
 	return b.latest(t)
 }
 
+// iosTarget is the option for iOS builds. Provisioning profiles have their own.
+const iosTarget = `<option value="ios">iOS</option>`
+
 func TestPlatformHostRunsAppleBuilds(t *testing.T) {
 	ctx := context.Background()
 	h := newBuildHarness(t, "", "starter")
-	if _, page := h.get(t, "/builds"); strings.Contains(page, `value="ios"`) {
+	if _, page := h.get(t, "/builds"); strings.Contains(page, iosTarget) {
 		t.Fatal("iOS is offered without a Mac")
 	}
 	host, token := h.platformHost(t)
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, `value="ios"`) || strings.Contains(page, `name="pool"`) {
+	if _, page := h.get(t, "/builds"); !strings.Contains(page, iosTarget) || strings.Contains(page, `name="pool"`) {
 		t.Fatal("iOS is not offered, or own hosts are")
 	}
 	first := h.startTarget(t, url.Values{"target": {"ios"}, "channel": {"store"}})
