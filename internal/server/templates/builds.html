@@ -1,0 +1,131 @@
+{{define "content"}}
+{{$page := .BuildsPage}}{{$plan := $page.Plan}}
+<section class="head">
+  <div>
+    <h1>Builds</h1>
+    <p class="lede">Build, sign and package NSGo apps. Each build gets its own machine, which is destroyed when the build ends.</p>
+  </div>
+</section>
+
+<div class="stat-grid">
+  <section class="card stat-card">
+    <div>
+      <p class="stat-label">Plan</p>
+      <p class="stat-value">{{$plan.Name}}</p>
+      <p class="stat-desc">{{if $plan.Private}}Public and private repositories.{{else}}Public repositories only.{{end}}</p>
+    </div>
+  </section>
+  <section class="card stat-card">
+    <div>
+      <p class="stat-label">Build credits</p>
+      <p class="stat-value">{{$page.Usage.Credits}}{{if ge $plan.Credits 0}} / {{$plan.Credits}}{{end}}</p>
+      <p class="stat-desc">{{if $page.Usage.Reserved}}{{$page.Usage.Reserved}} reserved by open builds. {{end}}Resets {{$page.Resets.Format "2006-01-02"}} UTC.</p>
+    </div>
+  </section>
+  <section class="card stat-card">
+    <div>
+      <p class="stat-label">Builds this month</p>
+      <p class="stat-value">{{$page.Usage.Builds}}{{if ge $plan.Builds 0}} / {{$plan.Builds}}{{end}}</p>
+      <p class="stat-desc">{{$plan.Concurrency}} at a time, up to {{$plan.MaxMinutes}} minutes each.</p>
+    </div>
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card" id="new-build">
+    <h2>New build</h2>
+    <p class="card-desc">The build machine downloads the commit from GitHub. Source code is not stored here.</p>
+    {{if .Repos}}
+    <form class="create" method="post" action="/builds">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Repository
+        <select name="repository" required>
+          {{range .Repos}}{{if .Active}}<option value="{{.GitHubID}}">{{.FullName}}{{if .Private}} (private){{end}}</option>{{end}}{{end}}
+        </select>
+      </label>
+      <label>Branch, tag or commit <input name="ref" value="main" required maxlength="200"></label>
+      <label>Target
+        <select name="target" required>{{range $page.Targets}}<option>{{.}}</option>{{end}}</select>
+      </label>
+      <label>App directory <input name="app_dir" value="." maxlength="200"></label>
+      <button class="primary" type="submit">Start build</button>
+    </form>
+    {{else}}
+    <p class="muted">No repositories yet. <a href="/repositories">Connect GitHub</a> first.</p>
+    {{end}}
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card" id="builds">
+    <h2>Recent builds</h2>
+    {{if $page.Builds}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Build</th><th>Repository</th><th>Target</th><th>State</th><th>Credits</th><th>Created (UTC)</th></tr></thead>
+        <tbody>
+          {{range $page.Builds}}
+          <tr>
+            <td data-label="Build"><a class="mono" href="/builds/{{.ID}}">#{{.ID}}</a></td>
+            <td data-label="Repository">{{.Repository}} <span class="muted mono">{{printf "%.7s" .CommitSHA}}</span></td>
+            <td class="mono" data-label="Target">{{.Target}}</td>
+            <td data-label="State"><span class="state state-{{.Status}}">{{.Status}}</span></td>
+            <td class="mono" data-label="Credits">{{.BilledCredits}}</td>
+            <td class="mono" data-label="Created (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="muted">No builds yet.</p>
+    {{end}}
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card" id="signing">
+    <h2>Signing secrets</h2>
+    <p class="card-desc">Values are encrypted, sent only to your build machine, and never shown again. Anyone who can change the code you build can use them.</p>
+    {{if $plan.Signing}}
+    <form class="create" method="post" action="/builds/secrets">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Repository
+        <select name="repository" required>{{range .Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+      </label>
+      <label>Type
+        <select name="kind"><option value="env">Variable</option><option value="file">File (base64)</option></select>
+      </label>
+      <label>Variable or file path <input name="name" required maxlength="200" placeholder="NSGO_CERTIFICATE_PASSWORD" autocomplete="off"></label>
+      <label class="wide">Value <textarea name="value" rows="3" required autocomplete="off" spellcheck="false"></textarea></label>
+      <button class="primary" type="submit">Save secret</button>
+    </form>
+    {{else}}
+    <p class="muted">Signing needs a paid plan.</p>
+    {{end}}
+    {{if $page.Secrets}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Repository</th><th>Name</th><th>Type</th><th>Updated (UTC)</th><th>Action</th></tr></thead>
+        <tbody>
+          {{range $page.Secrets}}
+          <tr>
+            <td data-label="Repository">{{.Repository}}</td>
+            <td class="mono" data-label="Name">{{.Name}}</td>
+            <td data-label="Type">{{.Kind}}</td>
+            <td class="mono" data-label="Updated (UTC)">{{.UpdatedAt.UTC.Format "2006-01-02 15:04"}}</td>
+            <td data-label="Action">
+              <form method="post" action="/builds/secrets/{{.ID}}/delete">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <button class="ghost small" type="submit" aria-label="Delete {{.Name}}">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
+  </section>
+</div>
+{{end}}

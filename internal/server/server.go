@@ -21,9 +21,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -58,6 +60,11 @@ type Server struct {
 	allocations      map[int64]map[string]int
 	capacityDeclined map[int64]map[string]time.Time
 	capacityRetry    time.Duration
+
+	launcher launcher.Launcher
+	buildBox *secretbox.Box
+	// background runs work that outlives a request. Tests run it inline.
+	background func(func())
 }
 
 func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Client, box *secretbox.Box) (*Server, error) {
@@ -91,8 +98,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		allocations:      map[int64]map[string]int{},
 		capacityDeclined: map[int64]map[string]time.Time{},
 		capacityRetry:    30 * time.Second,
+		background:       func(work func()) { go work() },
 	}
-	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "error"} {
+	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -148,6 +156,20 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /cloud/gcp/{id}/update", s.handleUpdateCloudAccount)
 		mux.HandleFunc("POST /cloud/gcp/{id}/revoke", s.handleRevokeCloudAccount)
 		mux.HandleFunc("POST /cloud/gcp/{id}/hosts", s.handleProvisionCloudHost)
+	}
+	if cfg.Builds.Enabled {
+		mux.HandleFunc("GET /builds", s.handleBuildsPage)
+		mux.HandleFunc("POST /builds", s.handleCreateBuild)
+		mux.HandleFunc("GET /builds/{id}", s.handleBuildPage)
+		mux.HandleFunc("GET /builds/{id}/logs", s.handleBuildLogsAPI)
+		mux.HandleFunc("POST /builds/{id}/cancel", s.handleCancelBuild)
+		mux.HandleFunc("GET /builds/{id}/packages/{artifact}", s.handleDownloadArtifact)
+		mux.HandleFunc("POST /builds/secrets", s.handleSetBuildSecret)
+		mux.HandleFunc("POST /builds/secrets/{id}/delete", s.handleDeleteBuildSecret)
+		mux.HandleFunc("POST "+buildrunner.ClaimPath, s.handleBuildClaim)
+		mux.HandleFunc("POST "+buildrunner.LogsPath, s.handleBuildLogs)
+		mux.HandleFunc("PUT "+buildrunner.ArtifactPath, s.handleBuildArtifact)
+		mux.HandleFunc("POST "+buildrunner.FinishPath, s.handleBuildFinish)
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 
@@ -209,6 +231,9 @@ type pageData struct {
 	AgentCommandWindows string
 	CloudAccounts       []store.CloudAccount
 	CloudEnabled        bool
+	BuildsEnabled       bool
+	BuildsPage          *buildsView
+	Build               *buildView
 	CloudFormMode       string
 	CloudEdit           *store.CloudAccount
 	OnPremAgents        []onPremAgent
@@ -230,6 +255,7 @@ func (s *Server) render(w http.ResponseWriter, page string, data pageData) {
 	data.Brand = s.cfg.Brand
 	data.Edition = string(s.cfg.Edition)
 	data.CloudEnabled = s.cfg.CloudEnabled
+	data.BuildsEnabled = s.cfg.Builds.Enabled
 	tmpl, ok := s.pages[page]
 	if !ok {
 		http.Error(w, "unknown page", http.StatusInternalServerError)

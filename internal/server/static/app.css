@@ -509,11 +509,11 @@ body:not(.shell) { display: flex; flex-direction: column; }
 .badge::before, .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .pill { border: 1px solid var(--aui-border); }
 
-.state-online, .state-completed, .state-finished, .state-success, .badge-success { background: var(--aui-success-soft); color: var(--aui-success); }
+.state-online, .state-completed, .state-finished, .state-success, .state-succeeded, .badge-success { background: var(--aui-success-soft); color: var(--aui-success); }
 .state-pending, .state-queued, .state-waiting, .badge-warning { background: var(--aui-warning-soft); color: var(--aui-warning); }
-.state-enrolled, .state-running, .state-accepted, .state-started, .state-info, .badge-info { background: var(--aui-info-soft); color: var(--aui-info); }
+.state-enrolled, .state-running, .state-accepted, .state-started, .state-launching, .state-info, .badge-info { background: var(--aui-info-soft); color: var(--aui-info); }
 .state-failed, .state-revoked, .state-error, .state-cleanup_failed, .badge-danger { background: var(--aui-danger-soft); color: var(--aui-danger); }
-.state-offline, .state-authorized, .state-expired, .badge-muted { background: var(--aui-subtle); color: var(--aui-badge-ink); }
+.state-offline, .state-cancelled, .state-authorized, .state-expired, .badge-muted { background: var(--aui-subtle); color: var(--aui-badge-ink); }
 
 .table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }

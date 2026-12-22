@@ -80,6 +80,7 @@ type Config struct {
 	WebhookRetention time.Duration
 	StaleJobAfter    time.Duration
 	CloudHostTimeout time.Duration
+	Builds           Builds
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -297,6 +298,10 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("LABIC_SIGNUP_ALLOWLIST is required for the official edition")
 	}
 
+	cfg.Builds, err = loadBuilds(getenv, cfg)
+	if err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 

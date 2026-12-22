@@ -22,6 +22,7 @@
     <a href="/dashboard#overview"{{if eq .ActiveNav "dashboard"}} aria-current="page"{{end}} data-mark="D"><span class="nav-label">Dashboard</span></a>
     <a href="/runners"{{if eq .ActiveNav "runners"}} aria-current="page"{{end}} data-mark="R"><span class="nav-label">Runners</span></a>
     <a href="/repositories"{{if eq .ActiveNav "repositories"}} aria-current="page"{{end}} data-mark="P"><span class="nav-label">Repositories</span></a>
+    {{if .BuildsEnabled}}<a href="/builds"{{if eq .ActiveNav "builds"}} aria-current="page"{{end}} data-mark="B"><span class="nav-label">Builds</span></a>{{end}}
     <a href="/dashboard#jobs"{{if eq .ActiveNav "jobs"}} aria-current="page"{{end}} data-mark="J"><span class="nav-label">Jobs</span></a>
     {{if .CloudEnabled}}<a href="/cloud"{{if eq .ActiveNav "cloud"}} aria-current="page"{{end}} data-mark="C"><span class="nav-label">Cloud</span></a>{{end}}
     <a href="/dashboard#audit" data-mark="E"><span class="nav-label">Events</span></a>

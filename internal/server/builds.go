@@ -1,0 +1,191 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
+	"github.com/nsgo-dev/nsgo-labic/internal/plans"
+	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
+)
+
+const (
+	// buildLaunchTimeout is how long a machine may take to claim its build.
+	buildLaunchTimeout = 10 * time.Minute
+	// buildSilence is how long a runner may stay silent before it counts as lost.
+	buildSilence = 3 * time.Minute
+	// buildGrace lets a runner report its own timeout before the platform does.
+	buildGrace       = 2 * time.Minute
+	maxBuildLogLines = 20000
+)
+
+// buildTargets are the targets Linux hosts can build. Apple targets need macOS
+// hosts, which are not offered yet.
+var buildTargets = []string{"linux_x64", "linux_arm64", "windows_x64", "web"}
+
+// UseBuilds sets the machine launcher and the box for signing secrets. It is
+// required when builds are enabled.
+func (s *Server) UseBuilds(l launcher.Launcher, box *secretbox.Box) {
+	s.launcher = l
+	s.buildBox = box
+}
+
+func buildPeriodStart(now time.Time) time.Time {
+	now = now.UTC()
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+}
+
+func buildSubject(id int64) string { return "build:" + strconv.FormatInt(id, 10) }
+
+func (s *Server) auditBuild(ctx context.Context, userID int64, action, subject string) {
+	if err := s.store.AddAudit(ctx, userID, action, subject); err != nil {
+		slog.Warn("audit build failed", "action", action, "error", err)
+	}
+}
+
+func (s *Server) accountPlan(ctx context.Context, userID int64) (plans.Plan, error) {
+	id, err := s.store.AccountPlan(ctx, userID)
+	if err != nil {
+		return plans.Plan{}, err
+	}
+	return plans.ForAccount(id), nil
+}
+
+// secretContext ties a signing secret to its owner, repository and name.
+func secretContext(userID, repositoryID int64, kind, name string) string {
+	return fmt.Sprintf("build-secret:%d:%d:%s:%s", userID, repositoryID, kind, name)
+}
+
+// dispatchBuilds starts queued builds of one account while slots are free.
+func (s *Server) dispatchBuilds(ctx context.Context, userID int64) {
+	plan, err := s.accountPlan(ctx, userID)
+	if err != nil {
+		slog.Error("load plan failed", "user", userID, "error", err)
+		return
+	}
+	for {
+		token, err := randomToken()
+		if err != nil {
+			slog.Error("create launch token failed", "error", err)
+			return
+		}
+		build, err := s.store.LaunchNextBuild(ctx, userID, plan.Concurrency, s.cfg.Builds.MaxRunners, hashToken(token), randomSuffix(4), s.now())
+		if errors.Is(err, store.ErrNotFound) {
+			return
+		}
+		if err != nil {
+			slog.Error("start queued build failed", "user", userID, "error", err)
+			return
+		}
+		launchCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		err = s.launcher.Launch(launchCtx, launcher.Request{
+			RunnerID: build.RunnerID, URL: s.cfg.Builds.RunnerURL, LaunchToken: token, MaxMinutes: build.MaxMinutes,
+		})
+		cancel()
+		if err != nil {
+			slog.Error("launch build runner failed", "build", build.ID, "error", err)
+			s.endBuild(ctx, build.ID, store.BuildError, "The build machine could not be started. This build was not charged.")
+		}
+	}
+}
+
+// endBuild finishes a build once and destroys its machine. It reports whether
+// this call ended the build.
+func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatus, reason string) bool {
+	build, changed, err := s.store.FinishBuild(ctx, id, status, reason, s.now())
+	if err != nil {
+		slog.Error("finish build failed", "build", id, "error", err)
+		return false
+	}
+	if !changed {
+		return false
+	}
+	s.auditBuild(ctx, build.UserID, "build_"+string(status), buildSubject(id))
+	s.releaseRunner(ctx, build)
+	return true
+}
+
+// releaseRunner destroys the machine. A failure leaves the build unreleased and
+// maintenance tries again.
+func (s *Server) releaseRunner(ctx context.Context, build store.Build) {
+	if build.RunnerID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if err := s.launcher.Destroy(ctx, build.RunnerID); err != nil {
+		slog.Error("destroy build runner failed", "build", build.ID, "runner", build.RunnerID, "error", err)
+		return
+	}
+	if err := s.store.MarkBuildReleased(ctx, build.ID); err != nil {
+		slog.Error("record runner release failed", "build", build.ID, "error", err)
+	}
+}
+
+// overdueBuild decides whether an open build must end, and how.
+func overdueBuild(b store.Build, now time.Time) (store.BuildStatus, string, bool) {
+	switch {
+	case b.Status == store.BuildLaunching && b.LaunchedAt != nil && now.Sub(*b.LaunchedAt) > buildLaunchTimeout:
+		return store.BuildError, "The build machine did not start in time. This build was not charged.", true
+	case b.Status == store.BuildRunning && b.ClaimedAt != nil && now.Sub(*b.ClaimedAt) > time.Duration(b.MaxMinutes)*time.Minute+buildGrace:
+		return store.BuildFailed, fmt.Sprintf("The build reached its limit of %d minutes.", b.MaxMinutes), true
+	case b.Status == store.BuildRunning && b.LastSeenAt != nil && now.Sub(*b.LastSeenAt) > buildSilence:
+		return store.BuildError, "The build machine stopped responding. No credits were charged.", true
+	}
+	return "", "", false
+}
+
+// MaintainBuilds ends overdue builds, retries machine cleanup, starts queued
+// builds and deletes packages and logs past their retention.
+func (s *Server) MaintainBuilds(ctx context.Context) error {
+	now := s.now()
+	open, err := s.store.OpenBuilds(ctx)
+	if err != nil {
+		return err
+	}
+	owners, seen := []int64{}, map[int64]bool{}
+	for _, build := range open {
+		if status, reason, overdue := overdueBuild(build, now); overdue {
+			s.endBuild(ctx, build.ID, status, reason)
+		}
+		if !seen[build.UserID] {
+			seen[build.UserID] = true
+			owners = append(owners, build.UserID)
+		}
+	}
+	unreleased, err := s.store.UnreleasedBuilds(ctx)
+	if err != nil {
+		return err
+	}
+	for _, build := range unreleased {
+		s.releaseRunner(ctx, build)
+	}
+	for _, owner := range owners {
+		s.dispatchBuilds(ctx, owner)
+	}
+	expired, err := s.store.ExpiredBuildArtifacts(ctx, now)
+	if err != nil {
+		return err
+	}
+	for _, artifact := range expired {
+		if err := os.Remove(s.artifactPath(artifact.StorageKey)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			slog.Error("delete expired package failed", "artifact", artifact.ID, "error", err)
+			continue
+		}
+		if err := s.store.DeleteBuildArtifact(ctx, artifact.ID); err != nil {
+			return err
+		}
+	}
+	return s.store.PruneBuildLogs(ctx, now)
+}
+
+func (s *Server) artifactPath(key string) string {
+	return filepath.Join(s.cfg.Builds.ArtifactDir, key)
+}

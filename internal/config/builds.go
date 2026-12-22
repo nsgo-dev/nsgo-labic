@@ -1,0 +1,102 @@
+package config
+
+import (
+	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
+)
+
+// Builds configures NSGo Cloud builds. They are off by default.
+type Builds struct {
+	Enabled bool
+	// SecretsKey encrypts signing secrets. It is separate from SecretKey, so
+	// rotating or leaking one does not affect the other.
+	SecretsKey  []byte
+	ArtifactDir string
+	// RunnerURL is the control plane address that runners use.
+	RunnerURL string
+	// MaxRunners caps machines across all accounts, which caps spending.
+	MaxRunners    int
+	Launcher      string
+	DockerImage   string
+	DockerNetwork string
+	GCP           BuildsGCP
+}
+
+type BuildsGCP struct {
+	CredentialsFile string
+	Project         string
+	Zone            string
+	MachineType     string
+	Image           string
+	Network         string
+	Subnet          string
+}
+
+func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
+	b := Builds{
+		Enabled:       getenv("LABIC_BUILDS_ENABLED") == "true" || getenv("LABIC_BUILDS_ENABLED") == "1",
+		SecretsKey:    []byte(getenv("LABIC_BUILD_SECRETS_KEY")),
+		ArtifactDir:   strings.TrimSpace(getenv("LABIC_BUILD_ARTIFACT_DIR")),
+		RunnerURL:     strings.TrimRight(getenv("LABIC_BUILD_RUNNER_URL"), "/"),
+		MaxRunners:    10,
+		Launcher:      getenv("LABIC_BUILD_LAUNCHER"),
+		DockerImage:   getenv("LABIC_BUILD_DOCKER_IMAGE"),
+		DockerNetwork: getenv("LABIC_BUILD_DOCKER_NETWORK"),
+		GCP: BuildsGCP{
+			CredentialsFile: getenv("LABIC_BUILD_GCP_CREDENTIALS_FILE"),
+			Project:         getenv("LABIC_BUILD_GCP_PROJECT"),
+			Zone:            getenv("LABIC_BUILD_GCP_ZONE"),
+			MachineType:     getenv("LABIC_BUILD_GCP_MACHINE_TYPE"),
+			Image:           getenv("LABIC_BUILD_GCP_IMAGE"),
+			Network:         getenv("LABIC_BUILD_GCP_NETWORK"),
+			Subnet:          getenv("LABIC_BUILD_GCP_SUBNET"),
+		},
+	}
+	if !b.Enabled {
+		return Builds{}, nil
+	}
+	if len(b.SecretsKey) < 32 {
+		return Builds{}, fmt.Errorf("LABIC_BUILD_SECRETS_KEY must be at least 32 characters")
+	}
+	if string(b.SecretsKey) == string(cfg.SecretKey) {
+		return Builds{}, fmt.Errorf("LABIC_BUILD_SECRETS_KEY must differ from LABIC_SECRET_KEY")
+	}
+	if b.ArtifactDir == "" {
+		return Builds{}, fmt.Errorf("LABIC_BUILD_ARTIFACT_DIR is required for builds")
+	}
+	if b.RunnerURL == "" {
+		b.RunnerURL = cfg.BaseURL
+	}
+	if parsed, err := url.Parse(b.RunnerURL); err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return Builds{}, fmt.Errorf("LABIC_BUILD_RUNNER_URL must be an absolute http or https URL")
+	}
+	if value := getenv("LABIC_BUILD_MAX_RUNNERS"); value != "" {
+		limit, err := strconv.Atoi(value)
+		if err != nil || limit <= 0 {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_MAX_RUNNERS must be a positive integer")
+		}
+		b.MaxRunners = limit
+	}
+	switch b.Launcher {
+	case "docker":
+		if b.DockerImage == "" {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_DOCKER_IMAGE is required for the docker launcher")
+		}
+	case "gcp":
+		if b.GCP.MachineType == "" {
+			b.GCP.MachineType = "e2-standard-4"
+		}
+		if b.GCP.CredentialsFile == "" || b.GCP.Project == "" || b.GCP.Zone == "" || b.GCP.Image == "" {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_CREDENTIALS_FILE, _PROJECT, _ZONE and _IMAGE are required for the gcp launcher")
+		}
+		// Launch tokens and signing secrets cross the network here.
+		if !strings.HasPrefix(b.RunnerURL, "https://") {
+			return Builds{}, fmt.Errorf("the gcp launcher needs an https runner URL")
+		}
+	default:
+		return Builds{}, fmt.Errorf("LABIC_BUILD_LAUNCHER must be docker or gcp")
+	}
+	return b, nil
+}

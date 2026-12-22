@@ -78,6 +78,17 @@ func (f *fakeGitHub) RegistrationToken(_ context.Context, installationID int64, 
 	return "reg-" + owner + "/" + repo, nil
 }
 
+func (f *fakeGitHub) SourceToken(_ context.Context, installationID, repositoryID int64) (string, error) {
+	return fmt.Sprintf("source-%d-%d", installationID, repositoryID), nil
+}
+
+func (f *fakeGitHub) ResolveCommit(_ context.Context, _, _ int64, _, ref string) (string, error) {
+	if ref == "missing" {
+		return "", githubclient.ErrRefNotFound
+	}
+	return strings.Repeat("a", 40), nil
+}
+
 type fakeGCP struct {
 	validated      int
 	createErr      error

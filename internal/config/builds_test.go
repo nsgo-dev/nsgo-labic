@@ -1,0 +1,47 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestBuildsConfig(t *testing.T) {
+	base := map[string]string{
+		"LABIC_SECRET_KEY":         strings.Repeat("a", 32),
+		"LABIC_BUILDS_ENABLED":     "true",
+		"LABIC_BUILD_SECRETS_KEY":  strings.Repeat("b", 32),
+		"LABIC_BUILD_ARTIFACT_DIR": "/var/lib/labic",
+		"LABIC_BUILD_LAUNCHER":     "docker",
+		"LABIC_BUILD_DOCKER_IMAGE": "runner",
+	}
+	load := func(changes map[string]string) (Config, error) {
+		return Load(func(name string) string {
+			if value, ok := changes[name]; ok {
+				return value
+			}
+			return base[name]
+		})
+	}
+	cfg, err := load(nil)
+	if err != nil || !cfg.Builds.Enabled || cfg.Builds.RunnerURL != cfg.BaseURL || cfg.Builds.MaxRunners != 10 {
+		t.Fatalf("builds = %+v, %v", cfg.Builds, err)
+	}
+	if cfg, err := load(map[string]string{"LABIC_BUILDS_ENABLED": "", "LABIC_BUILD_LAUNCHER": "bad"}); err != nil || cfg.Builds.Enabled {
+		t.Fatalf("disabled builds = %+v, %v", cfg.Builds, err)
+	}
+	for name, changes := range map[string]map[string]string{
+		"short key":    {"LABIC_BUILD_SECRETS_KEY": "short"},
+		"shared key":   {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("a", 32)},
+		"no directory": {"LABIC_BUILD_ARTIFACT_DIR": ""},
+		"no launcher":  {"LABIC_BUILD_LAUNCHER": ""},
+		"no image":     {"LABIC_BUILD_DOCKER_IMAGE": ""},
+		"zero runners": {"LABIC_BUILD_MAX_RUNNERS": "0"},
+		"incomplete":   {"LABIC_BUILD_LAUNCHER": "gcp"},
+		"plain http": {"LABIC_BUILD_LAUNCHER": "gcp", "LABIC_BUILD_GCP_CREDENTIALS_FILE": "f",
+			"LABIC_BUILD_GCP_PROJECT": "p", "LABIC_BUILD_GCP_ZONE": "z", "LABIC_BUILD_GCP_IMAGE": "i"},
+	} {
+		if _, err := load(changes); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}
