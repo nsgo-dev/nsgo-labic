@@ -15,7 +15,9 @@ type Builds struct {
 	SecretsKey []byte
 	// OldSecretsKeys can still open secrets until they are rotated.
 	OldSecretsKeys [][]byte
-	ArtifactDir    string
+	// ArtifactDir holds packages, or only uploads in progress when S3 is set.
+	ArtifactDir string
+	S3          BuildsS3
 	// RunnerURL is the control plane address that runners use.
 	RunnerURL string
 	// MaxRunners caps machines across all accounts, which caps spending.
@@ -30,6 +32,14 @@ type Builds struct {
 	StripePrices        map[string]string
 }
 
+// BuildsS3 is the bucket for packages.
+type BuildsS3 struct {
+	BucketURL string
+	Region    string
+	KeyID     string
+	SecretKey string
+}
+
 type BuildsGCP struct {
 	CredentialsFile string
 	Project         string
@@ -42,9 +52,15 @@ type BuildsGCP struct {
 
 func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	b := Builds{
-		Enabled:       getenv("LABIC_BUILDS_ENABLED") == "true" || getenv("LABIC_BUILDS_ENABLED") == "1",
-		SecretsKey:    []byte(getenv("LABIC_BUILD_SECRETS_KEY")),
-		ArtifactDir:   strings.TrimSpace(getenv("LABIC_BUILD_ARTIFACT_DIR")),
+		Enabled:     getenv("LABIC_BUILDS_ENABLED") == "true" || getenv("LABIC_BUILDS_ENABLED") == "1",
+		SecretsKey:  []byte(getenv("LABIC_BUILD_SECRETS_KEY")),
+		ArtifactDir: strings.TrimSpace(getenv("LABIC_BUILD_ARTIFACT_DIR")),
+		S3: BuildsS3{
+			BucketURL: getenv("LABIC_BUILD_S3_BUCKET_URL"),
+			Region:    getenv("LABIC_BUILD_S3_REGION"),
+			KeyID:     getenv("LABIC_BUILD_S3_ACCESS_KEY_ID"),
+			SecretKey: getenv("LABIC_BUILD_S3_SECRET_ACCESS_KEY"),
+		},
 		RunnerURL:     strings.TrimRight(getenv("LABIC_BUILD_RUNNER_URL"), "/"),
 		MaxRunners:    10,
 		Launcher:      getenv("LABIC_BUILD_LAUNCHER"),
@@ -74,6 +90,14 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	}
 	if b.ArtifactDir == "" {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_ARTIFACT_DIR is required for builds")
+	}
+	if b.S3 != (BuildsS3{}) {
+		if b.S3.BucketURL == "" || b.S3.Region == "" || b.S3.KeyID == "" || b.S3.SecretKey == "" {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_S3_BUCKET_URL, _REGION, _ACCESS_KEY_ID and _SECRET_ACCESS_KEY are required together")
+		}
+		if !strings.HasPrefix(b.S3.BucketURL, "https://") {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_S3_BUCKET_URL must use https")
+		}
 	}
 	if b.RunnerURL == "" {
 		b.RunnerURL = cfg.BaseURL

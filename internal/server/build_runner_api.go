@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -162,15 +163,25 @@ func (s *Server) handleBuildArtifact(w http.ResponseWriter, r *http.Request) {
 	_ = control.SetReadDeadline(deadline)
 	_ = control.SetWriteDeadline(deadline)
 
-	key, size, digest, err := s.storeArtifact(http.MaxBytesReader(w, r.Body, buildrunner.MaxArtifactBytes))
+	path, size, digest, err := s.receiveArtifact(http.MaxBytesReader(w, r.Body, buildrunner.MaxArtifactBytes))
 	if err != nil {
-		slog.Error("store package failed", "build", build.ID, "error", err)
+		slog.Error("receive package failed", "build", build.ID, "error", err)
 		writeJSONError(w, http.StatusBadRequest, "could not store the package")
 		return
 	}
+	defer os.Remove(path)
 	if digest != strings.ToLower(r.Header.Get(buildrunner.SHA256Header)) {
-		os.Remove(s.artifactPath(key))
 		writeJSONError(w, http.StatusBadRequest, "package checksum does not match")
+		return
+	}
+	random, err := randomToken()
+	key := fmt.Sprintf("%d/%d/%s", build.WorkspaceID, build.ID, random)
+	if err == nil {
+		err = s.packages.Put(r.Context(), key, path, size, digest)
+	}
+	if err != nil {
+		slog.Error("store package failed", "build", build.ID, "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "could not store the package")
 		return
 	}
 	_, err = s.store.AddBuildArtifact(r.Context(), store.BuildArtifact{
@@ -178,7 +189,9 @@ func (s *Server) handleBuildArtifact(w http.ResponseWriter, r *http.Request) {
 		ExpiresAt: s.now().AddDate(0, 0, build.RetentionDays),
 	})
 	if err != nil {
-		os.Remove(s.artifactPath(key))
+		if err := s.packages.Delete(context.WithoutCancel(r.Context()), key); err != nil {
+			slog.Error("delete unrecorded package failed", "key", key, "error", err)
+		}
 		if errors.Is(err, store.ErrConflict) {
 			writeJSONError(w, http.StatusConflict, "a package with this name exists")
 			return
@@ -190,13 +203,13 @@ func (s *Server) handleBuildArtifact(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// storeArtifact writes a body under a random name, so names from a build never
-// reach the file system.
-func (s *Server) storeArtifact(body io.Reader) (key string, size int64, digest string, err error) {
+// receiveArtifact writes a body to a temporary file, so its checksum is known
+// before it is stored.
+func (s *Server) receiveArtifact(body io.Reader) (path string, size int64, digest string, err error) {
 	if err := os.MkdirAll(s.cfg.Builds.ArtifactDir, 0o700); err != nil {
 		return "", 0, "", err
 	}
-	file, err := os.CreateTemp(s.cfg.Builds.ArtifactDir, "package-*")
+	file, err := os.CreateTemp(s.cfg.Builds.ArtifactDir, "upload-*")
 	if err != nil {
 		return "", 0, "", err
 	}
@@ -209,11 +222,7 @@ func (s *Server) storeArtifact(body io.Reader) (key string, size int64, digest s
 		os.Remove(file.Name())
 		return "", 0, "", err
 	}
-	info, err := os.Stat(file.Name())
-	if err != nil {
-		return "", 0, "", err
-	}
-	return info.Name(), size, hex.EncodeToString(hash.Sum(nil)), nil
+	return file.Name(), size, hex.EncodeToString(hash.Sum(nil)), nil
 }
 
 func (s *Server) handleBuildFinish(w http.ResponseWriter, r *http.Request) {

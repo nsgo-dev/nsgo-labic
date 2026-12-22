@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/blob"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
@@ -207,6 +208,14 @@ func run() error {
 			return err
 		}
 		app.UseBuilds(machines, buildBox)
+		if bucket := cfg.Builds.S3; bucket.BucketURL != "" {
+			// Large packages take minutes, so only the request's context ends them.
+			packages, err := blob.NewS3(bucket.BucketURL, bucket.Region, bucket.KeyID, bucket.SecretKey, &http.Client{})
+			if err != nil {
+				return err
+			}
+			app.UsePackageStore(packages)
+		}
 		if cfg.Builds.StripeKey != "" {
 			payments, err := stripe.New(cfg.Builds.StripeKey, cfg.Builds.StripeWebhookSecret, "", &http.Client{Timeout: 15 * time.Second})
 			if err != nil {

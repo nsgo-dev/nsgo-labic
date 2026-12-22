@@ -5,11 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/blob"
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
@@ -34,7 +33,13 @@ const (
 func (s *Server) UseBuilds(l launcher.Launcher, box *secretbox.Box) {
 	s.launcher = l
 	s.buildBox = box
+	if s.packages == nil {
+		s.packages = blob.Dir(s.cfg.Builds.ArtifactDir)
+	}
 }
+
+// UsePackageStore replaces the package directory.
+func (s *Server) UsePackageStore(packages blob.Store) { s.packages = packages }
 
 func buildPeriodStart(now time.Time) time.Time {
 	now = now.UTC()
@@ -194,7 +199,7 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 		return err
 	}
 	for _, artifact := range expired {
-		if err := os.Remove(s.artifactPath(artifact.StorageKey)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := s.packages.Delete(ctx, artifact.StorageKey); err != nil {
 			slog.Error("delete expired package failed", "artifact", artifact.ID, "error", err)
 			continue
 		}
@@ -203,8 +208,4 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 		}
 	}
 	return s.store.PruneBuildLogs(ctx, now)
-}
-
-func (s *Server) artifactPath(key string) string {
-	return filepath.Join(s.cfg.Builds.ArtifactDir, key)
 }

@@ -47,7 +47,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILDS_ENABLED` | `false` | Turns builds on |
 | `LABIC_BUILD_SECRETS_KEY` | - | 32 or more characters, different from `LABIC_SECRET_KEY` |
 | `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](signing.md#rotate-the-encryption-key-operators) |
-| `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages |
+| `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages, or for uploads in progress with [object storage](#package-storage) |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts |
 | `LABIC_BUILD_LAUNCHER` | - | `docker`, `gcp`, or `hosts` when only [build hosts](build-hosts.md) run builds |
@@ -61,6 +61,31 @@ kernel. Do not use it for builds from more than one customer.
 
 `LABIC_CREDITS_PER_MINUTE_LINUX` and `LABIC_CREDITS_PER_MINUTE_MACOS` set the
 rates of a build minute.
+
+## Package storage
+
+Packages are kept in `LABIC_BUILD_ARTIFACT_DIR` unless a bucket is set. For a
+public service, use a private bucket of any store with the S3 API:
+
+| Variable | Purpose |
+|----------|---------|
+| `LABIC_BUILD_S3_BUCKET_URL` | Address of the bucket: `https://<bucket>.s3.<region>.amazonaws.com` or `https://<host>/<bucket>` |
+| `LABIC_BUILD_S3_REGION` | Signing region; `auto` for stores without regions |
+| `LABIC_BUILD_S3_ACCESS_KEY_ID`, `LABIC_BUILD_S3_SECRET_ACCESS_KEY` | A key that can only put, get and delete objects of this bucket |
+
+A runner uploads to the control plane, which checks the SHA-256 and moves the
+package to the bucket. Runners never get storage credentials. A download checks
+membership, records the event and redirects to an address that works for five
+minutes. Anyone who has that address can use it during that time.
+
+- Block public access, and turn on encryption at rest.
+- Packages are deleted when the plan's retention ends. Add a lifecycle rule that
+  deletes objects after 400 days, and incomplete uploads after one day, for
+  objects that a crash left behind.
+- Changing the store does not move existing packages.
+
+The signing is tested against the example in the S3 documentation and a
+stand-in bucket, not against a real one yet.
 
 ## GCP launcher
 

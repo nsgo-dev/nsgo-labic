@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
-	"os"
 	"path"
 	"regexp"
 	"slices"
@@ -457,13 +456,22 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 		if artifact.ID != artifactID || !artifact.ExpiresAt.After(s.now()) {
 			continue
 		}
-		file, err := os.Open(s.artifactPath(artifact.StorageKey))
+		audit := func() {
+			s.auditWorkspace(r.Context(), build.WorkspaceID, user.Login, "build_package_downloaded", buildSubject(build.ID)+" "+artifact.Name)
+		}
+		if link := s.packages.Link(artifact.StorageKey, artifact.Name, s.now()); link != "" {
+			audit()
+			w.Header().Set("Cache-Control", "private, no-store")
+			http.Redirect(w, r, link, http.StatusFound)
+			return
+		}
+		file, err := s.packages.Open(r.Context(), artifact.StorageKey)
 		if err != nil {
 			s.buildFailure(w, r, "Could not read the package.", err)
 			return
 		}
 		defer file.Close()
-		s.auditWorkspace(r.Context(), build.WorkspaceID, user.Login, "build_package_downloaded", buildSubject(build.ID)+" "+artifact.Name)
+		audit()
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Hour))
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": artifact.Name}))

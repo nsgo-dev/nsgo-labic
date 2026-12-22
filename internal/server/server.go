@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/blob"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildhost"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
@@ -66,6 +67,7 @@ type Server struct {
 
 	launcher launcher.Launcher
 	buildBox *secretbox.Box
+	packages blob.Store
 	stripe   *stripe.Client
 	// background runs work that outlives a request. Tests run it inline.
 	background func(func())

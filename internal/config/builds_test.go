@@ -43,8 +43,11 @@ func TestBuildsConfig(t *testing.T) {
 		"no image":              {"LABIC_BUILD_DOCKER_IMAGE": ""},
 		"live stripe key":       {"LABIC_STRIPE_KEY": "rk_live_x", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b"},
 		"stripe without prices": {"LABIC_STRIPE_KEY": "rk_test_x"},
-		"zero runners":          {"LABIC_BUILD_MAX_RUNNERS": "0"},
-		"incomplete":            {"LABIC_BUILD_LAUNCHER": "gcp"},
+		"incomplete bucket":     {"LABIC_BUILD_S3_BUCKET_URL": "https://s3.test/b"},
+		"plain http bucket": {"LABIC_BUILD_S3_BUCKET_URL": "http://s3.test/b", "LABIC_BUILD_S3_REGION": "auto",
+			"LABIC_BUILD_S3_ACCESS_KEY_ID": "id", "LABIC_BUILD_S3_SECRET_ACCESS_KEY": "secret"},
+		"zero runners": {"LABIC_BUILD_MAX_RUNNERS": "0"},
+		"incomplete":   {"LABIC_BUILD_LAUNCHER": "gcp"},
 		"plain http": {"LABIC_BUILD_LAUNCHER": "gcp", "LABIC_BUILD_GCP_CREDENTIALS_FILE": "f",
 			"LABIC_BUILD_GCP_PROJECT": "p", "LABIC_BUILD_GCP_ZONE": "z", "LABIC_BUILD_GCP_IMAGE": "i"},
 	} {
