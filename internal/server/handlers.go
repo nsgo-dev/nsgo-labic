@@ -21,6 +21,10 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/dashboard", http.StatusFound)
 		return
 	}
+	if s.cfg.Builds.Site != "" {
+		s.renderSite(w, r, "home", siteView{Title: "Build and sign NSGo apps for every platform"})
+		return
+	}
 	http.Redirect(w, r, "/login", http.StatusFound)
 }
 

@@ -85,7 +85,7 @@
   <section class="card" id="credits">
     <h2>Prepaid credits</h2>
     {{if and $page.Prices $plan.Paid (ge $plan.Credits 0) $page.CanPay}}
-    <p class="card-desc">One pack holds {{$page.PackCredits}} credits. While prepaid credits are left, the plan's monthly number of builds does not limit you.</p>
+    <p class="card-desc">One pack holds {{$page.PackCredits}} credits and costs {{$page.PackPrice}} before tax. While prepaid credits are left, the plan's monthly number of builds does not limit you.</p>
     <form class="create" method="post" action="/billing/credits">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="workspace" value="{{$workspace.ID}}">

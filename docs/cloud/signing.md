@@ -57,17 +57,3 @@ tag and a branch can have the same name, so protect both.
 
 The page shows a credential's name and expiry, never its contents. Deleting it
 takes effect for the next build that starts.
-
-## Rotate the encryption key (operators)
-
-1. Set `LABIC_BUILD_SECRETS_KEY` to a new key and `LABIC_BUILD_SECRETS_OLD_KEYS`
-   to the previous one. Several old keys are separated by spaces. Restart.
-2. Run `labic-server rotate-secrets` with the same environment.
-3. Remove `LABIC_BUILD_SECRETS_OLD_KEYS` and restart. Backups made before the
-   rotation still need the old key.
-
-## What has been tested
-
-Unit tests cover the checks, the choice of credentials per target, the refs, the
-rotation, and the runner's commands against a stand-in for `security`. No build
-has been signed with a real Apple, Windows or Android release certificate yet.

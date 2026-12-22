@@ -1,0 +1,43 @@
+{{define "content"}}
+{{$site := .Site}}
+<section class="hero">
+  <h1>Your NSGo app, packaged for every platform</h1>
+  <p class="hero-text">Connect a GitHub repository and pick a target. NSGo Cloud builds, signs and packages the app on a machine that exists only for that build.</p>
+  <p class="actions">
+    {{if $site.Preview}}<a class="primary" href="/docs">Read the docs</a>{{else}}<a class="primary" href="/auth/start">Start for free</a>{{end}}
+    <a class="ghost" href="/pricing">See pricing</a>
+  </p>
+</section>
+
+<section class="site-section" aria-labelledby="how">
+  <h2 id="how">From commit to installer</h2>
+  <ol class="steps">
+    <li><h3>Connect a repository</h3><p>Install the GitHub App on the repositories you choose. It can only read your code.</p></li>
+    <li><h3>Build or push</h3><p>Start a build by hand, or on every push of a branch or tag. There is no workflow file to write.</p></li>
+    <li><h3>Download packages</h3><p>Get installers and store packages with checksums, and the full log of the build.</p></li>
+  </ol>
+</section>
+
+<section class="site-section" aria-labelledby="targets">
+  <h2 id="targets">Targets</h2>
+  <p class="site-text">One project file, <span class="mono">nsgo.yaml</span>, describes every package.</p>
+  <ul class="targets">{{range $site.Targets}}<li>{{.Label}}</li>{{end}}</ul>
+  <p class="note">Apple targets need a paid plan, and are offered while Macs are available.</p>
+</section>
+
+<section class="site-section" aria-labelledby="private">
+  <h2 id="private">Built for private code</h2>
+  <dl class="facts">
+    <div><dt>One machine per build</dt><dd>It is destroyed afterwards. It is never reused or shared with another customer.</dd></div>
+    <div><dt>Source is not stored</dt><dd>The machine reads one commit directly from GitHub, with a token that is revoked before your build starts.</dd></div>
+    <div><dt>Your own certificates</dt><dd>They are encrypted, and sent once to a build that needs them. You decide which branches and tags may sign.</dd></div>
+    <div><dt>Roles and audit log</dt><dd>Decide who can build, sign and pay. See who did what, and export it.</dd></div>
+  </dl>
+  <p><a href="/docs/security">How private code is protected</a></p>
+</section>
+
+<section class="site-section" aria-labelledby="cost">
+  <h2 id="cost">No surprise bills</h2>
+  <p class="site-text">Public repositories build for free within a monthly allowance. Paid plans add private repositories, signing and Apple targets. When credits run out, builds stop until you decide what to do. <a href="/pricing">Compare plans</a></p>
+</section>
+{{end}}

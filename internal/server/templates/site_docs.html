@@ -1,0 +1,9 @@
+{{define "content"}}
+{{$site := .Site}}
+<div class="docs">
+  <nav class="docs-nav" aria-label="Docs">
+    {{range $site.Docs}}<a href="/docs/{{.ID}}"{{if eq .ID $site.Doc.ID}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
+  </nav>
+  <article class="prose">{{$site.Doc.Body}}</article>
+</div>
+{{end}}

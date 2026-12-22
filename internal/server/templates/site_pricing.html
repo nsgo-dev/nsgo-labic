@@ -1,0 +1,40 @@
+{{define "content"}}
+{{$site := .Site}}
+<section class="hero">
+  <h1>Pricing</h1>
+  <p class="hero-text">A credit is one minute on a Linux build machine. A minute on a Mac uses {{$site.MacRate}} credits.</p>
+</section>
+
+<div class="table-wrap" tabindex="0" role="region" aria-label="Plans">
+  <table class="plans">
+    <thead>
+      <tr><td></td>{{range $site.Plans}}<th scope="col"><span class="plan-name">{{.Name}}</span><span class="plan-price">{{.Price}}</span></th>{{end}}</tr>
+    </thead>
+    <tbody>
+      <tr><th scope="row">Repositories</th>{{range $site.Plans}}<td>{{if .Private}}public and private{{else}}public{{end}}</td>{{end}}</tr>
+      <tr><th scope="row">Credits per month</th>{{range $site.Plans}}<td>{{if ge .Credits 0}}{{.Credits}}{{else}}by contract{{end}}</td>{{end}}</tr>
+      <tr><th scope="row">Mac minutes that buys</th>{{range $site.Plans}}<td>{{if not .Apple}}not included{{else if ge .Credits 0}}{{$site.MacMinutes .}}{{else}}by contract{{end}}</td>{{end}}</tr>
+      <tr><th scope="row">Builds per month</th>{{range $site.Plans}}<td>{{if ge .Builds 0}}{{.Builds}}{{else}}no fixed limit{{end}}</td>{{end}}</tr>
+      <tr><th scope="row">Builds at one time</th>{{range $site.Plans}}<td>{{.Concurrency}}</td>{{end}}</tr>
+      <tr><th scope="row">Longest build</th>{{range $site.Plans}}<td>{{.MaxMinutes}} minutes</td>{{end}}</tr>
+      <tr><th scope="row">Signing</th>{{range $site.Plans}}<td>{{if .Signing}}yes{{else}}no{{end}}</td>{{end}}</tr>
+      <tr><th scope="row">Members</th>{{range $site.Plans}}<td>{{if lt .Members 0}}no fixed limit{{else if eq .Members 1}}only you{{else}}{{.Members}}{{end}}</td>{{end}}</tr>
+      <tr><th scope="row">Packages and logs kept</th>{{range $site.Plans}}<td>{{.RetentionDays}} days</td>{{end}}</tr>
+      <tr><th scope="row">Your own build machines</th>{{range $site.Plans}}<td>{{if .SelfHosted}}yes{{else}}no{{end}}</td>{{end}}</tr>
+    </tbody>
+  </table>
+</div>
+<p class="note">Prices are in US dollars and exclude tax.</p>
+{{if not $site.Preview}}<p class="actions"><a class="primary" href="{{if .User}}/billing{{else}}/auth/start{{end}}">{{if .User}}Choose a plan{{else}}Start for free{{end}}</a></p>{{end}}
+
+<section class="site-section" aria-labelledby="questions">
+  <h2 id="questions">Questions</h2>
+  <dl class="facts">
+    <div><dt>What if I run out of credits?</dt><dd>New builds are refused, and nothing is charged automatically. On Starter and Team you can buy {{$site.PackCredits}} prepaid credits for {{$site.PackPrice}}. They stay until you use them.</dd></div>
+    <div><dt>What is not charged?</dt><dd>Waiting time, and builds that end because of a fault of NSGo Cloud.</dd></div>
+    <div><dt>Can a team use the free plan?</dt><dd>No. The free allowance is for one person. A team workspace needs a paid plan.</dd></div>
+    <div><dt>Can I cancel at any time?</dt><dd>Yes. The plan stays active until the end of the period you paid for.</dd></div>
+  </dl>
+  <p><a href="/docs/billing">More about plans and credits</a></p>
+</section>
+{{end}}

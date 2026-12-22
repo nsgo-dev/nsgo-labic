@@ -174,7 +174,7 @@ the account and follow the same retention as packages.
   owns it.
 - Credentials belong to one repository: Apple certificates, profiles and App Store
   Connect keys, Windows certificates and Android keystores, checked when they are
-  saved. [`signing.md`](signing.md) describes them.
+  saved. [`cloud/signing.md`](cloud/signing.md) describes them.
 - A build gets only the credentials that its target needs, and none when its ref
   may not sign.
 - Encryption uses `LABIC_BUILD_SECRETS_KEY`, separate from the session key. The
@@ -279,6 +279,7 @@ Included:
 - Metering, plan limits, concurrency, retention, cancellation and audit
 - Plans, prepaid credits, invoices, tax, refunds and disputes through Stripe. Live
   payments need a separate switch, which is off
+- Landing page, pricing page and user docs, behind a separate switch
 - An end-to-end test in CI that builds a real NSGo app in a disposable container
 
 Docker containers share the host's kernel. They are for demonstrations and CI

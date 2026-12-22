@@ -49,6 +49,7 @@ func TestBuildsConfig(t *testing.T) {
 		"plain http bucket": {"LABIC_BUILD_S3_BUCKET_URL": "http://s3.test/b", "LABIC_BUILD_S3_REGION": "auto",
 			"LABIC_BUILD_S3_ACCESS_KEY_ID": "id", "LABIC_BUILD_S3_SECRET_ACCESS_KEY": "secret"},
 		"negative account age": {"LABIC_BUILD_FREE_ACCOUNT_DAYS": "-1"},
+		"unknown site":         {"LABIC_BUILD_SITE": "on"},
 		"zero runners":         {"LABIC_BUILD_MAX_RUNNERS": "0"},
 		"incomplete":           {"LABIC_BUILD_LAUNCHER": "gcp"},
 		"plain http": {"LABIC_BUILD_LAUNCHER": "gcp", "LABIC_BUILD_GCP_CREDENTIALS_FILE": "f",

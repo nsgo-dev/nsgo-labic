@@ -1,0 +1,35 @@
+{{define "layout"}}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Build, sign and package NSGo apps for Windows, Linux, Android, web, macOS and iOS from a GitHub repository.">
+{{if .Site.Preview}}<meta name="robots" content="noindex">{{end}}
+<title>{{.Site.Title}} | NSGo Cloud</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="site">
+<header class="site-bar">
+  <a class="site-name" href="/">NSGo Cloud</a>
+  <nav aria-label="Site">
+    <a href="/pricing"{{if eq .Site.Active "pricing"}} aria-current="page"{{end}}>Pricing</a>
+    <a href="/docs"{{if eq .Site.Active "docs"}} aria-current="page"{{end}}>Docs</a>
+    <a href="https://github.com/nsgo-dev/nsgo-labic">Source</a>
+  </nav>
+  {{if .User}}<a class="ghost small" href="/builds">Open builds</a>{{else}}<a class="ghost small" href="/login">Sign in</a>{{end}}
+</header>
+{{if .Site.Preview}}<p class="site-notice">NSGo Cloud is in development. Nothing is on sale yet, and prices may change.</p>{{end}}
+<main class="site-main">
+  {{template "content" .}}
+</main>
+<footer class="site-foot">
+  <span>NSGo Cloud is open source under Apache-2.0.</span>
+  <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
+</footer>
+</body>
+</html>
+{{end}}

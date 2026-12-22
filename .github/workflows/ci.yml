@@ -59,6 +59,8 @@ jobs:
       - name: Build the runner image
         run: docker build -f deploy/build-runner.Dockerfile -t labic-build-runner .
       - name: Private repository to downloaded packages
+        env:
+          E2E_CHROME: /usr/bin/google-chrome
         run: ./scripts/ci-e2e.sh "$RUNNER_TEMP/e2e"
       - name: Keep the pages and packages
         if: always()
