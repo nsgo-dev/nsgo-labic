@@ -53,6 +53,7 @@ type Server struct {
 	box              *secretbox.Box
 	now              func() time.Time
 	pages            map[string]*template.Template
+	docs             map[string]siteDoc
 	handler          http.Handler
 	agents           *agentHub
 	enrollLimiter    *rateLimiter
@@ -114,6 +115,12 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
 		}
 		s.pages[name] = page
+	}
+
+	if cfg.Builds.Site != "" {
+		if err := s.loadSite(); err != nil {
+			return nil, err
+		}
 	}
 
 	mux := http.NewServeMux()
@@ -205,6 +212,11 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("PUT "+buildrunner.ArtifactPath, s.handleBuildArtifact)
 		mux.HandleFunc("POST "+buildrunner.FinishPath, s.handleBuildFinish)
 	}
+	if cfg.Builds.Site != "" {
+		mux.HandleFunc("GET /pricing", s.handlePricing)
+		mux.HandleFunc("GET /docs", s.handleDocs)
+		mux.HandleFunc("GET /docs/{page}", s.handleDocs)
+	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 
 	s.handler = securityHeaders(mux)
@@ -270,6 +282,7 @@ type pageData struct {
 	Build               *buildView
 	WorkspacePage       *workspaceView
 	BillingPage         *billingView
+	Site                *siteView
 	CloudFormMode       string
 	CloudEdit           *store.CloudAccount
 	OnPremAgents        []onPremAgent

@@ -20,6 +20,9 @@ import (
 // one pack.
 const packCredits = 1000
 
+// packPrice is shown before Checkout and must match the Stripe price.
+const packPrice = "$15"
+
 const maxPacks = 50
 
 type billingView struct {
@@ -34,6 +37,7 @@ type billingView struct {
 	Live        bool
 	CanPay      bool
 	PackCredits int
+	PackPrice   string
 	MaxPacks    int
 }
 
@@ -46,7 +50,7 @@ func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
 	view := &billingView{
 		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All, Resets: period.AddDate(0, 1, 0),
 		Prices: s.cfg.Builds.StripePrices, Live: s.cfg.Builds.StripeLive, CanPay: workspace.Role == store.RoleOwner,
-		PackCredits: packCredits, MaxPacks: maxPacks,
+		PackCredits: packCredits, PackPrice: packPrice, MaxPacks: maxPacks,
 	}
 	var err error
 	if view.Usage, err = s.store.BuildUsage(r.Context(), workspace.ID, period); err != nil {

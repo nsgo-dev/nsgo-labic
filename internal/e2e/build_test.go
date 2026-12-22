@@ -211,6 +211,23 @@ func env(t *testing.T, name string) string {
 	return value
 }
 
+// screenshots saves the product site for people who review a change. A browser
+// problem does not fail the test.
+func screenshots(t *testing.T, chrome, base, out string) {
+	t.Helper()
+	for name, path := range map[string]string{"home": "/", "pricing": "/pricing", "docs": "/docs/builds"} {
+		for size, window := range map[string]string{"wide": "1280,2000", "narrow": "500,2600"} {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			output, err := exec.CommandContext(ctx, chrome, "--headless", "--hide-scrollbars", "--window-size="+window,
+				"--screenshot="+filepath.Join(out, "site-"+name+"-"+size+".png"), base+path).CombinedOutput()
+			cancel()
+			if err != nil {
+				t.Logf("screenshot of %s: %v %s", path, err, output)
+			}
+		}
+	}
+}
+
 func TestPrivateRepositoryToDownload(t *testing.T) {
 	ctx := context.Background()
 	gh := &github{appDir: env(t, "E2E_APP_DIR"), live: map[string]bool{}}
@@ -246,6 +263,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		"LABIC_BUILD_SECRETS_KEY":    strings.Repeat("secrets-key-", 4),
 		"LABIC_BUILD_ARTIFACT_DIR":   t.TempDir(),
 		"LABIC_BUILD_LAUNCHER":       "hosts",
+		"LABIC_BUILD_SITE":           "preview",
 		"LABIC_BUILD_DOCKER_NETWORK": "host",
 	}
 	if runner == "" {
@@ -304,6 +322,10 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 				t.Errorf("build host: %v", err)
 			}
 		}()
+	}
+
+	if chrome := os.Getenv("E2E_CHROME"); chrome != "" {
+		screenshots(t, chrome, base, env(t, "E2E_OUT_DIR"))
 	}
 
 	jar, _ := cookiejar.New(nil)

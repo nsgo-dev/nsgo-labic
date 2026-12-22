@@ -46,8 +46,9 @@ kernel. Do not use it for builds from more than one customer.
 |----------|---------|---------|
 | `LABIC_BUILDS_ENABLED` | `false` | Turns builds on |
 | `LABIC_BUILD_SECRETS_KEY` | - | 32 or more characters, different from `LABIC_SECRET_KEY` |
-| `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](signing.md#rotate-the-encryption-key-operators) |
+| `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](#rotate-the-encryption-key) |
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages, or for uploads in progress with [object storage](#package-storage) |
+| `LABIC_BUILD_SITE` | - | `preview` or `public` shows the [product site](#product-site) |
 | `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
@@ -195,6 +196,20 @@ that use all their minutes are typical of mining. On the network of the build
 machines, also block mail ports, other internal hosts and the cloud metadata
 address; the control plane cannot do that.
 
+## Product site
+
+`LABIC_BUILD_SITE` adds a landing page, a pricing page and the user docs in
+[`cloud/`](cloud/getting-started.md) at `/`, `/pricing` and `/docs`:
+
+| Value | Result |
+|-------|--------|
+| unset | No site; `/` leads to the sign-in page |
+| `preview` | The pages say that nothing is on sale, and ask search engines not to list them |
+| `public` | The pages invite people to sign up. Set it at launch |
+
+Plan limits come from `internal/plans`, and credit rates from the settings of the
+control plane, so the pages cannot differ from what builds are charged.
+
 ## Workspaces
 
 The **Workspace** page creates team workspaces, invites members by GitHub user
@@ -207,8 +222,20 @@ encryption is tied to the old owner; enter them again.
 
 ## Signing
 
-[`signing.md`](signing.md) describes the credentials that customers upload, and
-how an operator rotates the encryption key.
+Customers upload the credentials that [`cloud/signing.md`](cloud/signing.md)
+describes.
+
+Unit tests cover the checks, the choice of credentials per target, the refs, the
+rotation, and the runner's commands against a stand-in for `security`. No build
+has been signed with a real Apple, Windows or Android release certificate yet.
+
+### Rotate the encryption key
+
+1. Set `LABIC_BUILD_SECRETS_KEY` to a new key and `LABIC_BUILD_SECRETS_OLD_KEYS`
+   to the previous one. Several old keys are separated by spaces. Restart.
+2. Run `labic-server rotate-secrets` with the same environment.
+3. Remove `LABIC_BUILD_SECRETS_OLD_KEYS` and restart. Backups made before the
+   rotation still need the old key.
 
 ## Limits
 

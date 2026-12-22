@@ -20,6 +20,8 @@ type Builds struct {
 	S3          BuildsS3
 	// RunnerURL is the control plane address that runners use.
 	RunnerURL string
+	// Site shows the product pages: SitePreview, SitePublic or empty for none.
+	Site string
 	// CommitStatus shows results on GitHub commits.
 	CommitStatus bool
 	// FreeAccountDays is how old a GitHub account must be for free builds.
@@ -58,6 +60,12 @@ type BuildsGCP struct {
 	Subnet          string
 }
 
+const (
+	// SitePreview says on every page that nothing is on sale.
+	SitePreview = "preview"
+	SitePublic  = "public"
+)
+
 func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	b := Builds{
 		Enabled:     getenv("LABIC_BUILDS_ENABLED") == "true" || getenv("LABIC_BUILDS_ENABLED") == "1",
@@ -70,6 +78,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			SecretKey: getenv("LABIC_BUILD_S3_SECRET_ACCESS_KEY"),
 		},
 		RunnerURL:       strings.TrimRight(getenv("LABIC_BUILD_RUNNER_URL"), "/"),
+		Site:            getenv("LABIC_BUILD_SITE"),
 		CommitStatus:    getenv("LABIC_BUILD_COMMIT_STATUS") == "true" || getenv("LABIC_BUILD_COMMIT_STATUS") == "1",
 		MaxRunners:      10,
 		FreeAccountDays: 30,
@@ -108,6 +117,9 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		if !strings.HasPrefix(b.S3.BucketURL, "https://") {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_S3_BUCKET_URL must use https")
 		}
+	}
+	if b.Site != "" && b.Site != SitePreview && b.Site != SitePublic {
+		return Builds{}, fmt.Errorf("LABIC_BUILD_SITE must be preview or public")
 	}
 	if b.RunnerURL == "" {
 		b.RunnerURL = cfg.BaseURL
