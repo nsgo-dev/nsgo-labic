@@ -179,7 +179,7 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 			return resp, err
 		}
 		build, err := s.store.LaunchHostBuild(ctx, id, host, store.Launch{
-			WorkspaceMax: plan.Concurrency, PlatformMax: s.cfg.Builds.MaxRunners, TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
+			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
 		}, s.now())
 		if errors.Is(err, store.ErrNotFound) {
 			continue

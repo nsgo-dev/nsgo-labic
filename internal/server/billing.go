@@ -280,6 +280,13 @@ func (s *Server) syncPayment(ctx context.Context, paymentIntent string) error {
 	case payment.Refunded > 0:
 		action = "payment_refunded"
 	}
+	// An operator lifts this after looking at the case.
+	if payment.Disputed && workspace.Suspended == "" {
+		if err := s.store.SuspendWorkspace(ctx, workspace.ID, "A payment is disputed. Contact support."); err != nil {
+			return err
+		}
+		s.auditWorkspace(ctx, workspace.ID, "stripe", "workspace_suspended", "payment disputed")
+	}
 	purchase, err := s.store.CreditPurchase(ctx, paymentIntent)
 	if errors.Is(err, store.ErrNotFound) {
 		if action != "" {

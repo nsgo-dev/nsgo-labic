@@ -50,6 +50,8 @@ type Workspace struct {
 	PlanEndsAt     *time.Time
 	StripeCustomer string
 	CreatedAt      time.Time
+	// Suspended says why the workspace may not build. Empty means it may.
+	Suspended string
 }
 
 func (w Workspace) Personal() bool { return w.PersonalUserID != 0 }
@@ -113,6 +115,8 @@ type WorkspaceStore interface {
 	// SetWorkspacePlan sets a plan that no subscription pays for.
 	SetWorkspacePlan(ctx context.Context, id int64, plan string) error
 	SetSubscriptionPlan(ctx context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error
+	// SuspendWorkspace stops builds for a reason. An empty reason allows them.
+	SuspendWorkspace(ctx context.Context, id int64, reason string) error
 	SetStripeCustomer(ctx context.Context, id int64, customerID string) error
 	WorkspaceByStripeCustomer(ctx context.Context, customerID string) (Workspace, error)
 

@@ -96,6 +96,11 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not save your account.")
 		return
 	}
+	if !githubUser.CreatedAt.IsZero() {
+		if err := s.store.SetGitHubCreatedAt(r.Context(), user.ID, githubUser.CreatedAt); err != nil {
+			slog.Error("save github account age failed", "error", err)
+		}
+	}
 	ciphertext, err := s.box.Seal([]byte(accessToken))
 	if err != nil {
 		slog.Error("encrypt github token failed", "error", err)

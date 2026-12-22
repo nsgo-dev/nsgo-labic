@@ -58,6 +58,7 @@ type Server struct {
 	enrollLimiter    *rateLimiter
 	metricsLimiter   *rateLimiter
 	logsLimiter      *rateLimiter
+	formLimiter      *rateLimiter
 	assignAckTimeout time.Duration
 
 	jobMu            sync.Mutex
@@ -100,6 +101,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		enrollLimiter:    newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),
 		metricsLimiter:   newRateLimiter(limits.MetricsPerMinute, agentBurst(limits.MetricsPerMinute), 4096),
 		logsLimiter:      newRateLimiter(120, 20, 4096),
+		formLimiter:      newRateLimiter(60, 60, 16384),
 		assignAckTimeout: agentAssignAckTimeout,
 		allocations:      map[int64]map[string]int{},
 		capacityDeclined: map[int64]map[string]time.Time{},

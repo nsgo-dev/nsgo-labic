@@ -139,6 +139,10 @@ func (m *Memory) SetSubscriptionPlan(_ context.Context, id int64, plan string, p
 	return m.editWorkspace(id, func(w *Workspace) { w.Plan, w.PlanPastDue, w.PlanEndsAt = plan, pastDue, endsAt })
 }
 
+func (m *Memory) SuspendWorkspace(_ context.Context, id int64, reason string) error {
+	return m.editWorkspace(id, func(w *Workspace) { w.Suspended = reason })
+}
+
 func (m *Memory) SetStripeCustomer(_ context.Context, id int64, customerID string) error {
 	return m.editWorkspace(id, func(w *Workspace) { w.StripeCustomer = customerID })
 }

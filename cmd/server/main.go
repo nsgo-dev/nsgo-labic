@@ -49,6 +49,10 @@ func main() {
 			err = runPlan(os.Args[2:])
 		case "build-credits":
 			err = runBuildCredits(os.Args[2:])
+		case "suspend":
+			err = runSuspend(os.Args[2:])
+		case "build-activity":
+			err = runBuildActivity(os.Args[2:])
 		case "rotate-secrets":
 			err = runRotateSecrets()
 		case "build-host":

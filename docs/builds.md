@@ -50,6 +50,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages, or for uploads in progress with [object storage](#package-storage) |
 | `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
+| `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts |
 | `LABIC_BUILD_LAUNCHER` | - | `docker`, `gcp`, or `hosts` when only [build hosts](build-hosts.md) run builds |
 | `LABIC_BUILD_DOCKER_IMAGE` | - | Runner image |
@@ -170,6 +171,28 @@ Set a tax code on each product and the tax behavior on each price, then check a
 test purchase. Where to register is a question for a tax advisor.
 
 The flow is tested against a stand-in for the Stripe API, not a real sandbox yet.
+
+## Prevent abuse
+
+| Control | How it works |
+|---------|--------------|
+| Free allowance per person | Only personal workspaces get free credits, and the GitHub account must be 30 days old |
+| Capacity | Free builds start only while less than half of `LABIC_BUILD_MAX_RUNNERS` is in use |
+| Time | Every build has a hard limit; free builds end after 15 minutes |
+| Request rate | A person can send 60 forms per minute |
+| Disputed payment | Suspends the workspace automatically |
+| Suspension | Stops new, queued and running builds. Members can still read builds and download packages |
+
+```bash
+labic-server build-activity --days 7                          # who builds the most
+labic-server suspend --workspace <id> --reason "<text>"       # customers see the text
+labic-server suspend --workspace <id> --lift
+```
+
+Look at `build-activity` daily while the free plan is open. Many failed builds
+that use all their minutes are typical of mining. On the network of the build
+machines, also block mail ports, other internal hosts and the cloud metadata
+address; the control plane cannot do that.
 
 ## Workspaces
 

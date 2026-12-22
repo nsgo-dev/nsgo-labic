@@ -15,6 +15,13 @@
 </section></div>
 {{end}}
 
+{{if $workspace.Suspended}}
+<div class="tray"><section class="card" id="suspended">
+  <h2>Builds are stopped</h2>
+  <p class="card-desc">{{$workspace.Suspended}} You can still read builds and download packages.</p>
+</section></div>
+{{end}}
+
 <div class="stat-grid">
   <section class="card stat-card"><div>
     <p class="stat-label">Plan</p>

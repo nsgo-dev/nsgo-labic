@@ -85,6 +85,15 @@ func (m *Memory) UpsertUser(_ context.Context, githubID int64, login, name, avat
 	return *user, nil
 }
 
+func (m *Memory) SetGitHubCreatedAt(_ context.Context, userID int64, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if u, ok := m.users[userID]; ok {
+		u.GitHubCreatedAt = &at
+	}
+	return nil
+}
+
 func (m *Memory) UserByID(_ context.Context, id int64) (User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
