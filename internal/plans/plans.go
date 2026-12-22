@@ -13,6 +13,8 @@ type Plan struct {
 	Price   string
 	Private bool
 	Signing bool
+	// Apple allows builds on the platform's Macs, which cost the most.
+	Apple bool
 	// SelfHosted allows builds on the workspace's own build hosts.
 	SelfHosted    bool
 	Credits       int64
@@ -28,9 +30,9 @@ type Plan struct {
 // to personal workspaces without a paid plan.
 var All = []Plan{
 	{ID: "free", Name: "Free", Price: "$0", Credits: 100, Builds: 15, Concurrency: 1, MaxMinutes: 15, RetentionDays: 7, Members: 1},
-	{ID: "starter", Name: "Starter", Price: "$19/month", Private: true, Signing: true, Credits: 600, Builds: 150, Concurrency: 2, MaxMinutes: 30, RetentionDays: 30, Members: 5},
-	{ID: "team", Name: "Team", Price: "$149/month", Private: true, Signing: true, Credits: 4000, Builds: 1000, Concurrency: 5, MaxMinutes: 60, RetentionDays: 90, Members: 25},
-	{ID: "enterprise", Name: "Enterprise", Price: "Contract", Private: true, Signing: true, SelfHosted: true, Credits: Unlimited, Builds: Unlimited, Concurrency: 20, MaxMinutes: 120, RetentionDays: 365, Members: Unlimited},
+	{ID: "starter", Name: "Starter", Price: "$19/month", Private: true, Signing: true, Apple: true, Credits: 600, Builds: 150, Concurrency: 2, MaxMinutes: 30, RetentionDays: 30, Members: 5},
+	{ID: "team", Name: "Team", Price: "$149/month", Private: true, Signing: true, Apple: true, Credits: 4000, Builds: 1000, Concurrency: 5, MaxMinutes: 60, RetentionDays: 90, Members: 25},
+	{ID: "enterprise", Name: "Enterprise", Price: "Contract", Private: true, Signing: true, Apple: true, SelfHosted: true, Credits: Unlimited, Builds: Unlimited, Concurrency: 20, MaxMinutes: 120, RetentionDays: 365, Members: Unlimited},
 }
 
 // Lookup returns the plan with the id.

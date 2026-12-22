@@ -178,6 +178,7 @@ The flow is tested against a stand-in for the Stripe API, not a real sandbox yet
 |---------|--------------|
 | Free allowance per person | Only personal workspaces get free credits, and the GitHub account must be 30 days old |
 | Capacity | Free builds start only while less than half of `LABIC_BUILD_MAX_RUNNERS` is in use |
+| Machines | Apple targets need a paid plan, because Macs cost the most |
 | Time | Every build has a hard limit; free builds end after 15 minutes |
 | Request rate | A person can send 60 forms per minute |
 | Disputed payment | Suspends the workspace automatically |

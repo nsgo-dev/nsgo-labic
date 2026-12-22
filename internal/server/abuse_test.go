@@ -108,3 +108,15 @@ func TestFormsAreLimited(t *testing.T) {
 		}
 	}
 }
+
+func TestFreePlanHasNoAppleBuilds(t *testing.T) {
+	h := newBuildHarness(t, "", "")
+	h.github.repos["alice-token"][10][0].Private = false
+	h.platformHost(t)
+	if _, page := h.get(t, "/builds"); strings.Contains(page, `value="ios"`) || !strings.Contains(page, `value="linux_x64"`) {
+		t.Fatal("the free plan offers iOS, or no Linux")
+	}
+	if resp := h.postForm(t, "/builds", h.form(t, url.Values{"target": {"ios"}})); resp.StatusCode != http.StatusPaymentRequired {
+		t.Fatalf("iOS build = %d", resp.StatusCode)
+	}
+}

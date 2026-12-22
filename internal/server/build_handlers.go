@@ -377,6 +377,9 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 		}
 	}
 	target, ok := lookupTarget(build.Target)
+	if target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !plan.Apple {
+		return refuse(http.StatusPaymentRequired, "Apple targets need a paid plan.")
+	}
 	platform, own, err := s.offeredTargets(ctx, workspace.ID, plan)
 	if err != nil {
 		return store.Build{}, err
