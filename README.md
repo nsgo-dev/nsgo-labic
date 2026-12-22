@@ -255,6 +255,12 @@ labic-server balance --login <github-login>
 
 See [`docs/billing.md`](docs/billing.md) for the rules and ledger semantics.
 
+### NSGo Cloud
+
+[`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) is the design for hosted builds of
+NSGo apps from private repositories: plans, cost model, private build security
+and roadmap.
+
 ### Move between organizations
 
 `labic-server export --out dump.json` and `labic-server import --in dump.json`

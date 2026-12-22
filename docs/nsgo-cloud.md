@@ -1,0 +1,256 @@
+# NSGo Cloud design
+
+NSGo Cloud builds, signs and packages NSGo apps from private GitHub
+repositories. The NSGo framework stays free under Apache-2.0; the hosted build
+capacity, signing and support are the paid product.
+
+Status: design for the first version. Nothing here is on sale, and prices are
+proposals until launch.
+
+## Product scope
+
+A user connects a repository, picks a ref and a target, and downloads the
+packages that `nsgo build` produces. They do not write a workflow, keep a build
+host, or put signing material in their CI.
+
+| In scope | Not in scope |
+|----------|--------------|
+| Builds of NSGo apps from GitHub repositories | General CI: arbitrary workflows, test matrices |
+| Signing with the customer's own certificates | Holding or issuing certificates for customers |
+| Package downloads with checksums | A paid update or distribution service on its own |
+| Usage metering, plan limits, audit trail | Source hosting |
+
+Distribution is bundled into plans later instead of being sold separately:
+CrabNebula Cloud made that service free in 2026.
+
+**Paid builds are private.** The free plan builds public repositories only and
+exists to introduce the product. Private repositories need a paid plan.
+
+## Plans
+
+A **credit** is one Linux build minute. Windows and macOS build hosts use the
+rates Labic already has: 2 and 6 credits per minute. NSGo packages Windows apps
+on a Linux host, so a Windows package normally costs the Linux rate.
+
+| | Free | Starter | Team | Enterprise |
+|---|---|---|---|---|
+| Price | $0 | $19/month | $149/month | from $12,000/year |
+| Repositories | public | public and private | public and private | public and private |
+| Included credits per month | 100 | 600 | 4,000 | by contract |
+| macOS minutes that buys | not offered | 100 | 666 | by contract |
+| Builds per month | 15 | 150 | 1,000 | no fixed limit |
+| Concurrent builds | 1 | 2 | 5 | 20, adjustable |
+| Longest build | 15 min | 30 min | 60 min | 120 min |
+| Signing secrets | no | yes | yes | yes |
+| Package and log retention | 7 days | 30 days | 90 days | 365 days |
+| Runners | shared pool | shared pool | shared pool | self-hosted option |
+
+Credits reset on the first day of each UTC month and do not roll over. When
+they run out, new builds are refused; there is no surprise bill. Prepaid
+overage at **$0.015 per credit** ($0.09 per macOS minute) is planned.
+
+For comparison: Expo EAS charges $19 and $199 per month plus usage, and
+Codemagic charges $0.095 per macOS minute and $0.045 per Linux or Windows
+minute.
+
+### Cost model
+
+Figures are in US dollars. *Published* prices were read in December 2026;
+*assumed* values must be replaced with invoices before launch.
+
+| Input | Value | Kind |
+|-------|-------|------|
+| GCP `e2-standard-4`, us-central1, on demand | $0.134/hour, $0.0022/min | third-party price list |
+| GCP internet egress, premium tier | $0.12/GiB | published |
+| Fully loaded Linux minute | $0.005 | assumed: VM price doubled for boot, teardown, disk and package egress, then rounded up |
+| macOS host | $1.00/hour | assumed; no provider quote yet |
+| macOS host utilisation | 25% | assumed; macOS hosts are leased for at least 24 hours |
+| Fully loaded macOS minute | $0.067, $0.011 per credit | derived |
+| Stripe card fee and Billing | 2.9% + $0.30, and 0.7% | published; domestic US cards |
+
+Margins if a customer uses **every** included credit:
+
+| Plan | All Linux: cost | Gross margin | All macOS: cost | Gross margin |
+|------|-----------------|--------------|-----------------|--------------|
+| Free | $0.50 | cost of acquisition | not offered | - |
+| Starter, $19 | $3.00 + $0.98 fees | 79% | $6.67 + $0.98 fees | 60% |
+| Team, $149 | $20.00 + $5.66 fees | 83% | $44.40 + $5.66 fees | 66% |
+| Overage, per credit | $0.005 | 67% before fees | $0.011 | 26% before fees |
+
+These margins exclude support, tax, the always-on control plane and engineering
+time. macOS utilisation is the largest risk: at 10%, a macOS minute costs $0.167
+and Starter used only for macOS falls to about 7%. macOS therefore opens only
+once hosts are contracted, with a waiting list instead of idle machines.
+
+Sponsored CI minutes that the NSGo open-source projects receive are for those
+projects. They never run customer builds and are not counted in this model.
+
+GitHub-hosted Actions runners are not used for customer builds either. GitHub's
+terms do not allow Actions to be used to provide a commercial service that
+offers Actions, or hosted runners for work unrelated to the repository's own
+project.
+
+## Private build security
+
+### Threats
+
+| Threat | Control |
+|--------|---------|
+| One customer's build reads another's source or secrets | One disposable machine per build; it is never reused |
+| A build script steals platform credentials | The machine holds none: no cloud service account, database access or platform key |
+| A stolen runner token starts or reads another build | The launch token is single use and bound to one build; its replacement stops working when the build ends |
+| A repository token leaks | It is limited to one repository and `contents: read`, expires within an hour, and is revoked before customer code runs |
+| A database leak exposes certificates | AES-256-GCM encryption with a key kept outside the database |
+| A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine |
+| A former collaborator builds a repository they lost | Access is checked again with GitHub under the user's own authorization on each build |
+| Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
+
+A customer's own build code can read that customer's own signing secrets, as in
+any CI system. Anyone who can push to a built ref is trusted with them.
+Approval for protected refs is on the roadmap.
+
+### Life of a build
+
+1. The control plane checks access, resolves the ref to a commit, reserves
+   credits and queues the build.
+2. The launcher creates a machine with a single-use launch token.
+3. The runner exchanges that token for the build specification. The response
+   holds a session token, a repository token and this build's secrets. The
+   metering clock starts.
+4. The runner downloads the commit **directly from GitHub** and revokes the
+   repository token. Source never passes through the control plane.
+5. The runner writes the signing material and runs `nsgo build`. The build gets
+   a clean environment without runner credentials.
+6. Packages and masked logs are uploaded. The control plane verifies each
+   SHA-256.
+7. The build finishes, the runner deletes its workspace, and the control plane
+   destroys the machine. Destruction is retried until it succeeds, and the cloud
+   provider enforces its own maximum lifetime as a backstop.
+
+### What is kept
+
+| Data | Kept |
+|------|------|
+| Source code | Never stored by the control plane; lives on the disposable machine only |
+| Repository name, ref, commit id, target | With the build record |
+| Packages and logs | Until the plan's retention ends |
+| Signing secrets | Encrypted until the customer deletes them; values are never shown again |
+| Audit events | With the account |
+
+Logs can quote source, for example in compiler errors, so they are private to
+the account and follow the same retention as packages.
+
+### Certificates
+
+- Secrets belong to one repository. Each is an `NSGO_*` environment variable or
+  a file at a path such as `assets/codesign.pfx`, the two forms `nsgo build`
+  reads.
+- Encryption uses `LABIC_BUILD_SECRETS_KEY`, separate from the session key. The
+  account, repository and secret name are authenticated with the ciphertext, so
+  a row copied to another repository does not decrypt.
+- Values are delivered once, when the runner claims the build, and masked in
+  logs.
+- Before launch, the static key moves to a cloud KMS with a data key per
+  account and a rotation procedure.
+
+### Audit
+
+Build creation, refusal, claim, secret use, completion, cancellation, package
+download, secret changes and plan changes are recorded with the account.
+Secret names are recorded, values never.
+
+## Architecture
+
+NSGo Cloud extends Labic instead of starting a second control plane. Labic
+already has the parts that are slow to get right, and its rule that one
+open-source binary serves every edition still holds: the product is the
+operated service, not the code. The feature is off unless
+`LABIC_BUILDS_ENABLED=true`.
+
+```text
+Browser ── Labic control plane ── PostgreSQL
+              │        │
+              │        └── package storage
+              │ launcher (docker for demos, GCP for production)
+              ▼
+        disposable machine ── source ── GitHub
+          runner + nsgo
+```
+
+| Reused from Labic | Added |
+|-------------------|-------|
+| GitHub sign-in, sessions, CSRF, security headers | Build queue, state machine and limits |
+| GitHub App installations and repository mirror | Repository-scoped source tokens, commit resolution |
+| PostgreSQL store and migrations | Tables for plans, builds, packages, logs, secrets |
+| GCP client for creating and deleting instances | Launcher interface, one machine per build |
+| `secretbox` encryption | Authenticated context and a separate key |
+| Credit rates per operating system | Included monthly credits and reservations |
+| Log redaction, audit events, maintenance loop | Package storage, download and retention |
+
+### Why builds are not Actions jobs
+
+Labic's existing agents run jobs from the customer's own GitHub workflow. Their
+runners are registered with GitHub and reused between jobs. That is right for
+hosts a customer owns, and wrong here: hosts would be shared between customers,
+each repository would need a workflow, certificates would have to live in GitHub
+secrets, and metering would depend on webhooks. Builds therefore use a second,
+smaller runner that takes one build and exits. Both share the account,
+repository and audit model.
+
+### States
+
+`queued` → `launching` → `running` → `succeeded`, `failed`, `cancelled` or
+`error`.
+
+`failed` is the customer's build failing, including running out of time, and is
+charged. `error` is a platform fault and costs no credits.
+
+A build reserves its longest possible cost when it is created. Usage plus
+reservations can never exceed the plan, and the build's deadline shrinks to what
+the remaining credits allow.
+
+## First version
+
+Included:
+
+- Connect a private repository, start a build, follow its log, download packages
+- `linux_x64`, `linux_arm64`, `windows_x64` and `web` targets from Linux hosts
+- One disposable runner per build, through Docker for demonstrations or GCP
+- Encrypted signing secrets per repository
+- Metering, plan limits, concurrency, retention, cancellation and audit
+- Plans set by an operator, and Stripe Checkout in **test mode only**
+- An end-to-end test in CI that builds a real NSGo app in a disposable container
+
+Docker containers share the host's kernel. They are for demonstrations and CI
+and must not run builds from more than one customer.
+
+Not included: macOS and iOS builds, notarization, automatic builds on push or
+tag, teams with several members, prepaid overage, and self-hosted Enterprise
+runners.
+
+## Before charging money
+
+1. Publish a GitHub App with `contents: read` and test it on real private
+   repositories.
+2. Publish the GCP runner image, test the GCP launcher against a dedicated
+   project, and restrict runner network access.
+3. Move the secrets key to a KMS, and packages to object storage with encryption
+   and lifecycle rules.
+4. Replace assumed costs with measured ones.
+5. Create the live Stripe account, prices, tax settings and refund policy, and
+   lift the test-mode restriction in code.
+6. Publish terms, a privacy policy and a data processing agreement.
+7. Commission an external security review of runner isolation and secrets.
+8. Add monitoring, backups, an incident process and abuse controls for the free
+   plan.
+
+## Roadmap
+
+| Phase | Work |
+|-------|------|
+| 1. Private beta | Items 1 to 4 above, builds on tag, commit statuses, invited customers |
+| 2. Paid launch | Items 5 to 8, prepaid overage, build caches isolated per repository |
+| 3. Apple | Contracted macOS hosts with a clean VM per build, signing, notarization, TestFlight upload |
+| 4. Teams | Members and roles, protected refs with approval, audit export |
+| 5. Enterprise | Self-hosted runners that use the same single-build protocol, SSO, SLA |
+| 6. Distribution | Update feeds, release channels and install pages, bundled into plans |
