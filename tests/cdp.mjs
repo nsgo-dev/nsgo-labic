@@ -34,7 +34,7 @@ export function serve(root) {
   return new Promise((resolve) => {
     server.listen(0, "127.0.0.1", () => {
       const { port } = server.address();
-      resolve({ url: `http://127.0.0.1:${port}`, close: () => server.close() });
+      resolve({ url: `http://127.0.0.1:${port}`, close: () => { server.close(); server.closeAllConnections(); } });
     });
   });
 }
@@ -45,6 +45,11 @@ class Connection {
     this.id = 0;
     this.pending = new Map();
     this.events = new Map();
+    // Without this, a crash of Chrome leaves callers waiting forever.
+    socket.addEventListener("close", () => {
+      for (const { reject } of this.pending.values()) reject(new Error("Chrome closed the connection"));
+      this.pending.clear();
+    });
     socket.addEventListener("message", (event) => {
       const message = JSON.parse(event.data);
       if (message.id && this.pending.has(message.id)) {
@@ -99,70 +104,16 @@ export async function launch() {
     "about:blank",
   ], { stdio: "ignore" });
 
-  const portFile = join(profile, "DevToolsActivePort");
-  let port;
-  for (let i = 0; i < 100 && !port; i += 1) {
-    await new Promise((r) => setTimeout(r, 100));
-    try {
-      port = readFileSync(portFile, "utf8").split("\n")[0].trim();
-    } catch {}
-  }
-  if (!port) throw new Error("Chrome did not expose a debugging port");
-
-  const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
-  const socket = new WebSocket(version.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.addEventListener("open", resolve, { once: true });
-    socket.addEventListener("error", reject, { once: true });
+  let exited = false;
+  const exit = new Promise((resolve) => {
+    for (const event of ["exit", "error"]) child.once(event, () => { exited = true; resolve(); });
   });
-  const connection = new Connection(socket);
-
-  const { targetId } = await connection.send("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await connection.send("Target.attachToTarget", { targetId, flatten: true });
-
-  const consoleErrors = [];
-  for (const method of ["Runtime.exceptionThrown", "Log.entryAdded"]) {
-    connection.on(method, (message) => {
-      const entry = message.params?.entry ?? message.params?.exceptionDetails;
-      const text = entry?.text ?? entry?.exception?.description ?? "unknown error";
-      if (message.method === "Runtime.exceptionThrown" || entry?.level === "error") {
-        consoleErrors.push(text);
-      }
-    });
-  }
-
-  await connection.send("Page.enable", {}, sessionId);
-  await connection.send("Runtime.enable", {}, sessionId);
-  await connection.send("Log.enable", {}, sessionId);
-
-  const evaluate = async (expression) => {
-    const { result, exceptionDetails } = await connection.send("Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    }, sessionId);
-    if (exceptionDetails) throw new Error(exceptionDetails.text);
-    return result.value;
-  };
-
-  const resize = (width, height) => connection.send("Emulation.setDeviceMetricsOverride", {
-    width,
-    height,
-    deviceScaleFactor: 1,
-    mobile: width < 600,
-  }, sessionId);
-
-  const navigate = async (url) => {
-    const loaded = connection.waitFor("Page.loadEventFired");
-    await connection.send("Page.navigate", { url }, sessionId);
-    await loaded;
-    await evaluate("document.fonts.ready.then(() => true)");
-  };
-
+  let socket;
+  // Also runs after a failed start, because a live child keeps node running.
   const close = async () => {
-    try { socket.close(); } catch {}
-    child.kill();
-    await new Promise((resolve) => child.once("exit", resolve));
+    try { socket?.close(); } catch {}
+    child.kill("SIGKILL");
+    await exit;
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
         rmSync(profile, { recursive: true, force: true });
@@ -172,6 +123,74 @@ export async function launch() {
       }
     }
   };
+  try {
+    return await connect();
+  } catch (error) {
+    await close();
+    throw error;
+  }
 
-  return { connection, sessionId, evaluate, resize, navigate, close, consoleErrors };
+  async function connect() {
+    const portFile = join(profile, "DevToolsActivePort");
+    let port;
+    for (let i = 0; i < 300 && !port && !exited; i += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      try {
+        port = readFileSync(portFile, "utf8").split("\n")[0].trim();
+      } catch {}
+    }
+    if (!port) throw new Error(exited ? "Chrome did not start" : "Chrome did not expose a debugging port");
+
+    const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+    socket = new WebSocket(version.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve, { once: true });
+      socket.addEventListener("error", reject, { once: true });
+    });
+    const connection = new Connection(socket);
+
+    const { targetId } = await connection.send("Target.createTarget", { url: "about:blank" });
+    const { sessionId } = await connection.send("Target.attachToTarget", { targetId, flatten: true });
+
+    const consoleErrors = [];
+    for (const method of ["Runtime.exceptionThrown", "Log.entryAdded"]) {
+      connection.on(method, (message) => {
+        const entry = message.params?.entry ?? message.params?.exceptionDetails;
+        const text = entry?.text ?? entry?.exception?.description ?? "unknown error";
+        if (message.method === "Runtime.exceptionThrown" || entry?.level === "error") {
+          consoleErrors.push(text);
+        }
+      });
+    }
+
+    await connection.send("Page.enable", {}, sessionId);
+    await connection.send("Runtime.enable", {}, sessionId);
+    await connection.send("Log.enable", {}, sessionId);
+
+    const evaluate = async (expression) => {
+      const { result, exceptionDetails } = await connection.send("Runtime.evaluate", {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+      }, sessionId);
+      if (exceptionDetails) throw new Error(exceptionDetails.text);
+      return result.value;
+    };
+
+    const resize = (width, height) => connection.send("Emulation.setDeviceMetricsOverride", {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: width < 600,
+    }, sessionId);
+
+    const navigate = async (url) => {
+      const loaded = connection.waitFor("Page.loadEventFired");
+      await connection.send("Page.navigate", { url }, sessionId);
+      await loaded;
+      await evaluate("document.fonts.ready.then(() => true)");
+    };
+
+    return { connection, sessionId, evaluate, resize, navigate, close, consoleErrors };
+  }
 }
