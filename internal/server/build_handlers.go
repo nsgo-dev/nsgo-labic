@@ -46,6 +46,9 @@ type buildsView struct {
 	Builds  []store.Build
 	Targets []string
 	Secrets []repoSecret
+	// Prices holds the plans for sale online. It is empty without Stripe.
+	Prices     map[string]string
+	Subscribed bool
 }
 
 type repoSecret struct {
@@ -122,11 +125,22 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 			secrets = append(secrets, repoSecret{BuildSecret: row, Repository: repo.FullName})
 		}
 	}
+	subscribed := false
+	if s.stripe != nil {
+		allowStripeRedirect(w)
+		if _, err := s.store.StripeCustomer(ctx, user.ID); err == nil {
+			subscribed = true
+		} else if !errors.Is(err, store.ErrNotFound) {
+			s.buildFailure(w, r, "Could not load your subscription.", err)
+			return
+		}
+	}
 	s.render(w, "builds", pageData{
 		Status: http.StatusOK, User: &user, ActiveNav: "builds", Repos: repos, CSRF: s.ensureCSRF(w, r),
 		BuildsPage: &buildsView{
 			Plan: plan, Plans: plans.All, Usage: usage, Resets: period.AddDate(0, 1, 0),
 			Builds: builds, Targets: buildTargets, Secrets: secrets,
+			Prices: s.cfg.Builds.StripePrices, Subscribed: subscribed,
 		},
 	})
 }

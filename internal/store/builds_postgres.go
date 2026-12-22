@@ -329,3 +329,28 @@ func (p *Postgres) DeleteBuildSecret(ctx context.Context, userID, id int64) (Bui
 func buildRunnerID(id int64, suffix string) string {
 	return "labic-build-" + strconv.FormatInt(id, 10) + "-" + suffix
 }
+
+func (p *Postgres) StripeCustomer(ctx context.Context, userID int64) (string, error) {
+	var customer string
+	err := p.pool.QueryRow(ctx, `select customer_id from stripe_customers where user_id = $1`, userID).Scan(&customer)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return customer, err
+}
+
+func (p *Postgres) SetStripeCustomer(ctx context.Context, userID int64, customerID string) error {
+	_, err := p.pool.Exec(ctx, `
+		insert into stripe_customers (user_id, customer_id) values ($1, $2)
+		on conflict (user_id) do update set customer_id = excluded.customer_id`, userID, customerID)
+	return err
+}
+
+func (p *Postgres) UserByStripeCustomer(ctx context.Context, customerID string) (int64, error) {
+	var userID int64
+	err := p.pool.QueryRow(ctx, `select user_id from stripe_customers where customer_id = $1`, customerID).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrNotFound
+	}
+	return userID, err
+}

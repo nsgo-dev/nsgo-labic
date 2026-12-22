@@ -83,6 +83,47 @@
   </section>
 </div>
 
+{{if $page.Prices}}
+<div class="tray">
+  <section class="card" id="plans">
+    <h2>Plans</h2>
+    <p class="card-desc">Payments run in Stripe test mode. No real card is charged.</p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Plan</th><th>Price</th><th>Credits</th><th>Builds</th><th>Repositories</th><th>Action</th></tr></thead>
+        <tbody>
+          {{range $page.Plans}}
+          <tr>
+            <td data-label="Plan">{{.Name}}</td>
+            <td data-label="Price">{{.Price}}</td>
+            <td class="mono" data-label="Credits">{{if ge .Credits 0}}{{.Credits}}{{else}}by contract{{end}}</td>
+            <td class="mono" data-label="Builds">{{if ge .Builds 0}}{{.Builds}}{{else}}no limit{{end}}</td>
+            <td data-label="Repositories">{{if .Private}}public and private{{else}}public{{end}}</td>
+            <td data-label="Action">
+              {{if eq .ID $plan.ID}}Current plan
+              {{else if and (index $page.Prices .ID) (eq $plan.ID "free")}}
+              <form method="post" action="/builds/plan">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="plan" value="{{.ID}}">
+                <button class="primary" type="submit">Choose {{.Name}}</button>
+              </form>
+              {{else}}<span class="muted">&mdash;</span>{{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if $page.Subscribed}}
+    <form method="post" action="/builds/plan/manage">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="ghost small" type="submit">Manage subscription</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{end}}
+
 <div class="tray">
   <section class="card" id="signing">
     <h2>Signing secrets</h2>

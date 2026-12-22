@@ -28,6 +28,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
+	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
 )
 
 //go:embed templates/*.html static/* scripts/*
@@ -63,6 +64,7 @@ type Server struct {
 
 	launcher launcher.Launcher
 	buildBox *secretbox.Box
+	stripe   *stripe.Client
 	// background runs work that outlives a request. Tests run it inline.
 	background func(func())
 }
@@ -166,6 +168,11 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("GET /builds/{id}/packages/{artifact}", s.handleDownloadArtifact)
 		mux.HandleFunc("POST /builds/secrets", s.handleSetBuildSecret)
 		mux.HandleFunc("POST /builds/secrets/{id}/delete", s.handleDeleteBuildSecret)
+		if cfg.Builds.StripeKey != "" {
+			mux.HandleFunc("POST /builds/plan", s.handlePlanCheckout)
+			mux.HandleFunc("POST /builds/plan/manage", s.handlePlanPortal)
+			mux.HandleFunc("POST /api/v1/stripe/webhook", s.handleStripeWebhook)
+		}
 		mux.HandleFunc("POST "+buildrunner.ClaimPath, s.handleBuildClaim)
 		mux.HandleFunc("POST "+buildrunner.LogsPath, s.handleBuildLogs)
 		mux.HandleFunc("PUT "+buildrunner.ArtifactPath, s.handleBuildArtifact)

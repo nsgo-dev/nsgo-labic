@@ -22,6 +22,10 @@ type Builds struct {
 	DockerImage   string
 	DockerNetwork string
 	GCP           BuildsGCP
+	// Stripe settings are empty when plans are set by an operator only.
+	StripeKey           string
+	StripeWebhookSecret string
+	StripePrices        map[string]string
 }
 
 type BuildsGCP struct {
@@ -78,6 +82,20 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_MAX_RUNNERS must be a positive integer")
 		}
 		b.MaxRunners = limit
+	}
+	b.StripeKey = getenv("LABIC_STRIPE_KEY")
+	if b.StripeKey != "" {
+		b.StripeWebhookSecret = getenv("LABIC_STRIPE_WEBHOOK_SECRET")
+		b.StripePrices = map[string]string{
+			"starter": getenv("LABIC_STRIPE_PRICE_STARTER"),
+			"team":    getenv("LABIC_STRIPE_PRICE_TEAM"),
+		}
+		if !strings.HasPrefix(b.StripeKey, "rk_test_") && !strings.HasPrefix(b.StripeKey, "sk_test_") {
+			return Builds{}, fmt.Errorf("LABIC_STRIPE_KEY must be a test key; live payments are not supported yet")
+		}
+		if b.StripeWebhookSecret == "" || b.StripePrices["starter"] == "" || b.StripePrices["team"] == "" {
+			return Builds{}, fmt.Errorf("LABIC_STRIPE_WEBHOOK_SECRET, LABIC_STRIPE_PRICE_STARTER and LABIC_STRIPE_PRICE_TEAM are required with LABIC_STRIPE_KEY")
+		}
 	}
 	switch b.Launcher {
 	case "docker":

@@ -18,6 +18,7 @@ type memoryBuilds struct {
 	logs      map[int64][]BuildLogLine
 	artifacts []BuildArtifact
 	secrets   []BuildSecret
+	customers map[int64]string
 }
 
 func (m *Memory) AccountPlan(_ context.Context, userID int64) (string, error) {
@@ -315,4 +316,34 @@ func (m *Memory) DeleteBuildSecret(_ context.Context, userID, id int64) (BuildSe
 		}
 	}
 	return BuildSecret{}, ErrNotFound
+}
+
+func (m *Memory) StripeCustomer(_ context.Context, userID int64) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if customer, ok := m.builds.customers[userID]; ok {
+		return customer, nil
+	}
+	return "", ErrNotFound
+}
+
+func (m *Memory) SetStripeCustomer(_ context.Context, userID int64, customerID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.builds.customers == nil {
+		m.builds.customers = map[int64]string{}
+	}
+	m.builds.customers[userID] = customerID
+	return nil
+}
+
+func (m *Memory) UserByStripeCustomer(_ context.Context, customerID string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for userID, customer := range m.builds.customers {
+		if customer == customerID {
+			return userID, nil
+		}
+	}
+	return 0, ErrNotFound
 }

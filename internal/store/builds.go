@@ -170,4 +170,8 @@ type BuildStore interface {
 	SetBuildSecret(ctx context.Context, secret BuildSecret) error
 	BuildSecrets(ctx context.Context, userID, repositoryGitHubID int64) ([]BuildSecret, error)
 	DeleteBuildSecret(ctx context.Context, userID, id int64) (BuildSecret, error)
+
+	StripeCustomer(ctx context.Context, userID int64) (string, error)
+	SetStripeCustomer(ctx context.Context, userID int64, customerID string) error
+	UserByStripeCustomer(ctx context.Context, customerID string) (int64, error)
 }

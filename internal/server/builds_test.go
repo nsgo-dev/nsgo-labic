@@ -124,12 +124,27 @@ type buildHarness struct {
 
 func newBuildHarness(t *testing.T, githubAPI, plan string) *buildHarness {
 	t.Helper()
+	return buildHarnessWith(t, githubAPI, plan, nil)
+}
+
+func newBuildHarnessWithStripe(t *testing.T) *buildHarness {
+	t.Helper()
+	return buildHarnessWith(t, "", "", func(b *config.Builds) {
+		b.StripeKey, b.StripePrices = "rk_test_x", map[string]string{"starter": "price_starter", "team": "price_team"}
+	})
+}
+
+func buildHarnessWith(t *testing.T, githubAPI, plan string, edit func(*config.Builds)) *buildHarness {
+	t.Helper()
 	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
 		singleUser(t, gh)
 		cfg.GitHub.APIBaseURL = githubAPI
 		// Tests move the clock across months.
 		cfg.SessionTTL = 10 * 365 * 24 * time.Hour
 		cfg.Builds = config.Builds{Enabled: true, ArtifactDir: t.TempDir(), MaxRunners: 10, RunnerURL: "http://runner.test"}
+		if edit != nil {
+			edit(&cfg.Builds)
+		}
 	})
 	box, err := secretbox.New([]byte(strings.Repeat("s", 32)))
 	if err != nil {

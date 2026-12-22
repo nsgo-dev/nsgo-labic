@@ -37,6 +37,20 @@ func testBuilds(t *testing.T, st Store) {
 		t.Fatalf("plan = %q", plan)
 	}
 
+	if _, err := st.StripeCustomer(ctx, alice.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("customer = %v", err)
+	}
+	must(st.SetStripeCustomer(ctx, alice.ID, "cus_1"))
+	if customer, err := st.StripeCustomer(ctx, alice.ID); err != nil || customer != "cus_1" {
+		t.Fatalf("customer = %q, %v", customer, err)
+	}
+	if owner, err := st.UserByStripeCustomer(ctx, "cus_1"); err != nil || owner != alice.ID {
+		t.Fatalf("owner = %d, %v", owner, err)
+	}
+	if _, err := st.UserByStripeCustomer(ctx, "cus_2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown customer = %v", err)
+	}
+
 	limits := BuildLimits{Credits: 50, Builds: 4, MaxMinutes: 30}
 	spec := Build{UserID: alice.ID, RepositoryGitHubID: 7, Repository: "acme/app", InstallationGitHubID: 10,
 		Private: true, Ref: "main", CommitSHA: "abc", AppDir: ".", Target: "linux_x64", CreditsPerMinute: 1, RetentionDays: 7}
