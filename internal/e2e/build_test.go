@@ -75,7 +75,7 @@ func (g *github) handler(t *testing.T) http.Handler {
 		reply(w, 200, map[string]string{"access_token": "user-token"})
 	})
 	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]any{"id": 1, "login": "alice", "name": "Alice"})
+		reply(w, 200, map[string]any{"id": 1, "login": "alice", "name": "Alice", "created_at": "2020-01-01T00:00:00Z"})
 	})
 	mux.HandleFunc("GET /user/installations", func(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, map[string]any{"installations": []any{map[string]any{"id": 10, "account": map[string]string{"login": "acme"}}}})
