@@ -161,6 +161,7 @@ secret. Repository permissions:
 - Metadata: read
 - Administration: read and write (runner registration tokens)
 - Actions: read (`workflow_job` events)
+- Contents: read (only for private app builds)
 
 The webhook endpoint verifies `X-Hub-Signature-256` and rejects unsigned
 requests. Without `LABIC_GITHUB_WEBHOOK_SECRET` the endpoint returns 503 and job
@@ -255,11 +256,14 @@ labic-server balance --login <github-login>
 
 See [`docs/billing.md`](docs/billing.md) for the rules and ledger semantics.
 
-### NSGo Cloud
+### NSGo Cloud builds (disabled by default)
 
-[`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) is the design for hosted builds of
-NSGo apps from private repositories: plans, cost model, private build security
-and roadmap.
+With `LABIC_BUILDS_ENABLED=true`, the **Builds** page builds NSGo apps from
+connected repositories, each on its own disposable machine, and offers the
+packages for download. Plans limit credits, builds, concurrency and access to
+private repositories. [`docs/builds.md`](docs/builds.md) is the operator guide
+and [`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) the design: plans, cost model,
+private build security and roadmap.
 
 ### Move between organizations
 

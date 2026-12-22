@@ -39,6 +39,36 @@ jobs:
       - name: Store tests with temporary PostgreSQL
         run: ./scripts/ci-test-db.sh
 
+  build-e2e:
+    # Builds a new NSGo app from a private repository stand-in in disposable containers.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Set up NSGo
+        uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: v0.7.0
+      - name: Build the runner image
+        run: docker build -f deploy/build-runner.Dockerfile -t labic-build-runner .
+      - name: Private repository to downloaded packages
+        run: ./scripts/ci-e2e.sh "$RUNNER_TEMP/e2e"
+      - name: Keep the pages and packages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-e2e
+          path: ${{ runner.temp }}/e2e
+          retention-days: 14
+          if-no-files-found: ignore
+
   test:
     # Runner 未注册前只手动触发，避免每个 PR 的 checks 永远 queued；真实接管后恢复 push/PR 触发。
     if: github.event_name == 'workflow_dispatch'

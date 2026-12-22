@@ -43,6 +43,8 @@ func main() {
 			err = runPlatformAgentRevoke(os.Args[2:])
 		case "credit":
 			err = runCredit(os.Args[2:])
+		case "plan":
+			err = runPlan(os.Args[2:])
 		case "balance":
 			err = runBalance(os.Args[2:])
 		default:
@@ -189,6 +191,17 @@ func run() error {
 	app, err := server.New(cfg, db, client, cloud, box)
 	if err != nil {
 		return err
+	}
+	if cfg.Builds.Enabled {
+		buildBox, err := secretbox.New(cfg.Builds.SecretsKey)
+		if err != nil {
+			return err
+		}
+		machines, err := newLauncher(cfg.Builds, cloud)
+		if err != nil {
+			return err
+		}
+		app.UseBuilds(machines, buildBox)
 	}
 	go app.RunMaintenance(ctx, 0)
 

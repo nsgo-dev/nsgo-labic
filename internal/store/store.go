@@ -174,6 +174,8 @@ type Store interface {
 	UserIDByInstallationGitHubID(ctx context.Context, githubID int64) (int64, error)
 	PruneWebhookDeliveries(ctx context.Context, before time.Time) (int64, error)
 
+	BuildStore
+
 	Ping(ctx context.Context) error
 	Close()
 }

@@ -1,0 +1,61 @@
+{{define "content"}}
+{{$build := .Build}}
+<section class="head" id="build">
+  <div>
+    <p class="eyebrow">Build #{{$build.ID}}</p>
+    <h1>{{$build.Repository}}</h1>
+    <p class="lede">{{$build.Target}} from {{$build.Ref}}</p>
+  </div>
+  <span class="state state-{{$build.Status}}">{{$build.Status}}</span>
+</section>
+
+<div class="grid">
+  <div class="tray">
+    <section class="card">
+      <h2>Details</h2>
+      {{if $build.Reason}}<p class="card-desc">{{$build.Reason}}</p>{{end}}
+      <ul class="list">
+        <li><span class="muted">Commit</span><span class="mono">{{printf "%.12s" $build.CommitSHA}}</span></li>
+        <li><span class="muted">App directory</span><span class="mono">{{$build.AppDir}}</span></li>
+        <li><span class="muted">Time limit</span><span class="mono">{{$build.MaxMinutes}} min</span></li>
+        <li><span class="muted">Charged</span><span class="mono">{{$build.BilledMinutes}} min, {{$build.BilledCredits}} credits</span></li>
+        <li><span class="muted">Created (UTC)</span><span class="mono">{{$build.CreatedAt.UTC.Format "2006-01-02 15:04"}}</span></li>
+        <li><span class="muted">Build machine</span><span class="mono">{{if not $build.RunnerID}}not started{{else if $build.RunnerReleased}}destroyed{{else if $build.Status.Terminal}}being destroyed{{else}}active{{end}}</span></li>
+      </ul>
+      {{if not $build.Status.Terminal}}
+      <form method="post" action="/builds/{{$build.ID}}/cancel">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="ghost small" type="submit">Cancel build</button>
+      </form>
+      {{end}}
+    </section>
+  </div>
+  <div class="tray">
+    <section class="card" id="packages">
+      <h2>Packages</h2>
+      {{if $build.Artifacts}}
+      <ul class="list">
+        {{range $build.Artifacts}}
+        <li>
+          <span><a class="mono" href="/builds/{{$build.ID}}/packages/{{.ID}}">{{.Name}}</a><br><span class="muted mono" title="{{.SHA256}}">sha256 {{printf "%.16s" .SHA256}}</span></span>
+          <span class="muted">{{.Size}} bytes, until {{.ExpiresAt.UTC.Format "2006-01-02"}}</span>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}
+      <p class="muted">{{if $build.Status.Terminal}}No packages, or they have expired.{{else}}Packages appear here when the build ends.{{end}}</p>
+      {{end}}
+    </section>
+  </div>
+</div>
+
+<div class="tray">
+  <section class="card" id="logs">
+    <h2>Log</h2>
+    <pre class="logs" id="job-log" data-url="/builds/{{$build.ID}}/logs" data-after="{{$build.LogsAfter}}" data-state="{{$build.Status}}"{{if not $build.Status.Terminal}} data-reload{{end}}>{{range $build.Logs}}{{.Text}}
+{{end}}</pre>
+    <p class="muted" id="job-log-empty"{{if $build.Logs}} hidden{{end}}>{{if $build.Status.Terminal}}No log.{{else}}Waiting for the build machine.{{end}}</p>
+  </section>
+</div>
+<script src="/static/job-log.js" defer></script>
+{{end}}

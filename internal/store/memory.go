@@ -36,6 +36,7 @@ type Memory struct {
 	runnerEvents      []RunnerEvent
 	webhookDeliveries map[string]time.Time
 	ignoredJobs       map[int64]*IgnoredJob
+	builds            memoryBuilds
 }
 
 func NewMemory() *Memory {

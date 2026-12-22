@@ -30,6 +30,9 @@ type Spec struct {
 	Labels      map[string]string
 	Network     string
 	Subnet      string
+	// MaxRunSeconds deletes the instance after this time even when nothing
+	// else does. Zero keeps it until it is deleted.
+	MaxRunSeconds int64
 }
 
 type Client interface {
@@ -176,6 +179,16 @@ type instanceRequest struct {
 	NetworkInterfaces []instanceNetwork `json:"networkInterfaces"`
 	Metadata          instanceMetadata  `json:"metadata"`
 	Labels            map[string]string `json:"labels,omitempty"`
+	Scheduling        *instanceSchedule `json:"scheduling,omitempty"`
+}
+
+type instanceSchedule struct {
+	MaxRunDuration            instanceDuration `json:"maxRunDuration"`
+	InstanceTerminationAction string           `json:"instanceTerminationAction"`
+}
+
+type instanceDuration struct {
+	Seconds int64 `json:"seconds,string"`
 }
 
 type instanceDisk struct {
@@ -253,6 +266,12 @@ func (c *HTTPClient) CreateInstance(ctx context.Context, credentials []byte, spe
 		NetworkInterfaces: []instanceNetwork{networkInterface},
 		Metadata:          instanceMetadata{Items: items},
 		Labels:            spec.Labels,
+	}
+	if spec.MaxRunSeconds > 0 {
+		body.Scheduling = &instanceSchedule{
+			MaxRunDuration:            instanceDuration{Seconds: spec.MaxRunSeconds},
+			InstanceTerminationAction: "DELETE",
+		}
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {

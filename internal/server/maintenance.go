@@ -72,6 +72,13 @@ func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 			} else if unhealthy > 0 {
 				slog.Info("marked unhealthy cloud hosts", "count", unhealthy)
 			}
+			if s.cfg.Builds.Enabled {
+				buildCtx, cancelBuilds := context.WithTimeout(ctx, 5*time.Minute)
+				if err := s.MaintainBuilds(buildCtx); err != nil {
+					slog.Warn("maintenance builds failed", "error", err)
+				}
+				cancelBuilds()
+			}
 		}
 	}
 }

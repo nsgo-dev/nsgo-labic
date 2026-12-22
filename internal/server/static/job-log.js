@@ -4,7 +4,7 @@
     return;
   }
   const empty = document.getElementById("job-log-empty");
-  const jobId = log.dataset.job;
+  const url = log.dataset.url || "/jobs/" + encodeURIComponent(log.dataset.job) + "/logs";
   let after = Number(log.dataset.after) || 0;
   let state = log.dataset.state || "";
   let stopped = false;
@@ -37,7 +37,7 @@
     }
     try {
       const response = await fetch(
-        "/jobs/" + encodeURIComponent(jobId) + "/logs?after=" + encodeURIComponent(after),
+        url + "?after=" + encodeURIComponent(after),
         { headers: { Accept: "application/json" }, credentials: "same-origin" },
       );
       if (response.ok) {
@@ -46,6 +46,10 @@
         state = data.state || state;
         if (data.done) {
           stopped = true;
+          if (log.dataset.reload !== undefined) {
+            // The build ended while the page was open: show its packages.
+            location.reload();
+          }
           return;
         }
       }
