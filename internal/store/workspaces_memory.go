@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -336,6 +337,9 @@ func (m *Memory) DeleteWorkspaceRepository(_ context.Context, workspaceID, githu
 			}
 		}
 		m.builds.secrets = secrets
+		m.builds.triggers = slices.DeleteFunc(m.builds.triggers, func(t BuildTrigger) bool {
+			return t.WorkspaceID == workspaceID && t.RepositoryGitHubID == githubID
+		})
 		return nil
 	}
 	return ErrNotFound

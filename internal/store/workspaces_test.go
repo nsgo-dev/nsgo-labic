@@ -126,6 +126,24 @@ func testWorkspaces(t *testing.T, st Store) {
 	repo.FullName = "acme/renamed"
 	must(st.SaveWorkspaceRepository(ctx, repo))
 	must(st.SetBuildSecret(ctx, BuildSecret{WorkspaceID: team.ID, RepositoryGitHubID: 7, Kind: "env", Name: "NSGO_X", Ciphertext: []byte("x"), UpdatedAt: now}))
+	trigger := BuildTrigger{WorkspaceID: team.ID, RepositoryGitHubID: 7, UserID: bob.ID, CreatedBy: "ws-bob", RefKind: RefTag, Pattern: "v*", AppDir: ".", Target: "ios", Channel: "store", Pool: PoolPlatform, CreatedAt: now}
+	first, err := st.CreateBuildTrigger(ctx, trigger)
+	must(err)
+	if _, err := st.CreateBuildTrigger(ctx, trigger); !errors.Is(err, ErrConflict) {
+		t.Fatalf("the same trigger twice: %v", err)
+	}
+	trigger.Target = "web"
+	second, err := st.CreateBuildTrigger(ctx, trigger)
+	must(err)
+	if _, err := st.DeleteBuildTrigger(ctx, personal.ID, first.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted another workspace's trigger: %v", err)
+	}
+	if deleted, err := st.DeleteBuildTrigger(ctx, team.ID, first.ID); err != nil || deleted.Target != "ios" {
+		t.Fatalf("deleted = %+v, %v", deleted, err)
+	}
+	if list, err := st.RepositoryTriggers(ctx, 7); err != nil || len(list) != 1 || list[0].ID != second.ID || list[0].Pattern != "v*" {
+		t.Fatalf("triggers = %+v, %v", list, err)
+	}
 	repos, err := st.WorkspaceRepositories(ctx, team.ID)
 	must(err)
 	repo.SigningRefs = "main v*"
@@ -138,6 +156,9 @@ func testWorkspaces(t *testing.T, st Store) {
 	must(st.DeleteWorkspaceRepository(ctx, team.ID, 7))
 	if secrets, _ := st.BuildSecrets(ctx, team.ID, 7); len(secrets) != 0 {
 		t.Fatalf("secrets outlived the repository: %+v", secrets)
+	}
+	if triggers, _ := st.BuildTriggers(ctx, team.ID); len(triggers) != 0 {
+		t.Fatalf("triggers outlived the repository: %+v", triggers)
 	}
 
 	for _, action := range []string{"one", "two", "three"} {

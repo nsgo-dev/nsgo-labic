@@ -33,12 +33,12 @@ func testBuilds(t *testing.T, st Store) {
 
 	limits := BuildLimits{Credits: 50, Builds: 4, MaxMinutes: 30}
 	spec := Build{WorkspaceID: mine.ID, UserID: alice.ID, CreatedBy: "build-alice", RepositoryGitHubID: 7, Repository: "acme/app", InstallationGitHubID: 10,
-		Private: true, Ref: "main", CommitSHA: "abc", AppDir: ".", Target: "linux_x64", HostOS: OSLinux, Pool: PoolPlatform, CreditsPerMinute: 1, RetentionDays: 7}
+		Private: true, Ref: "main", CommitSHA: "abc", AppDir: ".", Target: "linux_x64", HostOS: OSLinux, Pool: PoolPlatform, CreditsPerMinute: 1, RetentionDays: 7, OnPush: true}
 	first, err := st.CreateBuild(ctx, spec, limits, period, now)
 	must(err)
 	second, err := st.CreateBuild(ctx, spec, limits, period, now)
 	must(err)
-	if first.Status != BuildQueued || first.MaxMinutes != 30 || second.MaxMinutes != 20 {
+	if first.Status != BuildQueued || !first.OnPush || first.MaxMinutes != 30 || second.MaxMinutes != 20 {
 		t.Fatalf("first = %+v second = %+v", first, second)
 	}
 	var quota *QuotaError

@@ -57,3 +57,74 @@ func TestSourceTokenIsScopedAndRevoked(t *testing.T) {
 		t.Fatalf("revoked = %d", revoked)
 	}
 }
+
+func TestAccessAndStatusUseNarrowTokens(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, live := []string{}, 0
+	status := CommitStatus{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /app/installations/10/access_tokens", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Permissions map[string]string `json:"permissions"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		for name, level := range body.Permissions {
+			asked = append(asked, name+":"+level)
+		}
+		live++
+		w.WriteHeader(http.StatusCreated)
+		w.Write([]byte(`{"token":"scoped"}`))
+	})
+	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) {
+		live--
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /repos/acme/one/collaborators/{login}/permission", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("login") {
+		case "alice":
+			w.Write([]byte(`{"permission":"read","user":{"id":1}}`))
+		case "bob":
+			w.Write([]byte(`{"permission":"none","user":{"id":2}}`))
+		case "broken":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	mux.HandleFunc("POST /repos/acme/one/statuses/abc", func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&status)
+		w.WriteHeader(http.StatusCreated)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := New(1, "id", "secret", "app", server.URL, server.URL, key, nil)
+	ctx := context.Background()
+	for _, tc := range []struct {
+		user User
+		want bool
+		fail bool
+	}{
+		{User{ID: 1, Login: "alice"}, true, false},
+		{User{ID: 9, Login: "alice"}, false, false}, // another person took the login
+		{User{ID: 2, Login: "bob"}, false, false},
+		{User{ID: 3, Login: "gone"}, false, false},
+		{User{ID: 4, Login: "broken"}, false, true},
+	} {
+		if got, err := client.CanRead(ctx, 10, 101, "acme/one", tc.user); got != tc.want || (err != nil) != tc.fail {
+			t.Errorf("%+v = %v, %v", tc.user, got, err)
+		}
+	}
+	want := CommitStatus{State: "success", TargetURL: "https://x.test/1", Description: "ready", Context: "c"}
+	if err := client.SetCommitStatus(ctx, 10, 101, "acme/one", "abc", want); err != nil || status != want {
+		t.Fatalf("status = %+v, %v", status, err)
+	}
+	if err := client.SetCommitStatus(ctx, 10, 101, "acme/one", "missing", want); err == nil {
+		t.Fatal("a refused status passed")
+	}
+	if asked[0] != "metadata:read" || asked[len(asked)-1] != "statuses:write" || live != 0 {
+		t.Fatalf("tokens = %v, live = %d", asked, live)
+	}
+}

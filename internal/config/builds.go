@@ -20,6 +20,8 @@ type Builds struct {
 	S3          BuildsS3
 	// RunnerURL is the control plane address that runners use.
 	RunnerURL string
+	// CommitStatus shows results on GitHub commits.
+	CommitStatus bool
 	// MaxRunners caps machines across all accounts, which caps spending.
 	MaxRunners    int
 	Launcher      string
@@ -62,6 +64,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			SecretKey: getenv("LABIC_BUILD_S3_SECRET_ACCESS_KEY"),
 		},
 		RunnerURL:     strings.TrimRight(getenv("LABIC_BUILD_RUNNER_URL"), "/"),
+		CommitStatus:  getenv("LABIC_BUILD_COMMIT_STATUS") == "true" || getenv("LABIC_BUILD_COMMIT_STATUS") == "1",
 		MaxRunners:    10,
 		Launcher:      getenv("LABIC_BUILD_LAUNCHER"),
 		DockerImage:   getenv("LABIC_BUILD_DOCKER_IMAGE"),

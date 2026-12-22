@@ -54,13 +54,15 @@ type Build struct {
 	BilledMinutes    int64
 	BilledCredits    int64
 	RetentionDays    int
-	RunnerID         string
-	RunnerReleased   bool
-	CreatedAt        time.Time
-	LaunchedAt       *time.Time
-	ClaimedAt        *time.Time
-	LastSeenAt       *time.Time
-	FinishedAt       *time.Time
+	// OnPush marks a build that a trigger started.
+	OnPush         bool
+	RunnerID       string
+	RunnerReleased bool
+	CreatedAt      time.Time
+	LaunchedAt     *time.Time
+	ClaimedAt      *time.Time
+	LastSeenAt     *time.Time
+	FinishedAt     *time.Time
 }
 
 // BuildPool says whose machines run a build.

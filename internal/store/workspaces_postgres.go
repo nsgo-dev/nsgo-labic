@@ -313,7 +313,8 @@ func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64)
 	return out, rows.Err()
 }
 
-// DeleteWorkspaceRepository also deletes the repository's signing secrets.
+// DeleteWorkspaceRepository also deletes the repository's signing secrets and
+// triggers.
 func (p *Postgres) DeleteWorkspaceRepository(ctx context.Context, workspaceID, githubID int64) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -328,6 +329,9 @@ func (p *Postgres) DeleteWorkspaceRepository(ctx context.Context, workspaceID, g
 		return ErrNotFound
 	}
 	if _, err := tx.Exec(ctx, `delete from build_secrets where workspace_id = $1 and repository_github_id = $2`, workspaceID, githubID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `delete from build_triggers where workspace_id = $1 and repository_github_id = $2`, workspaceID, githubID); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

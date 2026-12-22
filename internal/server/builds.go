@@ -127,6 +127,8 @@ func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatu
 	}
 	s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_"+string(status), buildSubject(id))
 	s.releaseRunner(ctx, build)
+	background := context.WithoutCancel(ctx)
+	s.background(func() { s.reportStatus(background, build) })
 	return true
 }
 

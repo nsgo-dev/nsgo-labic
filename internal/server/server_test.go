@@ -32,6 +32,7 @@ type fakeGitHub struct {
 	repos     map[string]map[int64][]githubclient.Repo
 	removeErr error
 	removed   []string
+	statuses  []string
 }
 
 func (f *fakeGitHub) AuthorizeURL(state string) string {
@@ -96,6 +97,25 @@ func (f *fakeGitHub) ResolveCommit(_ context.Context, _, _ int64, _, ref string)
 		return "", githubclient.ErrRefNotFound
 	}
 	return strings.Repeat("a", 40), nil
+}
+
+func (f *fakeGitHub) CanRead(_ context.Context, installationID, repositoryID int64, _ string, user githubclient.User) (bool, error) {
+	for token, known := range f.users {
+		if known.ID != user.ID {
+			continue
+		}
+		for _, repo := range f.repos[token][installationID] {
+			if repo.ID == repositoryID {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (f *fakeGitHub) SetCommitStatus(_ context.Context, _, _ int64, fullName, sha string, status githubclient.CommitStatus) error {
+	f.statuses = append(f.statuses, fmt.Sprintf("%s@%.1s %s %s", fullName, sha, status.Context, status.State))
+	return nil
 }
 
 type fakeGCP struct {

@@ -170,6 +170,8 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("GET /builds/{id}/logs", s.handleBuildLogsAPI)
 		mux.HandleFunc("POST /builds/{id}/cancel", s.handleCancelBuild)
 		mux.HandleFunc("GET /builds/{id}/packages/{artifact}", s.handleDownloadArtifact)
+		mux.HandleFunc("POST /builds/triggers", s.handleCreateTrigger)
+		mux.HandleFunc("POST /builds/triggers/{id}/delete", s.handleDeleteTrigger)
 		mux.HandleFunc("POST /builds/secrets", s.handleSetBuildSecret)
 		mux.HandleFunc("POST /builds/credentials", s.handleSetCredential)
 		mux.HandleFunc("POST /builds/signing-refs", s.handleSetSigningRefs)

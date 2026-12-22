@@ -17,7 +17,11 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
-const maxWebhookBody = 1 << 20
+const (
+	maxWebhookBody = 1 << 20
+	// A push lists its commits, so it can be larger than other events.
+	maxPushBody = 8 << 20
+)
 
 type workflowJobEvent struct {
 	Action      string `json:"action"`
@@ -93,7 +97,11 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "webhook is not configured", http.StatusServiceUnavailable)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxWebhookBody))
+	event, limit := r.Header.Get("X-GitHub-Event"), int64(maxWebhookBody)
+	if event == "push" && s.cfg.Builds.Enabled {
+		limit = maxPushBody
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -107,7 +115,6 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "signature is not valid", http.StatusUnauthorized)
 		return
 	}
-	event := r.Header.Get("X-GitHub-Event")
 	delivery := r.Header.Get("X-GitHub-Delivery")
 	if delivery == "" {
 		http.Error(w, "delivery id is required", http.StatusBadRequest)
@@ -124,6 +131,9 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.pruneWebhookDeliveries(r.Context())
+	if event == "push" && s.cfg.Builds.Enabled {
+		s.handlePush(r.Context(), body)
+	}
 	if event != "workflow_job" {
 		w.WriteHeader(http.StatusAccepted)
 		return

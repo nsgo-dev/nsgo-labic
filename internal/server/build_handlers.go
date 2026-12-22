@@ -52,6 +52,7 @@ type buildsView struct {
 	Builds     []store.Build
 	Targets    []buildTarget
 	SelfHosted bool
+	Triggers   []triggerView
 	Secrets    []repoSecret
 	Profiles   []signing.ProfileRole
 	// Prices holds the plans for sale online. It is empty without Stripe.
@@ -61,6 +62,11 @@ type buildsView struct {
 
 type repoSecret struct {
 	store.BuildSecret
+	Repository string
+}
+
+type triggerView struct {
+	store.BuildTrigger
 	Repository string
 }
 
@@ -134,6 +140,18 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 		if platform[target.OS] || own[target.OS] {
 			view.Targets = append(view.Targets, target)
 		}
+	}
+	triggers, err := s.store.BuildTriggers(ctx, workspace.ID)
+	if err != nil {
+		s.buildFailure(w, r, "Could not load your triggers.", err)
+		return
+	}
+	for _, trigger := range triggers {
+		name := "a paused or removed repository"
+		if at := slices.IndexFunc(view.Repos, func(r store.WorkspaceRepository) bool { return r.GitHubID == trigger.RepositoryGitHubID }); at >= 0 {
+			name = view.Repos[at].FullName
+		}
+		view.Triggers = append(view.Triggers, triggerView{BuildTrigger: trigger, Repository: name})
 	}
 	if view.CanManage {
 		for _, repo := range view.Repos {
@@ -245,6 +263,36 @@ func (s *Server) failRepository(w http.ResponseWriter, r *http.Request, err erro
 
 var errGitHubAccess = errors.New("server: github did not confirm access")
 
+// buildRequest reads what to build from a form. It leaves out the ref, which a
+// trigger replaces with a pattern.
+func (s *Server) buildRequest(w http.ResponseWriter, r *http.Request) (store.Build, bool) {
+	target, ok := lookupTarget(r.PostFormValue("target"))
+	if !ok {
+		s.fail(w, r, http.StatusBadRequest, "That target is not available.")
+		return store.Build{}, false
+	}
+	build := store.Build{Target: target.ID, Channel: r.PostFormValue("channel"), Pool: store.PoolPlatform, AppDir: strings.TrimSpace(r.PostFormValue("app_dir"))}
+	if build.Channel != "" && (build.Channel != channelStore || !target.Store) {
+		s.fail(w, r, http.StatusBadRequest, "That target has no app store package.")
+		return store.Build{}, false
+	}
+	if r.PostFormValue("pool") == string(store.PoolSelf) {
+		build.Pool = store.PoolSelf
+	}
+	if build.AppDir == "" {
+		build.AppDir = "."
+	}
+	if build.AppDir != "." && !validRepoPath(build.AppDir) {
+		s.fail(w, r, http.StatusBadRequest, "The app directory is not valid.")
+		return store.Build{}, false
+	}
+	return build, true
+}
+
+func validRef(ref string) bool {
+	return buildRefPattern.MatchString(ref) && !strings.Contains(ref, "..")
+}
+
 func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 	user, workspace, ok := s.workspaceUser(w, r, store.RoleDeveloper)
 	if !ok {
@@ -255,30 +303,13 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "Choose a repository.")
 		return
 	}
-	target, ok := lookupTarget(r.PostFormValue("target"))
+	request, ok := s.buildRequest(w, r)
 	if !ok {
-		s.fail(w, r, http.StatusBadRequest, "That target is not available.")
 		return
 	}
-	channel, pool := r.PostFormValue("channel"), store.PoolPlatform
-	if channel != "" && (channel != channelStore || !target.Store) {
-		s.fail(w, r, http.StatusBadRequest, "That target has no app store package.")
-		return
-	}
-	if r.PostFormValue("pool") == string(store.PoolSelf) {
-		pool = store.PoolSelf
-	}
-	ref := strings.TrimSpace(r.PostFormValue("ref"))
-	if !buildRefPattern.MatchString(ref) || strings.Contains(ref, "..") {
+	request.UserID, request.CreatedBy, request.Ref = user.ID, user.Login, strings.TrimSpace(r.PostFormValue("ref"))
+	if !validRef(request.Ref) {
 		s.fail(w, r, http.StatusBadRequest, "Enter a branch, tag or commit.")
-		return
-	}
-	appDir := strings.TrimSpace(r.PostFormValue("app_dir"))
-	if appDir == "" {
-		appDir = "."
-	}
-	if appDir != "." && !validRepoPath(appDir) {
-		s.fail(w, r, http.StatusBadRequest, "The app directory is not valid.")
 		return
 	}
 
@@ -289,62 +320,85 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 		s.failRepository(w, r, err)
 		return
 	}
-	plan := plans.ForWorkspace(workspace.Workspace)
-	if plan.ID == plans.None.ID {
-		s.fail(w, r, http.StatusPaymentRequired, "Team workspaces need a paid plan to build.")
-		return
-	}
-	platform, own, err := s.offeredTargets(ctx, workspace.ID, plan)
-	if err != nil {
-		s.buildFailure(w, r, "Could not load the build hosts.", err)
-		return
-	}
-	if (pool == store.PoolPlatform && !platform[target.OS]) || (pool == store.PoolSelf && !own[target.OS]) {
-		s.fail(w, r, http.StatusBadRequest, "No build machines for that target are available.")
-		return
-	}
-	if repo.Private && !plan.Private {
-		s.auditWorkspace(ctx, workspace.ID, user.Login, "build_refused", repo.FullName)
-		s.fail(w, r, http.StatusPaymentRequired, "Private repositories need a paid plan. The "+plan.Name+" plan builds public repositories.")
-		return
-	}
-	sha, err := s.github.ResolveCommit(ctx, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, ref)
-	if errors.Is(err, githubclient.ErrRefNotFound) {
-		s.fail(w, r, http.StatusBadRequest, "That branch, tag or commit does not exist.")
-		return
-	}
-	if err != nil {
-		slog.Warn("resolve build ref failed", "error", err)
-		s.fail(w, r, http.StatusBadGateway, "Could not read the repository on GitHub.")
-		return
-	}
-	rate := int64(0) // A workspace's own hosts cost no credits.
-	if pool == store.PoolPlatform {
-		if rate, ok = s.cfg.RateForOS(target.OS); !ok || rate <= 0 {
-			rate = 1
-		}
-	}
-	now := s.now()
-	build, err := s.store.CreateBuild(ctx, store.Build{
-		WorkspaceID: workspace.ID, UserID: user.ID, CreatedBy: user.Login,
-		RepositoryGitHubID: repo.GitHubID, Repository: repo.FullName, InstallationGitHubID: repo.InstallationGitHubID,
-		Private: repo.Private, Ref: ref, CommitSHA: sha, AppDir: appDir, Target: target.ID, Channel: channel, HostOS: target.OS, Pool: pool,
-		CreditsPerMinute: rate, RetentionDays: plan.RetentionDays,
-	}, plan.Limits(), buildPeriodStart(now), now)
-	var quota *store.QuotaError
-	if errors.As(err, &quota) {
-		s.auditWorkspace(ctx, workspace.ID, user.Login, "build_refused", repo.FullName)
-		s.fail(w, r, http.StatusPaymentRequired, quota.Reason)
+	build, err := s.startBuild(ctx, workspace.Workspace, repo, request, user.Login)
+	var refused *buildRefusal
+	if errors.As(err, &refused) {
+		s.fail(w, r, refused.Status, refused.Message)
 		return
 	}
 	if err != nil {
 		s.buildFailure(w, r, "Could not create the build.", err)
 		return
 	}
-	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_created", buildSubject(build.ID))
-	background := context.WithoutCancel(r.Context())
-	s.background(func() { s.dispatchBuilds(background, workspace.ID) })
 	http.Redirect(w, r, "/builds/"+strconv.FormatInt(build.ID, 10), http.StatusSeeOther)
+}
+
+// buildRefusal says why a build may not start.
+type buildRefusal struct {
+	Status  int
+	Message string
+}
+
+func (e *buildRefusal) Error() string { return "server: build refused: " + e.Message }
+
+// startBuild applies the plan, creates a build and starts it when a slot is
+// free. The caller has checked the request's form and the user's access. actor
+// is who the audit log names.
+func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo store.WorkspaceRepository, build store.Build, actor string) (store.Build, error) {
+	refuse := func(status int, message string) (store.Build, error) {
+		s.auditWorkspace(ctx, workspace.ID, actor, "build_refused", repo.FullName+" "+build.Target+": "+message)
+		return store.Build{}, &buildRefusal{Status: status, Message: message}
+	}
+	plan := plans.ForWorkspace(workspace)
+	if plan.ID == plans.None.ID {
+		return refuse(http.StatusPaymentRequired, "Team workspaces need a paid plan to build.")
+	}
+	target, ok := lookupTarget(build.Target)
+	platform, own, err := s.offeredTargets(ctx, workspace.ID, plan)
+	if err != nil {
+		return store.Build{}, err
+	}
+	if !ok || (build.Pool == store.PoolPlatform && !platform[target.OS]) || (build.Pool == store.PoolSelf && !own[target.OS]) {
+		return refuse(http.StatusBadRequest, "No build machines for that target are available.")
+	}
+	if repo.Private && !plan.Private {
+		return refuse(http.StatusPaymentRequired, "Private repositories need a paid plan. The "+plan.Name+" plan builds public repositories.")
+	}
+	if build.CommitSHA == "" {
+		build.CommitSHA, err = s.github.ResolveCommit(ctx, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, build.Ref)
+		if errors.Is(err, githubclient.ErrRefNotFound) {
+			return refuse(http.StatusBadRequest, "That branch, tag or commit does not exist.")
+		}
+		if err != nil {
+			slog.Warn("resolve build ref failed", "error", err)
+			return refuse(http.StatusBadGateway, "Could not read the repository on GitHub.")
+		}
+	}
+	build.CreditsPerMinute = 0 // A workspace's own hosts cost no credits.
+	if build.Pool == store.PoolPlatform {
+		if build.CreditsPerMinute, ok = s.cfg.RateForOS(target.OS); !ok || build.CreditsPerMinute <= 0 {
+			build.CreditsPerMinute = 1
+		}
+	}
+	build.WorkspaceID, build.HostOS, build.RetentionDays = workspace.ID, target.OS, plan.RetentionDays
+	build.RepositoryGitHubID, build.Repository, build.InstallationGitHubID, build.Private = repo.GitHubID, repo.FullName, repo.InstallationGitHubID, repo.Private
+	now := s.now()
+	created, err := s.store.CreateBuild(ctx, build, plan.Limits(), buildPeriodStart(now), now)
+	var quota *store.QuotaError
+	if errors.As(err, &quota) {
+		return refuse(http.StatusPaymentRequired, quota.Reason)
+	}
+	if err != nil {
+		return store.Build{}, err
+	}
+	s.auditWorkspace(ctx, workspace.ID, actor, "build_created", buildSubject(created.ID))
+	background := context.WithoutCancel(ctx)
+	s.background(func() {
+		// The first status comes before the launch, so it cannot replace a result.
+		s.reportStatus(background, created)
+		s.dispatchBuilds(background, workspace.ID)
+	})
+	return created, nil
 }
 
 // pathBuild loads the build in the URL for a member with at least the role.
