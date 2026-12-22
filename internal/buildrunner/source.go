@@ -103,7 +103,7 @@ func unpack(r io.Reader, dir string) error {
 		}
 		name = filepath.FromSlash(name)
 		if header.Typeflag != tar.TypeDir {
-			if err := root.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			if err := makeParent(root, name, 0o755); err != nil {
 				return err
 			}
 		}
@@ -121,6 +121,13 @@ func unpack(r io.Reader, dir string) error {
 			return err
 		}
 	}
+}
+
+func makeParent(root *os.Root, name string, mode os.FileMode) error {
+	if dir := filepath.Dir(name); dir != "." {
+		return root.MkdirAll(dir, mode)
+	}
+	return nil
 }
 
 func writeFile(root *os.Root, name string, r io.Reader, mode os.FileMode) error {
