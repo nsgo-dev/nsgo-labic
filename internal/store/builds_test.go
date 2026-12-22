@@ -386,6 +386,9 @@ func TestBuildChargeIsCappedAndRoundsUp(t *testing.T) {
 	if got := buildCharge(b, BuildFailed, start.Add(8*time.Minute)); got != 4 {
 		t.Errorf("a lost runner was charged %d minutes, want 4", got)
 	}
+	if got := buildCharge(b, BuildSucceeded, start.Add(8*time.Minute)); got != 8 {
+		t.Errorf("a build that reported success was charged %d minutes, want 8", got)
+	}
 	if got := buildCharge(Build{MaxMinutes: 10}, BuildCancelled, start); got != 0 {
 		t.Errorf("unclaimed build charged %d", got)
 	}
