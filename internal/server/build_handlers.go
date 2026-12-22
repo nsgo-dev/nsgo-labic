@@ -50,7 +50,8 @@ type buildsView struct {
 	Usage      store.BuildUsage
 	Resets     time.Time
 	Builds     []store.Build
-	Targets    []string
+	Targets    []buildTarget
+	SelfHosted bool
 	Secrets    []repoSecret
 	// Prices holds the plans for sale online. It is empty without Stripe.
 	Prices     map[string]string
@@ -102,7 +103,7 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 	view := &buildsView{
 		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All,
 		CanBuild: workspace.Role.AtLeast(store.RoleDeveloper), CanManage: workspace.Role.AtLeast(store.RoleAdmin), CanPay: workspace.Role == store.RoleOwner,
-		Resets: period.AddDate(0, 1, 0), Targets: buildTargets,
+		Resets: period.AddDate(0, 1, 0),
 		Prices: s.cfg.Builds.StripePrices, Subscribed: workspace.StripeCustomer != "",
 	}
 	var err error
@@ -121,6 +122,17 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 	if view.Repos, err = s.buildRepositories(ctx, user.ID, workspace.ID); err != nil {
 		s.buildFailure(w, r, "Could not load your repositories.", err)
 		return
+	}
+	platform, own, err := s.offeredTargets(ctx, workspace.ID, view.Plan)
+	if err != nil {
+		s.buildFailure(w, r, "Could not load the build hosts.", err)
+		return
+	}
+	view.SelfHosted = len(own) > 0
+	for _, target := range allBuildTargets {
+		if platform[target.OS] || own[target.OS] {
+			view.Targets = append(view.Targets, target)
+		}
 	}
 	if view.CanManage {
 		for _, repo := range view.Repos {
@@ -242,10 +254,18 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "Choose a repository.")
 		return
 	}
-	target := r.PostFormValue("target")
-	if !slices.Contains(buildTargets, target) {
+	target, ok := lookupTarget(r.PostFormValue("target"))
+	if !ok {
 		s.fail(w, r, http.StatusBadRequest, "That target is not available.")
 		return
+	}
+	channel, pool := r.PostFormValue("channel"), store.PoolPlatform
+	if channel != "" && (channel != channelStore || !target.Store) {
+		s.fail(w, r, http.StatusBadRequest, "That target has no app store package.")
+		return
+	}
+	if r.PostFormValue("pool") == string(store.PoolSelf) {
+		pool = store.PoolSelf
 	}
 	ref := strings.TrimSpace(r.PostFormValue("ref"))
 	if !buildRefPattern.MatchString(ref) || strings.Contains(ref, "..") {
@@ -273,6 +293,15 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusPaymentRequired, "Team workspaces need a paid plan to build.")
 		return
 	}
+	platform, own, err := s.offeredTargets(ctx, workspace.ID, plan)
+	if err != nil {
+		s.buildFailure(w, r, "Could not load the build hosts.", err)
+		return
+	}
+	if (pool == store.PoolPlatform && !platform[target.OS]) || (pool == store.PoolSelf && !own[target.OS]) {
+		s.fail(w, r, http.StatusBadRequest, "No build machines for that target are available.")
+		return
+	}
 	if repo.Private && !plan.Private {
 		s.auditWorkspace(ctx, workspace.ID, user.Login, "build_refused", repo.FullName)
 		s.fail(w, r, http.StatusPaymentRequired, "Private repositories need a paid plan. The "+plan.Name+" plan builds public repositories.")
@@ -288,16 +317,17 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadGateway, "Could not read the repository on GitHub.")
 		return
 	}
-	// Every current target builds on a Linux host.
-	rate, ok := s.cfg.RateForOS("linux")
-	if !ok || rate <= 0 {
-		rate = 1
+	rate := int64(0) // A workspace's own hosts cost no credits.
+	if pool == store.PoolPlatform {
+		if rate, ok = s.cfg.RateForOS(target.OS); !ok || rate <= 0 {
+			rate = 1
+		}
 	}
 	now := s.now()
 	build, err := s.store.CreateBuild(ctx, store.Build{
 		WorkspaceID: workspace.ID, UserID: user.ID, CreatedBy: user.Login,
 		RepositoryGitHubID: repo.GitHubID, Repository: repo.FullName, InstallationGitHubID: repo.InstallationGitHubID,
-		Private: repo.Private, Ref: ref, CommitSHA: sha, AppDir: appDir, Target: target,
+		Private: repo.Private, Ref: ref, CommitSHA: sha, AppDir: appDir, Target: target.ID, Channel: channel, HostOS: target.OS, Pool: pool,
 		CreditsPerMinute: rate, RetentionDays: plan.RetentionDays,
 	}, plan.Limits(), buildPeriodStart(now), now)
 	var quota *store.QuotaError

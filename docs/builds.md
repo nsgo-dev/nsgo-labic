@@ -49,7 +49,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts |
-| `LABIC_BUILD_LAUNCHER` | - | `docker` or `gcp` |
+| `LABIC_BUILD_LAUNCHER` | - | `docker`, `gcp`, or `hosts` when only [build hosts](build-hosts.md) run builds |
 | `LABIC_BUILD_DOCKER_IMAGE` | - | Runner image |
 | `LABIC_BUILD_DOCKER_NETWORK` | - | Docker network |
 | `LABIC_BUILD_GCP_CREDENTIALS_FILE` | - | Service account key that creates instances |
@@ -58,7 +58,8 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_GCP_MACHINE_TYPE` | `e2-standard-4` | Machine type |
 | `LABIC_BUILD_GCP_NETWORK`, `LABIC_BUILD_GCP_SUBNET` | default network | Network |
 
-`LABIC_CREDITS_PER_MINUTE_LINUX` sets the rate of a build minute.
+`LABIC_CREDITS_PER_MINUTE_LINUX` and `LABIC_CREDITS_PER_MINUTE_MACOS` set the
+rates of a build minute.
 
 ## GCP launcher
 
@@ -112,7 +113,14 @@ A secret belongs to one repository in one workspace and is one of:
 
 ## Limits
 
-- Targets: `linux_x64`, `linux_arm64`, `windows_x64` and `web`.
+- Linux machines build `linux_x64`, `linux_arm64`, `windows_x64`,
+  `windows_arm64`, `android_arm64` and `web`.
+- macOS [build hosts](build-hosts.md) build `macos_universal`, `macos_arm64`,
+  `macos_x64`, `ios`, `tvos` and `watchos`. These targets are offered once a
+  macOS host is registered.
+- **Package for: App store** runs `nsgo build -channel store`. Web has no store
+  package.
+- A build that finds no free machine within 6 hours ends without a charge.
 - Private Go modules and Git submodules are not fetched.
 - A build may upload 50 files of up to 1 GiB each.
 - The newest 20,000 log lines are kept.
@@ -121,6 +129,6 @@ A secret belongs to one repository in one workspace and is one of:
 ## Test
 
 `scripts/ci-e2e.sh OUTPUT_DIR` creates an NSGo app, serves it from a stand-in for
-a private GitHub repository, builds it for Linux and Windows in disposable
+a private GitHub repository, builds it for Linux, Windows and Android in disposable
 containers, and downloads and checks the packages. CI runs it as `build-e2e` and
 keeps the packages and build pages as an artifact.

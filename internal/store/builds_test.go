@@ -33,7 +33,7 @@ func testBuilds(t *testing.T, st Store) {
 
 	limits := BuildLimits{Credits: 50, Builds: 4, MaxMinutes: 30}
 	spec := Build{WorkspaceID: mine.ID, UserID: alice.ID, CreatedBy: "build-alice", RepositoryGitHubID: 7, Repository: "acme/app", InstallationGitHubID: 10,
-		Private: true, Ref: "main", CommitSHA: "abc", AppDir: ".", Target: "linux_x64", CreditsPerMinute: 1, RetentionDays: 7}
+		Private: true, Ref: "main", CommitSHA: "abc", AppDir: ".", Target: "linux_x64", HostOS: OSLinux, Pool: PoolPlatform, CreditsPerMinute: 1, RetentionDays: 7}
 	first, err := st.CreateBuild(ctx, spec, limits, period, now)
 	must(err)
 	second, err := st.CreateBuild(ctx, spec, limits, period, now)
@@ -46,15 +46,15 @@ func testBuilds(t *testing.T, st Store) {
 		t.Fatalf("a build passed the reserved allowance: %v", err)
 	}
 
-	launched, err := st.LaunchNextBuild(ctx, mine.ID, 1, 10, "launch-1", "aa", now)
+	launched, err := st.LaunchNextBuild(ctx, mine.ID, Launch{WorkspaceMax: 1, PlatformMax: 10, TokenHash: "launch-1", RunnerSuffix: "aa"}, now)
 	must(err)
 	if launched.ID != first.ID || launched.Status != BuildLaunching || launched.RunnerID != buildRunnerID(first.ID, "aa") {
 		t.Fatalf("launched = %+v", launched)
 	}
-	if _, err := st.LaunchNextBuild(ctx, mine.ID, 1, 10, "launch-2", "bb", now); !errors.Is(err, ErrNotFound) {
+	if _, err := st.LaunchNextBuild(ctx, mine.ID, Launch{WorkspaceMax: 1, PlatformMax: 10, TokenHash: "launch-2", RunnerSuffix: "bb"}, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("user concurrency ignored: %v", err)
 	}
-	if _, err := st.LaunchNextBuild(ctx, mine.ID, 5, 1, "launch-2", "bb", now); !errors.Is(err, ErrNotFound) {
+	if _, err := st.LaunchNextBuild(ctx, mine.ID, Launch{WorkspaceMax: 5, PlatformMax: 1, TokenHash: "launch-2", RunnerSuffix: "bb"}, now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("platform concurrency ignored: %v", err)
 	}
 
@@ -121,7 +121,7 @@ func testBuilds(t *testing.T, st Store) {
 	}
 
 	// A platform fault before the claim costs neither credits nor a build.
-	_, err = st.LaunchNextBuild(ctx, mine.ID, 1, 10, "launch-2", "bb", now)
+	_, err = st.LaunchNextBuild(ctx, mine.ID, Launch{WorkspaceMax: 1, PlatformMax: 10, TokenHash: "launch-2", RunnerSuffix: "bb"}, now)
 	must(err)
 	if _, _, err := st.FinishBuild(ctx, second.ID, BuildError, "launch failed", now); err != nil {
 		t.Fatal(err)
@@ -185,6 +185,122 @@ func testBuilds(t *testing.T, st Store) {
 	}
 	if _, err := st.DeleteBuildSecret(ctx, mine.ID, secrets[0].ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMemoryBuildHosts(t *testing.T)   { testBuildHosts(t, NewMemory()) }
+func TestPostgresBuildHosts(t *testing.T) { testBuildHosts(t, testStore(t)) }
+
+func testBuildHosts(t *testing.T, st Store) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	user, err := st.UpsertUser(ctx, 921, "host-user", "", "")
+	must(err)
+	one, err := st.CreateWorkspace(ctx, user.ID, "One", now)
+	must(err)
+	two, err := st.CreateWorkspace(ctx, user.ID, "Two", now)
+	must(err)
+	shared, err := st.CreateBuildHost(ctx, BuildHost{Name: "mac-1", OS: OSMacOS}, "shared", now)
+	must(err)
+	private, err := st.CreateBuildHost(ctx, BuildHost{WorkspaceID: two.ID, Name: "own", OS: OSMacOS}, "private", now)
+	must(err)
+	if shared.Pool() != PoolPlatform || private.Pool() != PoolSelf {
+		t.Fatalf("pools = %s, %s", shared.Pool(), private.Pool())
+	}
+	if _, err := st.TouchBuildHost(ctx, "guess", 1, "v", now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown token = %v", err)
+	}
+	if seen, err := st.TouchBuildHost(ctx, "shared", 2, "v1", now); err != nil || seen.ID != shared.ID || seen.Slots != 2 || seen.LastSeenAt == nil {
+		t.Fatalf("host = %+v, %v", seen, err)
+	}
+
+	create := func(workspace int64, os string, pool BuildPool, rate int64) Build {
+		t.Helper()
+		b, err := st.CreateBuild(ctx, Build{WorkspaceID: workspace, UserID: user.ID, RepositoryGitHubID: 7, Repository: "acme/app",
+			Ref: "main", CommitSHA: "abc", AppDir: ".", Target: "ios", Channel: "store", HostOS: os, Pool: pool, CreditsPerMinute: rate, RetentionDays: 7,
+		}, BuildLimits{Credits: 1000, Builds: 100, MaxMinutes: 10}, now.AddDate(0, 0, -9), now)
+		must(err)
+		return b
+	}
+	linux := create(one.ID, OSLinux, PoolPlatform, 1)
+	mac := create(two.ID, OSMacOS, PoolPlatform, 6)
+	own := create(two.ID, OSMacOS, PoolSelf, 0)
+	if own.MaxMinutes != 10 || own.Channel != "store" {
+		t.Fatalf("own = %+v", own)
+	}
+
+	waiting := func(host BuildHost) []int64 {
+		t.Helper()
+		ids, err := st.WaitingWorkspaces(ctx, host)
+		must(err)
+		return ids
+	}
+	if ids := waiting(shared); len(ids) != 1 || ids[0] != two.ID {
+		t.Fatalf("waiting for the shared host = %v", ids)
+	}
+	launch := func(token string) Launch {
+		return Launch{WorkspaceMax: 5, PlatformMax: 1, TokenHash: token, RunnerSuffix: "aa"}
+	}
+	if _, err := st.LaunchHostBuild(ctx, one.ID, private, launch("t0"), now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a private host took another workspace's build: %v", err)
+	}
+	if _, err := st.LaunchNextBuild(ctx, two.ID, launch("t0"), now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the launcher took a host build: %v", err)
+	}
+	got, err := st.LaunchHostBuild(ctx, two.ID, shared, launch("t1"), now)
+	must(err)
+	if got.ID != mac.ID || got.HostID != shared.ID || got.Status != BuildLaunching {
+		t.Fatalf("shared host got %+v", got)
+	}
+	if _, err := st.LaunchNextBuild(ctx, one.ID, launch("t2"), now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("platform limit ignored: %v", err)
+	}
+	// The platform limit does not hold back a workspace's own hosts.
+	got, err = st.LaunchHostBuild(ctx, two.ID, private, launch("t3"), now)
+	must(err)
+	if got.ID != own.ID || got.HostID != private.ID {
+		t.Fatalf("private host got %+v", got)
+	}
+	if _, _, err := st.FinishBuild(ctx, mac.ID, BuildFailed, "", now); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := st.UnreleasedBuilds(ctx); len(left) != 0 {
+		t.Fatalf("the launcher must not clean up host machines: %+v", left)
+	}
+	if left, _ := st.HostBuilds(ctx, shared.ID); len(left) != 1 || left[0].ID != mac.ID {
+		t.Fatalf("host builds = %+v", left)
+	}
+	must(st.MarkBuildReleased(ctx, mac.ID))
+	if left, _ := st.HostBuilds(ctx, shared.ID); len(left) != 0 {
+		t.Fatalf("host builds = %+v", left)
+	}
+	if got, err = st.LaunchNextBuild(ctx, one.ID, launch("t4"), now); err != nil || got.ID != linux.ID || got.HostID != 0 {
+		t.Fatalf("launcher got %+v, %v", got, err)
+	}
+
+	if _, err := st.RevokeBuildHost(ctx, 0, private.ID, now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("the platform revoked a private host: %v", err)
+	}
+	if _, err := st.RevokeBuildHost(ctx, two.ID, private.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := st.RevokedHostBuilds(ctx); err != nil || len(left) != 1 || left[0].ID != own.ID {
+		t.Fatalf("builds of revoked hosts = %+v, %v", left, err)
+	}
+	if _, err := st.TouchBuildHost(ctx, "private", 1, "v", now); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a revoked host is active: %v", err)
+	}
+	if hosts, _ := st.BuildHosts(ctx, two.ID); len(hosts) != 0 {
+		t.Fatalf("hosts = %+v", hosts)
+	}
+	if hosts, _ := st.BuildHosts(ctx, 0); len(hosts) != 1 || hosts[0].ID != shared.ID {
+		t.Fatalf("platform hosts = %+v", hosts)
 	}
 }
 

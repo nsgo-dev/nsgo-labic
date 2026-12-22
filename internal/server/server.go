@@ -21,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/buildhost"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
@@ -169,6 +170,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("GET /builds/{id}/packages/{artifact}", s.handleDownloadArtifact)
 		mux.HandleFunc("POST /builds/secrets", s.handleSetBuildSecret)
 		mux.HandleFunc("POST /builds/secrets/{id}/delete", s.handleDeleteBuildSecret)
+		mux.HandleFunc("POST "+buildhost.SyncPath, s.handleBuildHostSync)
+		mux.HandleFunc("POST /workspace/hosts", s.handleCreateBuildHost)
+		mux.HandleFunc("POST /workspace/hosts/{id}/revoke", s.handleRevokeBuildHost)
 		mux.HandleFunc("GET /workspace", s.handleWorkspacePage)
 		mux.HandleFunc("GET /workspace/audit.csv", s.handleWorkspaceAuditCSV)
 		mux.HandleFunc("POST /workspaces", s.handleCreateWorkspace)

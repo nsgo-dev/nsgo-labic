@@ -40,6 +40,10 @@ type workspaceView struct {
 	Events       []store.WorkspaceEvent
 	OlderEvents  int64
 	Roles        []store.Role
+	Hosts        []hostView
+	// NewHostToken is shown once, right after a host was added.
+	NewHostToken string
+	BaseURL      string
 	CanManage    bool
 	IsOwner      bool
 }
@@ -109,8 +113,13 @@ func (s *Server) handleWorkspacePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	s.renderWorkspace(w, r, user, workspace, "")
+}
+
+func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, hostToken string) {
 	ctx, now := r.Context(), s.now()
 	view := &workspaceView{
+		NewHostToken: hostToken, BaseURL: s.cfg.BaseURL,
 		Current: workspace, Plan: plans.ForWorkspace(workspace.Workspace),
 		CanManage: workspace.Role.AtLeast(store.RoleAdmin), IsOwner: workspace.Role == store.RoleOwner,
 		Roles: grantableRoles(workspace.Role),
@@ -125,6 +134,7 @@ func (s *Server) handleWorkspacePage(w http.ResponseWriter, r *http.Request) {
 	load(func() (e error) { view.Invited, e = s.store.InvitationsFor(ctx, user.GitHubID, now); return })
 	load(func() (e error) { view.Members, e = s.store.WorkspaceMembers(ctx, workspace.ID); return })
 	load(func() (e error) { view.Repositories, e = s.store.WorkspaceRepositories(ctx, workspace.ID); return })
+	load(func() (e error) { view.Hosts, e = s.workspaceHosts(ctx, workspace.ID); return })
 	if view.CanManage {
 		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 		load(func() (e error) { view.Invitations, e = s.store.WorkspaceInvitations(ctx, workspace.ID, now); return })

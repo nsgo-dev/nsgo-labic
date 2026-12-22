@@ -22,16 +22,15 @@ const (
 	// buildSilence is how long a runner may stay silent before it counts as lost.
 	buildSilence = 3 * time.Minute
 	// buildGrace lets a runner report its own timeout before the platform does.
-	buildGrace       = 2 * time.Minute
-	maxBuildLogLines = 20000
+	buildGrace = 2 * time.Minute
+	// buildQueueTimeout ends builds that no machine became free for.
+	buildQueueTimeout = 6 * time.Hour
+	maxBuildLogLines  = 20000
 )
 
-// buildTargets are the targets Linux hosts can build. Apple targets need macOS
-// hosts, which are not offered yet.
-var buildTargets = []string{"linux_x64", "linux_arm64", "windows_x64", "web"}
-
 // UseBuilds sets the machine launcher and the box for signing secrets. It is
-// required when builds are enabled.
+// required when builds are enabled. A nil launcher leaves all builds to build
+// hosts.
 func (s *Server) UseBuilds(l launcher.Launcher, box *secretbox.Box) {
 	s.launcher = l
 	s.buildBox = box
@@ -69,6 +68,9 @@ func secretContext(workspaceID, repositoryID int64, kind, name string) string {
 
 // dispatchBuilds starts queued builds of one workspace while slots are free.
 func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
+	if s.launcher == nil {
+		return
+	}
 	plan, err := s.workspacePlan(ctx, workspaceID)
 	if err != nil {
 		slog.Error("load plan failed", "workspace", workspaceID, "error", err)
@@ -80,7 +82,9 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 			slog.Error("create launch token failed", "error", err)
 			return
 		}
-		build, err := s.store.LaunchNextBuild(ctx, workspaceID, plan.Concurrency, s.cfg.Builds.MaxRunners, hashToken(token), randomSuffix(4), s.now())
+		build, err := s.store.LaunchNextBuild(ctx, workspaceID, store.Launch{
+			WorkspaceMax: plan.Concurrency, PlatformMax: s.cfg.Builds.MaxRunners, TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
+		}, s.now())
 		if errors.Is(err, store.ErrNotFound) {
 			return
 		}
@@ -121,10 +125,11 @@ func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatu
 	return true
 }
 
-// releaseRunner destroys the machine. A failure leaves the build unreleased and
-// maintenance tries again.
+// releaseRunner destroys a machine of the launcher. A failure leaves the build
+// unreleased and maintenance tries again. Hosts destroy their own machines and
+// report it.
 func (s *Server) releaseRunner(ctx context.Context, build store.Build) {
-	if build.RunnerID == "" {
+	if build.RunnerID == "" || build.HostID != 0 || s.launcher == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -141,6 +146,8 @@ func (s *Server) releaseRunner(ctx context.Context, build store.Build) {
 // overdueBuild decides whether an open build must end, and how.
 func overdueBuild(b store.Build, now time.Time) (store.BuildStatus, string, bool) {
 	switch {
+	case b.Status == store.BuildQueued && now.Sub(b.CreatedAt) > buildQueueTimeout:
+		return store.BuildError, "No build machine became free in time. This build was not charged.", true
 	case b.Status == store.BuildLaunching && b.LaunchedAt != nil && now.Sub(*b.LaunchedAt) > buildLaunchTimeout:
 		return store.BuildError, "The build machine did not start in time. This build was not charged.", true
 	case b.Status == store.BuildRunning && b.ClaimedAt != nil && now.Sub(*b.ClaimedAt) > time.Duration(b.MaxMinutes)*time.Minute+buildGrace:
@@ -168,6 +175,9 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 			seen[build.WorkspaceID] = true
 			workspaces = append(workspaces, build.WorkspaceID)
 		}
+	}
+	if err := s.endRevokedHostBuilds(ctx); err != nil {
+		return err
 	}
 	unreleased, err := s.store.UnreleasedBuilds(ctx)
 	if err != nil {

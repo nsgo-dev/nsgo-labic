@@ -26,5 +26,5 @@ until docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d labic >/dev/null 
 done
 port=$(docker port "$pg" 5432/tcp | head -n 1 | sed 's/.*://')
 LABIC_TEST_DATABASE_URL="postgres://postgres@127.0.0.1:$port/labic?sslmode=disable" \
-E2E_APP_DIR="$app/src" E2E_OUT_DIR="$out" E2E_RUNNER_IMAGE="${E2E_RUNNER_IMAGE:-labic-build-runner}" \
+E2E_TARGETS="linux_x64 windows_x64 android_arm64" E2E_APP_DIR="$app/src" E2E_OUT_DIR="$out" E2E_RUNNER_IMAGE="${E2E_RUNNER_IMAGE:-labic-build-runner}" \
   go test -tags e2e -count=1 -timeout 25m -v ./internal/e2e

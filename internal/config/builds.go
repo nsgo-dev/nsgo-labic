@@ -113,8 +113,10 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		if !strings.HasPrefix(b.RunnerURL, "https://") {
 			return Builds{}, fmt.Errorf("the gcp launcher needs an https runner URL")
 		}
+	case "hosts":
+		// Build hosts ask for work themselves.
 	default:
-		return Builds{}, fmt.Errorf("LABIC_BUILD_LAUNCHER must be docker or gcp")
+		return Builds{}, fmt.Errorf("LABIC_BUILD_LAUNCHER must be docker, gcp or hosts")
 	}
 	return b, nil
 }

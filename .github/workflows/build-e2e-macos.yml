@@ -1,0 +1,49 @@
+name: Build e2e on macOS
+
+# macOS machines are scarce, so this runs only for changes that can break Apple
+# builds.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - internal/buildhost/**
+      - internal/buildrunner/**
+      - internal/e2e/**
+      - internal/server/build*.go
+      - cmd/build-runner/**
+      - scripts/ci-e2e-macos.sh
+      - .github/workflows/build-e2e-macos.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-e2e-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-e2e-macos:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: v0.7.0
+      - name: Private repository to Apple packages
+        run: ./scripts/ci-e2e-macos.sh "$RUNNER_TEMP/e2e"
+      - name: Keep the pages and packages
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-e2e-macos
+          path: ${{ runner.temp }}/e2e
+          retention-days: 14
+          if-no-files-found: ignore

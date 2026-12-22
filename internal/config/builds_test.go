@@ -29,6 +29,9 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(map[string]string{"LABIC_BUILDS_ENABLED": "", "LABIC_BUILD_LAUNCHER": "bad"}); err != nil || cfg.Builds.Enabled {
 		t.Fatalf("disabled builds = %+v, %v", cfg.Builds, err)
 	}
+	if cfg, err := load(map[string]string{"LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BUILD_DOCKER_IMAGE": ""}); err != nil || cfg.Builds.Launcher != "hosts" {
+		t.Fatalf("hosts only = %+v, %v", cfg.Builds, err)
+	}
 	for name, changes := range map[string]map[string]string{
 		"short key":             {"LABIC_BUILD_SECRETS_KEY": "short"},
 		"shared key":            {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("a", 32)},

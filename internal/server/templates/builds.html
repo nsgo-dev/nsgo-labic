@@ -42,7 +42,7 @@
 <div class="tray">
   <section class="card" id="new-build">
     <h2>New build</h2>
-    <p class="card-desc">The build machine downloads the commit from GitHub. Source code is not stored here.</p>
+    <p class="card-desc">The build machine downloads the commit from GitHub. Source code is not stored here. Apple targets use macOS machines, which cost more credits per minute.</p>
     {{if $page.Repos}}
     <form class="create" method="post" action="/builds">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -54,8 +54,16 @@
       </label>
       <label>Branch, tag or commit <input name="ref" value="main" required maxlength="200"></label>
       <label>Target
-        <select name="target" required>{{range $page.Targets}}<option>{{.}}</option>{{end}}</select>
+        <select name="target" required>{{range $page.Targets}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
       </label>
+      <label>Package for
+        <select name="channel"><option value="">Direct download</option><option value="store">App store</option></select>
+      </label>
+      {{if $page.SelfHosted}}
+      <label>Runs on
+        <select name="pool"><option value="platform">NSGo Cloud</option><option value="self">Your build hosts</option></select>
+      </label>
+      {{end}}
       <label>App directory <input name="app_dir" value="." maxlength="200"></label>
       <button class="primary" type="submit">Start build</button>
     </form>
@@ -78,7 +86,7 @@
           <tr>
             <td data-label="Build"><a class="mono" href="/builds/{{.ID}}">#{{.ID}}</a></td>
             <td data-label="Repository">{{.Repository}} <span class="muted mono">{{printf "%.7s" .CommitSHA}}</span></td>
-            <td class="mono" data-label="Target">{{.Target}}</td>
+            <td class="mono" data-label="Target">{{.Target}}{{if .Channel}} ({{.Channel}}){{end}}</td>
             <td data-label="State"><span class="state state-{{.Status}}">{{.Status}}</span></td>
             <td class="mono" data-label="Credits">{{.BilledCredits}}</td>
             <td data-label="Started by">{{.CreatedBy}}</td>

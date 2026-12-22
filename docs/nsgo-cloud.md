@@ -195,7 +195,8 @@ operated service, not the code. The feature is off unless
 Browser ── Labic control plane ── PostgreSQL
               │        │
               │        └── package storage
-              │ launcher (docker for demos, GCP for production)
+              │ launcher (docker for demos, GCP for production),
+              │ or build hosts that ask for work (macOS, self-hosted)
               ▼
         disposable machine ── source ── GitHub
           runner + nsgo
@@ -257,8 +258,12 @@ the remaining credits allow.
 Included:
 
 - Connect a private repository, start a build, follow its log, download packages
-- `linux_x64`, `linux_arm64`, `windows_x64` and `web` targets from Linux hosts
-- One disposable runner per build, through Docker for demonstrations or GCP
+- Linux, Windows, Android and web targets from Linux machines
+- macOS, iOS, tvOS and watchOS targets from [build hosts](build-hosts.md)
+- One disposable runner per build, through Docker for demonstrations, GCP, or a
+  virtual machine on a build host
+- Workspaces with members and roles
+- Self-hosted build hosts for Enterprise workspaces
 - Encrypted signing secrets per repository
 - Metering, plan limits, concurrency, retention, cancellation and audit
 - Plans set by an operator, and Stripe Checkout in **test mode only**
@@ -267,9 +272,8 @@ Included:
 Docker containers share the host's kernel. They are for demonstrations and CI
 and must not run builds from more than one customer.
 
-Not included: macOS and iOS builds, notarization, automatic builds on push or
-tag, teams with several members, prepaid overage, and self-hosted Enterprise
-runners.
+Not included yet: guided setup and checks for Apple, Windows and Android signing,
+automatic builds on push or tag, and prepaid overage.
 
 ## Before charging money
 
@@ -293,7 +297,7 @@ runners.
 |-------|------|
 | 1. Private beta | Items 1 to 4 above, builds on tag, commit statuses, invited customers |
 | 2. Paid launch | Items 5 to 8, prepaid overage, build caches isolated per repository |
-| 3. Apple | Contracted macOS hosts with a clean VM per build, signing, notarization, TestFlight upload |
-| 4. Teams | Members and roles, protected refs with approval, audit export |
-| 5. Enterprise | Self-hosted runners that use the same single-build protocol, SSO, SLA |
+| 3. Apple | Contracted macOS hosts, signing, notarization, TestFlight upload |
+| 4. Teams | Protected refs with approval |
+| 5. Enterprise | SSO, SLA |
 | 6. Distribution | Update feeds, release channels and install pages, bundled into plans |

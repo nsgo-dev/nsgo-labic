@@ -39,20 +39,69 @@ type Build struct {
 	CommitSHA            string
 	AppDir               string
 	Target               string
-	Status               BuildStatus
-	Reason               string
-	CreditsPerMinute     int64
-	MaxMinutes           int64
-	BilledMinutes        int64
-	BilledCredits        int64
-	RetentionDays        int
-	RunnerID             string
-	RunnerReleased       bool
-	CreatedAt            time.Time
-	LaunchedAt           *time.Time
-	ClaimedAt            *time.Time
-	LastSeenAt           *time.Time
-	FinishedAt           *time.Time
+	// Channel is "store" for packages meant for an app store.
+	Channel string
+	// HostOS is the system the build needs: OSLinux or OSMacOS.
+	HostOS string
+	Pool   BuildPool
+	// HostID is the build host that runs the build, or zero for a machine the
+	// launcher made.
+	HostID           int64
+	Status           BuildStatus
+	Reason           string
+	CreditsPerMinute int64
+	MaxMinutes       int64
+	BilledMinutes    int64
+	BilledCredits    int64
+	RetentionDays    int
+	RunnerID         string
+	RunnerReleased   bool
+	CreatedAt        time.Time
+	LaunchedAt       *time.Time
+	ClaimedAt        *time.Time
+	LastSeenAt       *time.Time
+	FinishedAt       *time.Time
+}
+
+// BuildPool says whose machines run a build.
+type BuildPool string
+
+const (
+	PoolPlatform BuildPool = "platform"
+	PoolSelf     BuildPool = "self"
+
+	OSLinux = "linux"
+	OSMacOS = "macos"
+)
+
+// BuildHost runs disposable machines for builds.
+type BuildHost struct {
+	ID int64
+	// WorkspaceID is zero for hosts of the platform.
+	WorkspaceID int64
+	Name        string
+	OS          string
+	Slots       int
+	Version     string
+	CreatedAt   time.Time
+	LastSeenAt  *time.Time
+	RevokedAt   *time.Time
+}
+
+// Pool returns the pool whose builds the host runs.
+func (h BuildHost) Pool() BuildPool {
+	if h.WorkspaceID == 0 {
+		return PoolPlatform
+	}
+	return PoolSelf
+}
+
+// Launch holds the limits and the token hash of a build's machine.
+type Launch struct {
+	WorkspaceMax int
+	PlatformMax  int
+	TokenHash    string
+	RunnerSuffix string
 }
 
 type BuildArtifact struct {
@@ -110,7 +159,7 @@ func admitBuild(limits BuildLimits, usage BuildUsage, rate int64) (int64, error)
 		return 0, &QuotaError{Reason: fmt.Sprintf("Your plan includes %d builds per month and all are used.", limits.Builds)}
 	}
 	minutes := limits.MaxMinutes
-	if limits.Credits >= 0 {
+	if limits.Credits >= 0 && rate > 0 {
 		minutes = min(minutes, (limits.Credits-usage.Credits-usage.Reserved)/rate)
 	}
 	if minutes < 1 {
@@ -138,9 +187,28 @@ type BuildStore interface {
 	// concurrent requests cannot pass the same remaining allowance.
 	CreateBuild(ctx context.Context, build Build, limits BuildLimits, periodStart, now time.Time) (Build, error)
 	BuildUsage(ctx context.Context, workspaceID int64, periodStart time.Time) (BuildUsage, error)
-	// LaunchNextBuild moves the workspace's oldest queued build to launching
-	// when both the workspace and the platform have a free slot, else ErrNotFound.
-	LaunchNextBuild(ctx context.Context, workspaceID int64, workspaceMax, platformMax int, launchTokenHash, runnerSuffix string, now time.Time) (Build, error)
+	// LaunchNextBuild moves the workspace's oldest queued build for the launcher
+	// to launching when the workspace and the platform have a free slot, else
+	// ErrNotFound.
+	LaunchNextBuild(ctx context.Context, workspaceID int64, launch Launch, now time.Time) (Build, error)
+	// LaunchHostBuild does the same for builds that the host can run. Builds on
+	// a workspace's own hosts do not count towards the platform's limit.
+	LaunchHostBuild(ctx context.Context, workspaceID int64, host BuildHost, launch Launch, now time.Time) (Build, error)
+	// WaitingWorkspaces returns the workspaces with queued builds that the host
+	// can run, longest waiting first.
+	WaitingWorkspaces(ctx context.Context, host BuildHost) ([]int64, error)
+	// HostBuilds returns the builds of a host whose machine may still exist.
+	HostBuilds(ctx context.Context, hostID int64) ([]Build, error)
+	// RevokedHostBuilds returns the same for all revoked hosts, which no longer
+	// report.
+	RevokedHostBuilds(ctx context.Context) ([]Build, error)
+	CreateBuildHost(ctx context.Context, host BuildHost, tokenHash string, now time.Time) (BuildHost, error)
+	// TouchBuildHost finds an active host by its token and records contact.
+	TouchBuildHost(ctx context.Context, tokenHash string, slots int, version string, now time.Time) (BuildHost, error)
+	// BuildHosts returns the active hosts of a workspace, or of the platform for
+	// a zero workspace id.
+	BuildHosts(ctx context.Context, workspaceID int64) ([]BuildHost, error)
+	RevokeBuildHost(ctx context.Context, workspaceID, id int64, now time.Time) (BuildHost, error)
 	// ClaimBuild exchanges a launch token for a session token exactly once.
 	ClaimBuild(ctx context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error)
 	// TouchBuild returns the running build of a session and records contact.
@@ -155,7 +223,8 @@ type BuildStore interface {
 	BuildsByWorkspace(ctx context.Context, workspaceID int64, limit int) ([]Build, error)
 	// OpenBuilds returns every build that has not ended, oldest first.
 	OpenBuilds(ctx context.Context) ([]Build, error)
-	// UnreleasedBuilds returns ended builds whose runner may still exist.
+	// UnreleasedBuilds returns ended builds whose launcher machine may still
+	// exist. Hosts report on their own machines.
 	UnreleasedBuilds(ctx context.Context) ([]Build, error)
 	MarkBuildReleased(ctx context.Context, id int64) error
 

@@ -140,14 +140,18 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 	}
 	// The build gets a clean environment: nothing of the runner's own leaks in.
 	env = append(env, "HOME="+home, "TMPDIR="+os.TempDir(), "PATH="+os.Getenv("PATH"), "LANG=C.UTF-8", "CI=true")
-	for _, name := range []string{"GOROOT", "GOPROXY", "GOFLAGS", "SSL_CERT_FILE", "NSGO_DOWNLOADS_DIR"} {
+	for _, name := range []string{"GOROOT", "GOPROXY", "GOFLAGS", "SSL_CERT_FILE", "NSGO_DOWNLOADS_DIR", "DEVELOPER_DIR"} {
 		if value := os.Getenv(name); value != "" {
 			env = append(env, name+"="+value)
 		}
 	}
 
-	fmt.Fprintf(logs, "Running nsgo build -target %s\n", spec.Target)
-	cmd := exec.CommandContext(ctx, r.Command, "build", "-target", spec.Target, "-output", output, ".")
+	args := []string{"build", "-target", spec.Target, "-output", output}
+	if spec.Channel != "" {
+		args = append(args, "-channel", spec.Channel)
+	}
+	fmt.Fprintf(logs, "Running nsgo %s\n", strings.Join(append(args[:3:3], args[5:]...), " "))
+	cmd := exec.CommandContext(ctx, r.Command, append(args, ".")...)
 	cmd.Dir = filepath.Join(source, filepath.FromSlash(spec.AppDir))
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, logs, logs
 	killTree(cmd)
