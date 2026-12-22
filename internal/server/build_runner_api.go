@@ -93,7 +93,7 @@ func (s *Server) handleBuildClaim(w http.ResponseWriter, r *http.Request) {
 func (s *Server) buildSpec(ctx context.Context, build store.Build) (buildrunner.Spec, error) {
 	spec := buildrunner.Spec{
 		BuildID: build.ID, GitHubAPI: s.cfg.GitHub.APIBaseURL, Repository: build.Repository, CommitSHA: build.CommitSHA,
-		AppDir: build.AppDir, Target: build.Target, MaxMinutes: build.MaxMinutes,
+		AppDir: build.AppDir, Target: build.Target, Channel: build.Channel, MaxMinutes: build.MaxMinutes,
 	}
 	// The plan is read again: a downgrade after queueing stops secret use.
 	plan, err := s.workspacePlan(ctx, build.WorkspaceID)

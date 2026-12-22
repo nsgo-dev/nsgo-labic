@@ -12,12 +12,16 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
+	"github.com/nsgo-dev/nsgo-labic/internal/server"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
 func newLauncher(cfg config.Builds, cloud gcp.Client) (launcher.Launcher, error) {
-	if cfg.Launcher == "docker" {
+	switch cfg.Launcher {
+	case "docker":
 		return launcher.Docker{Image: cfg.DockerImage, Network: cfg.DockerNetwork}, nil
+	case "hosts":
+		return nil, nil
 	}
 	credentials, err := os.ReadFile(cfg.GCP.CredentialsFile)
 	if err != nil {
@@ -70,5 +74,54 @@ func runPlan(args []string) error {
 		return err
 	}
 	fmt.Printf("%s is on the %s plan\n", workspace.Name, plan.Name)
+	return nil
+}
+
+// runBuildHost adds, lists and revokes the platform's build hosts.
+func runBuildHost(args []string) error {
+	flags := flag.NewFlagSet("build-host", flag.ExitOnError)
+	add := flags.String("add", "", "name of a new host; prints its token once")
+	system := flags.String("os", store.OSMacOS, "system of the new host: macos or linux")
+	revoke := flags.Int64("revoke", 0, "id of a host to revoke")
+	flags.Parse(args)
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	switch {
+	case *add != "":
+		if *system != store.OSMacOS && *system != store.OSLinux {
+			return errors.New("--os must be macos or linux")
+		}
+		token, hash, err := server.NewBuildHostToken()
+		if err != nil {
+			return err
+		}
+		host, err := db.CreateBuildHost(ctx, store.BuildHost{Name: *add, OS: *system}, hash, time.Now())
+		if err != nil {
+			return err
+		}
+		fmt.Printf("host %d added; its token is shown only now:\n%s\n", host.ID, token)
+	case *revoke != 0:
+		host, err := db.RevokeBuildHost(ctx, 0, *revoke, time.Now())
+		if err != nil {
+			return err
+		}
+		fmt.Printf("host %d (%s) revoked; its open builds end within minutes\n", host.ID, host.Name)
+	default:
+		hosts, err := db.BuildHosts(ctx, 0)
+		if err != nil {
+			return err
+		}
+		for _, host := range hosts {
+			seen := "never"
+			if host.LastSeenAt != nil {
+				seen = host.LastSeenAt.UTC().Format(time.RFC3339)
+			}
+			fmt.Printf("%d\t%s\t%s\t%d slots\tlast seen %s\n", host.ID, host.Name, host.OS, host.Slots, seen)
+		}
+	}
 	return nil
 }

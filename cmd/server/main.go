@@ -46,6 +46,8 @@ func main() {
 			err = runCredit(os.Args[2:])
 		case "plan":
 			err = runPlan(os.Args[2:])
+		case "build-host":
+			err = runBuildHost(os.Args[2:])
 		case "balance":
 			err = runBalance(os.Args[2:])
 		default:

@@ -138,6 +138,44 @@
   </section>
 </div>
 
+{{if and $page.CanManage (or $page.Plan.SelfHosted $page.Hosts)}}
+<div class="tray">
+  <section class="card" id="hosts">
+    <h2>Build hosts</h2>
+    <p class="card-desc">Your own computers can run this workspace's builds in disposable machines. Those builds use no credits.</p>
+    {{if $page.NewHostToken}}
+    <p>Save this token in a file on the host. It is shown only now.</p>
+    <pre class="logs">{{$page.NewHostToken}}</pre>
+    <p>Then start the host, on a Mac for example:</p>
+    <pre class="logs">labic-build-host -url {{$page.BaseURL}} -token-file host-token -driver tart -image build-image -slots 2</pre>
+    {{end}}
+    {{if $page.Hosts}}
+    <ul class="list">
+      {{range $page.Hosts}}
+      <li>
+        <span>{{.Name}} <span class="muted">{{.OS}}, {{.Slots}} slots, {{if .Online}}online{{else if .LastSeenAt}}last seen {{.LastSeenAt.UTC.Format "2006-01-02 15:04"}} UTC{{else}}never connected{{end}}</span></span>
+        <form method="post" action="/workspace/hosts/{{.ID}}/revoke">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+          <button class="ghost small" type="submit" aria-label="Revoke {{.Name}}">Revoke</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+    {{if $page.Plan.SelfHosted}}
+    <form class="create" method="post" action="/workspace/hosts">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      <label>Name <input name="name" required maxlength="60" autocomplete="off"></label>
+      <label>System <select name="os"><option value="macos">macOS</option><option value="linux">Linux</option></select></label>
+      <button class="primary" type="submit">Add host</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{end}}
+
 {{if and $page.IsOwner (not $workspace.Personal)}}
 <div class="tray">
   <section class="card" id="name">

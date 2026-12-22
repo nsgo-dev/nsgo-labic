@@ -14,14 +14,14 @@ import (
 const launchLock = 727002
 
 const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-	git_ref, commit_sha, app_dir, target, status, reason, credits_per_minute, max_minutes,
+	git_ref, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, runner_id, runner_released,
 	created_at, launched_at, claimed_at, last_seen_at, finished_at`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
-		&b.Ref, &b.CommitSHA, &b.AppDir, &b.Target, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
+		&b.Ref, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.RunnerID, &b.RunnerReleased,
 		&b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -91,18 +91,18 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	}
 	created, err := scanBuild(tx.QueryRow(ctx, `
 		insert into builds (workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-			git_ref, commit_sha, app_dir, target, credits_per_minute, max_minutes, retention_days, created_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 		returning `+buildColumns,
 		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
-		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.CreditsPerMinute, minutes, b.RetentionDays, now))
+		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now))
 	if err != nil {
 		return Build{}, err
 	}
 	return created, tx.Commit(ctx)
 }
 
-func (p *Postgres) LaunchNextBuild(ctx context.Context, workspaceID int64, workspaceMax, platformMax int, launchTokenHash, runnerSuffix string, now time.Time) (Build, error) {
+func (p *Postgres) launch(ctx context.Context, workspaceID int64, hostID *int64, os string, pool BuildPool, l Launch, now time.Time) (Build, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return Build{}, err
@@ -112,16 +112,82 @@ func (p *Postgres) LaunchNextBuild(ctx context.Context, workspaceID int64, works
 		return Build{}, err
 	}
 	b, err := scanBuild(tx.QueryRow(ctx, `
-		update builds set status = 'launching', launch_token_hash = $4, launched_at = $6,
+		update builds set status = 'launching', launch_token_hash = $4, launched_at = $6, host_id = $7,
 			runner_id = 'labic-build-' || id || '-' || $5::text
-		where id = (select id from builds where workspace_id = $1 and status = 'queued' order by id limit 1)
+		where id = (select id from builds where workspace_id = $1 and status = 'queued' and host_os = $8 and pool = $9 order by id limit 1)
 		  and (select count(*) from builds where workspace_id = $1 and status in ('launching', 'running')) < $2
-		  and (select count(*) from builds where status in ('launching', 'running')) < $3
-		returning `+buildColumns, workspaceID, workspaceMax, platformMax, launchTokenHash, runnerSuffix, now))
+		  and ($9 = 'self' or (select count(*) from builds where pool = 'platform' and status in ('launching', 'running')) < $3)
+		returning `+buildColumns, workspaceID, l.WorkspaceMax, l.PlatformMax, l.TokenHash, l.RunnerSuffix, now, hostID, os, string(pool)))
 	if err != nil {
 		return Build{}, err
 	}
 	return b, tx.Commit(ctx)
+}
+
+func (p *Postgres) LaunchNextBuild(ctx context.Context, workspaceID int64, l Launch, now time.Time) (Build, error) {
+	return p.launch(ctx, workspaceID, nil, OSLinux, PoolPlatform, l, now)
+}
+
+func (p *Postgres) LaunchHostBuild(ctx context.Context, workspaceID int64, host BuildHost, l Launch, now time.Time) (Build, error) {
+	if host.WorkspaceID != 0 && host.WorkspaceID != workspaceID {
+		return Build{}, ErrNotFound
+	}
+	return p.launch(ctx, workspaceID, &host.ID, host.OS, host.Pool(), l, now)
+}
+
+func (p *Postgres) WaitingWorkspaces(ctx context.Context, host BuildHost) ([]int64, error) {
+	rows, err := p.pool.Query(ctx, `
+		select workspace_id from builds
+		where status = 'queued' and host_os = $1 and pool = $2 and ($3::bigint = 0 or workspace_id = $3)
+		group by workspace_id order by min(id)`, host.OS, string(host.Pool()), host.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+func (p *Postgres) HostBuilds(ctx context.Context, hostID int64) ([]Build, error) {
+	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where host_id = $1 and not runner_released order by id`, hostID)
+}
+
+func (p *Postgres) RevokedHostBuilds(ctx context.Context) ([]Build, error) {
+	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where not runner_released
+		and host_id in (select h.id from build_hosts h where h.revoked_at is not null) order by id`)
+}
+
+const hostColumns = `id, coalesce(workspace_id, 0), name, os, slots, version, created_at, last_seen_at, revoked_at`
+
+func scanHost(row pgx.Row) (BuildHost, error) {
+	var h BuildHost
+	err := row.Scan(&h.ID, &h.WorkspaceID, &h.Name, &h.OS, &h.Slots, &h.Version, &h.CreatedAt, &h.LastSeenAt, &h.RevokedAt)
+	return h, notFound(err)
+}
+
+func (p *Postgres) CreateBuildHost(ctx context.Context, h BuildHost, tokenHash string, now time.Time) (BuildHost, error) {
+	return scanHost(p.pool.QueryRow(ctx, `
+		insert into build_hosts (workspace_id, name, os, token_hash, created_at)
+		values (nullif($1::bigint, 0), $2, $3, $4, $5) returning `+hostColumns, h.WorkspaceID, h.Name, h.OS, tokenHash, now))
+}
+
+func (p *Postgres) TouchBuildHost(ctx context.Context, tokenHash string, slots int, version string, now time.Time) (BuildHost, error) {
+	return scanHost(p.pool.QueryRow(ctx, `
+		update build_hosts set slots = $2, version = $3, last_seen_at = $4
+		where token_hash = $1 and revoked_at is null returning `+hostColumns, tokenHash, slots, version, now))
+}
+
+func (p *Postgres) BuildHosts(ctx context.Context, workspaceID int64) ([]BuildHost, error) {
+	rows, err := p.pool.Query(ctx, `select `+hostColumns+` from build_hosts
+		where coalesce(workspace_id, 0) = $1 and revoked_at is null order by name, id`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BuildHost, error) { return scanHost(row) })
+}
+
+func (p *Postgres) RevokeBuildHost(ctx context.Context, workspaceID, id int64, now time.Time) (BuildHost, error) {
+	return scanHost(p.pool.QueryRow(ctx, `
+		update build_hosts set revoked_at = $3
+		where id = $2 and coalesce(workspace_id, 0) = $1 and revoked_at is null returning `+hostColumns, workspaceID, id, now))
 }
 
 func (p *Postgres) ClaimBuild(ctx context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error) {
@@ -194,7 +260,7 @@ func (p *Postgres) OpenBuilds(ctx context.Context) ([]Build, error) {
 
 func (p *Postgres) UnreleasedBuilds(ctx context.Context) ([]Build, error) {
 	return p.queryBuilds(ctx, `select `+buildColumns+` from builds
-		where runner_id <> '' and not runner_released and status not in ('queued', 'launching', 'running')
+		where runner_id <> '' and host_id is null and not runner_released and status not in ('queued', 'launching', 'running')
 		order by id limit 100`)
 }
 

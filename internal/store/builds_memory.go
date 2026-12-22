@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"time"
 )
@@ -17,6 +18,7 @@ type memoryBuilds struct {
 	logs      map[int64][]BuildLogLine
 	artifacts []BuildArtifact
 	secrets   []BuildSecret
+	hosts     []*memoryHost
 }
 
 func (m *Memory) buildUsageLocked(workspaceID int64, periodStart time.Time) BuildUsage {
@@ -59,28 +61,115 @@ func (m *Memory) CreateBuild(_ context.Context, b Build, limits BuildLimits, per
 	return b, nil
 }
 
-func (m *Memory) LaunchNextBuild(_ context.Context, workspaceID int64, workspaceMax, platformMax int, launchTokenHash, runnerSuffix string, now time.Time) (Build, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Memory) launchLocked(workspaceID, hostID int64, os string, pool BuildPool, l Launch, now time.Time) (Build, error) {
 	var next *buildRow
 	own, platform := 0, 0
 	for _, b := range m.builds.builds {
 		if b.Status == BuildLaunching || b.Status == BuildRunning {
-			platform++
+			if b.Pool == PoolPlatform {
+				platform++
+			}
 			if b.WorkspaceID == workspaceID {
 				own++
 			}
 		}
-		if next == nil && b.WorkspaceID == workspaceID && b.Status == BuildQueued {
+		if next == nil && b.WorkspaceID == workspaceID && b.Status == BuildQueued && b.HostOS == os && b.Pool == pool {
 			next = b
 		}
 	}
-	if next == nil || own >= workspaceMax || platform >= platformMax {
+	if next == nil || own >= l.WorkspaceMax || (pool == PoolPlatform && platform >= l.PlatformMax) {
 		return Build{}, ErrNotFound
 	}
-	next.Status, next.launchHash, next.LaunchedAt = BuildLaunching, launchTokenHash, &now
-	next.RunnerID = buildRunnerID(next.ID, runnerSuffix)
+	next.Status, next.launchHash, next.LaunchedAt, next.HostID = BuildLaunching, l.TokenHash, &now, hostID
+	next.RunnerID = buildRunnerID(next.ID, l.RunnerSuffix)
 	return next.Build, nil
+}
+
+func (m *Memory) LaunchNextBuild(_ context.Context, workspaceID int64, l Launch, now time.Time) (Build, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.launchLocked(workspaceID, 0, OSLinux, PoolPlatform, l, now)
+}
+
+func (m *Memory) LaunchHostBuild(_ context.Context, workspaceID int64, host BuildHost, l Launch, now time.Time) (Build, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if host.WorkspaceID != 0 && host.WorkspaceID != workspaceID {
+		return Build{}, ErrNotFound
+	}
+	return m.launchLocked(workspaceID, host.ID, host.OS, host.Pool(), l, now)
+}
+
+func (m *Memory) WaitingWorkspaces(_ context.Context, host BuildHost) ([]int64, error) {
+	out, seen := []int64{}, map[int64]bool{}
+	for _, b := range m.selectBuilds(func(b Build) bool {
+		return b.Status == BuildQueued && b.HostOS == host.OS && b.Pool == host.Pool() && (host.WorkspaceID == 0 || b.WorkspaceID == host.WorkspaceID)
+	}) {
+		if !seen[b.WorkspaceID] {
+			seen[b.WorkspaceID] = true
+			out = append(out, b.WorkspaceID)
+		}
+	}
+	return out, nil
+}
+
+func (m *Memory) HostBuilds(_ context.Context, hostID int64) ([]Build, error) {
+	return m.selectBuilds(func(b Build) bool { return hostID != 0 && b.HostID == hostID && !b.RunnerReleased }), nil
+}
+
+func (m *Memory) RevokedHostBuilds(context.Context) ([]Build, error) {
+	return m.selectBuilds(func(b Build) bool {
+		return !b.RunnerReleased && slices.ContainsFunc(m.builds.hosts, func(h *memoryHost) bool { return h.ID == b.HostID && h.RevokedAt != nil })
+	}), nil
+}
+
+type memoryHost struct {
+	BuildHost
+	tokenHash string
+}
+
+func (m *Memory) CreateBuildHost(_ context.Context, h BuildHost, tokenHash string, now time.Time) (BuildHost, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	h.ID, h.CreatedAt = m.id(), now
+	m.builds.hosts = append(m.builds.hosts, &memoryHost{BuildHost: h, tokenHash: tokenHash})
+	return h, nil
+}
+
+func (m *Memory) TouchBuildHost(_ context.Context, tokenHash string, slots int, version string, now time.Time) (BuildHost, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, h := range m.builds.hosts {
+		if h.tokenHash == tokenHash && h.RevokedAt == nil {
+			h.Slots, h.Version, h.LastSeenAt = slots, version, &now
+			return h.BuildHost, nil
+		}
+	}
+	return BuildHost{}, ErrNotFound
+}
+
+func (m *Memory) BuildHosts(_ context.Context, workspaceID int64) ([]BuildHost, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []BuildHost{}
+	for _, h := range m.builds.hosts {
+		if h.WorkspaceID == workspaceID && h.RevokedAt == nil {
+			out = append(out, h.BuildHost)
+		}
+	}
+	return out, nil
+}
+
+func (m *Memory) RevokeBuildHost(_ context.Context, workspaceID, id int64, now time.Time) (BuildHost, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, h := range m.builds.hosts {
+		if h.ID == id && h.WorkspaceID == workspaceID && h.RevokedAt == nil {
+			h.RevokedAt = &now
+			return h.BuildHost, nil
+		}
+	}
+	return BuildHost{}, ErrNotFound
 }
 
 func (m *Memory) ClaimBuild(_ context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error) {
@@ -176,7 +265,7 @@ func (m *Memory) OpenBuilds(context.Context) ([]Build, error) {
 
 func (m *Memory) UnreleasedBuilds(context.Context) ([]Build, error) {
 	return m.selectBuilds(func(b Build) bool {
-		return b.Status.Terminal() && b.RunnerID != "" && !b.RunnerReleased
+		return b.Status.Terminal() && b.RunnerID != "" && b.HostID == 0 && !b.RunnerReleased
 	}), nil
 }
 

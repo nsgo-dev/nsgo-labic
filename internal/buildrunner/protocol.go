@@ -32,6 +32,7 @@ type Spec struct {
 	SourceToken  string   `json:"source_token"`
 	AppDir       string   `json:"app_dir"`
 	Target       string   `json:"target"`
+	Channel      string   `json:"channel"`
 	MaxMinutes   int64    `json:"max_minutes"`
 	Secrets      []Secret `json:"secrets"`
 }

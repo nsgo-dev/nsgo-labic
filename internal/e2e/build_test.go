@@ -3,7 +3,8 @@
 // Package e2e builds a real NSGo app through the whole system: PostgreSQL, the
 // control plane, a disposable Docker container and the released nsgo. Only
 // GitHub is a stand-in, which serves one private repository and enforces its
-// tokens. scripts/ci-e2e.sh runs it.
+// tokens. scripts/ci-e2e.sh runs it. On a Mac, scripts/ci-e2e-macos.sh runs it
+// through a build host instead, without isolation and without PostgreSQL.
 package e2e
 
 import (
@@ -31,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/buildhost"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
@@ -215,13 +217,19 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	ghServer := httptest.NewServer(gh.handler(t))
 	defer ghServer.Close()
 
-	db, err := store.OpenPostgres(ctx, env(t, "LABIC_TEST_DATABASE_URL"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if err := db.Migrate(ctx); err != nil {
-		t.Fatal(err)
+	// E2E_RUNNER is the runner executable for a build host on this computer.
+	runner := os.Getenv("E2E_RUNNER")
+	var db store.Store = store.NewMemory()
+	if runner == "" {
+		pg, err := store.OpenPostgres(ctx, env(t, "LABIC_TEST_DATABASE_URL"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pg.Close()
+		if err := pg.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+		db = pg
 	}
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -237,9 +245,12 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		"LABIC_BUILDS_ENABLED":       "true",
 		"LABIC_BUILD_SECRETS_KEY":    strings.Repeat("secrets-key-", 4),
 		"LABIC_BUILD_ARTIFACT_DIR":   t.TempDir(),
-		"LABIC_BUILD_LAUNCHER":       "docker",
-		"LABIC_BUILD_DOCKER_IMAGE":   env(t, "E2E_RUNNER_IMAGE"),
+		"LABIC_BUILD_LAUNCHER":       "hosts",
 		"LABIC_BUILD_DOCKER_NETWORK": "host",
+	}
+	if runner == "" {
+		settings["LABIC_BUILD_LAUNCHER"] = "docker"
+		settings["LABIC_BUILD_DOCKER_IMAGE"] = env(t, "E2E_RUNNER_IMAGE")
 	}
 	cfg, err := config.Load(func(name string) string { return settings[name] })
 	if err != nil {
@@ -258,13 +269,42 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	machines := launcher.Docker{Image: cfg.Builds.DockerImage, Network: cfg.Builds.DockerNetwork}
+	var machines launcher.Launcher
+	if runner == "" {
+		machines = launcher.Docker{Image: cfg.Builds.DockerImage, Network: cfg.Builds.DockerNetwork}
+	}
 	app.UseBuilds(machines, buildBox)
 	front.Config.Handler = app.Handler()
 	// The same deadlines as production, so large transfers are covered.
 	front.Config.ReadTimeout, front.Config.WriteTimeout = 15*time.Second, 30*time.Second
 	front.Start()
 	defer front.Close()
+	var hostID int64
+	if runner != "" {
+		token, hash, err := server.NewBuildHostToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		host, err := db.CreateBuildHost(ctx, store.BuildHost{Name: "mac", OS: store.OSMacOS}, hash, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		hostID = host.ID
+		hostCtx, stop := context.WithCancel(ctx)
+		served := make(chan error, 1)
+		go func() {
+			served <- (&buildhost.Host{
+				URL: base, Token: token, Version: "e2e", Slots: 2, Interval: time.Second,
+				Driver: buildhost.Process{Runner: runner}, HTTP: &http.Client{},
+			}).Serve(hostCtx)
+		}()
+		defer func() {
+			stop()
+			if err := <-served; err != nil {
+				t.Errorf("build host: %v", err)
+			}
+		}()
+	}
 
 	jar, _ := cookiejar.New(nil)
 	b := &browser{t: t, base: base, client: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
@@ -277,7 +317,8 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	start := func(target string) (*http.Response, string) {
 		return b.do("POST", "/builds", url.Values{"repository": {"101"}, "ref": {"main"}, "target": {target}, "app_dir": {"."}})
 	}
-	if resp, _ := start("linux_x64"); resp.StatusCode != http.StatusPaymentRequired {
+	targets := strings.Fields(env(t, "E2E_TARGETS"))
+	if resp, _ := start(targets[0]); resp.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf("the free plan started a private build: %d", resp.StatusCode)
 	}
 	user, err := db.UserByLogin(ctx, "alice")
@@ -295,9 +336,9 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		t.Fatalf("save secret = %d %s", resp.StatusCode, body)
 	}
 
-	// Both builds run at once: the Starter plan allows two.
+	// The Starter plan runs two builds at once; others wait for a slot.
 	pages := map[string]string{}
-	for _, target := range []string{"linux_x64", "windows_x64"} {
+	for _, target := range targets {
 		resp, body := start(target)
 		if resp.StatusCode != http.StatusSeeOther {
 			t.Fatalf("start %s = %d %s", target, resp.StatusCode, body)
@@ -324,8 +365,12 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 
 	magic := map[string]struct{ suffix, prefix string }{
-		"linux_x64":   {".deb", "!<arch>\n"},
-		"windows_x64": {"-setup.exe", "MZ"},
+		"linux_x64":     {".deb", "!<arch>\n"},
+		"windows_x64":   {"-setup.exe", "MZ"},
+		"android_arm64": {".apk", "PK"},
+		"ios":           {".ipa", "PK"},
+		// A disk image has its signature at the end.
+		"macos_arm64": {".dmg", ""},
 	}
 	out := env(t, "E2E_OUT_DIR")
 	link := regexp.MustCompile(`href="(/builds/\d+/packages/\d+)">([^<]+)</a><br><span class="muted mono" title="([0-9a-f]{64})"`)
@@ -365,18 +410,21 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if usage.Builds != 2 || usage.Credits < 2 || usage.Reserved != 0 {
+	if usage.Builds != int64(len(targets)) || usage.Credits < int64(len(targets)) || usage.Reserved != 0 {
 		t.Fatalf("usage = %+v", usage)
 	}
 	t.Logf("usage: %+v", usage)
 	// The runner's answer and the disposal overlap briefly.
 	disposed := false
 	for range 20 {
-		names, err := exec.Command("docker", "ps", "--all", "--filter", "name=labic-build-", "--format", "{{.Names}}").Output()
-		if err != nil {
-			t.Fatal(err)
+		var names []byte
+		left, err := db.HostBuilds(ctx, hostID)
+		if runner == "" {
+			if names, err = exec.Command("docker", "ps", "--all", "--filter", "name=labic-build-", "--format", "{{.Names}}").Output(); err != nil {
+				t.Fatal(err)
+			}
+			left, err = db.UnreleasedBuilds(ctx)
 		}
-		left, err := db.UnreleasedBuilds(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -390,7 +438,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 	gh.mu.Lock()
 	defer gh.mu.Unlock()
-	if gh.served != 2 || len(gh.live) != 0 {
+	if gh.served != len(targets) || len(gh.live) != 0 {
 		t.Fatalf("source served %d times, live tokens %v", gh.served, gh.live)
 	}
 }
