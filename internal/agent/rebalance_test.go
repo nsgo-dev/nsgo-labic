@@ -129,7 +129,7 @@ func waitSlot(t *testing.T, cond func() bool) {
 
 func TestSlotRebalancesToWaitingPool(t *testing.T) {
 	recorder := &rebalanceRecorder{}
-	host, _, ctx := newRebalanceHost(t, recorder, 150*time.Millisecond)
+	host, _, ctx := newRebalanceHost(t, recorder, time.Hour)
 	slot := host.jobSlots[0]
 
 	labels := []string{"self-hosted"}
@@ -182,7 +182,11 @@ func TestSlotRebalancesToWaitingPool(t *testing.T) {
 	if len(removes) != 1 {
 		t.Fatalf("remove happened during cooldown: %+v", removes)
 	}
-	time.Sleep(200 * time.Millisecond)
+	// Age the last move past the cooldown instead of sleeping, so a slow machine
+	// cannot expire it early.
+	host.slotsMu.Lock()
+	slot.lastRebind = slot.lastRebind.Add(-2 * time.Hour)
+	host.slotsMu.Unlock()
 	ack = host.applyCapacity(ctx, CapacityRequest{Repository: "acme/three", Labels: labels, Desired: 1})
 	if ack.Count != 1 {
 		t.Fatalf("rebind after cooldown = %+v", ack)
