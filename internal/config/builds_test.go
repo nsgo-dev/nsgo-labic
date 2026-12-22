@@ -30,13 +30,15 @@ func TestBuildsConfig(t *testing.T) {
 		t.Fatalf("disabled builds = %+v, %v", cfg.Builds, err)
 	}
 	for name, changes := range map[string]map[string]string{
-		"short key":    {"LABIC_BUILD_SECRETS_KEY": "short"},
-		"shared key":   {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("a", 32)},
-		"no directory": {"LABIC_BUILD_ARTIFACT_DIR": ""},
-		"no launcher":  {"LABIC_BUILD_LAUNCHER": ""},
-		"no image":     {"LABIC_BUILD_DOCKER_IMAGE": ""},
-		"zero runners": {"LABIC_BUILD_MAX_RUNNERS": "0"},
-		"incomplete":   {"LABIC_BUILD_LAUNCHER": "gcp"},
+		"short key":             {"LABIC_BUILD_SECRETS_KEY": "short"},
+		"shared key":            {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("a", 32)},
+		"no directory":          {"LABIC_BUILD_ARTIFACT_DIR": ""},
+		"no launcher":           {"LABIC_BUILD_LAUNCHER": ""},
+		"no image":              {"LABIC_BUILD_DOCKER_IMAGE": ""},
+		"live stripe key":       {"LABIC_STRIPE_KEY": "rk_live_x", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b"},
+		"stripe without prices": {"LABIC_STRIPE_KEY": "rk_test_x"},
+		"zero runners":          {"LABIC_BUILD_MAX_RUNNERS": "0"},
+		"incomplete":            {"LABIC_BUILD_LAUNCHER": "gcp"},
 		"plain http": {"LABIC_BUILD_LAUNCHER": "gcp", "LABIC_BUILD_GCP_CREDENTIALS_FILE": "f",
 			"LABIC_BUILD_GCP_PROJECT": "p", "LABIC_BUILD_GCP_ZONE": "z", "LABIC_BUILD_GCP_IMAGE": "i"},
 	} {

@@ -70,6 +70,27 @@ The launcher has unit tests only. It has not run against a real project, and no
 image is published. Use a dedicated project, and a network that blocks inbound
 traffic and access to other internal hosts.
 
+## Plans through Stripe (test mode only)
+
+Without Stripe, an operator sets plans with `labic-server plan`. To try the
+purchase flow, create a Stripe sandbox with two products, Starter and Team, each
+with one monthly price, turn on the customer portal, and set:
+
+| Variable | Purpose |
+|----------|---------|
+| `LABIC_STRIPE_KEY` | Restricted test key (`rk_test_`) that can write customers, Checkout sessions and portal sessions and read subscriptions |
+| `LABIC_STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint |
+| `LABIC_STRIPE_PRICE_STARTER`, `LABIC_STRIPE_PRICE_TEAM` | Price ids |
+
+Send `checkout.session.completed`, `checkout.session.async_payment_succeeded` and
+`customer.subscription.*` events to `<base-url>/api/v1/stripe/webhook`. An event
+only tells the control plane which customer changed. It then reads the current
+subscriptions from Stripe, so repeated or late events cannot set a wrong plan.
+
+Live keys and live events are refused. Tax, refunds, disputes and invoices are
+not handled yet, and must be before launch. The flow has been tested against a
+stand-in for the Stripe API, not a real sandbox.
+
 ## Signing secrets
 
 A secret belongs to one repository and is one of:

@@ -25,6 +25,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
+	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
 )
 
 func main() {
@@ -202,6 +203,13 @@ func run() error {
 			return err
 		}
 		app.UseBuilds(machines, buildBox)
+		if cfg.Builds.StripeKey != "" {
+			payments, err := stripe.New(cfg.Builds.StripeKey, cfg.Builds.StripeWebhookSecret, "", &http.Client{Timeout: 15 * time.Second})
+			if err != nil {
+				return err
+			}
+			app.UseStripe(payments)
+		}
 	}
 	go app.RunMaintenance(ctx, 0)
 
