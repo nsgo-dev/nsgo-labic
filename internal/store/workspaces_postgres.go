@@ -8,10 +8,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at, w.plan_past_due, w.plan_ends_at, w.suspended`
+const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at, w.plan_past_due, w.plan_ends_at, w.suspended, w.plan_from_stripe, w.stripe_live`
 
 func workspaceFields(w *Workspace) []any {
-	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt, &w.PlanPastDue, &w.PlanEndsAt, &w.Suspended}
+	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt, &w.PlanPastDue, &w.PlanEndsAt, &w.Suspended, &w.PlanFromStripe, &w.StripeLive}
 }
 
 func notFound(err error) error {
@@ -124,19 +124,60 @@ func (p *Postgres) RenameWorkspace(ctx context.Context, id int64, name string) e
 }
 
 func (p *Postgres) SetWorkspacePlan(ctx context.Context, id int64, plan string) error {
-	return p.SetSubscriptionPlan(ctx, id, plan, false, nil)
+	return p.execOne(ctx, `update workspaces set plan = $2, plan_past_due = false, plan_ends_at = null, plan_from_stripe = false where id = $1`, id, plan)
 }
 
 func (p *Postgres) SetSubscriptionPlan(ctx context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error {
-	return p.execOne(ctx, `update workspaces set plan = $2, plan_past_due = $3, plan_ends_at = $4 where id = $1`, id, plan, pastDue, endsAt)
+	return p.execOne(ctx, `update workspaces set plan = $2, plan_past_due = $3, plan_ends_at = $4, plan_from_stripe = true where id = $1`, id, plan, pastDue, endsAt)
 }
 
 func (p *Postgres) SuspendWorkspace(ctx context.Context, id int64, reason string) error {
 	return p.execOne(ctx, `update workspaces set suspended = $2 where id = $1`, id, reason)
 }
 
-func (p *Postgres) SetStripeCustomer(ctx context.Context, id int64, customerID string) error {
-	return p.execOne(ctx, `update workspaces set stripe_customer_id = $2 where id = $1`, id, customerID)
+func (p *Postgres) SetStripeCustomer(ctx context.Context, id int64, customerID string, live bool) error {
+	return p.execOne(ctx, `update workspaces set stripe_customer_id = $2, stripe_live = $3 where id = $1`, id, customerID, live)
+}
+
+// ErrLiveCustomers reports that a test key was used with a database that has
+// paying customers.
+var ErrLiveCustomers = errors.New("store: the database has live Stripe customers")
+
+// UseStripeMode prepares the database for a mode of Stripe. Going live removes
+// the customers, plans and credits that test cards paid for, and returns how
+// many workspaces had some. Going back to test mode is refused.
+func (p *Postgres) UseStripeMode(ctx context.Context, live bool) (int64, error) {
+	if !live {
+		var paying bool
+		err := p.pool.QueryRow(ctx, `select exists (select 1 from workspaces where stripe_live and stripe_customer_id is not null)`).Scan(&paying)
+		if err == nil && paying {
+			err = ErrLiveCustomers
+		}
+		return 0, err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx)
+	// What builds took from the balance goes too, or it would turn negative.
+	if _, err := tx.Exec(ctx, `
+		delete from build_credits c using workspaces w
+		where w.id = c.workspace_id and w.stripe_customer_id is not null and not w.stripe_live
+		  and (c.entry_key like 'checkout:%' or c.entry_key like 'reversal:%' or c.entry_key like 'build:%')`); err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `
+		update workspaces set stripe_customer_id = null,
+			plan = case when plan_from_stripe then '' else plan end,
+			plan_past_due = plan_past_due and not plan_from_stripe,
+			plan_ends_at = case when plan_from_stripe then null else plan_ends_at end,
+			plan_from_stripe = false
+		where stripe_customer_id is not null and not stripe_live`)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), tx.Commit(ctx)
 }
 
 func (p *Postgres) WorkspaceMembers(ctx context.Context, id int64) ([]Member, error) {

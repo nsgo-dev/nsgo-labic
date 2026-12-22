@@ -7,7 +7,9 @@ The Pricing page lists the plans and their limits.
 A credit is one minute of a Linux build machine. A minute on a Mac costs more; the
 Pricing page has the rates. Time counts from when the machine takes the build
 until the build ends. A started minute counts as a full minute. Waiting is free,
-and so are builds that end because of a fault of NSGo Cloud.
+and so are builds that end because of a fault of NSGo Cloud. If the machine stops
+responding, the time until its last contact counts, because a build that uses all
+memory can cause that. Contact support if it was not your build.
 
 A build reserves the credits for its longest possible time when it starts, and
 returns what it did not use when it ends. That is why the page can show more

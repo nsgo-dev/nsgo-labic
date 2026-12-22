@@ -123,14 +123,35 @@ func (s *Server) handlePlanCheckout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) stripeCustomer(ctx context.Context, workspace store.Membership) (string, error) {
-	if workspace.StripeCustomer != "" {
+	if s.hasStripeCustomer(workspace) {
 		return workspace.StripeCustomer, nil
 	}
 	customer, err := s.stripe.CreateCustomer(ctx, workspace.ID, workspace.Name)
 	if err != nil {
 		return "", err
 	}
-	return customer, s.store.SetStripeCustomer(ctx, workspace.ID, customer)
+	return customer, s.store.SetStripeCustomer(ctx, workspace.ID, customer, s.cfg.Builds.StripeLive)
+}
+
+// hasStripeCustomer reports whether the workspace has a customer in the current
+// mode. Live and test mode do not know each other's customers.
+func (s *Server) hasStripeCustomer(workspace store.Membership) bool {
+	return workspace.StripeCustomer != "" && workspace.StripeLive == s.cfg.Builds.StripeLive
+}
+
+// stripePrices returns every price id, sold now or earlier, of a plan or of
+// "credits".
+func (s *Server) stripePrices(name string) []string {
+	prices := []string{}
+	if price := s.cfg.Builds.StripePrices[name]; price != "" {
+		prices = append(prices, price)
+	}
+	for price, of := range s.cfg.Builds.StripeOldPrices {
+		if of == name {
+			prices = append(prices, price)
+		}
+	}
+	return prices
 }
 
 func (s *Server) handleCreditCheckout(w http.ResponseWriter, r *http.Request) {
@@ -170,7 +191,7 @@ func (s *Server) handlePlanPortal(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := contextWithTimeout(r, 20*time.Second)
 	defer cancel()
-	if workspace.StripeCustomer == "" {
+	if !s.hasStripeCustomer(workspace) {
 		s.fail(w, r, http.StatusNotFound, "This workspace has no subscription to manage.")
 		return
 	}
@@ -208,8 +229,11 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 }
 
 // applyStripeEvent reads the current state of what an event is about. Repeated
-// and late events therefore cannot set a wrong state.
+// and late events therefore cannot set a wrong state. Events take turns: between
+// reading and writing a state, another event could write a newer one.
 func (s *Server) applyStripeEvent(ctx context.Context, event stripe.Event) error {
+	s.stripeMu.Lock()
+	defer s.stripeMu.Unlock()
 	switch event.Type {
 	case "checkout.session.completed", "checkout.session.async_payment_succeeded":
 		if err := s.syncPurchase(ctx, event.ObjectID); err != nil {
@@ -233,9 +257,15 @@ func (s *Server) applyStripeEvent(ctx context.Context, event stripe.Event) error
 
 // syncPurchase adds the credits of a paid Checkout session once.
 func (s *Server) syncPurchase(ctx context.Context, sessionID string) error {
-	purchase, err := s.stripe.Purchase(ctx, sessionID, s.cfg.Builds.StripePrices["credits"])
-	if err != nil || purchase.Packs == 0 {
+	purchase, err := s.stripe.Purchase(ctx, sessionID, s.stripePrices("credits"))
+	if err != nil {
 		return err
+	}
+	if purchase.Packs == 0 {
+		if purchase.Paid {
+			slog.Error("a paid checkout has no known price, so it added no credits", "session", sessionID)
+		}
+		return nil
 	}
 	workspace, err := s.store.WorkspaceByStripeCustomer(ctx, purchase.Customer)
 	if errors.Is(err, store.ErrNotFound) {
@@ -351,9 +381,20 @@ func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
 	next, state := plans.All[0], stripe.Subscription{}
 	for _, plan := range plans.All {
 		for _, subscription := range subscriptions {
-			if price := s.cfg.Builds.StripePrices[plan.ID]; price != "" && slices.Contains(subscription.Prices, price) {
+			if slices.ContainsFunc(s.stripePrices(plan.ID), func(price string) bool { return slices.Contains(subscription.Prices, price) }) {
 				next, state = plan, subscription
 			}
+		}
+	}
+	if !next.Paid() {
+		if len(subscriptions) > 0 {
+			// The customer pays for something, so nothing is taken away.
+			slog.Error("a subscription has no known price", "workspace", workspace.ID)
+			return nil
+		}
+		if !workspace.PlanFromStripe {
+			// An operator set the plan. The customer may have bought credits only.
+			return nil
 		}
 	}
 	if len(subscriptions) > 1 {

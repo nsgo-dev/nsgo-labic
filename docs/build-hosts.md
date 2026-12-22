@@ -82,6 +82,10 @@ By default a virtual machine can reach the host's network. On a host for more
 than one customer, isolate it with `-run-args --net-softnet` and block the local
 network at the router too.
 
+A machine that cannot be deleted keeps its slot, and the host tries again every
+minute at the latest. Watch the host's log for `destroy machine failed`: the
+machine still holds a customer's code.
+
 ## What has been tested
 
 Unit tests cover the protocol, the drivers against stand-in `tart` and `docker`

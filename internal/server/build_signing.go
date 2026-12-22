@@ -167,10 +167,23 @@ func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildr
 		spec.Notes = append(spec.Notes, fmt.Sprintf("Signing credentials are not used: %s is not a ref that may sign.", build.Ref))
 		return nil
 	}
+	secrets = slices.DeleteFunc(secrets, func(secret store.BuildSecret) bool {
+		return !signing.Needed(secret.Kind, secret.Name, build.Target, build.Channel)
+	})
+	if len(secrets) == 0 {
+		return nil
+	}
+	// GitHub finds commits of forks and pull requests by id in the parent
+	// repository too. Only people who can push make a branch or tag.
+	pushed, err := s.github.IsBranchOrTag(ctx, build.InstallationGitHubID, build.RepositoryGitHubID, build.Repository, build.Ref)
+	if err != nil {
+		return err
+	}
+	if !pushed {
+		spec.Notes = append(spec.Notes, fmt.Sprintf("Signing credentials are not used: %s is not the name of a branch or tag.", build.Ref))
+		return nil
+	}
 	for _, secret := range secrets {
-		if !signing.Needed(secret.Kind, secret.Name, build.Target, build.Channel) {
-			continue
-		}
 		value, err := s.buildBox.OpenFor(secretContext(secret), secret.Ciphertext)
 		if err != nil {
 			return err

@@ -92,6 +92,13 @@ func TestSigningCredentials(t *testing.T) {
 		t.Fatal("a Linux build got the Android keystore")
 	}
 
+	// A commit id or a pull request can be the code of a fork.
+	for _, ref := range []string{strings.Repeat("a", 40), "pull/5/head"} {
+		if got, notes := signed("android_arm64", ref); len(got) != 0 || len(notes) != 1 {
+			t.Fatalf("%s got %d credentials, notes %q", ref, len(got), notes)
+		}
+	}
+
 	// Refs that may not sign build without credentials and say so.
 	if resp := h.postForm(t, "/builds/signing-refs", h.form(t, url.Values{"refs": {"[bad"}})); resp.StatusCode != http.StatusBadRequest {
 		t.Fatalf("bad pattern = %d", resp.StatusCode)

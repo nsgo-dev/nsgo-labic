@@ -144,6 +144,7 @@ func (p *Postgres) launch(ctx context.Context, workspaceID int64, hostID *int64,
 		update builds set status = 'launching', launch_token_hash = $4, launched_at = $6, host_id = $7,
 			runner_id = 'labic-build-' || id || '-' || $5::text
 		where id = (select id from builds where workspace_id = $1 and status = 'queued' and host_os = $8 and pool = $9 order by id limit 1)
+		  and status = 'queued' -- Checked again after waiting for a cancellation of the same build.
 		  and (select count(*) from builds where workspace_id = $1 and status in ('launching', 'running')) < $2
 		  and ($9 = 'self' or (select count(*) from builds where pool = 'platform' and status in ('launching', 'running')) < $3)
 		returning `+buildColumns, workspaceID, l.WorkspaceMax, l.PlatformMax, l.TokenHash, l.RunnerSuffix, now, hostID, os, string(pool)))

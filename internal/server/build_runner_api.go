@@ -176,30 +176,37 @@ func (s *Server) handleBuildArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	random, err := randomToken()
 	key := fmt.Sprintf("%d/%d/%s", build.WorkspaceID, build.ID, random)
+	// Only a fault of the platform may count as one: a runner that hangs up must
+	// not be able to cause it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Minute)
+	defer cancel()
 	if err == nil {
-		err = s.packages.Put(r.Context(), key, path, size, digest)
+		err = s.packages.Put(ctx, key, path, size, digest)
 	}
 	if err != nil {
+		s.storeFaults.Store(build.ID, true)
 		slog.Error("store package failed", "build", build.ID, "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "could not store the package")
 		return
 	}
-	_, err = s.store.AddBuildArtifact(r.Context(), store.BuildArtifact{
+	_, err = s.store.AddBuildArtifact(ctx, store.BuildArtifact{
 		BuildID: build.ID, Name: name, Size: size, SHA256: digest, StorageKey: key,
 		ExpiresAt: s.now().AddDate(0, 0, build.RetentionDays),
 	})
 	if err != nil {
-		if err := s.packages.Delete(context.WithoutCancel(r.Context()), key); err != nil {
+		if err := s.packages.Delete(ctx, key); err != nil {
 			slog.Error("delete unrecorded package failed", "key", key, "error", err)
 		}
 		if errors.Is(err, store.ErrConflict) {
 			writeJSONError(w, http.StatusConflict, "a package with this name exists")
 			return
 		}
+		s.storeFaults.Store(build.ID, true)
 		slog.Error("record package failed", "build", build.ID, "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "could not record the package")
 		return
 	}
+	s.storeFaults.Delete(build.ID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -238,14 +245,25 @@ func (s *Server) handleBuildFinish(w http.ResponseWriter, r *http.Request) {
 	if !req.Succeeded {
 		status = store.BuildFailed
 		reason = sanitizeLogLine(strings.ReplaceAll(req.Reason, "\x00", ""))
+		if _, fault := s.storeFaults.Load(build.ID); fault {
+			status, reason = store.BuildError, "A package could not be stored. No credits were charged."
+		}
+	}
+	ctx := context.WithoutCancel(r.Context())
+	ended, changed, err := s.store.FinishBuild(ctx, build.ID, status, reason, s.now())
+	if err != nil {
+		slog.Error("finish build failed", "build", build.ID, "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "could not save the result")
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-	// The answer goes out first, because ending the build destroys the caller.
+	if !changed {
+		return
+	}
+	// The answer goes out before the caller's machine is destroyed.
 	_ = http.NewResponseController(w).Flush()
-	ctx := context.WithoutCancel(r.Context())
 	s.background(func() {
-		if s.endBuild(ctx, build.ID, status, reason) {
-			s.dispatchBuilds(ctx, build.WorkspaceID)
-		}
+		s.afterBuild(ctx, ended)
+		s.dispatchBuilds(ctx, build.WorkspaceID)
 	})
 }

@@ -17,9 +17,11 @@ import (
 
 // Driver makes disposable machines.
 type Driver interface {
-	// Run creates the machine, runs its build and destroys it before it
+	// Run creates the machine, runs its build and tries to destroy it before it
 	// returns, also when ctx ends early.
 	Run(ctx context.Context, m Machine) error
+	// Destroy removes a machine. One that does not exist is not an error.
+	Destroy(ctx context.Context, id string) error
 	// Clean destroys machines that an earlier process left behind.
 	Clean(ctx context.Context) error
 }
@@ -46,12 +48,32 @@ type Host struct {
 	HTTP     *http.Client
 }
 
+// destroy repeats until the machine is gone, because it holds a customer's code.
+// After ctx ends it tries once more; the next start removes what is left.
+func (h *Host) destroy(ctx context.Context, id string) {
+	for wait := time.Second; ; wait = min(2*wait, time.Minute) {
+		attempt, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTime)
+		err := h.Driver.Destroy(attempt, id)
+		cancel()
+		if err == nil {
+			return
+		}
+		slog.Error("destroy machine failed", "machine", id, "error", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+	}
+}
+
 // Serve runs machines until ctx ends or the host is revoked. It returns after
-// every machine was destroyed.
+// it stopped every machine.
 func (h *Host) Serve(ctx context.Context) error {
 	if err := h.Driver.Clean(ctx); err != nil {
 		return fmt.Errorf("remove old machines: %w", err)
 	}
+	ctx, quit := context.WithCancel(ctx)
 	machines := map[string]context.CancelFunc{}
 	done := make(chan string)
 	ended := []string{}
@@ -60,9 +82,7 @@ func (h *Host) Serve(ctx context.Context) error {
 		ended = append(ended, id)
 	}
 	defer func() {
-		for _, stop := range machines {
-			stop()
-		}
+		quit()
 		for len(machines) > 0 {
 			finish(<-done)
 		}
@@ -102,7 +122,10 @@ func (h *Host) Serve(ctx context.Context) error {
 					defer func() { done <- m.ID }()
 					defer stop()
 					slog.Info("starting machine", "machine", m.ID)
-					if err := h.Driver.Run(machineCtx, m); err != nil {
+					err := h.Driver.Run(machineCtx, m)
+					// The machine counts as running until it is gone.
+					h.destroy(ctx, m.ID)
+					if err != nil {
 						slog.Error("machine failed", "machine", m.ID, "error", err)
 						return
 					}

@@ -156,6 +156,9 @@ func TestSubscriptionSetsPlan(t *testing.T) {
 		{"customer.subscription.updated", "unpaid", "price_team", "free"},
 		{"customer.subscription.updated", "active", "price_unknown", "free"},
 		{"invoice.paid", "active", "price_team", "team"},
+		// A paying customer keeps the plan when the price is not known.
+		{"invoice.paid", "active", "price_unknown", "team"},
+		{"invoice.paid", "active", "price_starter_2025", "starter"},
 	} {
 		fake.subscriptions = subscription(step.status, step.price, 0)
 		if got := h.stripeEvent(t, step.kind, customer, "whsec", false); got != http.StatusNoContent || plan() != step.want {
@@ -247,6 +250,15 @@ func TestPrepaidCredits(t *testing.T) {
 	if !strings.Contains(workspace.Suspended, "disputed") {
 		t.Fatal("a dispute did not stop the builds")
 	}
+	// The purchase of an operator's customer does not end the plan.
+	fake.subscriptions = ""
+	if err := h.store.SetWorkspacePlan(ctx, h.workspaceID, "team"); err != nil {
+		t.Fatal(err)
+	}
+	h.stripeEvent(t, "invoice.paid", session, "whsec", false)
+	if workspace, _ := h.store.WorkspaceByID(ctx, h.workspaceID); workspace.Plan != "team" {
+		t.Fatalf("plan = %q after buying credits", workspace.Plan)
+	}
 	fake.price = "price_other"
 	h.stripeEvent(t, "checkout.session.completed", `{"id":"cs_2","customer":"cus_1"}`, "whsec", false)
 	if balance() != 1000 {
@@ -263,7 +275,7 @@ func TestPrepaidCredits(t *testing.T) {
 func TestDisputeWonGivesAllCreditsBack(t *testing.T) {
 	h, fake := newStripeHarness(t, false)
 	ctx := context.Background()
-	if err := h.store.SetStripeCustomer(ctx, h.workspaceID, "cus_1"); err != nil {
+	if err := h.store.SetStripeCustomer(ctx, h.workspaceID, "cus_1", false); err != nil {
 		t.Fatal(err)
 	}
 	fake.paid, fake.quantity, fake.price = "paid", 1, "price_credits"

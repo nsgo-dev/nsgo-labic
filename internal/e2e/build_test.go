@@ -109,6 +109,11 @@ func (g *github) handler(t *testing.T) http.Handler {
 		}
 		io.WriteString(w, sha)
 	})
+	mux.HandleFunc("GET /repos/acme/private-app/git/ref/heads/main", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := g.authorized(r); !ok {
+			w.WriteHeader(404)
+		}
+	})
 	mux.HandleFunc("GET /repos/acme/private-app/tarball/"+sha, func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := g.authorized(r); !ok {
 			w.WriteHeader(404)

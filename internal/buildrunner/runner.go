@@ -47,6 +47,31 @@ func isGone(err error) bool {
 	return errors.As(err, &status) && status.code == http.StatusUnauthorized
 }
 
+// temporary reports whether the same request may work later: the network failed,
+// or the control plane had a fault.
+func temporary(err error) bool {
+	var status *statusError
+	if errors.As(err, &status) {
+		return status.code >= 500 || status.code == http.StatusTooManyRequests
+	}
+	return err != nil
+}
+
+// retry repeats a request after temporary errors, for about fifteen seconds.
+func retry(ctx context.Context, request func() error) error {
+	for wait := time.Second; ; wait *= 2 {
+		err := request()
+		if !temporary(err) || wait > 8*time.Second {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+	}
+}
+
 func (r *Runner) request(ctx context.Context, method, path, token string, body io.Reader, size int64, header http.Header, into any) error {
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(r.URL, "/")+path, body)
 	if err != nil {
@@ -103,7 +128,12 @@ func (r *Runner) Run(ctx context.Context) error {
 	streamDone := make(chan struct{})
 	go func() {
 		defer close(streamDone)
-		logs.stream(streamCtx, send, cancel)
+		logs.stream(streamCtx, func(lines []string) error {
+			// The end of the build must not cut off a request.
+			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			return send(ctx, lines)
+		}, cancel)
 	}()
 
 	buildErr := r.build(buildCtx, spec, logs)
@@ -117,11 +147,13 @@ func (r *Runner) Run(ctx context.Context) error {
 	finishCtx, cancelFinish := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancelFinish()
 	for batch := logs.take(true); len(batch) > 0; batch = logs.take(true) {
-		if err := send(finishCtx, batch); err != nil {
+		if err := retry(finishCtx, func() error { return send(finishCtx, batch) }); err != nil {
 			break
 		}
 	}
-	if err := r.post(finishCtx, FinishPath, spec.SessionToken, result, nil); err != nil && !isGone(err) {
+	// A repeated report of a build that has ended answers 401.
+	report := func() error { return r.post(finishCtx, FinishPath, spec.SessionToken, result, nil) }
+	if err := retry(finishCtx, report); err != nil && !isGone(err) {
 		return fmt.Errorf("report the result: %w", err)
 	}
 	return nil
@@ -272,9 +304,19 @@ func (r *Runner) uploadFile(ctx context.Context, spec Spec, path, name string) e
 	if size > MaxArtifactBytes {
 		return errors.New("the file is over the size limit")
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
 	header := http.Header{SHA256Header: {hex.EncodeToString(hash.Sum(nil))}, "Content-Type": {"application/octet-stream"}}
-	return r.request(ctx, http.MethodPut, ArtifactPath+"?name="+url.QueryEscape(name), spec.SessionToken, io.NopCloser(file), size, header, nil)
+	attempts := 0
+	return retry(ctx, func() error {
+		attempts++
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		err := r.request(ctx, http.MethodPut, ArtifactPath+"?name="+url.QueryEscape(name), spec.SessionToken, io.NopCloser(file), size, header, nil)
+		var status *statusError
+		if attempts > 1 && errors.As(err, &status) && status.code == http.StatusConflict {
+			// An earlier attempt was stored, but its answer was lost.
+			return nil
+		}
+		return err
+	})
 }

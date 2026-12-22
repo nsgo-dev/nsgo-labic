@@ -48,6 +48,8 @@ type Client interface {
 	RemoveRunner(ctx context.Context, installationID int64, owner, repo, runnerName string) error
 	SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error)
 	ResolveCommit(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (string, error)
+	// IsBranchOrTag reports whether ref is the exact name of one.
+	IsBranchOrTag(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (bool, error)
 	CanRead(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (bool, error)
 	SetCommitStatus(ctx context.Context, installationID, repositoryID int64, fullName, sha string, status CommitStatus) error
 }

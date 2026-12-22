@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -133,6 +135,7 @@ func newBuildHarnessWithStripe(t *testing.T) *buildHarness {
 	t.Helper()
 	return buildHarnessWith(t, "", "", func(b *config.Builds) {
 		b.StripeKey, b.StripePrices = "rk_test_x", map[string]string{"starter": "price_starter", "team": "price_team", "credits": "price_credits"}
+		b.StripeOldPrices = map[string]string{"price_starter_2025": "starter"}
 	})
 }
 
@@ -540,13 +543,13 @@ func TestMaintenanceEndsOverdueBuilds(t *testing.T) {
 		credits int64
 	}{
 		{"never claimed", false, true, 11 * time.Minute, store.BuildError, 0},
-		{"lost machine", true, true, 4 * time.Minute, store.BuildError, 0},
+		{"lost machine", true, true, 4 * time.Minute, store.BuildFailed, 1},
 		{"over the limit", true, false, 33 * time.Minute, store.BuildFailed, 30},
 		{"in time", true, false, 20 * time.Minute, store.BuildRunning, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newBuildHarness(t, "", "starter")
-			h.app.now = func() time.Time { return h.clock }
+			h.app.now, h.app.started = func() time.Time { return h.clock }, h.clock
 			h.start(t)
 			if tc.claim {
 				if _, err := h.store.ClaimBuild(ctx, hashToken(h.machines.last(t).LaunchToken), "session", h.clock); err != nil {
@@ -582,6 +585,53 @@ func TestMaintenanceEndsOverdueBuilds(t *testing.T) {
 				t.Fatal("cleanup was not retried")
 			}
 		})
+	}
+}
+
+// Runners cannot report while the control plane is down, and are not lost then.
+func TestRestartDoesNotLoseBuilds(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	seen := now.Add(-10 * time.Minute)
+	build := store.Build{Status: store.BuildRunning, ClaimedAt: &seen, LastSeenAt: &seen, MaxMinutes: 30}
+	if _, _, overdue := overdueBuild(build, now.Add(-time.Minute), now); overdue {
+		t.Fatal("a build was lost right after the start")
+	}
+	if status, _, overdue := overdueBuild(build, now.Add(-time.Hour), now); !overdue || status != store.BuildFailed {
+		t.Fatalf("a silent build = %s", status)
+	}
+}
+
+// brokenStore is a package store that is down.
+type brokenStore struct{ linkStore }
+
+func (*brokenStore) Put(context.Context, string, string, int64, string) error {
+	return errors.New("the bucket is down")
+}
+
+func TestUnstoredPackageIsNotCharged(t *testing.T) {
+	h := newBuildHarness(t, "", "starter")
+	h.app.UsePackageStore(&brokenStore{})
+	h.start(t)
+	if _, err := h.store.ClaimBuild(context.Background(), hashToken(h.machines.last(t).LaunchToken), hashToken("session"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	req, _ := http.NewRequest(http.MethodPut, h.server.URL+buildrunner.ArtifactPath+"?name=app.deb", strings.NewReader("package"))
+	req.Header.Set("Authorization", "Bearer session")
+	digest := sha256.Sum256([]byte("package"))
+	req.Header.Set(buildrunner.SHA256Header, hex.EncodeToString(digest[:]))
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("upload = %d", resp.StatusCode)
+	}
+	if got := h.runnerPost(t, buildrunner.FinishPath, "session", `{"reason":"upload app.deb"}`); got != http.StatusNoContent {
+		t.Fatalf("finish = %d", got)
+	}
+	if build := h.latest(t); build.Status != store.BuildError || build.BilledCredits != 0 {
+		t.Fatalf("build = %+v", build)
 	}
 }
 

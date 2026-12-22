@@ -71,6 +71,11 @@ type Server struct {
 	buildBox *secretbox.Box
 	packages blob.Store
 	stripe   *stripe.Client
+	stripeMu sync.Mutex
+	// started is when this process began to listen to build runners.
+	started time.Time
+	// storeFaults holds the ids of builds whose last package could not be stored.
+	storeFaults sync.Map
 	// background runs work that outlives a request. Tests run it inline.
 	background func(func())
 }
@@ -97,6 +102,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		gcp:              cloud,
 		box:              box,
 		now:              time.Now,
+		started:          time.Now(),
 		pages:            map[string]*template.Template{},
 		agents:           newAgentHub(limits.MaxStreams),
 		enrollLimiter:    newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),

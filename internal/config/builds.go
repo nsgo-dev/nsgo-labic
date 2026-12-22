@@ -35,7 +35,12 @@ type Builds struct {
 	// Stripe settings are empty when plans are set by an operator only.
 	StripeKey           string
 	StripeWebhookSecret string
-	StripePrices        map[string]string
+	// StripePrices holds what is for sale: a price id for each plan and for
+	// "credits".
+	StripePrices map[string]string
+	// StripeOldPrices maps earlier price ids to the same names, because
+	// subscriptions keep the price they started with.
+	StripeOldPrices map[string]string
 	// StripeLive allows a live key, which charges real cards.
 	StripeLive bool
 	// StripeTax lets Stripe Tax calculate tax in Checkout.
@@ -121,6 +126,10 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	if b.Site != "" && b.Site != SitePreview && b.Site != SitePublic {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SITE must be preview or public")
 	}
+	// The site and its docs say that a credit is one Linux minute.
+	if rate, _ := cfg.RateForOS("linux"); b.Site != "" && rate > 1 {
+		return Builds{}, fmt.Errorf("LABIC_CREDITS_PER_MINUTE_LINUX must be 1 with LABIC_BUILD_SITE")
+	}
 	if b.RunnerURL == "" {
 		b.RunnerURL = cfg.BaseURL
 	}
@@ -144,10 +153,17 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	b.StripeKey = getenv("LABIC_STRIPE_KEY")
 	if b.StripeKey != "" {
 		b.StripeWebhookSecret = getenv("LABIC_STRIPE_WEBHOOK_SECRET")
-		b.StripePrices = map[string]string{
-			"starter": getenv("LABIC_STRIPE_PRICE_STARTER"),
-			"team":    getenv("LABIC_STRIPE_PRICE_TEAM"),
-			"credits": getenv("LABIC_STRIPE_PRICE_CREDITS"),
+		b.StripePrices, b.StripeOldPrices = map[string]string{}, map[string]string{}
+		for name, variable := range map[string]string{
+			"starter": "LABIC_STRIPE_PRICE_STARTER", "team": "LABIC_STRIPE_PRICE_TEAM", "credits": "LABIC_STRIPE_PRICE_CREDITS",
+		} {
+			for i, price := range strings.Fields(getenv(variable)) {
+				if i == 0 {
+					b.StripePrices[name] = price
+				} else {
+					b.StripeOldPrices[price] = name
+				}
+			}
 		}
 		b.StripeLive = getenv("LABIC_STRIPE_LIVE") == "true"
 		b.StripeTax = getenv("LABIC_STRIPE_TAX") == "true"

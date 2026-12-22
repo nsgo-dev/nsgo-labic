@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -172,12 +173,15 @@ func (c *Client) CheckoutPacks(ctx context.Context, customerID, priceID string, 
 type Purchase struct {
 	Customer      string
 	PaymentIntent string
-	// Packs is zero until the money has arrived.
+	// Paid is set for a one-time purchase when the money has arrived.
+	Paid bool
+	// Packs is zero until then.
 	Packs int64
 }
 
-// Purchase reads a finished session and counts the packs with the price.
-func (c *Client) Purchase(ctx context.Context, sessionID, priceID string) (Purchase, error) {
+// Purchase reads a finished session and counts the packs with one of the
+// prices.
+func (c *Client) Purchase(ctx context.Context, sessionID string, priceIDs []string) (Purchase, error) {
 	var session struct {
 		Mode          string `json:"mode"`
 		PaymentStatus string `json:"payment_status"`
@@ -196,9 +200,10 @@ func (c *Client) Purchase(ctx context.Context, sessionID, priceID string) (Purch
 		return Purchase{}, err
 	}
 	purchase := Purchase{Customer: session.Customer, PaymentIntent: session.PaymentIntent}
-	if session.Mode == "payment" && session.PaymentStatus == "paid" {
+	purchase.Paid = session.Mode == "payment" && session.PaymentStatus == "paid"
+	if purchase.Paid {
 		for _, item := range session.LineItems.Data {
-			if item.Price.ID == priceID {
+			if slices.Contains(priceIDs, item.Price.ID) {
 				purchase.Packs += item.Quantity
 			}
 		}
