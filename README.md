@@ -256,12 +256,14 @@ labic-server balance --login <github-login>
 
 See [`docs/billing.md`](docs/billing.md) for the rules and ledger semantics.
 
-### Private app builds (disabled by default)
+### NSGo Cloud builds (disabled by default)
 
 With `LABIC_BUILDS_ENABLED=true`, the **Builds** page builds NSGo apps from
 connected repositories, each on its own disposable machine, and offers the
 packages for download. Plans limit credits, builds, concurrency and access to
-private repositories. See [`docs/builds.md`](docs/builds.md).
+private repositories. [`docs/builds.md`](docs/builds.md) is the operator guide
+and [`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) the design: plans, cost model,
+private build security and roadmap.
 
 ### Move between organizations
 
