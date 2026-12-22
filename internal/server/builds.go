@@ -92,6 +92,11 @@ func (s *Server) dispatchBuilds(ctx context.Context, userID int64) {
 		if err != nil {
 			slog.Error("launch build runner failed", "build", build.ID, "error", err)
 			s.endBuild(ctx, build.ID, store.BuildError, "The build machine could not be started. This build was not charged.")
+			continue
+		}
+		// A build cancelled during the launch had no machine to destroy yet.
+		if current, err := s.store.BuildByID(ctx, userID, build.ID); err == nil && current.Status.Terminal() {
+			s.releaseRunner(ctx, current)
 		}
 	}
 }
