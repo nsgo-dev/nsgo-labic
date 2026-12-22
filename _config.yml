@@ -1,0 +1,7 @@
+# GitHub Pages serves this repository at labic.nsgo.dev and renders Markdown.
+# NSGo Cloud is not open yet, so its pages stay off the public site.
+exclude:
+  - docs/nsgo-cloud.md
+  - docs/builds.md
+  - docs/build-hosts.md
+  - docs/cloud
