@@ -190,12 +190,13 @@ func applySecrets(secrets []Secret, source string) ([]string, error) {
 	return env, nil
 }
 
-// upload sends every file of the release folder. Files in subfolders get their
-// path as a name, with underscores.
+// upload sends every file of the release folder except nsgo's own hidden files,
+// such as .version. Files in subfolders get their path as a name, with
+// underscores.
 func (r *Runner) upload(ctx context.Context, spec Spec, dir string, logs io.Writer) error {
 	files := []string{}
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err == nil && entry.Type().IsRegular() {
+		if err == nil && entry.Type().IsRegular() && !strings.HasPrefix(entry.Name(), ".") {
 			files = append(files, path)
 		}
 		return err

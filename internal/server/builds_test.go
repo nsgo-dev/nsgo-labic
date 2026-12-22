@@ -245,6 +245,7 @@ set -eu
 [ -z "${LABIC_LAUNCH_TOKEN:-}" ]
 echo "password is $NSGO_CERTIFICATE_PASSWORD"
 mkdir -p "$5/releases/sub"
+echo 1.0.0 > "$5/releases/.version"
 printf package > "$5/releases/demo-1.0.0-linux-x64.deb"
 printf extra > "$5/releases/sub/note.txt"
 `
