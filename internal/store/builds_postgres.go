@@ -15,14 +15,14 @@ const launchLock = 727002
 
 const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
-	billed_minutes, billed_credits, retention_days, runner_id, runner_released,
+	billed_minutes, billed_credits, retention_days, on_push, runner_id, runner_released,
 	created_at, launched_at, claimed_at, last_seen_at, finished_at`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
-		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.RunnerID, &b.RunnerReleased,
+		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.RunnerID, &b.RunnerReleased,
 		&b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
@@ -91,11 +91,11 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	}
 	created, err := scanBuild(tx.QueryRow(ctx, `
 		insert into builds (workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
 		returning `+buildColumns,
 		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
-		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now))
+		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush))
 	if err != nil {
 		return Build{}, err
 	}

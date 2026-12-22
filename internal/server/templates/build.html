@@ -19,7 +19,7 @@
         <li><span class="muted">App directory</span><span class="mono">{{$build.AppDir}}</span></li>
         <li><span class="muted">Time limit</span><span class="mono">{{$build.MaxMinutes}} min</span></li>
         <li><span class="muted">Charged</span><span class="mono">{{$build.BilledMinutes}} min, {{$build.BilledCredits}} credits</span></li>
-        <li><span class="muted">Started by</span><span>{{$build.CreatedBy}}</span></li>
+        <li><span class="muted">Started by</span><span>{{$build.CreatedBy}}{{if $build.OnPush}}, by a push{{end}}</span></li>
         <li><span class="muted">Created (UTC)</span><span class="mono">{{$build.CreatedAt.UTC.Format "2006-01-02 15:04"}}</span></li>
         <li><span class="muted">Runs on</span><span>{{if eq $build.Pool "self"}}your build host{{else}}NSGo Cloud{{end}}, {{$build.HostOS}}</span></li>
         <li><span class="muted">Build machine</span><span class="mono">{{if not $build.RunnerID}}not started{{else if $build.RunnerReleased}}destroyed{{else if $build.Status.Terminal}}being destroyed{{else}}active{{end}}</span></li>

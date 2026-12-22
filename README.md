@@ -162,6 +162,9 @@ secret. Repository permissions:
 - Administration: read and write (runner registration tokens)
 - Actions: read (`workflow_job` events)
 - Contents: read (only for private app builds)
+- Commit statuses: read and write (only to show build results on commits)
+
+Builds on push also need the `push` event.
 
 The webhook endpoint verifies `X-Hub-Signature-256` and rejects unsigned
 requests. Without `LABIC_GITHUB_WEBHOOK_SECRET` the endpoint returns 503 and job

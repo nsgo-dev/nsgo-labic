@@ -48,6 +48,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_SECRETS_KEY` | - | 32 or more characters, different from `LABIC_SECRET_KEY` |
 | `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](signing.md#rotate-the-encryption-key-operators) |
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages, or for uploads in progress with [object storage](#package-storage) |
+| `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts |
 | `LABIC_BUILD_LAUNCHER` | - | `docker`, `gcp`, or `hosts` when only [build hosts](build-hosts.md) run builds |
@@ -61,6 +62,23 @@ kernel. Do not use it for builds from more than one customer.
 
 `LABIC_CREDITS_PER_MINUTE_LINUX` and `LABIC_CREDITS_PER_MINUTE_MACOS` set the
 rates of a build minute.
+
+## Builds on push
+
+Members add triggers under **Builds → Build on push**: a repository, a branch or
+tag pattern, and a target. To use them:
+
+1. Subscribe the GitHub App to the **Push** event and set
+   `LABIC_GITHUB_WEBHOOK_SECRET`.
+2. To show results next to commits, also give the App **Commit statuses: read
+   and write** and set `LABIC_BUILD_COMMIT_STATUS=true`. The status names the
+   target and links to the build; it never contains log text.
+
+For every push, the control plane checks that the member who made the trigger is
+still a developer in the workspace and can still read the repository on GitHub.
+Plan limits apply as for other builds. The audit log says why a push did not
+start a build. A push event that arrives while the control plane is down is not
+built; start that build by hand or redeliver the event in the App's settings.
 
 ## Package storage
 

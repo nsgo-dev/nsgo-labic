@@ -101,7 +101,7 @@ members. Team workspaces have members with one role each:
 |------|-----|
 | Owner | Everything, including billing, the name and other owners |
 | Admin | Manage members, repositories, signing secrets; read and export the audit log |
-| Developer | Start and cancel builds |
+| Developer | Start and cancel builds, manage triggers |
 | Viewer | Read builds and logs, download packages |
 
 - A workspace always keeps at least one owner.
@@ -272,6 +272,7 @@ Included:
 - Self-hosted build hosts for Enterprise workspaces
 - Encrypted signing credentials per repository, notarization, and refs that may
   sign
+- Builds on push of a branch or tag, and commit statuses
 - Metering, plan limits, concurrency, retention, cancellation and audit
 - Plans set by an operator, and Stripe Checkout in **test mode only**
 - An end-to-end test in CI that builds a real NSGo app in a disposable container
@@ -279,7 +280,7 @@ Included:
 Docker containers share the host's kernel. They are for demonstrations and CI
 and must not run builds from more than one customer.
 
-Not included yet: automatic builds on push or tag, and prepaid overage.
+Not included yet: prepaid overage.
 
 ## Before charging money
 
@@ -301,7 +302,7 @@ Not included yet: automatic builds on push or tag, and prepaid overage.
 
 | Phase | Work |
 |-------|------|
-| 1. Private beta | Items 1 to 4 above, builds on tag, commit statuses, invited customers |
+| 1. Private beta | Items 1 to 4 above, invited customers |
 | 2. Paid launch | Items 5 to 8, prepaid overage, build caches isolated per repository |
 | 3. Apple | Contracted macOS hosts, TestFlight upload |
 | 4. Teams | Approval of single builds before they sign |

@@ -20,6 +20,7 @@ type memoryBuilds struct {
 	artifacts []BuildArtifact
 	secrets   []BuildSecret
 	hosts     []*memoryHost
+	triggers  []BuildTrigger
 }
 
 func (m *Memory) buildUsageLocked(workspaceID int64, periodStart time.Time) BuildUsage {

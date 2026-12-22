@@ -18,13 +18,18 @@ var ErrRefNotFound = errors.New("github: ref not found")
 
 // SourceToken mints a token that can only read the contents of one repository.
 func (c *HTTPClient) SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error) {
+	return c.repositoryToken(ctx, installationID, repositoryID, "contents", "read")
+}
+
+// repositoryToken mints a token with one permission on one repository.
+func (c *HTTPClient) repositoryToken(ctx context.Context, installationID, repositoryID int64, permission, level string) (string, error) {
 	jwt, err := c.appJWT(time.Now())
 	if err != nil {
 		return "", err
 	}
 	body, err := json.Marshal(map[string]any{
 		"repository_ids": []int64{repositoryID},
-		"permissions":    map[string]string{"contents": "read"},
+		"permissions":    map[string]string{permission: level},
 	})
 	if err != nil {
 		return "", err
@@ -35,7 +40,7 @@ func (c *HTTPClient) SourceToken(ctx context.Context, installationID, repository
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		return "", fmt.Errorf("github source token: %s", resp.Status)
+		return "", fmt.Errorf("github %s token: %s", permission, resp.Status)
 	}
 	var payload struct {
 		Token string `json:"token"`
@@ -44,17 +49,16 @@ func (c *HTTPClient) SourceToken(ctx context.Context, installationID, repository
 		return "", err
 	}
 	if payload.Token == "" {
-		return "", errors.New("github source token: empty token")
+		return "", errors.New("github token: empty token")
 	}
 	return payload.Token, nil
 }
 
-// ResolveCommit returns the commit id of a branch, tag or commit. It uses and
-// then revokes a token of its own.
-func (c *HTTPClient) ResolveCommit(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (string, error) {
-	token, err := c.SourceToken(ctx, installationID, repositoryID)
+// withToken runs work with a token of its own and revokes the token after it.
+func (c *HTTPClient) withToken(ctx context.Context, installationID, repositoryID int64, permission, level string, work func(token string) error) error {
+	token, err := c.repositoryToken(ctx, installationID, repositoryID, permission, level)
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer func() {
 		revoke, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -63,9 +67,86 @@ func (c *HTTPClient) ResolveCommit(ctx context.Context, installationID, reposito
 			resp.Body.Close()
 		}
 	}()
+	return work(token)
+}
+
+func repoPath(fullName string) string {
 	owner, repo, _ := strings.Cut(fullName, "/")
-	path := "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo) + "/commits/" + url.PathEscape(ref)
-	resp, err := c.send(ctx, http.MethodGet, path, token, "application/vnd.github.sha", nil)
+	return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo)
+}
+
+// CanRead reports whether a user can read the repository now. It uses the
+// installation's authorization, so it works while the user is away.
+func (c *HTTPClient) CanRead(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (bool, error) {
+	allowed := false
+	err := c.withToken(ctx, installationID, repositoryID, "metadata", "read", func(token string) error {
+		resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/collaborators/"+url.PathEscape(user.Login)+"/permission", token, "application/vnd.github+json", nil)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil
+		}
+		if resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("github permission: %s", resp.Status)
+		}
+		var payload struct {
+			Permission string `json:"permission"`
+			User       struct {
+				ID int64 `json:"id"`
+			} `json:"user"`
+		}
+		if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&payload); err != nil {
+			return err
+		}
+		// Another person can take a login that was given up.
+		allowed = payload.User.ID == user.ID && payload.Permission != "" && payload.Permission != "none"
+		return nil
+	})
+	return allowed, err
+}
+
+// CommitStatus is a check result shown next to a commit.
+type CommitStatus struct {
+	// State is pending, success, failure or error.
+	State       string `json:"state"`
+	TargetURL   string `json:"target_url"`
+	Description string `json:"description"`
+	Context     string `json:"context"`
+}
+
+// SetCommitStatus needs the App permission Commit statuses: write.
+func (c *HTTPClient) SetCommitStatus(ctx context.Context, installationID, repositoryID int64, fullName, sha string, status CommitStatus) error {
+	body, err := json.Marshal(status)
+	if err != nil {
+		return err
+	}
+	return c.withToken(ctx, installationID, repositoryID, "statuses", "write", func(token string) error {
+		resp, err := c.send(ctx, http.MethodPost, repoPath(fullName)+"/statuses/"+url.PathEscape(sha), token, "application/vnd.github+json", body)
+		if err != nil {
+			return err
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusCreated {
+			return fmt.Errorf("github commit status: %s", resp.Status)
+		}
+		return nil
+	})
+}
+
+// ResolveCommit returns the commit id of a branch, tag or commit.
+func (c *HTTPClient) ResolveCommit(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (string, error) {
+	sha := ""
+	err := c.withToken(ctx, installationID, repositoryID, "contents", "read", func(token string) (err error) {
+		sha, err = c.resolveCommit(ctx, token, fullName, ref)
+		return err
+	})
+	return sha, err
+}
+
+func (c *HTTPClient) resolveCommit(ctx context.Context, token, fullName, ref string) (string, error) {
+	resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/commits/"+url.PathEscape(ref), token, "application/vnd.github.sha", nil)
 	if err != nil {
 		return "", err
 	}

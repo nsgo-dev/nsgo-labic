@@ -1,0 +1,130 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+const (
+	RefBranch = "branch"
+	RefTag    = "tag"
+)
+
+// BuildTrigger starts a build when a matching branch or tag is pushed.
+type BuildTrigger struct {
+	ID                 int64
+	WorkspaceID        int64
+	RepositoryGitHubID int64
+	// UserID is the member who made the trigger. Their access is checked for
+	// every build.
+	UserID    int64
+	CreatedBy string
+	RefKind   string
+	Pattern   string
+	AppDir    string
+	Target    string
+	Channel   string
+	Pool      BuildPool
+	CreatedAt time.Time
+}
+
+type BuildTriggerStore interface {
+	// CreateBuildTrigger returns ErrConflict for a trigger that exists.
+	CreateBuildTrigger(ctx context.Context, trigger BuildTrigger) (BuildTrigger, error)
+	BuildTriggers(ctx context.Context, workspaceID int64) ([]BuildTrigger, error)
+	// RepositoryTriggers returns the triggers of a repository in all workspaces.
+	RepositoryTriggers(ctx context.Context, repositoryGitHubID int64) ([]BuildTrigger, error)
+	DeleteBuildTrigger(ctx context.Context, workspaceID, id int64) (BuildTrigger, error)
+}
+
+const triggerColumns = `id, workspace_id, repository_github_id, user_id, created_by, ref_kind, pattern, app_dir, target, channel, pool, created_at`
+
+func scanTrigger(row pgx.Row) (BuildTrigger, error) {
+	var t BuildTrigger
+	err := row.Scan(&t.ID, &t.WorkspaceID, &t.RepositoryGitHubID, &t.UserID, &t.CreatedBy, &t.RefKind, &t.Pattern, &t.AppDir,
+		&t.Target, &t.Channel, &t.Pool, &t.CreatedAt)
+	return t, notFound(err)
+}
+
+func (p *Postgres) CreateBuildTrigger(ctx context.Context, t BuildTrigger) (BuildTrigger, error) {
+	created, err := scanTrigger(p.pool.QueryRow(ctx, `
+		insert into build_triggers (workspace_id, repository_github_id, user_id, created_by, ref_kind, pattern, app_dir, target, channel, pool, created_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning `+triggerColumns,
+		t.WorkspaceID, t.RepositoryGitHubID, t.UserID, t.CreatedBy, t.RefKind, t.Pattern, t.AppDir, t.Target, t.Channel, string(t.Pool), t.CreatedAt))
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return BuildTrigger{}, ErrConflict
+	}
+	return created, err
+}
+
+func (p *Postgres) queryTriggers(ctx context.Context, column string, id int64) ([]BuildTrigger, error) {
+	rows, err := p.pool.Query(ctx, `select `+triggerColumns+` from build_triggers where `+column+` = $1 order by id`, id)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BuildTrigger, error) { return scanTrigger(row) })
+}
+
+func (p *Postgres) BuildTriggers(ctx context.Context, workspaceID int64) ([]BuildTrigger, error) {
+	return p.queryTriggers(ctx, "workspace_id", workspaceID)
+}
+
+func (p *Postgres) RepositoryTriggers(ctx context.Context, repositoryGitHubID int64) ([]BuildTrigger, error) {
+	return p.queryTriggers(ctx, "repository_github_id", repositoryGitHubID)
+}
+
+func (p *Postgres) DeleteBuildTrigger(ctx context.Context, workspaceID, id int64) (BuildTrigger, error) {
+	return scanTrigger(p.pool.QueryRow(ctx, `delete from build_triggers where id = $1 and workspace_id = $2 returning `+triggerColumns, id, workspaceID))
+}
+
+func (m *Memory) CreateBuildTrigger(_ context.Context, t BuildTrigger) (BuildTrigger, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, other := range m.builds.triggers {
+		same := t
+		same.ID, same.UserID, same.CreatedBy, same.CreatedAt = other.ID, other.UserID, other.CreatedBy, other.CreatedAt
+		if same == other {
+			return BuildTrigger{}, ErrConflict
+		}
+	}
+	t.ID = m.id()
+	m.builds.triggers = append(m.builds.triggers, t)
+	return t, nil
+}
+
+func (m *Memory) selectTriggers(match func(BuildTrigger) bool) []BuildTrigger {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []BuildTrigger{}
+	for _, t := range m.builds.triggers {
+		if match(t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func (m *Memory) BuildTriggers(_ context.Context, workspaceID int64) ([]BuildTrigger, error) {
+	return m.selectTriggers(func(t BuildTrigger) bool { return t.WorkspaceID == workspaceID }), nil
+}
+
+func (m *Memory) RepositoryTriggers(_ context.Context, repositoryGitHubID int64) ([]BuildTrigger, error) {
+	return m.selectTriggers(func(t BuildTrigger) bool { return t.RepositoryGitHubID == repositoryGitHubID }), nil
+}
+
+func (m *Memory) DeleteBuildTrigger(_ context.Context, workspaceID, id int64) (BuildTrigger, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, t := range m.builds.triggers {
+		if t.ID == id && t.WorkspaceID == workspaceID {
+			m.builds.triggers = append(m.builds.triggers[:i], m.builds.triggers[i+1:]...)
+			return t, nil
+		}
+	}
+	return BuildTrigger{}, ErrNotFound
+}

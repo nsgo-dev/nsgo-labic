@@ -89,7 +89,7 @@
             <td class="mono" data-label="Target">{{.Target}}{{if .Channel}} ({{.Channel}}){{end}}</td>
             <td data-label="State"><span class="state state-{{.Status}}">{{.Status}}</span></td>
             <td class="mono" data-label="Credits">{{.BilledCredits}}</td>
-            <td data-label="Started by">{{.CreatedBy}}</td>
+            <td data-label="Started by">{{.CreatedBy}}{{if .OnPush}} <span class="muted">(push)</span>{{end}}</td>
             <td class="mono" data-label="Created (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
           </tr>
           {{end}}
@@ -98,6 +98,68 @@
     </div>
     {{else}}
     <p class="muted">No builds yet.</p>
+    {{end}}
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card" id="triggers">
+    <h2>Build on push</h2>
+    <p class="card-desc">Start a build when someone pushes a matching branch or tag. A star matches any text without a slash, such as v*. Each build uses the plan's credits. A trigger stops working when the member who made it loses access to the repository.</p>
+    {{if and $page.CanBuild $page.Repos}}
+    <form class="create" method="post" action="/builds/triggers">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      <label>Repository
+        <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+      </label>
+      <label>When this is pushed
+        <select name="ref_kind"><option value="tag">Tag</option><option value="branch">Branch</option></select>
+      </label>
+      <label>Name or pattern <input name="pattern" value="v*" required maxlength="200" autocomplete="off"></label>
+      <label>Target
+        <select name="target" required>{{range $page.Targets}}<option value="{{.ID}}">{{.Label}}</option>{{end}}</select>
+      </label>
+      <label>Package for
+        <select name="channel"><option value="">Direct download</option><option value="store">App store</option></select>
+      </label>
+      {{if $page.SelfHosted}}
+      <label>Runs on
+        <select name="pool"><option value="platform">NSGo Cloud</option><option value="self">Your build hosts</option></select>
+      </label>
+      {{end}}
+      <label>App directory <input name="app_dir" value="." maxlength="200"></label>
+      <button class="primary" type="submit">Add trigger</button>
+    </form>
+    {{end}}
+    {{if $page.Triggers}}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Repository</th><th>Push of</th><th>Target</th><th>App directory</th><th>Made by</th><th>Action</th></tr></thead>
+        <tbody>
+          {{range $page.Triggers}}
+          <tr>
+            <td data-label="Repository">{{.Repository}}</td>
+            <td data-label="Push of">{{.RefKind}} <span class="mono">{{.Pattern}}</span></td>
+            <td class="mono" data-label="Target">{{.Target}}{{if .Channel}} ({{.Channel}}){{end}}{{if eq .Pool "self"}}, own hosts{{end}}</td>
+            <td class="mono" data-label="App directory">{{.AppDir}}</td>
+            <td data-label="Made by">{{.CreatedBy}}</td>
+            <td data-label="Action">
+              {{if $page.CanBuild}}
+              <form method="post" action="/builds/triggers/{{.ID}}/delete">
+                <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+                <button class="ghost small" type="submit" aria-label="Delete the trigger for {{.RefKind}} {{.Pattern}}">Delete</button>
+              </form>
+              {{end}}
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="muted">No triggers yet.</p>
     {{end}}
   </section>
 </div>
