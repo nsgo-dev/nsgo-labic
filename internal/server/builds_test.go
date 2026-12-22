@@ -127,6 +127,8 @@ func newBuildHarness(t *testing.T, githubAPI, plan string) *buildHarness {
 	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
 		singleUser(t, gh)
 		cfg.GitHub.APIBaseURL = githubAPI
+		// Tests move the clock across months.
+		cfg.SessionTTL = 10 * 365 * 24 * time.Hour
 		cfg.Builds = config.Builds{Enabled: true, ArtifactDir: t.TempDir(), MaxRunners: 10, RunnerURL: "http://runner.test"}
 	})
 	box, err := secretbox.New([]byte(strings.Repeat("s", 32)))
