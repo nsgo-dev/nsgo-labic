@@ -8,8 +8,9 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 test("page behaves at desktop and phone widths", { timeout: 90000 }, async () => {
   const server = await serve(root);
-  const browser = await launch();
+  let browser;
   try {
+    browser = await launch();
     for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
       await browser.resize(viewport.width, viewport.height);
       browser.consoleErrors.length = 0;
@@ -78,7 +79,7 @@ test("page behaves at desktop and phone widths", { timeout: 90000 }, async () =>
     const desktopMenu = await browser.evaluate(`getComputedStyle(document.querySelector('.nav-toggle')).display`);
     assert.equal(desktopMenu, "none", "menu toggle shows at desktop width");
   } finally {
-    await browser.close();
+    await browser?.close();
     server.close();
   }
 });
