@@ -88,16 +88,16 @@ func (c *Client) call(ctx context.Context, method, path string, form url.Values,
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(into)
 }
 
-// CreateCustomer creates the customer of an account. Repeated calls for one
-// account within a day return the same customer.
-func (c *Client) CreateCustomer(ctx context.Context, userID int64, login string) (string, error) {
+// CreateCustomer creates the customer of a workspace. Repeated calls for one
+// workspace within a day return the same customer.
+func (c *Client) CreateCustomer(ctx context.Context, workspaceID int64, name string) (string, error) {
 	var customer struct {
 		ID string `json:"id"`
 	}
-	id := strconv.FormatInt(userID, 10)
+	id := strconv.FormatInt(workspaceID, 10)
 	err := c.call(ctx, http.MethodPost, "/v1/customers", url.Values{
-		"name": {login}, "metadata[labic_user_id]": {id},
-	}, "labic-customer-"+id, &customer)
+		"name": {name}, "metadata[labic_workspace_id]": {id},
+	}, "labic-workspace-"+id, &customer)
 	if err == nil && customer.ID == "" {
 		err = errors.New("stripe: empty customer id")
 	}

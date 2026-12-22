@@ -37,6 +37,7 @@ type Memory struct {
 	webhookDeliveries map[string]time.Time
 	ignoredJobs       map[int64]*IgnoredJob
 	builds            memoryBuilds
+	workspaces        memoryWorkspaces
 }
 
 func NewMemory() *Memory {

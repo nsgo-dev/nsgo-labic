@@ -1,0 +1,134 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// Role is what a member may do in a workspace.
+type Role string
+
+const (
+	RoleOwner     Role = "owner"
+	RoleAdmin     Role = "admin"
+	RoleDeveloper Role = "developer"
+	RoleViewer    Role = "viewer"
+)
+
+// Roles lists the roles from the strongest to the weakest.
+var Roles = []Role{RoleOwner, RoleAdmin, RoleDeveloper, RoleViewer}
+
+// AtLeast reports whether r includes everything min allows. An unknown role
+// allows nothing.
+func (r Role) AtLeast(min Role) bool {
+	rank := func(role Role) int {
+		for i, known := range Roles {
+			if known == role {
+				return i
+			}
+		}
+		return len(Roles)
+	}
+	return rank(r) < len(Roles) && rank(r) <= rank(min)
+}
+
+// ErrLastOwner reports a change that would leave a workspace without an owner.
+var ErrLastOwner = errors.New("store: last owner")
+
+// Workspace owns builds, signing secrets and a plan. A personal workspace
+// belongs to one user and takes no other members.
+type Workspace struct {
+	ID   int64
+	Name string
+	// PersonalUserID is zero for team workspaces.
+	PersonalUserID int64
+	Plan           string
+	StripeCustomer string
+	CreatedAt      time.Time
+}
+
+func (w Workspace) Personal() bool { return w.PersonalUserID != 0 }
+
+// Membership is a workspace with one user's role in it.
+type Membership struct {
+	Workspace
+	Role Role
+}
+
+type Member struct {
+	UserID int64
+	Login  string
+	Role   Role
+}
+
+// Invitation is bound to a GitHub account id, because a login can be renamed
+// and then taken by someone else.
+type Invitation struct {
+	ID          int64
+	WorkspaceID int64
+	Workspace   string
+	GitHubID    int64
+	Login       string
+	Role        Role
+	InvitedBy   string
+	ExpiresAt   time.Time
+}
+
+type WorkspaceRepository struct {
+	WorkspaceID          int64
+	GitHubID             int64
+	InstallationGitHubID int64
+	FullName             string
+	Private              bool
+}
+
+type WorkspaceEvent struct {
+	ID          int64
+	WorkspaceID int64
+	// Actor is a login, or the name of the platform part that acted.
+	Actor     string
+	Action    string
+	Subject   string
+	CreatedAt time.Time
+}
+
+type WorkspaceStore interface {
+	// PersonalWorkspace returns the user's own workspace and creates it on
+	// first use.
+	PersonalWorkspace(ctx context.Context, userID int64) (Workspace, error)
+	CreateWorkspace(ctx context.Context, userID int64, name string, now time.Time) (Workspace, error)
+	// WorkspaceMember returns ErrNotFound for users who are not members.
+	WorkspaceMember(ctx context.Context, workspaceID, userID int64) (Membership, error)
+	WorkspacesByUser(ctx context.Context, userID int64) ([]Membership, error)
+	WorkspaceByID(ctx context.Context, id int64) (Workspace, error)
+	RenameWorkspace(ctx context.Context, id int64, name string) error
+	SetWorkspacePlan(ctx context.Context, id int64, plan string) error
+	SetStripeCustomer(ctx context.Context, id int64, customerID string) error
+	WorkspaceByStripeCustomer(ctx context.Context, customerID string) (Workspace, error)
+
+	WorkspaceMembers(ctx context.Context, id int64) ([]Member, error)
+	// SetMemberRole and RemoveMember return ErrLastOwner instead of leaving the
+	// workspace without an owner.
+	SetMemberRole(ctx context.Context, id, userID int64, role Role) error
+	RemoveMember(ctx context.Context, id, userID int64) error
+
+	// Invite creates or replaces the invitation of one GitHub account.
+	Invite(ctx context.Context, invitation Invitation) error
+	WorkspaceInvitations(ctx context.Context, id int64, now time.Time) ([]Invitation, error)
+	InvitationsFor(ctx context.Context, githubID int64, now time.Time) ([]Invitation, error)
+	// AcceptInvitation makes the invited user a member. maxMembers limits the
+	// members of the workspace; a negative value means no limit.
+	AcceptInvitation(ctx context.Context, invitationID int64, user User, maxMembers int, now time.Time) (Membership, error)
+	DeclineInvitation(ctx context.Context, invitationID, githubID int64) error
+	DeleteInvitation(ctx context.Context, workspaceID, invitationID int64) error
+
+	SaveWorkspaceRepository(ctx context.Context, repo WorkspaceRepository) error
+	WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error)
+	DeleteWorkspaceRepository(ctx context.Context, workspaceID, githubID int64) error
+
+	AddWorkspaceEvent(ctx context.Context, event WorkspaceEvent) error
+	// WorkspaceEvents returns events before beforeID, newest first. A zero
+	// beforeID starts at the newest event.
+	WorkspaceEvents(ctx context.Context, workspaceID, beforeID int64, limit int) ([]WorkspaceEvent, error)
+}

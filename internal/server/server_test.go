@@ -58,6 +58,15 @@ func (f *fakeGitHub) User(_ context.Context, token string) (githubclient.User, e
 	return user, nil
 }
 
+func (f *fakeGitHub) LookupUser(_ context.Context, _, login string) (githubclient.User, error) {
+	for _, user := range f.users {
+		if strings.EqualFold(user.Login, login) {
+			return user, nil
+		}
+	}
+	return githubclient.User{}, githubclient.ErrUserNotFound
+}
+
 func (f *fakeGitHub) Installations(_ context.Context, token string) ([]githubclient.Installation, error) {
 	return f.insts[token], nil
 }

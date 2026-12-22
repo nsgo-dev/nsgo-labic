@@ -26,7 +26,7 @@ func allowStripeRedirect(w http.ResponseWriter) {
 }
 
 func (s *Server) handlePlanCheckout(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.buildUser(w, r)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleOwner)
 	if !ok {
 		return
 	}
@@ -37,26 +37,22 @@ func (s *Server) handlePlanCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := contextWithTimeout(r, 20*time.Second)
 	defer cancel()
-	current, err := s.accountPlan(ctx, user.ID)
-	if err != nil {
-		s.buildFailure(w, r, "Could not load your plan.", err)
-		return
-	}
 	// A second subscription would charge twice. Changes go through the portal.
-	if current.ID != plans.All[0].ID {
-		s.fail(w, r, http.StatusConflict, "You already have a paid plan. Use Manage subscription to change it.")
+	if plans.ForWorkspace(workspace.Workspace).Paid() {
+		s.fail(w, r, http.StatusConflict, "This workspace already has a paid plan. Use Manage subscription to change it.")
 		return
 	}
-	customer, err := s.store.StripeCustomer(ctx, user.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		if customer, err = s.stripe.CreateCustomer(ctx, user.ID, user.Login); err == nil {
-			err = s.store.SetStripeCustomer(ctx, user.ID, customer)
+	customer, err := workspace.StripeCustomer, error(nil)
+	if customer == "" {
+		if customer, err = s.stripe.CreateCustomer(ctx, workspace.ID, workspace.Name); err == nil {
+			err = s.store.SetStripeCustomer(ctx, workspace.ID, customer)
 		}
 	}
 	if err != nil {
 		s.stripeFailure(w, r, err)
 		return
 	}
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "checkout_opened", r.PostFormValue("plan"))
 	target, err := s.stripe.Checkout(ctx, customer, price, s.cfg.BaseURL+"/builds")
 	if err != nil {
 		s.stripeFailure(w, r, err)
@@ -66,21 +62,17 @@ func (s *Server) handlePlanCheckout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePlanPortal(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.buildUser(w, r)
+	_, workspace, ok := s.workspaceUser(w, r, store.RoleOwner)
 	if !ok {
 		return
 	}
 	ctx, cancel := contextWithTimeout(r, 20*time.Second)
 	defer cancel()
-	customer, err := s.store.StripeCustomer(ctx, user.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		s.fail(w, r, http.StatusNotFound, "You have no subscription to manage.")
+	if workspace.StripeCustomer == "" {
+		s.fail(w, r, http.StatusNotFound, "This workspace has no subscription to manage.")
 		return
 	}
-	target := ""
-	if err == nil {
-		target, err = s.stripe.Portal(ctx, customer, s.cfg.BaseURL+"/builds")
-	}
+	target, err := s.stripe.Portal(ctx, workspace.StripeCustomer, s.cfg.BaseURL+"/builds")
 	if err != nil {
 		s.stripeFailure(w, r, err)
 		return
@@ -117,21 +109,17 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// syncStripePlan sets an account's plan to what its subscriptions pay for now.
+// syncStripePlan sets a workspace's plan to what its subscriptions pay for now.
 func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
-	userID, err := s.store.UserByStripeCustomer(ctx, customer)
+	workspace, err := s.store.WorkspaceByStripeCustomer(ctx, customer)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	current, err := s.accountPlan(ctx, userID)
-	if err != nil {
-		return err
-	}
 	// Enterprise follows a contract, so Stripe events never change it.
-	if current.ID == "enterprise" {
+	if workspace.Plan == "enterprise" {
 		return nil
 	}
 	prices, err := s.stripe.ActivePrices(ctx, customer)
@@ -146,12 +134,12 @@ func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
 			}
 		}
 	}
-	if next.ID == current.ID {
+	if next.ID == workspace.Plan {
 		return nil
 	}
-	if err := s.store.SetAccountPlan(ctx, userID, next.ID, s.now()); err != nil {
+	if err := s.store.SetWorkspacePlan(ctx, workspace.ID, next.ID); err != nil {
 		return err
 	}
-	s.auditBuild(ctx, userID, "plan_changed", next.ID+" by subscription")
+	s.auditWorkspace(ctx, workspace.ID, "stripe", "plan_changed", next.ID)
 	return nil
 }

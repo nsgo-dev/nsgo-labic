@@ -13,14 +13,14 @@ import (
 // launchLock serialises launches so the platform-wide cap holds.
 const launchLock = 727002
 
-const buildColumns = `id, user_id, repository_github_id, repository, installation_github_id, private,
+const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, commit_sha, app_dir, target, status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, runner_id, runner_released,
 	created_at, launched_at, claimed_at, last_seen_at, finished_at`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
-	err := row.Scan(&b.ID, &b.UserID, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
+	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.CommitSHA, &b.AppDir, &b.Target, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.RunnerID, &b.RunnerReleased,
 		&b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt)
@@ -47,41 +47,24 @@ func (p *Postgres) queryBuilds(ctx context.Context, query string, args ...any) (
 	return out, rows.Err()
 }
 
-func (p *Postgres) AccountPlan(ctx context.Context, userID int64) (string, error) {
-	var plan string
-	err := p.pool.QueryRow(ctx, `select plan from account_plans where user_id = $1`, userID).Scan(&plan)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
-	}
-	return plan, err
-}
-
-func (p *Postgres) SetAccountPlan(ctx context.Context, userID int64, plan string, now time.Time) error {
-	_, err := p.pool.Exec(ctx, `
-		insert into account_plans (user_id, plan, updated_at) values ($1, $2, $3)
-		on conflict (user_id) do update set plan = excluded.plan, updated_at = excluded.updated_at`,
-		userID, plan, now)
-	return err
-}
-
 type rowQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 // buildUsage counts builds created in the period. A platform fault before the
 // runner started does not use up a build.
-func buildUsage(ctx context.Context, q rowQuerier, userID int64, periodStart time.Time) (BuildUsage, error) {
+func buildUsage(ctx context.Context, q rowQuerier, workspaceID int64, periodStart time.Time) (BuildUsage, error) {
 	var u BuildUsage
 	err := q.QueryRow(ctx, `
 		select count(*) filter (where created_at >= $2 and not (status = 'error' and claimed_at is null)),
 		       coalesce(sum(billed_credits) filter (where created_at >= $2), 0)::bigint,
 		       coalesce(sum(max_minutes * credits_per_minute) filter (where status in ('queued', 'launching', 'running')), 0)::bigint
-		from builds where user_id = $1`, userID, periodStart).Scan(&u.Builds, &u.Credits, &u.Reserved)
+		from builds where workspace_id = $1`, workspaceID, periodStart).Scan(&u.Builds, &u.Credits, &u.Reserved)
 	return u, err
 }
 
-func (p *Postgres) BuildUsage(ctx context.Context, userID int64, periodStart time.Time) (BuildUsage, error) {
-	return buildUsage(ctx, p.pool, userID, periodStart)
+func (p *Postgres) BuildUsage(ctx context.Context, workspaceID int64, periodStart time.Time) (BuildUsage, error) {
+	return buildUsage(ctx, p.pool, workspaceID, periodStart)
 }
 
 func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits, periodStart, now time.Time) (Build, error) {
@@ -90,15 +73,15 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 		return Build{}, err
 	}
 	defer tx.Rollback(ctx)
-	// The row lock makes concurrent requests of one account take turns.
+	// The row lock makes concurrent requests of one workspace take turns.
 	var locked int64
-	if err := tx.QueryRow(ctx, `select id from users where id = $1 for update`, b.UserID).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `select id from workspaces where id = $1 for update`, b.WorkspaceID).Scan(&locked); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Build{}, ErrNotFound
 		}
 		return Build{}, err
 	}
-	usage, err := buildUsage(ctx, tx, b.UserID, periodStart)
+	usage, err := buildUsage(ctx, tx, b.WorkspaceID, periodStart)
 	if err != nil {
 		return Build{}, err
 	}
@@ -107,11 +90,11 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 		return Build{}, err
 	}
 	created, err := scanBuild(tx.QueryRow(ctx, `
-		insert into builds (user_id, repository_github_id, repository, installation_github_id, private,
+		insert into builds (workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
 			git_ref, commit_sha, app_dir, target, credits_per_minute, max_minutes, retention_days, created_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 		returning `+buildColumns,
-		b.UserID, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
+		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
 		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.CreditsPerMinute, minutes, b.RetentionDays, now))
 	if err != nil {
 		return Build{}, err
@@ -119,7 +102,7 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	return created, tx.Commit(ctx)
 }
 
-func (p *Postgres) LaunchNextBuild(ctx context.Context, userID int64, userMax, platformMax int, launchTokenHash, runnerSuffix string, now time.Time) (Build, error) {
+func (p *Postgres) LaunchNextBuild(ctx context.Context, workspaceID int64, workspaceMax, platformMax int, launchTokenHash, runnerSuffix string, now time.Time) (Build, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return Build{}, err
@@ -131,10 +114,10 @@ func (p *Postgres) LaunchNextBuild(ctx context.Context, userID int64, userMax, p
 	b, err := scanBuild(tx.QueryRow(ctx, `
 		update builds set status = 'launching', launch_token_hash = $4, launched_at = $6,
 			runner_id = 'labic-build-' || id || '-' || $5::text
-		where id = (select id from builds where user_id = $1 and status = 'queued' order by id limit 1)
-		  and (select count(*) from builds where user_id = $1 and status in ('launching', 'running')) < $2
+		where id = (select id from builds where workspace_id = $1 and status = 'queued' order by id limit 1)
+		  and (select count(*) from builds where workspace_id = $1 and status in ('launching', 'running')) < $2
 		  and (select count(*) from builds where status in ('launching', 'running')) < $3
-		returning `+buildColumns, userID, userMax, platformMax, launchTokenHash, runnerSuffix, now))
+		returning `+buildColumns, workspaceID, workspaceMax, platformMax, launchTokenHash, runnerSuffix, now))
 	if err != nil {
 		return Build{}, err
 	}
@@ -180,12 +163,29 @@ func (p *Postgres) FinishBuild(ctx context.Context, id int64, status BuildStatus
 	return b, true, tx.Commit(ctx)
 }
 
-func (p *Postgres) BuildByID(ctx context.Context, userID, id int64) (Build, error) {
-	return scanBuild(p.pool.QueryRow(ctx, `select `+buildColumns+` from builds where id = $1 and user_id = $2`, id, userID))
+func (p *Postgres) BuildByID(ctx context.Context, workspaceID, id int64) (Build, error) {
+	return scanBuild(p.pool.QueryRow(ctx, `select `+buildColumns+` from builds where id = $1 and workspace_id = $2`, id, workspaceID))
 }
 
-func (p *Postgres) BuildsByUser(ctx context.Context, userID int64, limit int) ([]Build, error) {
-	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where user_id = $1 order by id desc limit $2`, userID, limit)
+func (p *Postgres) BuildForMember(ctx context.Context, userID, id int64) (Build, Role, error) {
+	var workspaceID int64
+	var role Role
+	err := p.pool.QueryRow(ctx, `
+		select m.workspace_id, m.role from builds b
+		join workspace_members m on m.workspace_id = b.workspace_id
+		where b.id = $1 and m.user_id = $2`, id, userID).Scan(&workspaceID, &role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Build{}, "", ErrNotFound
+	}
+	if err != nil {
+		return Build{}, "", err
+	}
+	build, err := p.BuildByID(ctx, workspaceID, id)
+	return build, role, err
+}
+
+func (p *Postgres) BuildsByWorkspace(ctx context.Context, workspaceID int64, limit int) ([]Build, error) {
+	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where workspace_id = $1 order by id desc limit $2`, workspaceID, limit)
 }
 
 func (p *Postgres) OpenBuilds(ctx context.Context) ([]Build, error) {
@@ -286,19 +286,19 @@ func (p *Postgres) DeleteBuildArtifact(ctx context.Context, id int64) error {
 
 func (p *Postgres) SetBuildSecret(ctx context.Context, s BuildSecret) error {
 	_, err := p.pool.Exec(ctx, `
-		insert into build_secrets (user_id, repository_github_id, kind, name, ciphertext, updated_at)
+		insert into build_secrets (workspace_id, repository_github_id, kind, name, ciphertext, updated_at)
 		values ($1, $2, $3, $4, $5, $6)
-		on conflict (user_id, repository_github_id, kind, name) do update
+		on conflict (workspace_id, repository_github_id, kind, name) do update
 		set ciphertext = excluded.ciphertext, updated_at = excluded.updated_at`,
-		s.UserID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.UpdatedAt)
+		s.WorkspaceID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.UpdatedAt)
 	return err
 }
 
-const secretColumns = `id, user_id, repository_github_id, kind, name, ciphertext, updated_at`
+const secretColumns = `id, workspace_id, repository_github_id, kind, name, ciphertext, updated_at`
 
-func (p *Postgres) BuildSecrets(ctx context.Context, userID, repositoryGitHubID int64) ([]BuildSecret, error) {
+func (p *Postgres) BuildSecrets(ctx context.Context, workspaceID, repositoryGitHubID int64) ([]BuildSecret, error) {
 	rows, err := p.pool.Query(ctx, `select `+secretColumns+` from build_secrets
-		where user_id = $1 and repository_github_id = $2 order by kind, name`, userID, repositoryGitHubID)
+		where workspace_id = $1 and repository_github_id = $2 order by kind, name`, workspaceID, repositoryGitHubID)
 	if err != nil {
 		return nil, err
 	}
@@ -306,7 +306,7 @@ func (p *Postgres) BuildSecrets(ctx context.Context, userID, repositoryGitHubID 
 	out := []BuildSecret{}
 	for rows.Next() {
 		var s BuildSecret
-		if err := rows.Scan(&s.ID, &s.UserID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.UpdatedAt); err != nil {
+		if err := rows.Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -314,10 +314,10 @@ func (p *Postgres) BuildSecrets(ctx context.Context, userID, repositoryGitHubID 
 	return out, rows.Err()
 }
 
-func (p *Postgres) DeleteBuildSecret(ctx context.Context, userID, id int64) (BuildSecret, error) {
+func (p *Postgres) DeleteBuildSecret(ctx context.Context, workspaceID, id int64) (BuildSecret, error) {
 	var s BuildSecret
-	err := p.pool.QueryRow(ctx, `delete from build_secrets where id = $1 and user_id = $2 returning `+secretColumns, id, userID).
-		Scan(&s.ID, &s.UserID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.UpdatedAt)
+	err := p.pool.QueryRow(ctx, `delete from build_secrets where id = $1 and workspace_id = $2 returning `+secretColumns, id, workspaceID).
+		Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BuildSecret{}, ErrNotFound
 	}
@@ -328,29 +328,4 @@ func (p *Postgres) DeleteBuildSecret(ctx context.Context, userID, id int64) (Bui
 // LaunchNextBuild.
 func buildRunnerID(id int64, suffix string) string {
 	return "labic-build-" + strconv.FormatInt(id, 10) + "-" + suffix
-}
-
-func (p *Postgres) StripeCustomer(ctx context.Context, userID int64) (string, error) {
-	var customer string
-	err := p.pool.QueryRow(ctx, `select customer_id from stripe_customers where user_id = $1`, userID).Scan(&customer)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNotFound
-	}
-	return customer, err
-}
-
-func (p *Postgres) SetStripeCustomer(ctx context.Context, userID int64, customerID string) error {
-	_, err := p.pool.Exec(ctx, `
-		insert into stripe_customers (user_id, customer_id) values ($1, $2)
-		on conflict (user_id) do update set customer_id = excluded.customer_id`, userID, customerID)
-	return err
-}
-
-func (p *Postgres) UserByStripeCustomer(ctx context.Context, customerID string) (int64, error) {
-	var userID int64
-	err := p.pool.QueryRow(ctx, `select user_id from stripe_customers where customer_id = $1`, customerID).Scan(&userID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, ErrNotFound
-	}
-	return userID, err
 }

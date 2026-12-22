@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -37,6 +38,7 @@ type Client interface {
 	InstallURL(state string) string
 	ExchangeCode(ctx context.Context, code string) (string, error)
 	User(ctx context.Context, accessToken string) (User, error)
+	LookupUser(ctx context.Context, accessToken, login string) (User, error)
 	Installations(ctx context.Context, accessToken string) ([]Installation, error)
 	InstallationRepositories(ctx context.Context, accessToken string, installationID int64) ([]Repo, error)
 	RegistrationToken(ctx context.Context, installationID int64, owner, repo string) (string, error)
@@ -153,15 +155,48 @@ func (c *HTTPClient) Installations(ctx context.Context, accessToken string) ([]I
 }
 
 func (c *HTTPClient) InstallationRepositories(ctx context.Context, accessToken string, installationID int64) ([]Repo, error) {
-	var payload struct {
-		Repositories []Repo `json:"repositories"`
+	const perPage, maxPages = 100, 50
+	out := []Repo{}
+	for page := 1; page <= maxPages; page++ {
+		var payload struct {
+			Repositories []Repo `json:"repositories"`
+		}
+		path := fmt.Sprintf("/user/installations/%d/repositories?per_page=%d&page=%d", installationID, perPage, page)
+		if err := c.get(ctx, accessToken, path, &payload); err != nil {
+			return nil, err
+		}
+		out = append(out, payload.Repositories...)
+		if len(payload.Repositories) < perPage {
+			break
+		}
 	}
-	path := fmt.Sprintf("/user/installations/%d/repositories?per_page=100", installationID)
-	if err := c.get(ctx, accessToken, path, &payload); err != nil {
-		return nil, err
-	}
-	return payload.Repositories, nil
+	return out, nil
 }
+
+// ErrUserNotFound reports a login that no GitHub account has.
+var ErrUserNotFound = errors.New("github: user not found")
+
+// LookupUser returns the account that has a login now.
+func (c *HTTPClient) LookupUser(ctx context.Context, accessToken, login string) (User, error) {
+	var user User
+	err := c.get(ctx, accessToken, "/users/"+url.PathEscape(login), &user)
+	var status *statusError
+	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		return User{}, ErrUserNotFound
+	}
+	if err == nil && user.ID == 0 {
+		err = errors.New("github: account has no id")
+	}
+	return user, err
+}
+
+type statusError struct {
+	path   string
+	status string
+	code   int
+}
+
+func (e *statusError) Error() string { return "github " + e.path + ": " + e.status }
 
 func (c *HTTPClient) get(ctx context.Context, accessToken, path string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiBase+path, nil)
@@ -179,7 +214,7 @@ func (c *HTTPClient) get(ctx context.Context, accessToken, path string, into any
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-		return fmt.Errorf("github %s: %s", path, resp.Status)
+		return &statusError{path: path, status: resp.Status, code: resp.StatusCode}
 	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(into)
 }

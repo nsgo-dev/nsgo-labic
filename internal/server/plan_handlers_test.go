@@ -67,11 +67,11 @@ func TestSubscriptionSetsPlan(t *testing.T) {
 		t.Fatalf("checkout = %d %v", resp.StatusCode, resp.Header)
 	}
 	plan := func() string {
-		id, err := h.store.AccountPlan(ctx, h.userID)
+		workspace, err := h.store.WorkspaceByID(ctx, h.workspaceID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return id
+		return workspace.Plan
 	}
 	if plan() != "" {
 		t.Fatal("opening checkout changed the plan")
@@ -114,7 +114,7 @@ func TestSubscriptionSetsPlan(t *testing.T) {
 	if resp := h.postForm(t, "/builds/plan/manage", h.form(t, nil)); resp.Header.Get("Location") != "https://billing.stripe.com/p/1" {
 		t.Fatalf("portal = %d", resp.StatusCode)
 	}
-	if err := h.store.SetAccountPlan(ctx, h.userID, "enterprise", time.Now()); err != nil {
+	if err := h.store.SetWorkspacePlan(ctx, h.workspaceID, "enterprise"); err != nil {
 		t.Fatal(err)
 	}
 	status = "canceled"

@@ -24,11 +24,12 @@ are in [`nsgo-cloud.md`](nsgo-cloud.md). Builds are off by default.
    export LABIC_BUILD_DOCKER_NETWORK=host   # reaches a control plane on localhost
    ```
 
-4. Put an account on a paid plan, because the free plan builds public
+4. Put a workspace on a paid plan, because the free plan builds public
    repositories only:
 
    ```bash
-   labic-server plan --login <github-login> --plan starter
+   labic-server plan --login <github-login> --plan starter   # personal workspace
+   labic-server plan --workspace <id> --plan team            # team workspace
    ```
 
 5. Open **Builds**, choose the repository, ref and target, and start a build.
@@ -91,9 +92,19 @@ Live keys and live events are refused. Tax, refunds, disputes and invoices are
 not handled yet, and must be before launch. The flow has been tested against a
 stand-in for the Stripe API, not a real sandbox.
 
+## Workspaces
+
+The **Workspace** page creates team workspaces, invites members by GitHub user
+name, sets roles and shows the audit log, which admins can export as CSV. Roles
+are described in [`nsgo-cloud.md`](nsgo-cloud.md#workspaces-and-roles).
+
+The database migration that adds workspaces moves builds and plans to each user's
+personal workspace. It deletes signing secrets saved before it, because their
+encryption is tied to the old owner; enter them again.
+
 ## Signing secrets
 
-A secret belongs to one repository and is one of:
+A secret belongs to one repository in one workspace and is one of:
 
 - a **variable** that starts with `NSGO_`, such as `NSGO_CERTIFICATE_PASSWORD`
 - a **file**, given as base64 and written to its path in the repository before

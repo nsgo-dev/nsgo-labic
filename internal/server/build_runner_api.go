@@ -78,7 +78,7 @@ func (s *Server) handleBuildClaim(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusInternalServerError, "could not claim the build")
 		return
 	}
-	s.auditBuild(r.Context(), build.UserID, "build_claimed", buildSubject(build.ID))
+	s.auditWorkspace(r.Context(), build.WorkspaceID, platformActor, "build_claimed", buildSubject(build.ID))
 	spec, err := s.buildSpec(r.Context(), build)
 	if err != nil {
 		slog.Error("prepare build failed", "build", build.ID, "error", err)
@@ -96,22 +96,22 @@ func (s *Server) buildSpec(ctx context.Context, build store.Build) (buildrunner.
 		AppDir: build.AppDir, Target: build.Target, MaxMinutes: build.MaxMinutes,
 	}
 	// The plan is read again: a downgrade after queueing stops secret use.
-	plan, err := s.accountPlan(ctx, build.UserID)
+	plan, err := s.workspacePlan(ctx, build.WorkspaceID)
 	if err != nil {
 		return spec, err
 	}
 	if plan.Signing {
-		secrets, err := s.store.BuildSecrets(ctx, build.UserID, build.RepositoryGitHubID)
+		secrets, err := s.store.BuildSecrets(ctx, build.WorkspaceID, build.RepositoryGitHubID)
 		if err != nil {
 			return spec, err
 		}
 		for _, secret := range secrets {
-			value, err := s.buildBox.OpenFor(secretContext(secret.UserID, secret.RepositoryGitHubID, secret.Kind, secret.Name), secret.Ciphertext)
+			value, err := s.buildBox.OpenFor(secretContext(secret.WorkspaceID, secret.RepositoryGitHubID, secret.Kind, secret.Name), secret.Ciphertext)
 			if err != nil {
 				return spec, err
 			}
 			spec.Secrets = append(spec.Secrets, buildrunner.Secret{Kind: secret.Kind, Name: secret.Name, Value: value})
-			s.auditBuild(ctx, build.UserID, "build_secret_used", buildSubject(build.ID)+" "+secret.Name)
+			s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_secret_used", buildSubject(build.ID)+" "+secret.Name)
 		}
 	}
 	spec.SourceToken, err = s.github.SourceToken(ctx, build.InstallationGitHubID, build.RepositoryGitHubID)
@@ -245,7 +245,7 @@ func (s *Server) handleBuildFinish(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	s.background(func() {
 		if s.endBuild(ctx, build.ID, status, reason) {
-			s.dispatchBuilds(ctx, build.UserID)
+			s.dispatchBuilds(ctx, build.WorkspaceID)
 		}
 	})
 }

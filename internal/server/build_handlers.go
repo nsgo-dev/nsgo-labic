@@ -39,13 +39,19 @@ func validRepoPath(p string) bool {
 }
 
 type buildsView struct {
-	Plan    plans.Plan
-	Plans   []plans.Plan
-	Usage   store.BuildUsage
-	Resets  time.Time
-	Builds  []store.Build
-	Targets []string
-	Secrets []repoSecret
+	Workspace  store.Membership
+	Workspaces []store.Membership
+	CanBuild   bool
+	CanManage  bool
+	CanPay     bool
+	Repos      []store.WorkspaceRepository
+	Plan       plans.Plan
+	Plans      []plans.Plan
+	Usage      store.BuildUsage
+	Resets     time.Time
+	Builds     []store.Build
+	Targets    []string
+	Secrets    []repoSecret
 	// Prices holds the plans for sale online. It is empty without Stripe.
 	Prices     map[string]string
 	Subscribed bool
@@ -58,6 +64,7 @@ type repoSecret struct {
 
 type buildView struct {
 	store.Build
+	CanCancel bool
 	Artifacts []store.BuildArtifact
 	Logs      []store.BuildLogLine
 	LogsAfter int64
@@ -86,107 +93,147 @@ func (s *Server) buildFailure(w http.ResponseWriter, r *http.Request, message st
 }
 
 func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.buildUser(w, r)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
-	plan, err := s.accountPlan(ctx, user.ID)
-	if err != nil {
-		s.buildFailure(w, r, "Could not load your plan.", err)
+	period := buildPeriodStart(s.now())
+	view := &buildsView{
+		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All,
+		CanBuild: workspace.Role.AtLeast(store.RoleDeveloper), CanManage: workspace.Role.AtLeast(store.RoleAdmin), CanPay: workspace.Role == store.RoleOwner,
+		Resets: period.AddDate(0, 1, 0), Targets: buildTargets,
+		Prices: s.cfg.Builds.StripePrices, Subscribed: workspace.StripeCustomer != "",
+	}
+	var err error
+	if view.Workspaces, err = s.store.WorkspacesByUser(ctx, user.ID); err != nil {
+		s.buildFailure(w, r, "Could not load your workspaces.", err)
 		return
 	}
-	period := buildPeriodStart(s.now())
-	usage, err := s.store.BuildUsage(ctx, user.ID, period)
-	if err != nil {
+	if view.Usage, err = s.store.BuildUsage(ctx, workspace.ID, period); err != nil {
 		s.buildFailure(w, r, "Could not load your usage.", err)
 		return
 	}
-	builds, err := s.store.BuildsByUser(ctx, user.ID, 50)
-	if err != nil {
+	if view.Builds, err = s.store.BuildsByWorkspace(ctx, workspace.ID, 50); err != nil {
 		s.buildFailure(w, r, "Could not load your builds.", err)
 		return
 	}
-	repos, err := s.store.RepositoriesByUser(ctx, user.ID)
-	if err != nil {
+	if view.Repos, err = s.buildRepositories(ctx, user.ID, workspace.ID); err != nil {
 		s.buildFailure(w, r, "Could not load your repositories.", err)
 		return
 	}
-	slices.SortFunc(repos, func(a, b store.Repository) int { return strings.Compare(a.FullName, b.FullName) })
-	secrets := []repoSecret{}
-	for _, repo := range repos {
-		rows, err := s.store.BuildSecrets(ctx, user.ID, repo.GitHubID)
-		if err != nil {
-			s.buildFailure(w, r, "Could not load your signing secrets.", err)
-			return
-		}
-		for _, row := range rows {
-			row.Ciphertext = nil
-			secrets = append(secrets, repoSecret{BuildSecret: row, Repository: repo.FullName})
-		}
-	}
-	subscribed := false
-	if s.stripe != nil {
-		allowStripeRedirect(w)
-		if _, err := s.store.StripeCustomer(ctx, user.ID); err == nil {
-			subscribed = true
-		} else if !errors.Is(err, store.ErrNotFound) {
-			s.buildFailure(w, r, "Could not load your subscription.", err)
-			return
-		}
-	}
-	s.render(w, "builds", pageData{
-		Status: http.StatusOK, User: &user, ActiveNav: "builds", Repos: repos, CSRF: s.ensureCSRF(w, r),
-		BuildsPage: &buildsView{
-			Plan: plan, Plans: plans.All, Usage: usage, Resets: period.AddDate(0, 1, 0),
-			Builds: builds, Targets: buildTargets, Secrets: secrets,
-			Prices: s.cfg.Builds.StripePrices, Subscribed: subscribed,
-		},
-	})
-}
-
-// buildRepository returns a repository the user can still read. It asks GitHub
-// with the user's own authorization, because the local mirror may be stale and
-// the App could read a repository the user has lost.
-func (s *Server) buildRepository(ctx context.Context, userID, githubID int64) (store.Repository, int64, error) {
-	repo, err := s.store.RepositoryByGitHubID(ctx, userID, githubID)
-	if err != nil {
-		return repo, 0, err
-	}
-	installations, err := s.store.InstallationsByUser(ctx, userID)
-	if err != nil {
-		return repo, 0, err
-	}
-	ciphertext, err := s.store.GitHubToken(ctx, userID)
-	if err != nil {
-		return repo, 0, err
-	}
-	token, err := s.box.Open(ciphertext)
-	if err != nil {
-		return repo, 0, err
-	}
-	for _, installation := range installations {
-		if installation.ID != repo.InstallationID {
-			continue
-		}
-		visible, err := s.github.InstallationRepositories(ctx, string(token), installation.GitHubID)
-		if err != nil {
-			return repo, 0, errGitHubAccess
-		}
-		for _, candidate := range visible {
-			if candidate.ID == githubID {
-				repo.FullName, repo.Private = candidate.FullName, candidate.Private
-				return repo, installation.GitHubID, nil
+	if view.CanManage {
+		for _, repo := range view.Repos {
+			rows, err := s.store.BuildSecrets(ctx, workspace.ID, repo.GitHubID)
+			if err != nil {
+				s.buildFailure(w, r, "Could not load your signing secrets.", err)
+				return
+			}
+			for _, row := range rows {
+				row.Ciphertext = nil
+				view.Secrets = append(view.Secrets, repoSecret{BuildSecret: row, Repository: repo.FullName})
 			}
 		}
 	}
-	return repo, 0, store.ErrNotFound
+	if s.stripe != nil {
+		allowStripeRedirect(w)
+	}
+	s.render(w, "builds", pageData{
+		Status: http.StatusOK, User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), BuildsPage: view,
+	})
+}
+
+// buildRepositories lists the workspace's repositories and those the user
+// connected but has not used here yet. Paused repositories are left out.
+func (s *Server) buildRepositories(ctx context.Context, userID, workspaceID int64) ([]store.WorkspaceRepository, error) {
+	repos, err := s.store.WorkspaceRepositories(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	mirror, err := s.store.RepositoriesByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	installations, err := s.store.InstallationsByUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	githubIDs := map[int64]int64{}
+	for _, installation := range installations {
+		githubIDs[installation.ID] = installation.GitHubID
+	}
+	for _, repo := range mirror {
+		at := slices.IndexFunc(repos, func(r store.WorkspaceRepository) bool { return r.GitHubID == repo.GitHubID })
+		switch {
+		case at >= 0 && !repo.Active:
+			repos = slices.Delete(repos, at, at+1)
+		case at < 0 && repo.Active:
+			repos = append(repos, store.WorkspaceRepository{
+				WorkspaceID: workspaceID, GitHubID: repo.GitHubID, InstallationGitHubID: githubIDs[repo.InstallationID],
+				FullName: repo.FullName, Private: repo.Private,
+			})
+		}
+	}
+	slices.SortFunc(repos, func(a, b store.WorkspaceRepository) int { return strings.Compare(a.FullName, b.FullName) })
+	return repos, nil
+}
+
+// buildRepository returns a repository the user can still read, and adds it to
+// the workspace. It asks GitHub with the user's own authorization, because the
+// stored list may be stale and the App could read a repository the user has
+// lost.
+func (s *Server) buildRepository(ctx context.Context, userID, workspaceID, githubID int64) (store.WorkspaceRepository, error) {
+	repos, err := s.buildRepositories(ctx, userID, workspaceID)
+	if err != nil {
+		return store.WorkspaceRepository{}, err
+	}
+	at := slices.IndexFunc(repos, func(r store.WorkspaceRepository) bool { return r.GitHubID == githubID })
+	if at < 0 {
+		return store.WorkspaceRepository{}, store.ErrNotFound
+	}
+	repo := repos[at]
+	token, err := s.userGitHubToken(ctx, userID)
+	if err != nil {
+		return repo, err
+	}
+	visible, err := s.github.InstallationRepositories(ctx, token, repo.InstallationGitHubID)
+	if err != nil {
+		return repo, errGitHubAccess
+	}
+	for _, candidate := range visible {
+		if candidate.ID == githubID {
+			repo.FullName, repo.Private = candidate.FullName, candidate.Private
+			return repo, s.store.SaveWorkspaceRepository(ctx, repo)
+		}
+	}
+	return repo, store.ErrNotFound
+}
+
+func (s *Server) userGitHubToken(ctx context.Context, userID int64) (string, error) {
+	ciphertext, err := s.store.GitHubToken(ctx, userID)
+	if err != nil {
+		return "", err
+	}
+	token, err := s.box.Open(ciphertext)
+	return string(token), err
+}
+
+// failRepository answers for an error of buildRepository.
+func (s *Server) failRepository(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		s.fail(w, r, http.StatusNotFound, "Repository not found, paused, or you no longer have access to it.")
+	case errors.Is(err, errGitHubAccess):
+		s.fail(w, r, http.StatusBadGateway, "GitHub did not confirm your access. Sign out, sign in and try again.")
+	default:
+		s.buildFailure(w, r, "Could not load the repository.", err)
+	}
 }
 
 var errGitHubAccess = errors.New("server: github did not confirm access")
 
 func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.buildUser(w, r)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleDeveloper)
 	if !ok {
 		return
 	}
@@ -216,33 +263,22 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := contextWithTimeout(r, 20*time.Second)
 	defer cancel()
-	repo, installationID, err := s.buildRepository(ctx, user.ID, repositoryID)
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		s.fail(w, r, http.StatusNotFound, "Repository not found, or you no longer have access to it.")
-		return
-	case errors.Is(err, errGitHubAccess):
-		s.fail(w, r, http.StatusBadGateway, "GitHub did not confirm your access. Sign out, sign in and try again.")
-		return
-	case err != nil:
-		s.buildFailure(w, r, "Could not load the repository.", err)
-		return
-	}
-	if !repo.Active {
-		s.fail(w, r, http.StatusConflict, "This repository is paused. Activate it first.")
-		return
-	}
-	plan, err := s.accountPlan(ctx, user.ID)
+	repo, err := s.buildRepository(ctx, user.ID, workspace.ID, repositoryID)
 	if err != nil {
-		s.buildFailure(w, r, "Could not load your plan.", err)
+		s.failRepository(w, r, err)
+		return
+	}
+	plan := plans.ForWorkspace(workspace.Workspace)
+	if plan.ID == plans.None.ID {
+		s.fail(w, r, http.StatusPaymentRequired, "Team workspaces need a paid plan to build.")
 		return
 	}
 	if repo.Private && !plan.Private {
-		s.auditBuild(ctx, user.ID, "build_refused", repo.FullName)
+		s.auditWorkspace(ctx, workspace.ID, user.Login, "build_refused", repo.FullName)
 		s.fail(w, r, http.StatusPaymentRequired, "Private repositories need a paid plan. The "+plan.Name+" plan builds public repositories.")
 		return
 	}
-	sha, err := s.github.ResolveCommit(ctx, installationID, repo.GitHubID, repo.FullName, ref)
+	sha, err := s.github.ResolveCommit(ctx, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, ref)
 	if errors.Is(err, githubclient.ErrRefNotFound) {
 		s.fail(w, r, http.StatusBadRequest, "That branch, tag or commit does not exist.")
 		return
@@ -259,13 +295,14 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	now := s.now()
 	build, err := s.store.CreateBuild(ctx, store.Build{
-		UserID: user.ID, RepositoryGitHubID: repo.GitHubID, Repository: repo.FullName, InstallationGitHubID: installationID,
+		WorkspaceID: workspace.ID, UserID: user.ID, CreatedBy: user.Login,
+		RepositoryGitHubID: repo.GitHubID, Repository: repo.FullName, InstallationGitHubID: repo.InstallationGitHubID,
 		Private: repo.Private, Ref: ref, CommitSHA: sha, AppDir: appDir, Target: target,
 		CreditsPerMinute: rate, RetentionDays: plan.RetentionDays,
 	}, plan.Limits(), buildPeriodStart(now), now)
 	var quota *store.QuotaError
 	if errors.As(err, &quota) {
-		s.auditBuild(ctx, user.ID, "build_refused", repo.FullName)
+		s.auditWorkspace(ctx, workspace.ID, user.Login, "build_refused", repo.FullName)
 		s.fail(w, r, http.StatusPaymentRequired, quota.Reason)
 		return
 	}
@@ -273,29 +310,29 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 		s.buildFailure(w, r, "Could not create the build.", err)
 		return
 	}
-	s.auditBuild(ctx, user.ID, "build_created", buildSubject(build.ID))
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_created", buildSubject(build.ID))
 	background := context.WithoutCancel(r.Context())
-	s.background(func() { s.dispatchBuilds(background, user.ID) })
+	s.background(func() { s.dispatchBuilds(background, workspace.ID) })
 	http.Redirect(w, r, "/builds/"+strconv.FormatInt(build.ID, 10), http.StatusSeeOther)
 }
 
-// pathBuild loads the build in the URL for its owner.
-func (s *Server) pathBuild(w http.ResponseWriter, r *http.Request, userID int64) (store.Build, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		s.fail(w, r, http.StatusNotFound, "That build does not exist.")
-		return store.Build{}, false
-	}
-	build, err := s.store.BuildByID(r.Context(), userID, id)
+// pathBuild loads the build in the URL for a member with at least the role.
+func (s *Server) pathBuild(w http.ResponseWriter, r *http.Request, userID int64, min store.Role) (store.Build, store.Role, bool) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	build, role, err := s.store.BuildForMember(r.Context(), userID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		s.fail(w, r, http.StatusNotFound, "That build does not exist.")
-		return store.Build{}, false
+		return store.Build{}, "", false
 	}
 	if err != nil {
 		s.buildFailure(w, r, "Could not load the build.", err)
-		return store.Build{}, false
+		return store.Build{}, "", false
 	}
-	return build, true
+	if !role.AtLeast(min) {
+		s.fail(w, r, http.StatusForbidden, "Your role in this workspace does not allow that.")
+		return store.Build{}, "", false
+	}
+	return build, role, true
 }
 
 func (s *Server) handleBuildPage(w http.ResponseWriter, r *http.Request) {
@@ -303,11 +340,11 @@ func (s *Server) handleBuildPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	build, ok := s.pathBuild(w, r, user.ID)
+	build, role, ok := s.pathBuild(w, r, user.ID, store.RoleViewer)
 	if !ok {
 		return
 	}
-	view := &buildView{Build: build}
+	view := &buildView{Build: build, CanCancel: role.AtLeast(store.RoleDeveloper) && !build.Status.Terminal()}
 	var err error
 	if view.Artifacts, err = s.store.BuildArtifacts(r.Context(), build.ID); err != nil {
 		s.buildFailure(w, r, "Could not load the packages.", err)
@@ -332,7 +369,7 @@ func (s *Server) handleBuildLogsAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	build, err := s.store.BuildByID(r.Context(), user.ID, id)
+	build, _, err := s.store.BuildForMember(r.Context(), user.ID, id)
 	if err != nil {
 		writeJSONError(w, http.StatusNotFound, "that build is not available")
 		return
@@ -358,13 +395,13 @@ func (s *Server) handleCancelBuild(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	build, ok := s.pathBuild(w, r, user.ID)
+	build, _, ok := s.pathBuild(w, r, user.ID, store.RoleDeveloper)
 	if !ok {
 		return
 	}
 	ctx := context.WithoutCancel(r.Context())
 	if s.endBuild(ctx, build.ID, store.BuildCancelled, "Cancelled by "+user.Login+".") {
-		s.background(func() { s.dispatchBuilds(ctx, user.ID) })
+		s.background(func() { s.dispatchBuilds(ctx, build.WorkspaceID) })
 	}
 	http.Redirect(w, r, "/builds/"+strconv.FormatInt(build.ID, 10), http.StatusSeeOther)
 }
@@ -374,7 +411,7 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	build, ok := s.pathBuild(w, r, user.ID)
+	build, _, ok := s.pathBuild(w, r, user.ID, store.RoleViewer)
 	if !ok {
 		return
 	}
@@ -394,7 +431,7 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		defer file.Close()
-		s.auditBuild(r.Context(), user.ID, "build_package_downloaded", buildSubject(build.ID)+" "+artifact.Name)
+		s.auditWorkspace(r.Context(), build.WorkspaceID, user.Login, "build_package_downloaded", buildSubject(build.ID)+" "+artifact.Name)
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Hour))
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": artifact.Name}))
@@ -409,24 +446,19 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleSetBuildSecret(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.buildUser(w, r)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
 	if !ok {
 		return
 	}
 	ctx := r.Context()
-	plan, err := s.accountPlan(ctx, user.ID)
-	if err != nil {
-		s.buildFailure(w, r, "Could not load your plan.", err)
-		return
-	}
-	if !plan.Signing {
+	if !plans.ForWorkspace(workspace.Workspace).Signing {
 		s.fail(w, r, http.StatusPaymentRequired, "Signing needs a paid plan.")
 		return
 	}
 	repositoryID, _ := strconv.ParseInt(r.PostFormValue("repository"), 10, 64)
-	repo, err := s.store.RepositoryByGitHubID(ctx, user.ID, repositoryID)
+	repo, err := s.buildRepository(ctx, user.ID, workspace.ID, repositoryID)
 	if err != nil {
-		s.fail(w, r, http.StatusNotFound, "Repository not found.")
+		s.failRepository(w, r, err)
 		return
 	}
 	kind, name := r.PostFormValue("kind"), strings.TrimSpace(r.PostFormValue("name"))
@@ -455,7 +487,7 @@ func (s *Server) handleSetBuildSecret(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "The value must be between 1 byte and 64 KiB.")
 		return
 	}
-	existing, err := s.store.BuildSecrets(ctx, user.ID, repo.GitHubID)
+	existing, err := s.store.BuildSecrets(ctx, workspace.ID, repo.GitHubID)
 	if err != nil {
 		s.buildFailure(w, r, "Could not load your signing secrets.", err)
 		return
@@ -465,28 +497,28 @@ func (s *Server) handleSetBuildSecret(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "This repository has the most signing secrets allowed.")
 		return
 	}
-	ciphertext, err := s.buildBox.SealFor(secretContext(user.ID, repo.GitHubID, kind, name), value)
+	ciphertext, err := s.buildBox.SealFor(secretContext(workspace.ID, repo.GitHubID, kind, name), value)
 	if err != nil {
 		s.buildFailure(w, r, "Could not encrypt the value.", err)
 		return
 	}
 	if err := s.store.SetBuildSecret(ctx, store.BuildSecret{
-		UserID: user.ID, RepositoryGitHubID: repo.GitHubID, Kind: kind, Name: name, Ciphertext: ciphertext, UpdatedAt: s.now(),
+		WorkspaceID: workspace.ID, RepositoryGitHubID: repo.GitHubID, Kind: kind, Name: name, Ciphertext: ciphertext, UpdatedAt: s.now(),
 	}); err != nil {
 		s.buildFailure(w, r, "Could not save the value.", err)
 		return
 	}
-	s.auditBuild(ctx, user.ID, "build_secret_saved", repo.FullName+" "+name)
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_secret_saved", repo.FullName+" "+name)
 	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteBuildSecret(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.buildUser(w, r)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
 	if !ok {
 		return
 	}
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	secret, err := s.store.DeleteBuildSecret(r.Context(), user.ID, id)
+	secret, err := s.store.DeleteBuildSecret(r.Context(), workspace.ID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		s.fail(w, r, http.StatusNotFound, "That secret does not exist.")
 		return
@@ -495,6 +527,6 @@ func (s *Server) handleDeleteBuildSecret(w http.ResponseWriter, r *http.Request)
 		s.buildFailure(w, r, "Could not delete the secret.", err)
 		return
 	}
-	s.auditBuild(r.Context(), user.ID, "build_secret_deleted", secret.Name)
+	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_secret_deleted", secret.Name)
 	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
 }

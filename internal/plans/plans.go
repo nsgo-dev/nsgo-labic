@@ -18,15 +18,17 @@ type Plan struct {
 	Concurrency   int
 	MaxMinutes    int64
 	RetentionDays int
+	// Members is how many people a workspace may have.
+	Members int
 }
 
 // All lists the plans from the smallest to the largest. The first one applies
-// to accounts without a plan.
+// to personal workspaces without a paid plan.
 var All = []Plan{
-	{ID: "free", Name: "Free", Price: "$0", Credits: 100, Builds: 15, Concurrency: 1, MaxMinutes: 15, RetentionDays: 7},
-	{ID: "starter", Name: "Starter", Price: "$19/month", Private: true, Signing: true, Credits: 600, Builds: 150, Concurrency: 2, MaxMinutes: 30, RetentionDays: 30},
-	{ID: "team", Name: "Team", Price: "$149/month", Private: true, Signing: true, Credits: 4000, Builds: 1000, Concurrency: 5, MaxMinutes: 60, RetentionDays: 90},
-	{ID: "enterprise", Name: "Enterprise", Price: "Contract", Private: true, Signing: true, Credits: Unlimited, Builds: Unlimited, Concurrency: 20, MaxMinutes: 120, RetentionDays: 365},
+	{ID: "free", Name: "Free", Price: "$0", Credits: 100, Builds: 15, Concurrency: 1, MaxMinutes: 15, RetentionDays: 7, Members: 1},
+	{ID: "starter", Name: "Starter", Price: "$19/month", Private: true, Signing: true, Credits: 600, Builds: 150, Concurrency: 2, MaxMinutes: 30, RetentionDays: 30, Members: 5},
+	{ID: "team", Name: "Team", Price: "$149/month", Private: true, Signing: true, Credits: 4000, Builds: 1000, Concurrency: 5, MaxMinutes: 60, RetentionDays: 90, Members: 25},
+	{ID: "enterprise", Name: "Enterprise", Price: "Contract", Private: true, Signing: true, Credits: Unlimited, Builds: Unlimited, Concurrency: 20, MaxMinutes: 120, RetentionDays: 365, Members: Unlimited},
 }
 
 // Lookup returns the plan with the id.
@@ -39,14 +41,24 @@ func Lookup(id string) (Plan, bool) {
 	return Plan{}, false
 }
 
-// ForAccount resolves a stored plan name. An empty or unknown name gets the
-// free plan, so a bad row never grants paid features.
-func ForAccount(id string) Plan {
-	if plan, ok := Lookup(id); ok {
+// None applies to team workspaces without a paid plan. The free allowance belongs
+// to people, so creating more workspaces does not add free builds.
+var None = Plan{ID: "none", Name: "No plan", Price: "-", Concurrency: 1, MaxMinutes: 1, RetentionDays: 7, Members: 1}
+
+// ForWorkspace resolves the plan stored with a workspace. An empty or unknown
+// name never grants paid features.
+func ForWorkspace(w store.Workspace) Plan {
+	if plan, ok := Lookup(w.Plan); ok && plan.ID != All[0].ID {
 		return plan
 	}
-	return All[0]
+	if w.Personal() {
+		return All[0]
+	}
+	return None
 }
+
+// Paid reports whether the workspace pays for the plan.
+func (p Plan) Paid() bool { return p.ID != All[0].ID && p.ID != None.ID }
 
 // Limits returns the limits the store enforces.
 func (p Plan) Limits() store.BuildLimits {

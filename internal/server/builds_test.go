@@ -117,9 +117,9 @@ func newSourceServer(t *testing.T, files map[string]string) *sourceServer {
 
 type buildHarness struct {
 	*harness
-	machines *fakeLauncher
-	clock    time.Time
-	userID   int64
+	machines    *fakeLauncher
+	clock       time.Time
+	workspaceID int64
 }
 
 func newBuildHarness(t *testing.T, githubAPI, plan string) *buildHarness {
@@ -157,9 +157,13 @@ func buildHarnessWith(t *testing.T, githubAPI, plan string, edit func(*config.Bu
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.userID = user.ID
+	personal, err := h.store.PersonalWorkspace(context.Background(), user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.workspaceID = personal.ID
 	if plan != "" {
-		if err := h.store.SetAccountPlan(context.Background(), user.ID, plan, time.Now()); err != nil {
+		if err := h.store.SetWorkspacePlan(context.Background(), personal.ID, plan); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -184,7 +188,7 @@ func (b *buildHarness) start(t *testing.T) store.Build {
 
 func (b *buildHarness) latest(t *testing.T) store.Build {
 	t.Helper()
-	builds, err := b.store.BuildsByUser(context.Background(), b.userID, 1)
+	builds, err := b.store.BuildsByWorkspace(context.Background(), b.workspaceID, 1)
 	if err != nil || len(builds) == 0 {
 		t.Fatalf("builds = %v, %v", builds, err)
 	}
@@ -221,7 +225,7 @@ func TestBuildPrivateRepository(t *testing.T) {
 			t.Fatalf("save secret = %d", resp.StatusCode)
 		}
 	}
-	secrets, _ := h.store.BuildSecrets(ctx, h.userID, 101)
+	secrets, _ := h.store.BuildSecrets(ctx, h.workspaceID, 101)
 	for _, secret := range secrets {
 		if bytes.Contains(secret.Ciphertext, []byte("hunter2")) || bytes.Contains(secret.Ciphertext, []byte("PFX")) {
 			t.Fatal("a signing secret is stored in plain text")
@@ -308,7 +312,7 @@ printf extra > "$5/releases/sub/note.txt"
 		t.Fatalf("expired files remain: %v", entries)
 	}
 
-	audit, _ := h.store.AuditByUser(ctx, h.userID, 50)
+	audit, _ := h.store.WorkspaceEvents(ctx, h.workspaceID, 0, 50)
 	seen := map[string]bool{}
 	for _, event := range audit {
 		seen[event.Action] = true
@@ -378,7 +382,7 @@ func TestPlanLimitsRefuseBuilds(t *testing.T) {
 		h.app.endBuild(context.Background(), build.ID, store.BuildSucceeded, "")
 	}
 	// Seven builds of fifteen minutes would be 105, so the last was cut to 10.
-	usage, _ := h.store.BuildUsage(context.Background(), h.userID, buildPeriodStart(h.clock))
+	usage, _ := h.store.BuildUsage(context.Background(), h.workspaceID, buildPeriodStart(h.clock))
 	if usage.Credits != 100 {
 		t.Fatalf("usage = %+v", usage)
 	}

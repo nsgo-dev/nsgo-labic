@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
 func newLauncher(cfg config.Builds, cloud gcp.Client) (launcher.Launcher, error) {
@@ -28,15 +29,16 @@ func newLauncher(cfg config.Builds, cloud gcp.Client) (launcher.Launcher, error)
 	}, nil
 }
 
-// runPlan sets the NSGo Cloud plan of an account from the operator side.
+// runPlan sets the NSGo Cloud plan of a workspace from the operator side.
 func runPlan(args []string) error {
 	flags := flag.NewFlagSet("plan", flag.ExitOnError)
-	login := flags.String("login", "", "GitHub login")
+	login := flags.String("login", "", "GitHub login; sets the plan of the personal workspace")
+	workspaceID := flags.Int64("workspace", 0, "workspace id, for team workspaces")
 	id := flags.String("plan", "", "free, starter, team or enterprise")
 	flags.Parse(args)
 	plan, ok := plans.Lookup(*id)
-	if *login == "" || !ok {
-		return errors.New("--login and a known --plan are required")
+	if (*login == "") == (*workspaceID == 0) || !ok {
+		return errors.New("a known --plan and either --login or --workspace are required")
 	}
 	ctx := context.Background()
 	db, err := openDatabase(ctx)
@@ -44,16 +46,29 @@ func runPlan(args []string) error {
 		return err
 	}
 	defer db.Close()
-	user, err := db.UserByLogin(ctx, *login)
+	if *login != "" {
+		user, err := db.UserByLogin(ctx, *login)
+		if err != nil {
+			return err
+		}
+		personal, err := db.PersonalWorkspace(ctx, user.ID)
+		if err != nil {
+			return err
+		}
+		*workspaceID = personal.ID
+	}
+	workspace, err := db.WorkspaceByID(ctx, *workspaceID)
 	if err != nil {
 		return err
 	}
-	if err := db.SetAccountPlan(ctx, user.ID, plan.ID, time.Now()); err != nil {
+	if err := db.SetWorkspacePlan(ctx, workspace.ID, plan.ID); err != nil {
 		return err
 	}
-	if err := db.AddAudit(ctx, user.ID, "plan_changed", plan.ID+" by operator"); err != nil {
+	if err := db.AddWorkspaceEvent(ctx, store.WorkspaceEvent{
+		WorkspaceID: workspace.ID, Actor: "operator", Action: "plan_changed", Subject: plan.ID, CreatedAt: time.Now(),
+	}); err != nil {
 		return err
 	}
-	fmt.Printf("%s is on the %s plan\n", user.Login, plan.Name)
+	fmt.Printf("%s is on the %s plan\n", workspace.Name, plan.Name)
 	return nil
 }
