@@ -81,6 +81,9 @@ type WorkspaceRepository struct {
 	InstallationGitHubID int64
 	FullName             string
 	Private              bool
+	// SigningRefs are patterns of the refs that may use signing credentials,
+	// separated by spaces. Empty allows every ref.
+	SigningRefs string
 }
 
 type WorkspaceEvent struct {
@@ -124,6 +127,8 @@ type WorkspaceStore interface {
 	DeleteInvitation(ctx context.Context, workspaceID, invitationID int64) error
 
 	SaveWorkspaceRepository(ctx context.Context, repo WorkspaceRepository) error
+	// SetSigningRefs changes SigningRefs, which SaveWorkspaceRepository keeps.
+	SetSigningRefs(ctx context.Context, workspaceID, githubID int64, refs string) error
 	WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error)
 	DeleteWorkspaceRepository(ctx context.Context, workspaceID, githubID int64) error
 

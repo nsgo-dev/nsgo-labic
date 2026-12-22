@@ -46,6 +46,7 @@ kernel. Do not use it for builds from more than one customer.
 |----------|---------|---------|
 | `LABIC_BUILDS_ENABLED` | `false` | Turns builds on |
 | `LABIC_BUILD_SECRETS_KEY` | - | 32 or more characters, different from `LABIC_SECRET_KEY` |
+| `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](signing.md#rotate-the-encryption-key-operators) |
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts |
@@ -103,13 +104,10 @@ The database migration that adds workspaces moves builds and plans to each user'
 personal workspace. It deletes signing secrets saved before it, because their
 encryption is tied to the old owner; enter them again.
 
-## Signing secrets
+## Signing
 
-A secret belongs to one repository in one workspace and is one of:
-
-- a **variable** that starts with `NSGO_`, such as `NSGO_CERTIFICATE_PASSWORD`
-- a **file**, given as base64 and written to its path in the repository before
-  the build, such as `assets/codesign.pfx` for `sign.certificate` in `nsgo.yaml`
+[`signing.md`](signing.md) describes the credentials that customers upload, and
+how an operator rotates the encryption key.
 
 ## Limits
 

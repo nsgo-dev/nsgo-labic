@@ -26,6 +26,7 @@ func main() {
 		LaunchToken: os.Getenv("LABIC_LAUNCH_TOKEN"),
 		WorkDir:     filepath.Join(work, "build"),
 		Command:     "nsgo",
+		Security:    "/usr/bin/security",
 	}
 	err = runner.Run(ctx)
 	os.RemoveAll(work)

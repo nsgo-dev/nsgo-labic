@@ -46,6 +46,8 @@ func main() {
 			err = runCredit(os.Args[2:])
 		case "plan":
 			err = runPlan(os.Args[2:])
+		case "rotate-secrets":
+			err = runRotateSecrets()
 		case "build-host":
 			err = runBuildHost(os.Args[2:])
 		case "balance":
@@ -196,7 +198,7 @@ func run() error {
 		return err
 	}
 	if cfg.Builds.Enabled {
-		buildBox, err := secretbox.New(cfg.Builds.SecretsKey)
+		buildBox, err := secretbox.New(cfg.Builds.SecretsKey, cfg.Builds.OldSecretsKeys...)
 		if err != nil {
 			return err
 		}

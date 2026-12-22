@@ -62,8 +62,8 @@ func (s *Server) workspacePlan(ctx context.Context, workspaceID int64) (plans.Pl
 }
 
 // secretContext ties a signing secret to its workspace, repository and name.
-func secretContext(workspaceID, repositoryID int64, kind, name string) string {
-	return fmt.Sprintf("build-secret:%d:%d:%s:%s", workspaceID, repositoryID, kind, name)
+func secretContext(secret store.BuildSecret) string {
+	return fmt.Sprintf("build-secret:%d:%d:%s:%s", secret.WorkspaceID, secret.RepositoryGitHubID, secret.Kind, secret.Name)
 }
 
 // dispatchBuilds starts queued builds of one workspace while slots are free.

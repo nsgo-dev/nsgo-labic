@@ -118,11 +118,17 @@ func testWorkspaces(t *testing.T, st Store) {
 
 	repo := WorkspaceRepository{WorkspaceID: team.ID, GitHubID: 7, InstallationGitHubID: 10, FullName: "acme/app", Private: true}
 	must(st.SaveWorkspaceRepository(ctx, repo))
+	must(st.SetSigningRefs(ctx, team.ID, 7, "main v*"))
+	if err := st.SetSigningRefs(ctx, personal.ID, 7, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("changed another workspace's refs: %v", err)
+	}
+	// Saving the repository again must keep who may sign.
 	repo.FullName = "acme/renamed"
 	must(st.SaveWorkspaceRepository(ctx, repo))
 	must(st.SetBuildSecret(ctx, BuildSecret{WorkspaceID: team.ID, RepositoryGitHubID: 7, Kind: "env", Name: "NSGO_X", Ciphertext: []byte("x"), UpdatedAt: now}))
 	repos, err := st.WorkspaceRepositories(ctx, team.ID)
 	must(err)
+	repo.SigningRefs = "main v*"
 	if len(repos) != 1 || repos[0] != repo {
 		t.Fatalf("repositories = %+v", repos)
 	}

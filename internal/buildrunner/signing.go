@@ -1,0 +1,211 @@
+package buildrunner
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/signing"
+)
+
+// signSetup is what one build needs to sign its packages.
+type signSetup struct {
+	args []string
+	env  []string
+	// fetchProfiles asks for "nsgo sign" with fetchEnv before the build.
+	fetchProfiles bool
+	fetchEnv      []string
+	cleanup       func()
+}
+
+func (s *signSetup) close() {
+	if s.cleanup != nil {
+		s.cleanup()
+	}
+}
+
+// prepareSigning writes the credentials outside the source, so a build cannot
+// package them by accident, and returns how nsgo finds them. The files are
+// deleted with the work directory.
+func (r *Runner) prepareSigning(ctx context.Context, spec Spec, env []string, logs io.Writer) (*signSetup, error) {
+	setup := &signSetup{}
+	if len(spec.Signing) == 0 {
+		return setup, nil
+	}
+	dir := filepath.Join(r.WorkDir, "signing")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return setup, err
+	}
+	write := func(name string, data []byte) (string, error) {
+		path := filepath.Join(dir, name)
+		return path, os.WriteFile(path, data, 0o600)
+	}
+	var (
+		certificates []signing.Credential
+		apiKey       *signing.Credential
+		apiKeyPath   string
+		developerID  string
+		hasProfile   bool
+	)
+	target := signing.AppleTarget(spec.Target)
+	for _, c := range spec.Signing {
+		switch c.Kind {
+		case signing.AppleCertificate:
+			certificates = append(certificates, c)
+			if c.Name == signing.DeveloperID {
+				developerID = c.Identity
+			}
+		case signing.AppleProfile:
+			role, ok := signing.LookupProfile(c.Name)
+			if !ok {
+				return setup, fmt.Errorf("unknown profile %q", c.Name)
+			}
+			extension := ".mobileprovision"
+			if role.Target == "macos" {
+				extension = ".provisionprofile"
+			}
+			path, err := write(c.Name+extension, c.File)
+			if err != nil {
+				return setup, err
+			}
+			setup.args = append(setup.args, role.Flag, path)
+			hasProfile = hasProfile || role.ID == target
+		case signing.AppleAPIKey:
+			path, err := write("AuthKey_"+c.KeyID+".p8", c.File)
+			if err != nil {
+				return setup, err
+			}
+			apiKey, apiKeyPath = &c, path
+		case signing.WindowsCertificate:
+			path, err := write("windows.pfx", c.File)
+			if err != nil {
+				return setup, err
+			}
+			setup.args = append(setup.args, "-certificate", path)
+			setup.env = append(setup.env, "NSGO_CERTIFICATE_PASSWORD="+c.Password)
+		case signing.AndroidKeystore:
+			path, err := write("android.keystore", c.File)
+			if err != nil {
+				return setup, err
+			}
+			setup.args = append(setup.args, "-keystore", path)
+			if c.Alias != "" {
+				setup.args = append(setup.args, "-key-alias", c.Alias)
+			}
+			setup.env = append(setup.env, "NSGO_KEYSTORE_PASSWORD="+c.Password)
+			if c.KeyPassword != "" {
+				setup.env = append(setup.env, "NSGO_KEY_PASSWORD="+c.KeyPassword)
+			}
+		default:
+			return setup, fmt.Errorf("unknown credential %q", c.Kind)
+		}
+		fmt.Fprintf(logs, "Using signing credential: %s %s\n", c.Kind, c.Name)
+	}
+	if len(certificates) == 0 {
+		return setup, nil
+	}
+	if err := r.openKeychain(ctx, setup, dir, certificates, env); err != nil {
+		return setup, err
+	}
+	if developerID != "" {
+		setup.args = append(setup.args, "-sign", developerID)
+	}
+	if apiKey == nil {
+		return setup, nil
+	}
+	if developerID != "" {
+		setup.env = append(setup.env, "NSGO_NOTARY_KEY="+apiKeyPath, "NSGO_NOTARY_KEY_ID="+apiKey.KeyID, "NSGO_NOTARY_ISSUER="+apiKey.Issuer)
+		return setup, nil
+	}
+	// Without a certificate that Apple knows, nsgo sign would create one in the
+	// customer's account and leave its key on this machine.
+	hasInstaller := slices.ContainsFunc(certificates, func(c signing.Credential) bool { return c.Name == signing.Installer })
+	if !hasProfile && (target != "macos" || hasInstaller) {
+		setup.fetchProfiles = true
+		setup.fetchEnv = []string{"NSGO_APP_STORE_KEY=" + apiKeyPath, "NSGO_APP_STORE_KEY_ID=" + apiKey.KeyID, "NSGO_APP_STORE_ISSUER=" + apiKey.Issuer}
+		for _, c := range certificates {
+			name := "NSGO_APPLE_CERTIFICATE"
+			if c.Name == signing.Installer {
+				name = "NSGO_APPLE_INSTALLER_CERTIFICATE"
+			}
+			path := filepath.Join(dir, c.Name+".p12")
+			setup.fetchEnv = append(setup.fetchEnv, name+"="+path, name+"_PASSWORD="+c.Password)
+		}
+	}
+	return setup, nil
+}
+
+// openKeychain puts the certificates into a new keychain that only this build
+// uses. The keychain is deleted after the build.
+func (r *Runner) openKeychain(ctx context.Context, setup *signSetup, dir string, certificates []signing.Credential, env []string) error {
+	home := ""
+	for _, entry := range env {
+		if value, ok := strings.CutPrefix(entry, "HOME="); ok {
+			home = value
+		}
+	}
+	// The list of keychains to search is kept in the home directory.
+	if err := os.MkdirAll(filepath.Join(home, "Library", "Preferences"), 0o700); err != nil {
+		return err
+	}
+	security := func(ctx context.Context, args ...string) (string, error) {
+		cmd := exec.CommandContext(ctx, r.Security, args...)
+		cmd.Env = env
+		cmd.WaitDelay = 10 * time.Second
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			// The arguments hold passwords, so only the step is named.
+			return "", fmt.Errorf("prepare the keychain: security %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
+		}
+		return string(out), nil
+	}
+	password, keychain := rand.Text(), filepath.Join(dir, "build.keychain-db")
+	setup.cleanup = func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _ = security(ctx, "delete-keychain", keychain)
+	}
+	searched, err := security(ctx, "list-keychains", "-d", "user")
+	if err != nil {
+		return err
+	}
+	list := []string{"list-keychains", "-d", "user", "-s", keychain}
+	for _, line := range strings.Split(searched, "\n") {
+		if path := strings.Trim(strings.TrimSpace(line), `"`); path != "" {
+			list = append(list, path)
+		}
+	}
+	steps := [][]string{
+		{"create-keychain", "-p", password, keychain},
+		// Without this the keychain locks itself after five minutes.
+		{"set-keychain-settings", keychain},
+		{"unlock-keychain", "-p", password, keychain},
+	}
+	for _, c := range certificates {
+		file, err := signing.KeychainFile(c)
+		if err != nil {
+			return errors.New("an Apple certificate could not be read")
+		}
+		path := filepath.Join(dir, c.Name+".p12")
+		if err := os.WriteFile(path, file, 0o600); err != nil {
+			return err
+		}
+		steps = append(steps, []string{"import", path, "-k", keychain, "-f", "pkcs12", "-P", c.Password, "-T", "/usr/bin/codesign", "-T", "/usr/bin/productbuild"})
+	}
+	// The partition list lets Apple's tools use the keys without a prompt.
+	steps = append(steps, []string{"set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", password, keychain}, list)
+	for _, step := range steps {
+		if _, err := security(ctx, step...); err != nil {
+			return err
+		}
+	}
+	return nil
+}

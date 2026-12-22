@@ -101,17 +101,8 @@ func (s *Server) buildSpec(ctx context.Context, build store.Build) (buildrunner.
 		return spec, err
 	}
 	if plan.Signing {
-		secrets, err := s.store.BuildSecrets(ctx, build.WorkspaceID, build.RepositoryGitHubID)
-		if err != nil {
+		if err := s.addSigning(ctx, build, &spec); err != nil {
 			return spec, err
-		}
-		for _, secret := range secrets {
-			value, err := s.buildBox.OpenFor(secretContext(secret.WorkspaceID, secret.RepositoryGitHubID, secret.Kind, secret.Name), secret.Ciphertext)
-			if err != nil {
-				return spec, err
-			}
-			spec.Secrets = append(spec.Secrets, buildrunner.Secret{Kind: secret.Kind, Name: secret.Name, Value: value})
-			s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_secret_used", buildSubject(build.ID)+" "+secret.Name)
 		}
 	}
 	spec.SourceToken, err = s.github.SourceToken(ctx, build.InstallationGitHubID, build.RepositoryGitHubID)

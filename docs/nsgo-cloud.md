@@ -130,8 +130,8 @@ members. Team workspaces have members with one role each:
 | Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
 
 A customer's own build code can read that customer's own signing secrets, as in
-any CI system. Anyone who can push to a built ref is trusted with them.
-Approval for protected refs is on the roadmap.
+any CI system. Anyone who can push to a ref that may sign is trusted with them, and
+admins limit which refs those are.
 
 ### Life of a build
 
@@ -166,16 +166,22 @@ the account and follow the same retention as packages.
 
 ### Certificates
 
-- Secrets belong to one repository. Each is an `NSGO_*` environment variable or
-  a file at a path such as `assets/codesign.pfx`, the two forms `nsgo build`
-  reads.
+- Customers bring their own certificates. The platform holds none: an Apple
+  Enterprise certificate, for example, may only sign apps for the company that
+  owns it.
+- Credentials belong to one repository: Apple certificates, profiles and App Store
+  Connect keys, Windows certificates and Android keystores, checked when they are
+  saved. [`signing.md`](signing.md) describes them.
+- A build gets only the credentials that its target needs, and none when its ref
+  may not sign.
 - Encryption uses `LABIC_BUILD_SECRETS_KEY`, separate from the session key. The
   account, repository and secret name are authenticated with the ciphertext, so
   a row copied to another repository does not decrypt.
 - Values are delivered once, when the runner claims the build, and masked in
   logs.
-- Before launch, the static key moves to a cloud KMS with a data key per
-  account and a rotation procedure.
+- An operator can rotate the key without losing credentials. Before launch, it
+  moves from configuration to a cloud KMS, which needs a cloud project that does
+  not exist yet.
 
 ### Audit
 
@@ -264,7 +270,8 @@ Included:
   virtual machine on a build host
 - Workspaces with members and roles
 - Self-hosted build hosts for Enterprise workspaces
-- Encrypted signing secrets per repository
+- Encrypted signing credentials per repository, notarization, and refs that may
+  sign
 - Metering, plan limits, concurrency, retention, cancellation and audit
 - Plans set by an operator, and Stripe Checkout in **test mode only**
 - An end-to-end test in CI that builds a real NSGo app in a disposable container
@@ -272,8 +279,7 @@ Included:
 Docker containers share the host's kernel. They are for demonstrations and CI
 and must not run builds from more than one customer.
 
-Not included yet: guided setup and checks for Apple, Windows and Android signing,
-automatic builds on push or tag, and prepaid overage.
+Not included yet: automatic builds on push or tag, and prepaid overage.
 
 ## Before charging money
 
@@ -297,7 +303,7 @@ automatic builds on push or tag, and prepaid overage.
 |-------|------|
 | 1. Private beta | Items 1 to 4 above, builds on tag, commit statuses, invited customers |
 | 2. Paid launch | Items 5 to 8, prepaid overage, build caches isolated per repository |
-| 3. Apple | Contracted macOS hosts, signing, notarization, TestFlight upload |
-| 4. Teams | Protected refs with approval |
+| 3. Apple | Contracted macOS hosts, TestFlight upload |
+| 4. Teams | Approval of single builds before they sign |
 | 5. Enterprise | SSO, SLA |
 | 6. Distribution | Update feeds, release channels and install pages, bundled into plans |

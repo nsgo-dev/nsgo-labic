@@ -330,6 +330,9 @@ body:not(.shell) { display: flex; flex-direction: column; }
 
 .runner-list { display: flex; flex-direction: column; gap: 10px; }
 .runner-card { padding: 0; gap: 0; }
+#signing details { border-top: 1px solid var(--aui-border); padding: 0.75rem 0; }
+#signing summary { cursor: pointer; font-weight: 600; }
+
 .runner-summary {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
