@@ -2,7 +2,7 @@ package server
 
 import (
 	"context"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,16 +274,16 @@ func TestPlatformReservationReleasedAfterJobSettlement(t *testing.T) {
 // pausedStore holds the first read of the queue until resume is closed.
 type pausedStore struct {
 	store.Store
-	once         sync.Once
+	paused       atomic.Bool
 	read, resume chan struct{}
 }
 
 func (p *pausedStore) PendingJobs(ctx context.Context, userID int64) ([]store.Job, error) {
 	jobs, err := p.Store.PendingJobs(ctx, userID)
-	p.once.Do(func() {
+	if p.paused.CompareAndSwap(false, true) {
 		close(p.read)
 		<-p.resume
-	})
+	}
 	return jobs, err
 }
 
