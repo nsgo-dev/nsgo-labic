@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -300,9 +302,14 @@ printf extra > "$5/releases/sub/note.txt"
 	}
 
 	// No stored file may hold source code.
-	entries, _ := os.ReadDir(h.cfg.Builds.ArtifactDir)
-	if len(entries) != 2 {
-		t.Fatalf("stored files = %v", entries)
+	stored := []string{}
+	if err := filepath.WalkDir(h.cfg.Builds.ArtifactDir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			stored = append(stored, path)
+		}
+		return err
+	}); err != nil || len(stored) != 2 {
+		t.Fatalf("stored files = %v, %v", stored, err)
 	}
 	// Retention removes the files and the rows.
 	h.app.now = func() time.Time { return time.Now().AddDate(0, 0, 31) }
@@ -325,6 +332,72 @@ printf extra > "$5/releases/sub/note.txt"
 		if !seen[action] {
 			t.Errorf("no %s audit event", action)
 		}
+	}
+}
+
+// linkStore is a package store with download addresses, such as a bucket.
+type linkStore struct{ files map[string]string }
+
+func (l *linkStore) Put(_ context.Context, key, path string, _ int64, _ string) error {
+	body, err := os.ReadFile(path)
+	l.files[key] = string(body)
+	return err
+}
+
+func (l *linkStore) Open(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("downloads must use the link")
+}
+
+func (l *linkStore) Delete(_ context.Context, key string) error {
+	delete(l.files, key)
+	return nil
+}
+
+func (l *linkStore) Link(key, name string, _ time.Time) string {
+	return "https://bucket.test/" + key + "?name=" + name
+}
+
+func TestPackagesInABucket(t *testing.T) {
+	h := newBuildHarness(t, "", "starter")
+	bucket := &linkStore{files: map[string]string{}}
+	h.app.UsePackageStore(bucket)
+	build := h.start(t)
+	if _, err := h.store.ClaimBuild(context.Background(), hashToken(h.machines.last(t).LaunchToken), hashToken("session"), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	upload := func(name, digest string) int {
+		req, _ := http.NewRequest(http.MethodPut, h.server.URL+buildrunner.ArtifactPath+"?name="+name, strings.NewReader("package"))
+		req.Header.Set("Authorization", "Bearer session")
+		req.Header.Set(buildrunner.SHA256Header, digest)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	if got := upload("app.deb", hashToken("other")); got != http.StatusBadRequest || len(bucket.files) != 0 {
+		t.Fatalf("wrong checksum = %d, stored %v", got, bucket.files)
+	}
+	if got := upload("app.deb", hashToken("package")); got != http.StatusNoContent || len(bucket.files) != 1 {
+		t.Fatalf("upload = %d, stored %v", got, bucket.files)
+	}
+	if entries, _ := os.ReadDir(h.cfg.Builds.ArtifactDir); len(entries) != 0 {
+		t.Fatalf("uploads remain on disk: %v", entries)
+	}
+	page := "/builds/" + strings.TrimPrefix(buildSubject(build.ID), "build:")
+	_, body := h.get(t, page)
+	link := regexp.MustCompile(`/builds/\d+/packages/\d+`).FindString(body)
+	resp, _ := h.get(t, link)
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), "https://bucket.test/") {
+		t.Fatalf("download = %d %v", resp.StatusCode, resp.Header)
+	}
+	if resp, _ := h.asUser(t, "mallory", 3).get(t, link); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("mallory's download = %d", resp.StatusCode)
+	}
+	h.app.now = func() time.Time { return time.Now().AddDate(0, 0, 31) }
+	if err := h.app.MaintainBuilds(context.Background()); err != nil || len(bucket.files) != 0 {
+		t.Fatalf("expired packages remain: %v, %v", bucket.files, err)
 	}
 }
 

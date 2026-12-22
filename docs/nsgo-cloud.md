@@ -200,7 +200,7 @@ operated service, not the code. The feature is off unless
 ```text
 Browser ── Labic control plane ── PostgreSQL
               │        │
-              │        └── package storage
+              │        └── package storage (directory or S3 bucket)
               │ launcher (docker for demos, GCP for production),
               │ or build hosts that ask for work (macOS, self-hosted)
               ▼
@@ -287,7 +287,7 @@ Not included yet: automatic builds on push or tag, and prepaid overage.
    repositories.
 2. Publish the GCP runner image, test the GCP launcher against a dedicated
    project, and restrict runner network access.
-3. Move the secrets key to a KMS, and packages to object storage with encryption
+3. Move the secrets key to a KMS, and create the package bucket with encryption
    and lifecycle rules.
 4. Replace assumed costs with measured ones.
 5. Create the live Stripe account, prices, tax settings and refund policy, and
