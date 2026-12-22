@@ -62,6 +62,8 @@ type Server struct {
 	formLimiter      *rateLimiter
 	assignAckTimeout time.Duration
 
+	// scheduleMu lets one scheduling pass run at a time. It is taken before jobMu.
+	scheduleMu       sync.Mutex
 	jobMu            sync.Mutex
 	allocations      map[int64]map[string]int
 	capacityDeclined map[int64]map[string]time.Time
