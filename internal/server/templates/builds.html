@@ -1,10 +1,17 @@
 {{define "content"}}
-{{$page := .BuildsPage}}{{$plan := $page.Plan}}
+{{$page := .BuildsPage}}{{$plan := $page.Plan}}{{$workspace := $page.Workspace}}
 <section class="head">
   <div>
     <h1>Builds</h1>
     <p class="lede">Build, sign and package NSGo apps. Each build gets its own machine, which is destroyed when the build ends.</p>
   </div>
+  <form class="switcher" method="post" action="/workspace/switch">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>Workspace
+      <select name="workspace">{{range $page.Workspaces}}<option value="{{.ID}}"{{if eq .ID $workspace.ID}} selected{{end}}>{{.Name}}{{if .Personal}} (personal){{end}}</option>{{end}}</select>
+    </label>
+    <button class="ghost small" type="submit">Switch</button>
+  </form>
 </section>
 
 <div class="stat-grid">
@@ -12,7 +19,7 @@
     <div>
       <p class="stat-label">Plan</p>
       <p class="stat-value">{{$plan.Name}}</p>
-      <p class="stat-desc">{{if $plan.Private}}Public and private repositories.{{else}}Public repositories only.{{end}}</p>
+      <p class="stat-desc">{{if $plan.Private}}Public and private repositories.{{else if eq $plan.ID "none"}}Team workspaces need a paid plan to build.{{else}}Public repositories only.{{end}}</p>
     </div>
   </section>
   <section class="card stat-card">
@@ -31,16 +38,18 @@
   </section>
 </div>
 
+{{if $page.CanBuild}}
 <div class="tray">
   <section class="card" id="new-build">
     <h2>New build</h2>
     <p class="card-desc">The build machine downloads the commit from GitHub. Source code is not stored here.</p>
-    {{if .Repos}}
+    {{if $page.Repos}}
     <form class="create" method="post" action="/builds">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
       <label>Repository
         <select name="repository" required>
-          {{range .Repos}}{{if .Active}}<option value="{{.GitHubID}}">{{.FullName}}{{if .Private}} (private){{end}}</option>{{end}}{{end}}
+          {{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}{{if .Private}} (private){{end}}</option>{{end}}
         </select>
       </label>
       <label>Branch, tag or commit <input name="ref" value="main" required maxlength="200"></label>
@@ -55,6 +64,7 @@
     {{end}}
   </section>
 </div>
+{{end}}
 
 <div class="tray">
   <section class="card" id="builds">
@@ -62,7 +72,7 @@
     {{if $page.Builds}}
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>Build</th><th>Repository</th><th>Target</th><th>State</th><th>Credits</th><th>Created (UTC)</th></tr></thead>
+        <thead><tr><th>Build</th><th>Repository</th><th>Target</th><th>State</th><th>Credits</th><th>Started by</th><th>Created (UTC)</th></tr></thead>
         <tbody>
           {{range $page.Builds}}
           <tr>
@@ -71,6 +81,7 @@
             <td class="mono" data-label="Target">{{.Target}}</td>
             <td data-label="State"><span class="state state-{{.Status}}">{{.Status}}</span></td>
             <td class="mono" data-label="Credits">{{.BilledCredits}}</td>
+            <td data-label="Started by">{{.CreatedBy}}</td>
             <td class="mono" data-label="Created (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
           </tr>
           {{end}}
@@ -101,9 +112,10 @@
             <td data-label="Repositories">{{if .Private}}public and private{{else}}public{{end}}</td>
             <td data-label="Action">
               {{if eq .ID $plan.ID}}Current plan
-              {{else if and (index $page.Prices .ID) (eq $plan.ID "free")}}
+              {{else if and (index $page.Prices .ID) (not $plan.Paid) $page.CanPay}}
               <form method="post" action="/builds/plan">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="workspace" value="{{$workspace.ID}}">
                 <input type="hidden" name="plan" value="{{.ID}}">
                 <button class="primary" type="submit">Choose {{.Name}}</button>
               </form>
@@ -114,9 +126,10 @@
         </tbody>
       </table>
     </div>
-    {{if $page.Subscribed}}
+    {{if and $page.Subscribed $page.CanPay}}
     <form method="post" action="/builds/plan/manage">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
       <button class="ghost small" type="submit">Manage subscription</button>
     </form>
     {{end}}
@@ -124,6 +137,7 @@
 </div>
 {{end}}
 
+{{if $page.CanManage}}
 <div class="tray">
   <section class="card" id="signing">
     <h2>Signing secrets</h2>
@@ -131,8 +145,9 @@
     {{if $plan.Signing}}
     <form class="create" method="post" action="/builds/secrets">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
       <label>Repository
-        <select name="repository" required>{{range .Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
+        <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
       </label>
       <label>Type
         <select name="kind"><option value="env">Variable</option><option value="file">File (base64)</option></select>
@@ -158,6 +173,7 @@
             <td data-label="Action">
               <form method="post" action="/builds/secrets/{{.ID}}/delete">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
+                <input type="hidden" name="workspace" value="{{$workspace.ID}}">
                 <button class="ghost small" type="submit" aria-label="Delete {{.Name}}">Delete</button>
               </form>
             </td>
@@ -169,4 +185,5 @@
     {{end}}
   </section>
 </div>
+{{end}}
 {{end}}

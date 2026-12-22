@@ -4,8 +4,8 @@ NSGo Cloud builds, signs and packages NSGo apps from private GitHub
 repositories. The NSGo framework stays free under Apache-2.0; the hosted build
 capacity, signing and support are the paid product.
 
-Status: design for the first version. Nothing here is on sale, and prices are
-proposals until launch.
+Status: in development. Nothing here is on sale, and prices are proposals until
+launch.
 
 ## Product scope
 
@@ -39,6 +39,7 @@ on a Linux host, so a Windows package normally costs the Linux rate.
 | Included credits per month | 100 | 600 | 4,000 | by contract |
 | macOS minutes that buys | not offered | 100 | 666 | by contract |
 | Builds per month | 15 | 150 | 1,000 | no fixed limit |
+| Members of a team workspace | personal only | 5 | 25 | no fixed limit |
 | Concurrent builds | 1 | 2 | 5 | 20, adjustable |
 | Longest build | 15 min | 30 min | 60 min | 120 min |
 | Signing secrets | no | yes | yes | yes |
@@ -89,6 +90,29 @@ GitHub-hosted Actions runners are not used for customer builds either. GitHub's
 terms do not allow Actions to be used to provide a commercial service that
 offers Actions, or hosted runners for work unrelated to the repository's own
 project.
+
+## Workspaces and roles
+
+Builds, signing secrets, the plan, billing and the audit log belong to a
+**workspace**. Every user has a personal workspace, which takes no other
+members. Team workspaces have members with one role each:
+
+| Role | Can |
+|------|-----|
+| Owner | Everything, including billing, the name and other owners |
+| Admin | Manage members, repositories, signing secrets; read and export the audit log |
+| Developer | Start and cancel builds |
+| Viewer | Read builds and logs, download packages |
+
+- A workspace always keeps at least one owner.
+- The free allowance belongs to people, not workspaces: a team workspace needs a
+  paid plan to build, so making more workspaces does not add free builds.
+- Invitations are bound to a GitHub account id. A login can be renamed and taken
+  by someone else.
+- Membership does not grant access to code. Starting a build or adding signing
+  secrets also needs access to the repository on GitHub, checked at that moment
+  with the member's own authorization. Members can read the logs and packages of
+  every build in the workspace.
 
 ## Private build security
 
@@ -186,6 +210,25 @@ Browser ── Labic control plane ── PostgreSQL
 | `secretbox` encryption | Authenticated context and a separate key |
 | Credit rates per operating system | Included monthly credits and reservations |
 | Log redaction, audit events, maintenance loop | Package storage, download and retention |
+
+### Open core and operations
+
+All product code is public under Apache-2.0, including plans, metering and
+billing. We sell the operated service: capacity, Apple hosts, isolation,
+support and the responsibility for customer secrets. Anyone may host the same
+code for themselves.
+
+| Layer | Where | Contents |
+|-------|-------|----------|
+| Core | this repository | Control plane, runner, launchers, build hosts, signing, metering, plan limits, Stripe integration, abuse controls and their mechanisms |
+| Policy | configuration of a deployment | Plan prices in Stripe, launch switches, thresholds of abuse controls, blocked accounts |
+| Operations | private, outside this repository | Cloud accounts, keys, host images with licensed software, network rules, on-call procedures, customer contracts, fraud investigations |
+
+The rule: code goes in the core, and a value that would help an attacker or that
+identifies a customer goes in configuration. There is no private fork and no
+closed module, so the public tests cover what runs in production. The accepted
+cost is that competitors can host it too, and that abuse controls must work even
+when their code is known.
 
 ### Why builds are not Actions jobs
 

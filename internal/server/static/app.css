@@ -715,3 +715,12 @@ table.agents col.col-actions { width: 11%; }
     scroll-behavior: auto !important;
   }
 }
+
+/* Workspaces */
+.switcher, .inline-form { display: flex; align-items: flex-end; gap: 8px; margin: 0; }
+.switcher label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--aui-muted); }
+.switcher select, .inline-form select {
+  font: inherit; font-size: 13px; color: inherit; background: var(--aui-surface); min-width: 0;
+  border: 1px solid var(--aui-border); border-radius: var(--aui-radius); padding: 6px 8px;
+}
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }

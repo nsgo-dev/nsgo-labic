@@ -284,7 +284,11 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SetAccountPlan(ctx, user.ID, "starter", time.Now()); err != nil {
+	workspace, err := db.PersonalWorkspace(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetWorkspacePlan(ctx, workspace.ID, "starter"); err != nil {
 		t.Fatal(err)
 	}
 	if resp, body := b.do("POST", "/builds/secrets", url.Values{"repository": {"101"}, "kind": {"env"}, "name": {"NSGO_E2E_PASSWORD"}, "value": {secret}}); resp.StatusCode != http.StatusSeeOther {
@@ -357,7 +361,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 
 	// Metering, disposal and token lifetime.
-	usage, err := db.BuildUsage(ctx, user.ID, time.Now().AddDate(0, -1, 0))
+	usage, err := db.BuildUsage(ctx, workspace.ID, time.Now().AddDate(0, -1, 0))
 	if err != nil {
 		t.Fatal(err)
 	}

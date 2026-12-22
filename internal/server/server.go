@@ -37,6 +37,7 @@ var assets embed.FS
 const (
 	sessionCookie      = "labic_session"
 	csrfCookie         = "labic_csrf"
+	workspaceCookie    = "labic_workspace"
 	loginStateCookie   = "labic_login_state"
 	installStateCookie = "labic_install_state"
 	stateTTL           = 10 * time.Minute
@@ -102,7 +103,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		capacityRetry:    30 * time.Second,
 		background:       func(work func()) { go work() },
 	}
-	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "error"} {
+	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -168,6 +169,18 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("GET /builds/{id}/packages/{artifact}", s.handleDownloadArtifact)
 		mux.HandleFunc("POST /builds/secrets", s.handleSetBuildSecret)
 		mux.HandleFunc("POST /builds/secrets/{id}/delete", s.handleDeleteBuildSecret)
+		mux.HandleFunc("GET /workspace", s.handleWorkspacePage)
+		mux.HandleFunc("GET /workspace/audit.csv", s.handleWorkspaceAuditCSV)
+		mux.HandleFunc("POST /workspaces", s.handleCreateWorkspace)
+		mux.HandleFunc("POST /workspace/switch", s.handleSwitchWorkspace)
+		mux.HandleFunc("POST /workspace/name", s.handleRenameWorkspace)
+		mux.HandleFunc("POST /workspace/members/{id}/role", s.handleMemberRole)
+		mux.HandleFunc("POST /workspace/members/{id}/remove", s.handleRemoveMember)
+		mux.HandleFunc("POST /workspace/invitations", s.handleInvite)
+		mux.HandleFunc("POST /workspace/invitations/{id}/delete", s.handleDeleteInvitation)
+		mux.HandleFunc("POST /workspace/repositories/{id}/delete", s.handleDeleteWorkspaceRepository)
+		mux.HandleFunc("POST /invitations/{id}/accept", s.handleAcceptInvitation)
+		mux.HandleFunc("POST /invitations/{id}/decline", s.handleDeclineInvitation)
 		if cfg.Builds.StripeKey != "" {
 			mux.HandleFunc("POST /builds/plan", s.handlePlanCheckout)
 			mux.HandleFunc("POST /builds/plan/manage", s.handlePlanPortal)
@@ -241,6 +254,7 @@ type pageData struct {
 	BuildsEnabled       bool
 	BuildsPage          *buildsView
 	Build               *buildView
+	WorkspacePage       *workspaceView
 	CloudFormMode       string
 	CloudEdit           *store.CloudAccount
 	OnPremAgents        []onPremAgent

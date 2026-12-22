@@ -1,0 +1,351 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at`
+
+func workspaceFields(w *Workspace) []any {
+	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt}
+}
+
+func notFound(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (p *Postgres) workspace(ctx context.Context, where string, arg any) (Workspace, error) {
+	var w Workspace
+	err := p.pool.QueryRow(ctx, `select `+workspaceColumns+` from workspaces w where `+where, arg).Scan(workspaceFields(&w)...)
+	return w, notFound(err)
+}
+
+func (p *Postgres) PersonalWorkspace(ctx context.Context, userID int64) (Workspace, error) {
+	w, err := p.workspace(ctx, `w.personal_user_id = $1`, userID)
+	if !errors.Is(err, ErrNotFound) {
+		return w, err
+	}
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return Workspace{}, err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `
+		insert into workspaces (name, personal_user_id) select login, id from users where id = $1
+		on conflict (personal_user_id) do nothing`, userID); err != nil {
+		return Workspace{}, err
+	}
+	if _, err := tx.Exec(ctx, `
+		insert into workspace_members (workspace_id, user_id, role)
+		select id, personal_user_id, 'owner' from workspaces where personal_user_id = $1
+		on conflict do nothing`, userID); err != nil {
+		return Workspace{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Workspace{}, err
+	}
+	return p.workspace(ctx, `w.personal_user_id = $1`, userID)
+}
+
+func (p *Postgres) CreateWorkspace(ctx context.Context, userID int64, name string, now time.Time) (Workspace, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return Workspace{}, err
+	}
+	defer tx.Rollback(ctx)
+	var id int64
+	if err := tx.QueryRow(ctx, `insert into workspaces (name, created_at) values ($1, $2) returning id`, name, now).Scan(&id); err != nil {
+		return Workspace{}, err
+	}
+	if _, err := tx.Exec(ctx, `insert into workspace_members (workspace_id, user_id, role) values ($1, $2, 'owner')`, id, userID); err != nil {
+		return Workspace{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Workspace{}, err
+	}
+	return p.WorkspaceByID(ctx, id)
+}
+
+func (p *Postgres) WorkspaceByID(ctx context.Context, id int64) (Workspace, error) {
+	return p.workspace(ctx, `w.id = $1`, id)
+}
+
+func (p *Postgres) WorkspaceByStripeCustomer(ctx context.Context, customerID string) (Workspace, error) {
+	return p.workspace(ctx, `w.stripe_customer_id = $1`, customerID)
+}
+
+func (p *Postgres) WorkspaceMember(ctx context.Context, workspaceID, userID int64) (Membership, error) {
+	var m Membership
+	err := p.pool.QueryRow(ctx, `
+		select `+workspaceColumns+`, m.role from workspaces w
+		join workspace_members m on m.workspace_id = w.id
+		where w.id = $1 and m.user_id = $2`, workspaceID, userID).Scan(append(workspaceFields(&m.Workspace), &m.Role)...)
+	return m, notFound(err)
+}
+
+func (p *Postgres) WorkspacesByUser(ctx context.Context, userID int64) ([]Membership, error) {
+	rows, err := p.pool.Query(ctx, `
+		select `+workspaceColumns+`, m.role from workspaces w
+		join workspace_members m on m.workspace_id = w.id
+		where m.user_id = $1 order by w.personal_user_id is null, w.name, w.id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Membership{}
+	for rows.Next() {
+		var m Membership
+		if err := rows.Scan(append(workspaceFields(&m.Workspace), &m.Role)...); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// execOne runs a statement that must change one row.
+func (p *Postgres) execOne(ctx context.Context, query string, args ...any) error {
+	tag, err := p.pool.Exec(ctx, query, args...)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (p *Postgres) RenameWorkspace(ctx context.Context, id int64, name string) error {
+	return p.execOne(ctx, `update workspaces set name = $2 where id = $1`, id, name)
+}
+
+func (p *Postgres) SetWorkspacePlan(ctx context.Context, id int64, plan string) error {
+	return p.execOne(ctx, `update workspaces set plan = $2 where id = $1`, id, plan)
+}
+
+func (p *Postgres) SetStripeCustomer(ctx context.Context, id int64, customerID string) error {
+	return p.execOne(ctx, `update workspaces set stripe_customer_id = $2 where id = $1`, id, customerID)
+}
+
+func (p *Postgres) WorkspaceMembers(ctx context.Context, id int64) ([]Member, error) {
+	rows, err := p.pool.Query(ctx, `
+		select u.id, u.login, m.role from workspace_members m
+		join users u on u.id = m.user_id where m.workspace_id = $1 order by lower(u.login)`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Member{}
+	for rows.Next() {
+		var m Member
+		if err := rows.Scan(&m.UserID, &m.Login, &m.Role); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// changeMember runs change under a lock on the workspace, so two owners cannot
+// remove each other at the same time.
+func (p *Postgres) changeMember(ctx context.Context, id, userID int64, keepsOwner bool, change string, args ...any) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `select id from workspaces where id = $1 for update`, id); err != nil {
+		return err
+	}
+	var role Role
+	var owners int
+	if err := tx.QueryRow(ctx, `
+		select role, (select count(*) from workspace_members where workspace_id = $1 and role = 'owner')
+		from workspace_members where workspace_id = $1 and user_id = $2`, id, userID).Scan(&role, &owners); err != nil {
+		return notFound(err)
+	}
+	if role == RoleOwner && owners == 1 && !keepsOwner {
+		return ErrLastOwner
+	}
+	if _, err := tx.Exec(ctx, change, append([]any{id, userID}, args...)...); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (p *Postgres) SetMemberRole(ctx context.Context, id, userID int64, role Role) error {
+	return p.changeMember(ctx, id, userID, role == RoleOwner,
+		`update workspace_members set role = $3 where workspace_id = $1 and user_id = $2`, string(role))
+}
+
+func (p *Postgres) RemoveMember(ctx context.Context, id, userID int64) error {
+	return p.changeMember(ctx, id, userID, false,
+		`delete from workspace_members where workspace_id = $1 and user_id = $2`)
+}
+
+func (p *Postgres) Invite(ctx context.Context, i Invitation) error {
+	_, err := p.pool.Exec(ctx, `
+		insert into workspace_invitations (workspace_id, github_id, login, role, invited_by, expires_at)
+		values ($1, $2, $3, $4, $5, $6)
+		on conflict (workspace_id, github_id) do update
+		set login = excluded.login, role = excluded.role, invited_by = excluded.invited_by, expires_at = excluded.expires_at`,
+		i.WorkspaceID, i.GitHubID, i.Login, string(i.Role), i.InvitedBy, i.ExpiresAt)
+	return err
+}
+
+const invitationColumns = `i.id, i.workspace_id, w.name, i.github_id, i.login, i.role, i.invited_by, i.expires_at`
+
+func invitationFields(i *Invitation) []any {
+	return []any{&i.ID, &i.WorkspaceID, &i.Workspace, &i.GitHubID, &i.Login, &i.Role, &i.InvitedBy, &i.ExpiresAt}
+}
+
+func (p *Postgres) invitations(ctx context.Context, where string, id int64, now time.Time) ([]Invitation, error) {
+	rows, err := p.pool.Query(ctx, `
+		select `+invitationColumns+` from workspace_invitations i
+		join workspaces w on w.id = i.workspace_id
+		where `+where+` and i.expires_at > $2 order by i.id`, id, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Invitation{}
+	for rows.Next() {
+		var i Invitation
+		if err := rows.Scan(invitationFields(&i)...); err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	return out, rows.Err()
+}
+
+func (p *Postgres) WorkspaceInvitations(ctx context.Context, id int64, now time.Time) ([]Invitation, error) {
+	return p.invitations(ctx, `i.workspace_id = $1`, id, now)
+}
+
+func (p *Postgres) InvitationsFor(ctx context.Context, githubID int64, now time.Time) ([]Invitation, error) {
+	return p.invitations(ctx, `i.github_id = $1`, githubID, now)
+}
+
+func (p *Postgres) AcceptInvitation(ctx context.Context, invitationID int64, user User, maxMembers int, now time.Time) (Membership, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return Membership{}, err
+	}
+	defer tx.Rollback(ctx)
+	var workspaceID int64
+	var role Role
+	if err := tx.QueryRow(ctx, `
+		delete from workspace_invitations where id = $1 and github_id = $2 and expires_at > $3
+		returning workspace_id, role`, invitationID, user.GitHubID, now).Scan(&workspaceID, &role); err != nil {
+		return Membership{}, notFound(err)
+	}
+	if _, err := tx.Exec(ctx, `select id from workspaces where id = $1 for update`, workspaceID); err != nil {
+		return Membership{}, err
+	}
+	var members int
+	if err := tx.QueryRow(ctx, `
+		select count(*) from workspace_members where workspace_id = $1 and user_id <> $2`, workspaceID, user.ID).Scan(&members); err != nil {
+		return Membership{}, err
+	}
+	if maxMembers >= 0 && members >= maxMembers {
+		return Membership{}, &QuotaError{Reason: "The workspace has as many members as its plan allows."}
+	}
+	// An existing member keeps the current role.
+	if _, err := tx.Exec(ctx, `
+		insert into workspace_members (workspace_id, user_id, role) values ($1, $2, $3)
+		on conflict do nothing`, workspaceID, user.ID, string(role)); err != nil {
+		return Membership{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Membership{}, err
+	}
+	return p.WorkspaceMember(ctx, workspaceID, user.ID)
+}
+
+func (p *Postgres) DeclineInvitation(ctx context.Context, invitationID, githubID int64) error {
+	return p.execOne(ctx, `delete from workspace_invitations where id = $1 and github_id = $2`, invitationID, githubID)
+}
+
+func (p *Postgres) DeleteInvitation(ctx context.Context, workspaceID, invitationID int64) error {
+	return p.execOne(ctx, `delete from workspace_invitations where id = $1 and workspace_id = $2`, invitationID, workspaceID)
+}
+
+func (p *Postgres) SaveWorkspaceRepository(ctx context.Context, r WorkspaceRepository) error {
+	_, err := p.pool.Exec(ctx, `
+		insert into workspace_repositories (workspace_id, repository_github_id, installation_github_id, full_name, private)
+		values ($1, $2, $3, $4, $5)
+		on conflict (workspace_id, repository_github_id) do update
+		set installation_github_id = excluded.installation_github_id, full_name = excluded.full_name, private = excluded.private`,
+		r.WorkspaceID, r.GitHubID, r.InstallationGitHubID, r.FullName, r.Private)
+	return err
+}
+
+func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error) {
+	rows, err := p.pool.Query(ctx, `
+		select workspace_id, repository_github_id, installation_github_id, full_name, private
+		from workspace_repositories where workspace_id = $1 order by lower(full_name)`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WorkspaceRepository{}
+	for rows.Next() {
+		var r WorkspaceRepository
+		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// DeleteWorkspaceRepository also deletes the repository's signing secrets.
+func (p *Postgres) DeleteWorkspaceRepository(ctx context.Context, workspaceID, githubID int64) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `delete from workspace_repositories where workspace_id = $1 and repository_github_id = $2`, workspaceID, githubID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	if _, err := tx.Exec(ctx, `delete from build_secrets where workspace_id = $1 and repository_github_id = $2`, workspaceID, githubID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (p *Postgres) AddWorkspaceEvent(ctx context.Context, e WorkspaceEvent) error {
+	_, err := p.pool.Exec(ctx, `
+		insert into workspace_audit (workspace_id, actor, action, subject, created_at) values ($1, $2, $3, $4, $5)`,
+		e.WorkspaceID, e.Actor, e.Action, e.Subject, e.CreatedAt)
+	return err
+}
+
+func (p *Postgres) WorkspaceEvents(ctx context.Context, workspaceID, beforeID int64, limit int) ([]WorkspaceEvent, error) {
+	rows, err := p.pool.Query(ctx, `
+		select id, workspace_id, actor, action, subject, created_at from workspace_audit
+		where workspace_id = $1 and ($2::bigint = 0 or id < $2) order by id desc limit $3`, workspaceID, beforeID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WorkspaceEvent{}
+	for rows.Next() {
+		var e WorkspaceEvent
+		if err := rows.Scan(&e.ID, &e.WorkspaceID, &e.Actor, &e.Action, &e.Subject, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}

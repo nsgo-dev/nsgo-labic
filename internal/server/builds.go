@@ -44,30 +44,34 @@ func buildPeriodStart(now time.Time) time.Time {
 
 func buildSubject(id int64) string { return "build:" + strconv.FormatInt(id, 10) }
 
-func (s *Server) auditBuild(ctx context.Context, userID int64, action, subject string) {
-	if err := s.store.AddAudit(ctx, userID, action, subject); err != nil {
-		slog.Warn("audit build failed", "action", action, "error", err)
+// platformActor marks audit events that no member caused.
+const platformActor = "platform"
+
+func (s *Server) auditWorkspace(ctx context.Context, workspaceID int64, actor, action, subject string) {
+	event := store.WorkspaceEvent{WorkspaceID: workspaceID, Actor: actor, Action: action, Subject: subject, CreatedAt: s.now()}
+	if err := s.store.AddWorkspaceEvent(ctx, event); err != nil {
+		slog.Warn("audit workspace failed", "action", action, "error", err)
 	}
 }
 
-func (s *Server) accountPlan(ctx context.Context, userID int64) (plans.Plan, error) {
-	id, err := s.store.AccountPlan(ctx, userID)
+func (s *Server) workspacePlan(ctx context.Context, workspaceID int64) (plans.Plan, error) {
+	workspace, err := s.store.WorkspaceByID(ctx, workspaceID)
 	if err != nil {
 		return plans.Plan{}, err
 	}
-	return plans.ForAccount(id), nil
+	return plans.ForWorkspace(workspace), nil
 }
 
-// secretContext ties a signing secret to its owner, repository and name.
-func secretContext(userID, repositoryID int64, kind, name string) string {
-	return fmt.Sprintf("build-secret:%d:%d:%s:%s", userID, repositoryID, kind, name)
+// secretContext ties a signing secret to its workspace, repository and name.
+func secretContext(workspaceID, repositoryID int64, kind, name string) string {
+	return fmt.Sprintf("build-secret:%d:%d:%s:%s", workspaceID, repositoryID, kind, name)
 }
 
-// dispatchBuilds starts queued builds of one account while slots are free.
-func (s *Server) dispatchBuilds(ctx context.Context, userID int64) {
-	plan, err := s.accountPlan(ctx, userID)
+// dispatchBuilds starts queued builds of one workspace while slots are free.
+func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
+	plan, err := s.workspacePlan(ctx, workspaceID)
 	if err != nil {
-		slog.Error("load plan failed", "user", userID, "error", err)
+		slog.Error("load plan failed", "workspace", workspaceID, "error", err)
 		return
 	}
 	for {
@@ -76,12 +80,12 @@ func (s *Server) dispatchBuilds(ctx context.Context, userID int64) {
 			slog.Error("create launch token failed", "error", err)
 			return
 		}
-		build, err := s.store.LaunchNextBuild(ctx, userID, plan.Concurrency, s.cfg.Builds.MaxRunners, hashToken(token), randomSuffix(4), s.now())
+		build, err := s.store.LaunchNextBuild(ctx, workspaceID, plan.Concurrency, s.cfg.Builds.MaxRunners, hashToken(token), randomSuffix(4), s.now())
 		if errors.Is(err, store.ErrNotFound) {
 			return
 		}
 		if err != nil {
-			slog.Error("start queued build failed", "user", userID, "error", err)
+			slog.Error("start queued build failed", "workspace", workspaceID, "error", err)
 			return
 		}
 		launchCtx, cancel := context.WithTimeout(ctx, time.Minute)
@@ -95,7 +99,7 @@ func (s *Server) dispatchBuilds(ctx context.Context, userID int64) {
 			continue
 		}
 		// A build cancelled during the launch had no machine to destroy yet.
-		if current, err := s.store.BuildByID(ctx, userID, build.ID); err == nil && current.Status.Terminal() {
+		if current, err := s.store.BuildByID(ctx, workspaceID, build.ID); err == nil && current.Status.Terminal() {
 			s.releaseRunner(ctx, current)
 		}
 	}
@@ -112,7 +116,7 @@ func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatu
 	if !changed {
 		return false
 	}
-	s.auditBuild(ctx, build.UserID, "build_"+string(status), buildSubject(id))
+	s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_"+string(status), buildSubject(id))
 	s.releaseRunner(ctx, build)
 	return true
 }
@@ -155,14 +159,14 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	owners, seen := []int64{}, map[int64]bool{}
+	workspaces, seen := []int64{}, map[int64]bool{}
 	for _, build := range open {
 		if status, reason, overdue := overdueBuild(build, now); overdue {
 			s.endBuild(ctx, build.ID, status, reason)
 		}
-		if !seen[build.UserID] {
-			seen[build.UserID] = true
-			owners = append(owners, build.UserID)
+		if !seen[build.WorkspaceID] {
+			seen[build.WorkspaceID] = true
+			workspaces = append(workspaces, build.WorkspaceID)
 		}
 	}
 	unreleased, err := s.store.UnreleasedBuilds(ctx)
@@ -172,8 +176,8 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 	for _, build := range unreleased {
 		s.releaseRunner(ctx, build)
 	}
-	for _, owner := range owners {
-		s.dispatchBuilds(ctx, owner)
+	for _, workspace := range workspaces {
+		s.dispatchBuilds(ctx, workspace)
 	}
 	expired, err := s.store.ExpiredBuildArtifacts(ctx, now)
 	if err != nil {
