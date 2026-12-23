@@ -65,7 +65,7 @@ Figures are in US dollars. *Published* prices were read in December 2026;
 |-------|-------|------|
 | GCP `e2-standard-4`, us-central1, on demand | $0.134/hour, $0.0022/min | third-party price list |
 | GCP internet egress, premium tier | $0.12/GiB | published |
-| Build of a small app on that machine | $0.005 in total, for 127 seconds of machine time | measured: 5 builds in December 2026, list prices, without egress |
+| Build of a small app on that machine | $0.005 in total, for 127 seconds of machine time | measured: 6 builds in December 2026, list prices, without egress |
 | Fully loaded Linux minute | $0.005 | assumed: VM price doubled for boot, teardown, disk and package egress, then rounded up |
 | macOS host | $1.00/hour | assumed; no provider quote yet |
 | macOS host utilisation | 25% | assumed; macOS hosts are leased for at least 24 hours |
