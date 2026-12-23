@@ -54,12 +54,11 @@ func (f *fakeStripe) start(t *testing.T) *httptest.Server {
 			mode, f.paid, f.quantity, f.price)
 	})
 	mux.HandleFunc("GET /v1/payment_intents/{id}", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"customer":"cus_1","latest_charge":{"amount":3000,"amount_refunded":%d}}`, f.refunded)
+		fmt.Fprintf(w, `{"customer":"cus_1","latest_charge":{"amount":3000,"amount_refunded":%d,"disputed":%t}}`, f.refunded, f.dispute != "")
 	})
 	mux.HandleFunc("GET /v1/disputes", func(w http.ResponseWriter, r *http.Request) {
 		if f.dispute == "" {
-			io.WriteString(w, `{"data":[]}`)
-			return
+			t.Error("asked for the disputes of a payment that has none")
 		}
 		fmt.Fprintf(w, `{"data":[{"status":%q}]}`, f.dispute)
 	})

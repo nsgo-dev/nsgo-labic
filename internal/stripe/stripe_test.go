@@ -31,6 +31,11 @@ func TestKeysMustFitTheMode(t *testing.T) {
 	if _, err := New(Options{Key: "rk_live_x", Live: true}, http.DefaultClient); err != nil {
 		t.Error(err)
 	}
+	for _, key := range []string{"sk_test_x", "rk_test_x", "rkcs_test_x"} {
+		if _, err := New(Options{Key: key}, http.DefaultClient); err != nil {
+			t.Errorf("%q in test mode: %v", key, err)
+		}
+	}
 }
 
 func TestParseEvent(t *testing.T) {
