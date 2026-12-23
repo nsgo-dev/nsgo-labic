@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
 )
 
 // Builds configures NSGo Cloud builds. They are off by default.
@@ -167,10 +169,10 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		}
 		b.StripeLive = getenv("LABIC_STRIPE_LIVE") == "true"
 		b.StripeTax = getenv("LABIC_STRIPE_TAX") == "true"
-		if b.StripeLive && !strings.HasPrefix(b.StripeKey, "rk_live_") {
+		if b.StripeLive && !stripe.ValidKey(b.StripeKey, true) {
 			return Builds{}, fmt.Errorf("LABIC_STRIPE_LIVE=true needs a restricted live key (rk_live_)")
 		}
-		if !b.StripeLive && !strings.HasPrefix(b.StripeKey, "rk_test_") && !strings.HasPrefix(b.StripeKey, "sk_test_") {
+		if !b.StripeLive && !stripe.ValidKey(b.StripeKey, false) {
 			return Builds{}, fmt.Errorf("LABIC_STRIPE_KEY must be a test key unless LABIC_STRIPE_LIVE=true")
 		}
 		if b.StripeWebhookSecret == "" || b.StripePrices["starter"] == "" || b.StripePrices["team"] == "" || b.StripePrices["credits"] == "" {

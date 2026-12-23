@@ -115,9 +115,27 @@ and by Compute Engine itself 15 minutes after the build's limit. The image needs
 what `deploy/build-runner.Dockerfile` installs, with the runner at
 `/usr/local/bin/labic-build-runner` and a `builder` user.
 
-The launcher has unit tests only. It has not run against a real project, and no
-image is published. Use a dedicated project, and a network that blocks inbound
-traffic and access to other internal hosts.
+Use a dedicated project, and a network that blocks inbound traffic, mail ports
+and access to other internal hosts. Make the image there:
+
+```bash
+gcloud compute instances create image-builder --zone=<zone> \
+  --machine-type=e2-standard-4 --image-family=debian-12 --image-project=debian-cloud \
+  --boot-disk-size=20GB --no-boot-disk-auto-delete --no-service-account --no-scopes \
+  --metadata-from-file=startup-script=deploy/gcp-runner-image.sh
+# When the serial console says IMAGE-BUILD-OK and the machine has stopped:
+gcloud compute images create <name> --source-disk=image-builder --source-disk-zone=<zone>
+gcloud compute instances delete image-builder --zone=<zone> --delete-disks=all
+```
+
+The launcher's service account needs `roles/compute.instanceAdmin.v1` and nothing
+else.
+
+It was tested in a real project in December 2026 with a stand-in for GitHub: Linux,
+Windows and Android builds of a small app, up to three at once. A machine
+took about 50 seconds from creation until it claimed its build. It had no service
+account token, and could not reach the control plane's internal address or a mail
+port.
 
 ## Payments through Stripe
 
@@ -126,6 +144,8 @@ with `labic-server build-credits --workspace <id> --credits <n> --reason <text>`
 With Stripe, owners buy plans and packs of 1,000 prepaid credits on the
 **Billing** page. They change or cancel the plan, update the card and read
 invoices in Stripe's customer portal.
+
+`scripts/stripe-sandbox.sh KEY_FILE BASE_URL` does steps 1, 2 and 4 in a sandbox.
 
 1. Create a Stripe sandbox with three products and one price each: Starter and
    Team (monthly), and Build credits (one-time, for one pack).
@@ -181,7 +201,10 @@ and an active registration for the customer's location, and it gives no error.
 Set a tax code on each product and the tax behavior on each price, then check a
 test purchase. Where to register is a question for a tax advisor.
 
-The flow is tested against a stand-in for the Stripe API, not a real sandbox yet.
+The flow was tested in a real Stripe sandbox in December 2026: a declined card, a
+subscription, prepaid credits, partial and full refunds, an upgrade, a failed and a
+recovered payment, and cancellation. Disputes and Stripe Tax are tested against a
+stand-in only.
 
 ## Prevent abuse
 

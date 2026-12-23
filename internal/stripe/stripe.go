@@ -53,18 +53,19 @@ type Options struct {
 	Base string
 }
 
-// validKey reports whether the key fits the mode. A live key must be
-// restricted, because it can move real money.
-func validKey(key string, live bool) bool {
+// ValidKey reports whether the key fits the mode. A live key must be
+// restricted, because it can move real money. A sandbox that nobody has claimed
+// yet has keys that start with rkcs_test_.
+func ValidKey(key string, live bool) bool {
 	if live {
 		return strings.HasPrefix(key, "rk_live_")
 	}
-	return strings.HasPrefix(key, "rk_test_") || strings.HasPrefix(key, "sk_test_")
+	return strings.HasPrefix(key, "rk_test_") || strings.HasPrefix(key, "sk_test_") || strings.HasPrefix(key, "rkcs_test_")
 }
 
 // New returns a client.
 func New(o Options, hc *http.Client) (*Client, error) {
-	if !validKey(o.Key, o.Live) {
+	if !ValidKey(o.Key, o.Live) {
 		return nil, errors.New("stripe: the key does not fit the mode")
 	}
 	base := o.Base
@@ -227,10 +228,16 @@ func (c *Client) Payment(ctx context.Context, paymentIntent string) (Payment, er
 		LatestCharge struct {
 			Amount         int64 `json:"amount"`
 			AmountRefunded int64 `json:"amount_refunded"`
+			// Disputed stays set after a dispute is won.
+			Disputed bool `json:"disputed"`
 		} `json:"latest_charge"`
 	}
 	if err := c.call(ctx, http.MethodGet, "/v1/payment_intents/"+url.PathEscape(paymentIntent), url.Values{"expand[]": {"latest_charge"}}, "", &intent); err != nil {
 		return Payment{}, err
+	}
+	payment := Payment{Customer: intent.Customer, Amount: intent.LatestCharge.Amount, Refunded: intent.LatestCharge.AmountRefunded}
+	if !intent.LatestCharge.Disputed {
+		return payment, nil
 	}
 	var disputes struct {
 		Data []struct {
@@ -240,7 +247,6 @@ func (c *Client) Payment(ctx context.Context, paymentIntent string) (Payment, er
 	if err := c.call(ctx, http.MethodGet, "/v1/disputes", url.Values{"payment_intent": {paymentIntent}, "limit": {"100"}}, "", &disputes); err != nil {
 		return Payment{}, err
 	}
-	payment := Payment{Customer: intent.Customer, Amount: intent.LatestCharge.Amount, Refunded: intent.LatestCharge.AmountRefunded}
 	for _, dispute := range disputes.Data {
 		switch dispute.Status {
 		case "won", "prevented", "warning_needs_response", "warning_under_review", "warning_closed":
