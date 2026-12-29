@@ -350,6 +350,12 @@ func (p *Postgres) JobLedger(ctx context.Context, jobID int64) ([]JobLedgerEntry
 	return out, rows.Err()
 }
 
+func (p *Postgres) HasWebhookDelivery(ctx context.Context, deliveryID string) (bool, error) {
+	var found bool
+	err := p.pool.QueryRow(ctx, `select exists (select 1 from webhook_deliveries where delivery_id = $1)`, deliveryID).Scan(&found)
+	return found, err
+}
+
 func (p *Postgres) InsertWebhookDelivery(ctx context.Context, deliveryID, event string, now time.Time) (bool, error) {
 	tag, err := p.pool.Exec(ctx, `
 		insert into webhook_deliveries (delivery_id, event, received_at) values ($1, $2, $3)

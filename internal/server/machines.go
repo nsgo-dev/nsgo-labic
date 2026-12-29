@@ -129,20 +129,41 @@ func (s *Server) jobClass(payload workflowJobEvent) (string, string) {
 }
 
 // applyJobEvent changes the job and the machine that ran it together, so that no plan sees one of them without the other.
-func (s *Server) applyJobEvent(ctx context.Context, payload workflowJobEvent) {
-	func() {
+func (s *Server) applyJobEvent(ctx context.Context, payload workflowJobEvent) error {
+	err := func() error {
 		s.machines.mu.Lock()
 		defer s.machines.mu.Unlock()
 		s.updateMachineOfJob(ctx, payload)
-		if payload.Action == "completed" {
-			s.handleCompletedWebhook(ctx, payload)
-		} else {
-			s.handleStartedWebhook(ctx, payload)
+		if err := s.storeUnknownJob(ctx, payload); err != nil {
+			return err
 		}
+		if payload.Action == "completed" {
+			return s.handleCompletedWebhook(ctx, payload)
+		}
+		return s.handleStartedWebhook(ctx, payload)
 	}()
 	if s.cfg.Runners.Enabled() {
 		s.background(s.settleMachines)
 	}
+	return err
+}
+
+// storeUnknownJob adds a job whose queued event is lost or comes after this one. When that comes, the job already has its state and does not wait again.
+func (s *Server) storeUnknownJob(ctx context.Context, payload workflowJobEvent) error {
+	if payload.WorkflowJob.Conclusion == "skipped" {
+		// It never waited for a runner.
+		return nil
+	}
+	_, err := s.store.JobByGitHubID(ctx, payload.WorkflowJob.ID)
+	if !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	job, _, err := s.jobOf(ctx, payload)
+	if err != nil || job == nil {
+		return err
+	}
+	_, err = s.store.UpsertJob(ctx, *job, s.now())
+	return err
 }
 
 // updateMachineOfJob follows the runner that GitHub gave the job to. That can be a runner that was made for another job, and the job can be one that the store does not know.
@@ -621,18 +642,13 @@ func (s *Server) checkClassJobs(ctx context.Context) {
 			continue
 		}
 		var event workflowJobEvent
-		switch {
-		case found.Status == "completed":
-			event.Action = "completed"
-		case found.Status == "in_progress" && job.State != store.JobRunning:
-			event.Action = "in_progress"
-		default:
+		if !event.become(found) || event.Action == "in_progress" && job.State == store.JobRunning {
 			continue
 		}
-		event.WorkflowJob.ID, event.WorkflowJob.RunnerName, event.WorkflowJob.Conclusion = job.GitHubJobID, found.RunnerName, found.Conclusion
-		event.WorkflowJob.StartedAt, event.WorkflowJob.CompletedAt = found.StartedAt, found.CompletedAt
-		event.Repository.FullName, event.Installation.ID = job.RepositoryFullName, job.InstallationGitHubID
-		s.applyJobEvent(ctx, event)
+		event.WorkflowJob.ID, event.Repository.FullName, event.Installation.ID = job.GitHubJobID, job.RepositoryFullName, job.InstallationGitHubID
+		if err := s.applyJobEvent(ctx, event); err != nil {
+			slog.Error("apply job from github failed", "job", job.ID, "error", err)
+		}
 	}
 }
 

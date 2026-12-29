@@ -393,6 +393,13 @@ func (m *Memory) JobLedger(_ context.Context, jobID int64) ([]JobLedgerEntry, er
 	return out, nil
 }
 
+func (m *Memory) HasWebhookDelivery(_ context.Context, deliveryID string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.webhookDeliveries[deliveryID]
+	return ok, nil
+}
+
 func (m *Memory) InsertWebhookDelivery(_ context.Context, deliveryID, _ string, now time.Time) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

@@ -432,8 +432,14 @@ func TestPostgresJobs(t *testing.T) {
 	if _, owner, err := st.RepositoryForUser(ctx, user.ID, "iris/one"); err != nil || owner != 800 {
 		t.Fatalf("repository owner = %d %v", owner, err)
 	}
+	if seen, err := st.HasWebhookDelivery(ctx, "delivery-1"); err != nil || seen {
+		t.Fatalf("a delivery before it came = %v %v", seen, err)
+	}
 	if inserted, err := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job", time.Now()); err != nil || !inserted {
 		t.Fatalf("delivery = %v %v", inserted, err)
+	}
+	if seen, err := st.HasWebhookDelivery(ctx, "delivery-1"); err != nil || !seen {
+		t.Fatalf("a delivery after it came = %v %v", seen, err)
 	}
 	if inserted, _ := st.InsertWebhookDelivery(ctx, "delivery-1", "workflow_job", time.Now()); inserted {
 		t.Fatal("duplicate delivery inserted")

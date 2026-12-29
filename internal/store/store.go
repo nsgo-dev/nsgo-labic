@@ -205,6 +205,7 @@ type Store interface {
 	JobLogsAfter(ctx context.Context, jobID, afterID int64, limit int) ([]JobLogLine, error)
 	TrimJobLogs(ctx context.Context, jobID int64, maxLines int) error
 	PruneJobLogs(ctx context.Context, before time.Time) (int64, error)
+	HasWebhookDelivery(ctx context.Context, deliveryID string) (bool, error)
 	InsertWebhookDelivery(ctx context.Context, deliveryID, event string, now time.Time) (bool, error)
 	RecordIgnoredJob(ctx context.Context, job IgnoredJob, now time.Time) error
 	IgnoredJobsByUser(ctx context.Context, userID int64, limit int) ([]IgnoredJob, error)
