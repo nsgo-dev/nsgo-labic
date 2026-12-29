@@ -292,7 +292,7 @@
     <header class="card-head">
       <div>
         <h2>Jobs</h2>
-        <p class="card-desc">GitHub queues self-hosted jobs here. The platform offers each job to a matching agent; the agent accepts when it has capacity.</p>
+        <p class="card-desc">GitHub queues self-hosted jobs here. The platform offers each job to a matching agent; the agent accepts when it has capacity.{{if .OnDemand}} A job that names an on-demand class gets a machine of its own.{{end}}</p>
       </div>
     </header>
     {{if .Jobs}}
@@ -323,7 +323,7 @@
     <p class="muted">No jobs yet. A queued self-hosted workflow job appears here automatically.</p>
     {{end}}
     <footer class="card-foot">
-      <span>Labels must match an agent pool. Start the agent with <span class="mono">--labels</span> and <span class="mono">--max-jobs</span>; no manual runner creation is needed.</span>
+      <span>Labels must match an agent pool{{if .OnDemand}} or name an on-demand class{{end}}. Start {{if .OnDemand}}an{{else}}the{{end}} agent with <span class="mono">--labels</span> and <span class="mono">--max-jobs</span>; no manual runner creation is needed.</span>
     </footer>
   </section>
 </div>

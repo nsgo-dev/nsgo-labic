@@ -283,6 +283,7 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		Pools:         s.poolViews(pendingJobs, poolAgents, machines),
 		Balance:       balance,
 		MaxActive:     s.cfg.RunnerMaxActive,
+		OnDemand:      s.cfg.Runners.Enabled(),
 		CSRF:          s.ensureCSRF(w, r),
 	})
 }

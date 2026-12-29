@@ -282,6 +282,7 @@ type pageData struct {
 	AgentOnline         map[int64]bool
 	AgentBusy           map[int64]bool
 	AgentActive         map[int64]int
+	OnDemand            bool
 	Pools               []poolView
 	Jobs                []store.Job
 	Job                 *store.Job

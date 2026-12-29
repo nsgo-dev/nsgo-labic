@@ -38,7 +38,7 @@
       </header>
       <ul class="list">
         <li><span class="muted">Queued</span><span class="mono">{{.Job.CreatedAt.UTC.Format "2006-01-02 15:04"}}</span></li>
-        <li><span class="muted">Accepted</span><span class="mono">{{if .Job.AcceptedAt}}{{.Job.AcceptedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>
+        {{if not .Job.RunnerClass}}<li><span class="muted">Accepted</span><span class="mono">{{if .Job.AcceptedAt}}{{.Job.AcceptedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>{{end}}
         <li><span class="muted">Started</span><span class="mono">{{if .Job.StartedAt}}{{.Job.StartedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>
         <li><span class="muted">Finished</span><span class="mono">{{if .Job.FinishedAt}}{{.Job.FinishedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>
       </ul>
