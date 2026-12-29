@@ -10,7 +10,7 @@ runner.
 1. Add the webhook URL `<base-url>/api/v1/github/webhook`.
 2. Set the webhook secret and export the same value as
    `LABIC_GITHUB_WEBHOOK_SECRET`.
-3. Subscribe to the `workflow_job` event.
+3. Subscribe to the `workflow_job` and `repository` events.
 4. Repository permissions:
    - Metadata: read
    - Administration: read and write (registration tokens)
@@ -30,22 +30,30 @@ workflow. A queued job for a repository that is installed but paused is
 recorded the same way with reason `repository is not active`; activate the
 repository on the Repositories page and rerun the workflow. Entries older than
 seven days are pruned when a new ignored job is recorded. An unknown
-installation is recorded without a user owner.
+installation is recorded without a user owner, and so is a private repository that the owner cannot read on GitHub.
+
+## Who sees and owns an installation
+
+Everyone who has access to an installation on GitHub can use it here. Each person sees only the repositories that GitHub lists for their own token. The list is read at sign-in, when GitHub returns to `/setup`, and by **Refresh repositories**. A webhook removes and renames repositories, and never adds one: it covers the whole installation, and some members cannot read all of it.
+
+Jobs run for one person, whose agents and credits they use: the first who chose **Install App on GitHub** or **Connect repositories** here. Signing in, refreshing, or connecting later does not change that. To move the jobs, uninstall the App and connect again. A job of a repository that this person cannot read is ignored as not connected.
+
+A repository that leaves the installation disappears for everyone. Its jobs and ledger stay.
 
 ## Repository activation
 
 Repositories synced from an installation start active. The Repositories page
 lists every connected repository with an Active switch and offers an Activate
-control for paused repositories. The flag is stored in
-`repositories.active`.
+control for paused repositories. Each person pauses for themselves, and the
+flag is stored in `user_repositories.active`. Jobs follow the flag of the
+person they run for.
 
 - A paused repository does not accept queued jobs. The webhook records an
   ignored job with reason `repository is not active` instead of creating a job.
 - A paused repository does not issue runner registration tokens. The runner
   prepare endpoint returns 403 `repository is not active`.
-- A resync keeps the flag of repositories that already exist. A repository
-  that is new to the account starts active.
-- Export and import do not carry the flag; imported repositories start active.
+- A sync keeps the flag of repositories that the person already sees. A repository that is new to them starts active.
+- Export and import do not carry the flag. After an import, a repository appears active once the person signs in.
 
 ## Labels
 

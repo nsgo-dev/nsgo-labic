@@ -62,7 +62,7 @@ func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.stripe != nil {
-		allowStripeRedirect(w)
+		allowFormRedirect(w, "https://checkout.stripe.com https://billing.stripe.com")
 	}
 	s.render(w, "billing", pageData{
 		Status: http.StatusOK, User: &user, ActiveNav: "billing", CSRF: s.ensureCSRF(w, r), BillingPage: view,
@@ -72,12 +72,12 @@ func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
 // UseStripe turns on self-service plans and credits.
 func (s *Server) UseStripe(client *stripe.Client) { s.stripe = client }
 
-// allowStripeRedirect lets forms on this page lead to Stripe's hosted pages,
-// because form-action also covers redirects.
-func allowStripeRedirect(w http.ResponseWriter) {
+// allowFormRedirect lets forms on this page lead to other origins, because
+// form-action also covers redirects.
+func allowFormRedirect(w http.ResponseWriter, origins string) {
 	h := w.Header()
 	h.Set("Content-Security-Policy", strings.Replace(h.Get("Content-Security-Policy"), "form-action 'self'",
-		"form-action 'self' https://checkout.stripe.com https://billing.stripe.com", 1))
+		"form-action 'self' "+origins, 1))
 }
 
 func (s *Server) handlePlanCheckout(w http.ResponseWriter, r *http.Request) {

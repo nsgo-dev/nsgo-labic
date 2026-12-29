@@ -7,8 +7,7 @@ a repository on GitHub with its `nsgo.yaml`, `go.mod` and `go.sum`.
 ## Your first package
 
 1. Sign in with GitHub.
-2. Open **Repositories**, connect GitHub, and choose the repositories that NSGo
-   Cloud may read. You can change the choice later in your GitHub settings.
+2. Open **Repositories**, connect GitHub, and choose the repositories that NSGo Cloud may read. You can change the choice later in your GitHub settings. In an organization, an owner may have to approve it first.
 3. Open **Builds**. Choose the repository, a branch, tag or commit, and a target.
    If the app is not at the top of the repository, enter its directory.
 4. Choose **Start build**. The log appears while the build runs.
@@ -18,6 +17,8 @@ a repository on GitHub with its `nsgo.yaml`, `go.mod` and `go.sum`.
 The free plan builds public repositories, and needs a GitHub account that is at
 least 30 days old. Private repositories, signing and Apple targets need a paid
 plan.
+
+If a repository is missing, choose **Refresh repositories** on that page. The list shows what you can read on GitHub, so a colleague's list can differ.
 
 ## Next steps
 

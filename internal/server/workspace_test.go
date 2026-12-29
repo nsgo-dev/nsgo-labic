@@ -301,7 +301,7 @@ func TestRepositoriesPageAndActivation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.store.ReplaceRepositories(ctx, bobInstall.ID, []store.Repository{{GitHubID: 201, FullName: "bob/secret"}}); err != nil {
+	if err := h.store.ReplaceRepositories(ctx, bob.ID, bobInstall.ID, []store.Repository{{GitHubID: 201, FullName: "bob/secret"}}); err != nil {
 		t.Fatal(err)
 	}
 	foreign := url.Values{"csrf": {h.cookie(t, csrfCookie)}, "active": {"false"}}

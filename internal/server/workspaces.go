@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/csv"
 	"errors"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -150,6 +149,7 @@ func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user st
 	if n := len(view.Events); n == auditPageSize {
 		view.OlderEvents = view.Events[n-1].ID
 	}
+	s.allowGitHubRedirect(w)
 	s.render(w, "workspace", pageData{
 		Status: http.StatusOK, User: &user, ActiveNav: "workspace", CSRF: s.ensureCSRF(w, r), WorkspacePage: view,
 	})
@@ -340,7 +340,7 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	token, err := s.userGitHubToken(ctx, user.ID)
 	if err != nil {
-		s.buildFailure(w, r, "Could not read your GitHub authorization.", err)
+		s.failGitHub(w, r, "Could not read your GitHub authorization. Try again.", err)
 		return
 	}
 	invited, err := s.github.LookupUser(ctx, token, login)
@@ -349,8 +349,7 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Warn("look up invited user failed", "error", err)
-		s.fail(w, r, http.StatusBadGateway, "GitHub did not answer. Sign out, sign in and try again.")
+		s.failGitHub(w, r, "GitHub did not answer. Try again.", err)
 		return
 	}
 	if slices.ContainsFunc(members, func(m store.Member) bool { return strings.EqualFold(m.Login, invited.Login) }) {

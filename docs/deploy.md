@@ -32,7 +32,7 @@ Register an App for builds only, in the organization that runs the service. Do n
 | Webhook URL | `<base-url>/api/v1/github/webhook`, with SSL verification |
 | Webhook secret | `openssl rand -hex 32` |
 | Repository permissions | **Metadata: read**, **Contents: read**, **Commit statuses: read and write** |
-| Events | **Push** |
+| Events | **Push**, **Repository** |
 | Installable by | Any account |
 
 Commit statuses are the only thing the App writes. Leave the permission out if `LABIC_BUILD_COMMIT_STATUS` is off.

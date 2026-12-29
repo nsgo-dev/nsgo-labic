@@ -36,7 +36,9 @@ func (m *Memory) RepositoryOwner(_ context.Context, fullName string, installatio
 		if !ok || inst.GitHubID != installationGitHubID {
 			continue
 		}
-		return *repo, inst.UserID, nil
+		if seen, ok := m.seenLocked(inst.UserID, repo); ok {
+			return seen, inst.UserID, nil
+		}
 	}
 	return Repository{}, 0, ErrNotFound
 }
@@ -52,7 +54,9 @@ func (m *Memory) RepositoryForUser(_ context.Context, userID int64, fullName str
 		if !ok || inst.UserID != userID {
 			continue
 		}
-		return *repo, inst.GitHubID, nil
+		if seen, ok := m.seenLocked(userID, repo); ok {
+			return seen, inst.GitHubID, nil
+		}
 	}
 	return Repository{}, 0, ErrNotFound
 }
@@ -60,17 +64,25 @@ func (m *Memory) RepositoryForUser(_ context.Context, userID int64, fullName str
 func (m *Memory) RepositoryDispatch(_ context.Context, fullName string) (Repository, int64, int64, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	var found Repository
+	var installation *Installation
 	for _, repo := range m.repos {
-		if repo.FullName != fullName {
-			continue
-		}
 		inst, ok := m.installations[repo.InstallationID]
-		if !ok {
+		if !ok || repo.FullName != fullName {
 			continue
 		}
-		return *repo, inst.UserID, inst.GitHubID, nil
+		seen, ok := m.seenLocked(inst.UserID, repo)
+		if ok || installation == nil {
+			found, installation = seen, inst
+		}
+		if ok {
+			break
+		}
 	}
-	return Repository{}, 0, 0, ErrNotFound
+	if installation == nil {
+		return Repository{}, 0, 0, ErrNotFound
+	}
+	return found, installation.UserID, installation.GitHubID, nil
 }
 
 func (m *Memory) PendingJobUserIDs(_ context.Context) ([]int64, error) {

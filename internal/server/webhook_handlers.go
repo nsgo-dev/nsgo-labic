@@ -14,13 +14,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
 const (
 	maxWebhookBody = 1 << 20
-	// A push lists its commits, so it can be larger than other events.
-	maxPushBody = 8 << 20
+	// A push lists its commits and an installation its repositories, so they can
+	// be larger than other events.
+	maxListBody = 8 << 20
 )
 
 type workflowJobEvent struct {
@@ -39,7 +41,9 @@ type workflowJobEvent struct {
 		WorkflowName string   `json:"workflow_name"`
 	} `json:"workflow_job"`
 	Repository struct {
+		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
+		Private  bool   `json:"private"`
 	} `json:"repository"`
 	Installation struct {
 		ID int64 `json:"id"`
@@ -98,8 +102,8 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	event, limit := r.Header.Get("X-GitHub-Event"), int64(maxWebhookBody)
-	if event == "push" && s.cfg.Builds.Enabled {
-		limit = maxPushBody
+	if event == "push" && s.cfg.Builds.Enabled || event == "installation" || event == "installation_repositories" {
+		limit = maxListBody
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
@@ -131,8 +135,13 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.pruneWebhookDeliveries(r.Context())
-	if event == "push" && s.cfg.Builds.Enabled {
-		s.handlePush(r.Context(), body)
+	switch event {
+	case "push":
+		if s.cfg.Builds.Enabled {
+			s.handlePush(r.Context(), body)
+		}
+	case "installation", "installation_repositories", "repository":
+		s.handleAccessChange(r.Context(), event, body)
 	}
 	if event != "workflow_job" {
 		w.WriteHeader(http.StatusAccepted)
@@ -311,9 +320,11 @@ func (s *Server) recordIgnoredJob(ctx context.Context, payload workflowJobEvent,
 		Reason:               reason,
 	}
 	if owner, err := s.store.UserIDByInstallationGitHubID(ctx, payload.Installation.ID); err == nil {
-		job.UserID = &owner
-		if err := s.store.AddAudit(ctx, owner, "job_ignored", payload.Repository.FullName); err != nil {
-			slog.Warn("audit ignored job failed", "error", err)
+		if s.mayNotice(ctx, owner, payload) {
+			job.UserID = &owner
+			if err := s.store.AddAudit(ctx, owner, "job_ignored", payload.Repository.FullName); err != nil {
+				slog.Warn("audit ignored job failed", "error", err)
+			}
 		}
 	} else {
 		job.Reason = "installation is not connected"
@@ -324,4 +335,29 @@ func (s *Server) recordIgnoredJob(ctx context.Context, payload workflowJobEvent,
 	if _, err := s.store.PruneIgnoredJobs(ctx, s.now().Add(-7*24*time.Hour)); err != nil {
 		slog.Warn("prune ignored jobs failed", "error", err)
 	}
+}
+
+// mayNotice reports whether the owner of an installation may see the name of a
+// job's repository. The webhook also covers private repositories that only other
+// members can read.
+func (s *Server) mayNotice(ctx context.Context, ownerID int64, payload workflowJobEvent) bool {
+	repo := payload.Repository
+	if !repo.Private {
+		return true
+	}
+	if _, err := s.store.RepositoryByGitHubID(ctx, ownerID, repo.ID); err == nil {
+		return true
+	}
+	user, err := s.store.UserByID(ctx, ownerID)
+	if err != nil {
+		slog.Warn("load installation owner failed", "error", err)
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	allowed, err := s.github.CanRead(ctx, payload.Installation.ID, repo.ID, repo.FullName, githubclient.User{ID: user.GitHubID, Login: user.Login})
+	if err != nil {
+		slog.Warn("check ignored job access failed", "job", payload.WorkflowJob.ID, "error", err)
+	}
+	return allowed
 }

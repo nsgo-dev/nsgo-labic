@@ -58,12 +58,12 @@ func TestCheckNamesWhatTheAppMisses(t *testing.T) {
 		checkApp(context.Background(), r, cfg, client)
 		return r, out
 	}
-	app = `{"slug":"nsgo-cloud","client_id":"Iv1.app","permissions":{"metadata":"read","contents":"write","statuses":"write"},"events":["push"]}`
+	app = `{"slug":"nsgo-cloud","client_id":"Iv1.app","permissions":{"metadata":"read","contents":"write","statuses":"write"},"events":["push","repository"]}`
 	hook = `{"url":"` + cloudURL + `/api/v1/github/webhook","insecure_ssl":"0"}`
 	r, out := check()
 	expect(t, r, out, 0, "ok    GitHub App: has the permissions it needs", "ok    GitHub webhook: sends the events it needs")
 
-	app = `{"slug":"other","client_id":"Iv1.other","permissions":{"metadata":"read","statuses":"read"},"events":["workflow_job"]}`
+	app = `{"slug":"other","client_id":"Iv1.other","permissions":{"metadata":"read","statuses":"read"},"events":["workflow_job","repository"]}`
 	hook = `{"url":"https://old.example.com/hook","insecure_ssl":1}`
 	r, out = check()
 	expect(t, r, out, 7,

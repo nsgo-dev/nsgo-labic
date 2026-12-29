@@ -142,6 +142,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("GET /runners", s.handleRunners)
 	mux.HandleFunc("GET /repositories", s.handleRepositories)
 	mux.HandleFunc("POST /repositories/activate", s.handleRepositoryActivate)
+	mux.HandleFunc("POST /repositories/refresh", s.handleRefreshRepositories)
 	mux.HandleFunc("POST /repositories/{id}/active", s.handleRepositoryActive)
 	mux.HandleFunc("GET /jobs/{id}", s.handleJobPage)
 	mux.HandleFunc("GET /jobs/{id}/logs", s.handleJobLogsAPI)
@@ -306,6 +307,7 @@ type pageData struct {
 	RunnerRepos         []string
 	RunnerPager         pagerView
 	InactiveRepos       int
+	InstallRequested    bool
 	CSRF                string
 	Message             string
 	Status              int

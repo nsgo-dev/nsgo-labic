@@ -21,7 +21,7 @@ func TestMemoryRepositoryActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceRepositories(ctx, install.ID, []Repository{
+	if err := st.ReplaceRepositories(ctx, alice.ID, install.ID, []Repository{
 		{GitHubID: 101, FullName: "acme/one"},
 		{GitHubID: 102, FullName: "acme/two"},
 	}); err != nil {
@@ -46,7 +46,7 @@ func TestMemoryRepositoryActive(t *testing.T) {
 	}
 
 	// Resync keeps the pause for a known repository and activates new rows.
-	if err := st.ReplaceRepositories(ctx, install.ID, []Repository{
+	if err := st.ReplaceRepositories(ctx, alice.ID, install.ID, []Repository{
 		{GitHubID: 101, FullName: "acme/one"},
 		{GitHubID: 103, FullName: "acme/three"},
 	}); err != nil {
@@ -85,7 +85,7 @@ func TestPostgresRepositoryActive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceRepositories(ctx, install.ID, []Repository{
+	if err := st.ReplaceRepositories(ctx, alice.ID, install.ID, []Repository{
 		{GitHubID: 101, FullName: "acme/one"},
 		{GitHubID: 102, FullName: "acme/two"},
 	}); err != nil {
@@ -100,15 +100,14 @@ func TestPostgresRepositoryActive(t *testing.T) {
 			t.Fatalf("new repository is inactive: %+v", repo)
 		}
 	}
-	// Rows inserted without active use the column default.
+	// An import writes rows that nobody sees yet.
 	if _, err := st.pool.Exec(ctx, `
 		insert into repositories (installation_id, github_id, full_name, private)
 		values ($1, 104, 'acme/imported', false)`, install.ID); err != nil {
 		t.Fatal(err)
 	}
-	imported, err := st.RepositoryByGitHubID(ctx, alice.ID, 104)
-	if err != nil || !imported.Active {
-		t.Fatalf("imported repository = %+v err = %v", imported, err)
+	if _, err := st.RepositoryByGitHubID(ctx, alice.ID, 104); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a repository is visible without a sync: %v", err)
 	}
 
 	paused, err := st.SetRepositoryActive(ctx, alice.ID, 101, false)
@@ -126,7 +125,7 @@ func TestPostgresRepositoryActive(t *testing.T) {
 		t.Fatalf("paused repository lookup = %+v err = %v", ownerRepo, err)
 	}
 
-	if err := st.ReplaceRepositories(ctx, install.ID, []Repository{
+	if err := st.ReplaceRepositories(ctx, alice.ID, install.ID, []Repository{
 		{GitHubID: 101, FullName: "acme/one"},
 		{GitHubID: 103, FullName: "acme/three"},
 	}); err != nil {

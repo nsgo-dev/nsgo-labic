@@ -36,10 +36,24 @@ type Installation struct {
 	AccountLogin string
 }
 
+// Token is a user's authorization of the App. Refresh is empty and ExpiresAt is
+// zero when the App's settings turn expiry off.
+type Token struct {
+	Access    string    `json:"access"`
+	Refresh   string    `json:"refresh,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+}
+
+// ErrUnauthorized reports a token that GitHub no longer accepts.
+var ErrUnauthorized = errors.New("github: token is not accepted")
+
 type Client interface {
 	AuthorizeURL(state string) string
 	InstallURL(state string) string
-	ExchangeCode(ctx context.Context, code string) (string, error)
+	ExchangeCode(ctx context.Context, code string) (Token, error)
+	// RefreshToken returns a new token. A refresh token works once, and
+	// ErrUnauthorized means that the user has to authorize the App again.
+	RefreshToken(ctx context.Context, refresh string) (Token, error)
 	User(ctx context.Context, accessToken string) (User, error)
 	LookupUser(ctx context.Context, accessToken, login string) (User, error)
 	Installations(ctx context.Context, accessToken string) ([]Installation, error)
@@ -93,47 +107,61 @@ func (c *HTTPClient) InstallURL(state string) string {
 	return c.webBase + "/apps/" + url.PathEscape(c.appSlug) + "/installations/new?" + query.Encode()
 }
 
-func (c *HTTPClient) ExchangeCode(ctx context.Context, code string) (string, error) {
-	form := url.Values{
-		"client_id":     {c.clientID},
-		"client_secret": {c.clientSecret},
-		"code":          {code},
-	}
+func (c *HTTPClient) ExchangeCode(ctx context.Context, code string) (Token, error) {
+	return c.requestToken(ctx, url.Values{"code": {code}})
+}
+
+func (c *HTTPClient) RefreshToken(ctx context.Context, refresh string) (Token, error) {
+	return c.requestToken(ctx, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {refresh}})
+}
+
+func (c *HTTPClient) requestToken(ctx context.Context, form url.Values) (Token, error) {
+	form.Set("client_id", c.clientID)
+	form.Set("client_secret", c.clientSecret)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.oauthBase+"/access_token",
 		strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", err
+		return Token{}, err
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
+	asked := time.Now()
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", err
+		return Token{}, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", err
+		return Token{}, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("github token exchange: %s", resp.Status)
+		return Token{}, fmt.Errorf("github token: %s", resp.Status)
 	}
 	var payload struct {
-		AccessToken      string `json:"access_token"`
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
+		ExpiresIn    int64  `json:"expires_in"`
+		Error        string `json:"error"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return "", fmt.Errorf("github token exchange: %w", err)
+		return Token{}, fmt.Errorf("github token: %w", err)
+	}
+	if payload.Error == "bad_refresh_token" {
+		return Token{}, ErrUnauthorized
 	}
 	if payload.Error != "" {
-		return "", fmt.Errorf("github token exchange: %s", payload.Error)
+		return Token{}, fmt.Errorf("github token: %s", payload.Error)
 	}
 	if payload.AccessToken == "" {
-		return "", fmt.Errorf("github token exchange: empty token")
+		return Token{}, errors.New("github token: empty token")
 	}
-	return payload.AccessToken, nil
+	token := Token{Access: payload.AccessToken, Refresh: payload.RefreshToken}
+	if payload.ExpiresIn > 0 {
+		token.ExpiresAt = asked.Add(time.Duration(payload.ExpiresIn) * time.Second).UTC()
+	}
+	return token, nil
 }
 
 func (c *HTTPClient) User(ctx context.Context, accessToken string) (User, error) {
@@ -143,20 +171,26 @@ func (c *HTTPClient) User(ctx context.Context, accessToken string) (User, error)
 }
 
 func (c *HTTPClient) Installations(ctx context.Context, accessToken string) ([]Installation, error) {
-	var payload struct {
-		Installations []struct {
-			ID      int64 `json:"id"`
-			Account struct {
-				Login string `json:"login"`
-			} `json:"account"`
-		} `json:"installations"`
-	}
-	if err := c.get(ctx, accessToken, "/user/installations?per_page=100", &payload); err != nil {
-		return nil, err
-	}
-	out := make([]Installation, 0, len(payload.Installations))
-	for _, item := range payload.Installations {
-		out = append(out, Installation{ID: item.ID, AccountLogin: item.Account.Login})
+	const perPage, maxPages = 100, 50
+	out := []Installation{}
+	for page := 1; page <= maxPages; page++ {
+		var payload struct {
+			Installations []struct {
+				ID      int64 `json:"id"`
+				Account struct {
+					Login string `json:"login"`
+				} `json:"account"`
+			} `json:"installations"`
+		}
+		if err := c.get(ctx, accessToken, fmt.Sprintf("/user/installations?per_page=%d&page=%d", perPage, page), &payload); err != nil {
+			return nil, err
+		}
+		for _, item := range payload.Installations {
+			out = append(out, Installation{ID: item.ID, AccountLogin: item.Account.Login})
+		}
+		if len(payload.Installations) < perPage {
+			break
+		}
 	}
 	return out, nil
 }
@@ -204,6 +238,10 @@ type statusError struct {
 }
 
 func (e *statusError) Error() string { return "github " + e.path + ": " + e.status }
+
+func (e *statusError) Is(target error) bool {
+	return target == ErrUnauthorized && e.code == http.StatusUnauthorized
+}
 
 func (c *HTTPClient) get(ctx context.Context, accessToken, path string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.apiBase+path, nil)

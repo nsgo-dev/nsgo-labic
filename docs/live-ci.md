@@ -19,7 +19,7 @@ Create a GitHub App in the organization:
 - Setup URL: `https://<host>/setup` with "Redirect on update"
 - Webhook URL: `https://<host>/api/v1/github/webhook`
 - Webhook secret: generate a random value and keep it outside the repository
-- Subscribe to `workflow_job`
+- Subscribe to `workflow_job` and `repository`
 - Repository permissions: Metadata read, Administration read and write,
   Actions read
 
