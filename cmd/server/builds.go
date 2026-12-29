@@ -35,6 +35,25 @@ func newLauncher(cfg config.Builds, cloud gcp.Client) (launcher.Launcher, error)
 	}, nil
 }
 
+// newBuildVault returns what encrypts the signing credentials. It makes no call to the key management service, so the control plane starts while that one is down.
+func newBuildVault(ctx context.Context, cfg config.Builds) (*secretbox.Vault, error) {
+	var local *secretbox.Box
+	if len(cfg.SecretsKey) > 0 {
+		var err error
+		if local, err = secretbox.New(cfg.SecretsKey, cfg.OldSecretsKeys...); err != nil {
+			return nil, err
+		}
+	}
+	if cfg.KMSKey == "" {
+		return secretbox.NewVault(local, nil), nil
+	}
+	wrapper, err := secretbox.NewCloudKMS(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return secretbox.NewVault(local, wrapper, append([]string{cfg.KMSKey}, cfg.OldKMSKeys...)...), nil
+}
+
 // runPlan sets the NSGo Cloud plan of a workspace from the operator side.
 func runPlan(args []string) error {
 	flags := flag.NewFlagSet("plan", flag.ExitOnError)
@@ -229,19 +248,19 @@ func runRotateSecrets() error {
 	if !cfg.Builds.Enabled {
 		return errors.New("builds are off")
 	}
-	box, err := secretbox.New(cfg.Builds.SecretsKey, cfg.Builds.OldSecretsKeys...)
+	ctx := context.Background()
+	vault, err := newBuildVault(ctx, cfg.Builds)
 	if err != nil {
 		return err
 	}
-	ctx := context.Background()
 	db, err := openDatabase(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	count, err := server.RotateBuildSecrets(ctx, db, box)
+	count, err := server.RotateBuildSecrets(ctx, db, vault)
 	if err != nil {
-		return fmt.Errorf("after %d credentials: %w", count, err)
+		return fmt.Errorf("after %d credentials, and the others are unchanged: %w", count, err)
 	}
 	fmt.Printf("%d credentials are encrypted with the current key\n", count)
 	return nil

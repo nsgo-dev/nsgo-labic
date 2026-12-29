@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,11 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
-const maxSigningRefs = 20
+const (
+	maxSigningRules = 20
+	// signingTimeout limits how long a runner that claims its build waits for the credentials to be opened.
+	signingTimeout = 15 * time.Second
+)
 
 var signingRefPattern = regexp.MustCompile(`^[A-Za-z0-9*?][A-Za-z0-9._/+*?-]{0,199}$`)
 
@@ -59,7 +64,7 @@ func (s *Server) saveSecret(w http.ResponseWriter, r *http.Request, user store.U
 		return
 	}
 	secret.WorkspaceID, secret.RepositoryGitHubID, secret.UpdatedAt = repo.WorkspaceID, repo.GitHubID, s.now()
-	if secret.Ciphertext, err = s.buildBox.SealFor(secretContext(secret), value); err != nil {
+	if secret, err = sealSecret(ctx, s.buildVault, secret, value); err != nil {
 		s.buildFailure(w, r, "Could not encrypt the value.", err)
 		return
 	}
@@ -69,6 +74,20 @@ func (s *Server) saveSecret(w http.ResponseWriter, r *http.Request, user store.U
 	}
 	s.auditWorkspace(ctx, repo.WorkspaceID, user.Login, "build_secret_saved", repo.FullName+" "+secretLabel(secret))
 	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+}
+
+// sealSecret returns the secret with an encrypted value.
+func sealSecret(ctx context.Context, vault *secretbox.Vault, secret store.BuildSecret, value []byte) (store.BuildSecret, error) {
+	sealed, err := vault.Seal(ctx, secretContext(secret), value)
+	if err != nil {
+		return secret, err
+	}
+	secret.Ciphertext, secret.KeyID, secret.WrappedKey = sealed.Ciphertext, sealed.KeyID, sealed.WrappedKey
+	return secret, nil
+}
+
+func openSecret(ctx context.Context, vault *secretbox.Vault, secret store.BuildSecret) ([]byte, error) {
+	return vault.Open(ctx, secretContext(secret), secretbox.Sealed{Ciphertext: secret.Ciphertext, KeyID: secret.KeyID, WrappedKey: secret.WrappedKey})
 }
 
 func secretLabel(secret store.BuildSecret) string {
@@ -116,36 +135,46 @@ func (s *Server) handleSetCredential(w http.ResponseWriter, r *http.Request) {
 	s.saveSecret(w, r, user, repo, secret, value)
 }
 
-func (s *Server) handleSetSigningRefs(w http.ResponseWriter, r *http.Request) {
+// handleSetSigningRules replaces the branches and tags of a repository that may sign.
+func (s *Server) handleSetSigningRules(w http.ResponseWriter, r *http.Request) {
 	user, workspace, repo, ok := s.signingRepository(w, r)
 	if !ok {
 		return
 	}
-	refs := strings.Fields(strings.ReplaceAll(r.PostFormValue("refs"), ",", " "))
-	valid := func(ref string) bool {
-		_, err := path.Match(ref, "")
-		return err == nil && signingRefPattern.MatchString(ref)
+	rules, names := []store.SigningRule{}, []string{}
+	for _, field := range [][2]string{{"branches", store.RefBranch}, {"tags", store.RefTag}} {
+		patterns := strings.Fields(strings.ReplaceAll(r.PostFormValue(field[0]), ",", " "))
+		slices.Sort(patterns)
+		for _, pattern := range slices.Compact(patterns) {
+			if _, err := path.Match(pattern, ""); err != nil || !signingRefPattern.MatchString(pattern) {
+				s.fail(w, r, http.StatusBadRequest, "Enter names of branches and tags, such as main and v*.")
+				return
+			}
+			rules, names = append(rules, store.SigningRule{RefKind: field[1], Pattern: pattern}), append(names, field[1]+" "+pattern)
+		}
 	}
-	if len(refs) > maxSigningRefs || slices.ContainsFunc(refs, func(ref string) bool { return !valid(ref) }) {
-		s.fail(w, r, http.StatusBadRequest, "Enter up to 20 branch or tag names, such as main and v*.")
+	if len(rules) > maxSigningRules {
+		s.fail(w, r, http.StatusBadRequest, "Enter at most 20 names of branches and tags.")
 		return
 	}
-	value := strings.Join(refs, " ")
-	if err := s.store.SetSigningRefs(r.Context(), workspace.ID, repo.GitHubID, value); err != nil {
-		s.buildFailure(w, r, "Could not save the refs.", err)
+	if err := s.store.SetSigningRules(r.Context(), workspace.ID, repo.GitHubID, rules); err != nil {
+		s.buildFailure(w, r, "Could not save the branches and tags.", err)
 		return
 	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_signing_refs_changed", repo.FullName+" "+value)
+	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_signing_refs_changed", repo.FullName+" "+cmp.Or(strings.Join(names, ", "), "none"))
 	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+}
+
+func repositoryRules(rules []store.SigningRule, repositoryGitHubID int64) []store.SigningRule {
+	return slices.DeleteFunc(slices.Clone(rules), func(r store.SigningRule) bool { return r.RepositoryGitHubID != repositoryGitHubID })
 }
 
 // signingAllowed reports whether a build of the ref may use credentials. A star
 // does not match a slash.
-func signingAllowed(patterns, ref string) bool {
-	list := strings.Fields(patterns)
-	return len(list) == 0 || slices.ContainsFunc(list, func(pattern string) bool {
-		ok, err := path.Match(pattern, ref)
-		return ok && err == nil
+func signingAllowed(rules []store.SigningRule, kind, ref string) bool {
+	return slices.ContainsFunc(rules, func(rule store.SigningRule) bool {
+		ok, err := path.Match(rule.Pattern, ref)
+		return rule.RefKind == kind && ok && err == nil
 	})
 }
 
@@ -155,36 +184,34 @@ func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildr
 	if err != nil {
 		return err
 	}
-	repos, err := s.store.WorkspaceRepositories(ctx, build.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	at := slices.IndexFunc(repos, func(r store.WorkspaceRepository) bool { return r.GitHubID == build.RepositoryGitHubID })
-	if at < 0 || len(secrets) == 0 {
-		return nil
-	}
-	if !signingAllowed(repos[at].SigningRefs, build.Ref) {
-		spec.Notes = append(spec.Notes, fmt.Sprintf("Signing credentials are not used: %s is not a ref that may sign.", build.Ref))
-		return nil
-	}
 	secrets = slices.DeleteFunc(secrets, func(secret store.BuildSecret) bool {
 		return !signing.Needed(secret.Kind, secret.Name, build.Target, build.Channel)
 	})
 	if len(secrets) == 0 {
 		return nil
 	}
-	// GitHub finds commits of forks and pull requests by id in the parent
-	// repository too. Only people who can push make a branch or tag.
-	pushed, err := s.github.IsBranchOrTag(ctx, build.InstallationGitHubID, build.RepositoryGitHubID, build.Repository, build.Ref)
+	rules, err := s.store.SigningRules(ctx, build.WorkspaceID)
 	if err != nil {
 		return err
 	}
-	if !pushed {
-		spec.Notes = append(spec.Notes, fmt.Sprintf("Signing credentials are not used: %s is not the name of a branch or tag.", build.Ref))
+	rules = repositoryRules(rules, build.RepositoryGitHubID)
+	reason := ""
+	switch {
+	case len(rules) == 0:
+		reason = "no branch or tag of this repository may sign. Choose them on the Builds page under Signing."
+	case build.RefKind == "":
+		reason = build.Ref + " is not the name of a branch or tag."
+	case !signingAllowed(rules, build.RefKind, build.Ref):
+		reason = fmt.Sprintf("the %s %s may not sign.", build.RefKind, build.Ref)
+	}
+	if reason != "" {
+		spec.Notes = append(spec.Notes, "Signing credentials are not used: "+reason)
 		return nil
 	}
+	opening, cancel := context.WithTimeout(ctx, signingTimeout)
+	defer cancel()
 	for _, secret := range secrets {
-		value, err := s.buildBox.OpenFor(secretContext(secret), secret.Ciphertext)
+		value, err := openSecret(opening, s.buildVault, secret)
 		if err != nil {
 			return err
 		}
@@ -205,37 +232,42 @@ func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildr
 	return nil
 }
 
-// CheckBuildSecrets opens every secret with the box's keys and returns how many there are.
-func CheckBuildSecrets(ctx context.Context, st store.Store, box *secretbox.Box) (int, error) {
+// CheckBuildSecrets opens every secret. It returns how many there are, and how many of them the key of the configuration sealed.
+func CheckBuildSecrets(ctx context.Context, st store.Store, vault *secretbox.Vault) (count, local int, err error) {
 	secrets, err := st.AllBuildSecrets(ctx)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for _, secret := range secrets {
-		if _, err := box.OpenFor(secretContext(secret), secret.Ciphertext); err != nil {
-			return 0, fmt.Errorf("credential %d: %w", secret.ID, err)
+		if _, err := openSecret(ctx, vault, secret); err != nil {
+			return 0, 0, fmt.Errorf("credential %d: %w", secret.ID, err)
+		}
+		if secret.KeyID == "" {
+			local++
 		}
 	}
-	return len(secrets), nil
+	return len(secrets), local, nil
 }
 
-// RotateBuildSecrets encrypts every secret with the box's current key and
-// returns how many it handled.
-func RotateBuildSecrets(ctx context.Context, st store.Store, box *secretbox.Box) (int, error) {
+// RotateBuildSecrets encrypts every secret with the vault's current key and
+// returns how many it handled. Each secret changes in one step, after its new
+// form was opened again, so a run that stops leaves all of them readable and
+// can be repeated.
+func RotateBuildSecrets(ctx context.Context, st store.Store, vault *secretbox.Vault) (int, error) {
 	secrets, err := st.AllBuildSecrets(ctx)
 	if err != nil {
 		return 0, err
 	}
 	for i, secret := range secrets {
-		value, err := box.OpenFor(secretContext(secret), secret.Ciphertext)
+		value, err := openSecret(ctx, vault, secret)
 		if err != nil {
 			return i, fmt.Errorf("credential %d: %w", secret.ID, err)
 		}
-		sealed, err := box.SealFor(secretContext(secret), value)
+		sealed, err := sealSecret(ctx, vault, secret, value)
 		if err != nil {
-			return i, err
+			return i, fmt.Errorf("credential %d: %w", secret.ID, err)
 		}
-		if err := st.ReplaceBuildSecretCiphertext(ctx, secret.ID, secret.Ciphertext, sealed); err != nil {
+		if err := st.ReplaceBuildSecretCiphertext(ctx, secret.Ciphertext, sealed); err != nil {
 			return i, err
 		}
 	}

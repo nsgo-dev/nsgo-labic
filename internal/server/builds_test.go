@@ -156,7 +156,7 @@ func buildHarnessWith(t *testing.T, githubAPI, plan string, edit func(*config.Bu
 		t.Fatal(err)
 	}
 	b := &buildHarness{harness: h, machines: &fakeLauncher{}, clock: time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)}
-	h.app.UseBuilds(b.machines, box)
+	h.app.UseBuilds(b.machines, secretbox.NewVault(box, nil))
 	h.app.background = func(work func()) { work() }
 	user, err := h.store.UserByLogin(context.Background(), "alice")
 	if err != nil {
@@ -181,6 +181,14 @@ func (b *buildHarness) form(t *testing.T, changes url.Values) url.Values {
 		form[key] = value
 	}
 	return form
+}
+
+// allowSigning replaces the branches and tags that may sign.
+func (b *buildHarness) allowSigning(t *testing.T, branches, tags string) {
+	t.Helper()
+	if resp := b.postForm(t, "/builds/signing-refs", b.form(t, url.Values{"branches": {branches}, "tags": {tags}})); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save branches and tags = %d", resp.StatusCode)
+	}
 }
 
 func (b *buildHarness) start(t *testing.T) store.Build {
@@ -230,6 +238,7 @@ func TestBuildPrivateRepository(t *testing.T) {
 			t.Fatalf("save secret = %d", resp.StatusCode)
 		}
 	}
+	h.allowSigning(t, "main", "")
 	secrets, _ := h.store.BuildSecrets(ctx, h.workspaceID, 101)
 	for _, secret := range secrets {
 		if bytes.Contains(secret.Ciphertext, []byte("hunter2")) || bytes.Contains(secret.Ciphertext, []byte("PFX")) {

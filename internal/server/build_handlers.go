@@ -52,6 +52,7 @@ type buildsView struct {
 	Targets    []buildTarget
 	SelfHosted bool
 	Triggers   []triggerView
+	Signing    []signingRepo
 	Secrets    []repoSecret
 	Profiles   []signing.ProfileRole
 }
@@ -59,6 +60,12 @@ type buildsView struct {
 type repoSecret struct {
 	store.BuildSecret
 	Repository string
+}
+
+// signingRepo is a repository with signing credentials or rules.
+type signingRepo struct {
+	store.WorkspaceRepository
+	Rules []store.SigningRule
 }
 
 type triggerView struct {
@@ -155,6 +162,11 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 		view.Triggers = append(view.Triggers, triggerView{BuildTrigger: trigger, Repository: name})
 	}
 	if view.CanManage {
+		rules, err := s.store.SigningRules(ctx, workspace.ID)
+		if err != nil {
+			s.buildFailure(w, r, "Could not load your signing rules.", err)
+			return
+		}
 		for _, repo := range view.Repos {
 			rows, err := s.store.BuildSecrets(ctx, workspace.ID, repo.GitHubID)
 			if err != nil {
@@ -162,8 +174,11 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			for _, row := range rows {
-				row.Ciphertext = nil
+				row.Ciphertext, row.WrappedKey = nil, nil
 				view.Secrets = append(view.Secrets, repoSecret{BuildSecret: row, Repository: repo.FullName})
+			}
+			if own := repositoryRules(rules, repo.GitHubID); len(rows) > 0 || len(own) > 0 {
+				view.Signing = append(view.Signing, signingRepo{WorkspaceRepository: repo, Rules: own})
 			}
 		}
 	}
@@ -235,7 +250,7 @@ func (s *Server) buildRepository(ctx context.Context, userID, workspaceID, githu
 	}
 	for _, candidate := range visible {
 		if candidate.ID == githubID {
-			repo.FullName, repo.Private = candidate.FullName, candidate.Private
+			repo.FullName, repo.Private, repo.DefaultBranch = candidate.FullName, candidate.Private, candidate.DefaultBranch
 			return repo, s.store.SaveWorkspaceRepository(ctx, repo)
 		}
 	}
@@ -384,9 +399,12 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 		return refuse(http.StatusPaymentRequired, "Private repositories need a paid plan. The "+plan.Name+" plan builds public repositories.")
 	}
 	if build.CommitSHA == "" {
-		build.CommitSHA, err = s.github.ResolveCommit(ctx, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, build.Ref)
+		build, err = s.resolveBuildRef(ctx, repo, build)
 		if errors.Is(err, githubclient.ErrRefNotFound) {
 			return refuse(http.StatusBadRequest, "That branch, tag or commit does not exist.")
+		}
+		if errors.Is(err, githubclient.ErrAmbiguousRef) {
+			return refuse(http.StatusConflict, fmt.Sprintf("%s is the name of a branch and of a tag. Enter refs/heads/%[1]s or refs/tags/%[1]s.", build.Ref))
 		}
 		if err != nil {
 			slog.Warn("resolve build ref failed", "error", err)
@@ -418,6 +436,23 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 		s.dispatchBuilds(background, workspace.ID)
 	})
 	return created, nil
+}
+
+// resolveBuildRef fills in the commit and the kind of the build's ref. The full name of a branch or tag, such as refs/heads/main, names its kind.
+func (s *Server) resolveBuildRef(ctx context.Context, repo store.WorkspaceRepository, build store.Build) (store.Build, error) {
+	kind, name := refName(build.Ref)
+	if kind != "" {
+		if !validRef(name) {
+			return build, githubclient.ErrRefNotFound
+		}
+		build.Ref = name
+	}
+	ref, err := s.github.ResolveRef(ctx, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, kind, build.Ref)
+	if err != nil {
+		return build, err
+	}
+	build.CommitSHA, build.RefKind = ref.CommitSHA, ref.Kind
+	return build, nil
 }
 
 // pathBuild loads the build in the URL for a member with at least the role.

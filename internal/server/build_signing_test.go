@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha1"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -76,40 +78,56 @@ func TestSigningCredentials(t *testing.T) {
 		t.Fatal("the page must describe the credential and hide its password")
 	}
 
-	signed := func(target, ref string) ([]signing.Credential, []string) {
+	signed := func(target, kind, ref string) ([]signing.Credential, []string) {
 		t.Helper()
-		build := store.Build{WorkspaceID: h.workspaceID, RepositoryGitHubID: 101, InstallationGitHubID: 10, Target: target, Ref: ref}
+		build := store.Build{WorkspaceID: h.workspaceID, RepositoryGitHubID: 101, InstallationGitHubID: 10, Target: target, RefKind: kind, Ref: ref}
 		spec, err := h.app.buildSpec(ctx, build)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return spec.Signing, spec.Notes
 	}
-	if got, _ := signed("android_arm64", "main"); len(got) != 1 || got[0].Password != "store-password" || got[0].Alias != "release" {
-		t.Fatalf("Android build got %d credentials", len(got))
-	}
-	if got, _ := signed("linux_x64", "main"); len(got) != 0 {
-		t.Fatal("a Linux build got the Android keystore")
-	}
-
-	// A commit id or a pull request can be the code of a fork.
-	for _, ref := range []string{strings.Repeat("a", 40), "pull/5/head"} {
-		if got, notes := signed("android_arm64", ref); len(got) != 0 || len(notes) != 1 {
-			t.Fatalf("%s got %d credentials, notes %q", ref, len(got), notes)
+	refused := func(kind, ref, says string) {
+		t.Helper()
+		if got, notes := signed("android_arm64", kind, ref); len(got) != 0 || len(notes) != 1 || !strings.Contains(notes[0], says) {
+			t.Errorf("%s %s got %d credentials, notes %q", kind, ref, len(got), notes)
 		}
 	}
 
-	// Refs that may not sign build without credentials and say so.
-	if resp := h.postForm(t, "/builds/signing-refs", h.form(t, url.Values{"refs": {"[bad"}})); resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("bad pattern = %d", resp.StatusCode)
+	// Without a rule nothing signs, and the page offers the default branch.
+	refused(store.RefBranch, "main", "no branch or tag of this repository may sign")
+	if got, notes := signed("linux_x64", store.RefBranch, "main"); len(got) != 0 || len(notes) != 0 {
+		t.Fatalf("a build that needs no credentials: %d, notes %q", len(got), notes)
 	}
-	if resp := h.postForm(t, "/builds/signing-refs", h.form(t, url.Values{"refs": {"main, v*"}})); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save refs = %d", resp.StatusCode)
+	if _, page := h.get(t, "/builds"); !strings.Contains(page, "No branch or tag may sign yet") || !strings.Contains(page, "Allow branch main") {
+		t.Fatal("the page does not offer the default branch")
 	}
-	if got, notes := signed("android_arm64", "feature/x"); len(got) != 0 || len(notes) != 1 {
-		t.Fatalf("feature branch got %d credentials, notes %q", len(got), notes)
+	h.allowSigning(t, "main", "")
+	if _, page := h.get(t, "/builds"); !strings.Contains(page, "branch main may sign") || strings.Contains(page, "Allow branch main") {
+		t.Fatal("the page does not show the rule")
 	}
-	if got, _ := signed("android_arm64", "v1.2"); len(got) != 1 {
+	if got, _ := signed("android_arm64", store.RefBranch, "main"); len(got) != 1 || got[0].Password != "store-password" || got[0].Alias != "release" {
+		t.Fatalf("Android build got %d credentials", len(got))
+	}
+	if got, _ := signed("linux_x64", store.RefBranch, "main"); len(got) != 0 {
+		t.Fatal("a Linux build got the Android keystore")
+	}
+	refused(store.RefTag, "main", "the tag main may not sign")
+
+	// A commit id or a pull request can be the code of a fork.
+	refused("", strings.Repeat("a", 40), "not the name of a branch or tag")
+	refused("", "pull/5/head", "not the name of a branch or tag")
+	refused("", "main", "not the name of a branch or tag")
+
+	for _, form := range []url.Values{{"branches": {"[bad"}}, {"tags": {"[bad"}}, {"tags": {"a b c d e f g h i j k l m n o p q r s t u"}}} {
+		if resp := h.postForm(t, "/builds/signing-refs", h.form(t, form)); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%v = %d", form, resp.StatusCode)
+		}
+	}
+	h.allowSigning(t, "main, main", "v*")
+	refused(store.RefBranch, "feature/x", "the branch feature/x may not sign")
+	refused(store.RefBranch, "v1.2", "the branch v1.2 may not sign")
+	if got, _ := signed("android_arm64", store.RefTag, "v1.2"); len(got) != 1 {
 		t.Fatal("a release tag may sign")
 	}
 
@@ -119,13 +137,15 @@ func TestSigningCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := RotateBuildSecrets(ctx, h.store, both); err != nil || n != 1 {
+	if n, err := RotateBuildSecrets(ctx, h.store, secretbox.NewVault(both, nil)); err != nil || n != 1 {
 		t.Fatalf("rotated %d, %v", n, err)
 	}
-	if h.app.buildBox, err = secretbox.New(newKey); err != nil {
+	box, err := secretbox.New(newKey)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := signed("android_arm64", "main"); len(got) != 1 {
+	h.app.buildVault = secretbox.NewVault(box, nil)
+	if got, _ := signed("android_arm64", store.RefBranch, "main"); len(got) != 1 {
 		t.Fatal("the credential is lost after rotation")
 	}
 
@@ -141,19 +161,188 @@ func TestSigningCredentials(t *testing.T) {
 }
 
 func TestSigningAllowed(t *testing.T) {
-	for _, tc := range []struct {
-		patterns, ref string
-		want          bool
-	}{
-		{"", "anything", true},
-		{"main", "main", true},
-		{"main", "heads/main", false},
-		{"v*", "v1.0.0", true},
-		{"v*", "v1/evil", false},
-		{"main release/*", "release/2", true},
-	} {
-		if got := signingAllowed(tc.patterns, tc.ref); got != tc.want {
-			t.Errorf("signingAllowed(%q, %q) = %v", tc.patterns, tc.ref, got)
+	rules := func(text string) []store.SigningRule {
+		out := []store.SigningRule{}
+		for _, rule := range strings.Fields(text) {
+			kind, pattern, _ := strings.Cut(rule, ":")
+			out = append(out, store.SigningRule{RefKind: kind, Pattern: pattern})
 		}
+		return out
+	}
+	for _, tc := range []struct {
+		rules, kind, ref string
+		want             bool
+	}{
+		{"", store.RefBranch, "anything", false},
+		{"branch:main", store.RefBranch, "main", true},
+		{"branch:main", store.RefTag, "main", false},
+		{"branch:main", "", "main", false},
+		{"branch:main", store.RefBranch, "heads/main", false},
+		{"tag:v*", store.RefTag, "v1.0.0", true},
+		{"tag:v*", store.RefBranch, "v1.0.0", false},
+		{"tag:v*", store.RefTag, "v1/evil", false},
+		{"tag:v* branch:release/*", store.RefBranch, "release/2", true},
+	} {
+		if got := signingAllowed(rules(tc.rules), tc.kind, tc.ref); got != tc.want {
+			t.Errorf("signingAllowed(%q, %q, %q) = %v", tc.rules, tc.kind, tc.ref, got)
+		}
+	}
+}
+
+func TestBuildRefKind(t *testing.T) {
+	h := newBuildHarness(t, "", "starter")
+	for _, test := range []struct{ ref, wantRef, wantKind string }{
+		{"main", "main", store.RefBranch},
+		{"v1.0", "v1.0", store.RefTag},
+		{"refs/heads/both", "both", store.RefBranch},
+		{"refs/tags/both", "both", store.RefTag},
+		{strings.Repeat("b", 40), strings.Repeat("b", 40), ""},
+	} {
+		if resp := h.postForm(t, "/builds", h.form(t, url.Values{"ref": {test.ref}})); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("%s = %d", test.ref, resp.StatusCode)
+		}
+		build := h.latest(t)
+		if build.Ref != test.wantRef || build.RefKind != test.wantKind || len(build.CommitSHA) != 40 {
+			t.Errorf("%s: build = %+v", test.ref, build)
+		}
+		h.app.endBuild(context.Background(), build.ID, store.BuildCancelled, "")
+	}
+	// A name that is both asks for the full name.
+	before := h.latest(t).ID
+	if resp, page := h.postFormBody(t, "/builds", h.form(t, url.Values{"ref": {"both"}})); resp.StatusCode != http.StatusConflict || !strings.Contains(page, "refs/heads/both or refs/tags/both") {
+		t.Fatalf("both = %d", resp.StatusCode)
+	}
+	for _, ref := range []string{"refs/heads/", "refs/tags/main", "missing"} {
+		if resp := h.postForm(t, "/builds", h.form(t, url.Values{"ref": {ref}})); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s = %d", ref, resp.StatusCode)
+		}
+	}
+	if h.latest(t).ID != before {
+		t.Fatal("a refused ref made a build")
+	}
+}
+
+// fakeWrapper is a key management service that can fail after some calls.
+type fakeWrapper struct {
+	box  *secretbox.Box
+	left int
+}
+
+func (f *fakeWrapper) call() error {
+	if f.left == 0 {
+		return errors.New("the service does not answer")
+	}
+	f.left--
+	return nil
+}
+
+func (f *fakeWrapper) Wrap(_ context.Context, keyID string, dataKey, additional []byte) ([]byte, error) {
+	if err := f.call(); err != nil {
+		return nil, err
+	}
+	return f.box.SealFor(keyID+string(additional), dataKey)
+}
+
+func (f *fakeWrapper) Unwrap(_ context.Context, keyID string, wrapped, additional []byte) ([]byte, error) {
+	if err := f.call(); err != nil {
+		return nil, err
+	}
+	return f.box.OpenFor(keyID+string(additional), wrapped)
+}
+
+func TestCredentialsMoveToKMS(t *testing.T) {
+	ctx := context.Background()
+	source := newSourceServer(t, map[string]string{"nsgo.yaml": "name: Demo\n"})
+	h := newBuildHarness(t, source.URL, "starter")
+	save := func(name string) int {
+		t.Helper()
+		return h.postForm(t, "/builds/secrets", h.form(t, url.Values{"kind": {"env"}, "name": {name}, "value": {"value of " + name}})).StatusCode
+	}
+	names := []string{"NSGO_A", "NSGO_B", "NSGO_C"}
+	for _, name := range names {
+		if status := save(name); status != http.StatusSeeOther {
+			t.Fatalf("save %s = %d", name, status)
+		}
+	}
+	h.allowSigning(t, "main", "")
+	local, err := secretbox.New([]byte(strings.Repeat("s", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inside, err := secretbox.New([]byte("held by the service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const forever = 1 << 30
+	kms := &fakeWrapper{box: inside, left: forever}
+	vault := secretbox.NewVault(local, kms, "key-1")
+	h.app.buildVault = vault
+
+	readable := func(when string, wrapped int) {
+		t.Helper()
+		kms.left = forever
+		spec, err := h.app.buildSpec(ctx, store.Build{WorkspaceID: h.workspaceID, RepositoryGitHubID: 101, InstallationGitHubID: 10, Target: "linux_x64", RefKind: store.RefBranch, Ref: "main"})
+		if err != nil || len(spec.Secrets) != len(names) {
+			t.Fatalf("%s: %d credentials, %v", when, len(spec.Secrets), err)
+		}
+		for _, secret := range spec.Secrets {
+			if string(secret.Value) != "value of "+secret.Name {
+				t.Fatalf("%s: %s is damaged", when, secret.Name)
+			}
+		}
+		if count, old, err := CheckBuildSecrets(ctx, h.store, h.app.buildVault); err != nil || count != len(names) || count-old != wrapped {
+			t.Fatalf("%s: %d credentials, %d with the local key, %v", when, count, old, err)
+		}
+	}
+	readable("before the rotation", 0)
+
+	// A credential takes two calls the first time and three when it is wrapped already. The service stops at different points.
+	for calls, wrapped := range []int{0, 0, 1, 1} {
+		kms.left = calls
+		if n, err := RotateBuildSecrets(ctx, h.store, vault); err == nil || n != wrapped {
+			t.Fatalf("a rotation with %d calls handled %d, %v", calls, n, err)
+		}
+		readable("after a stopped rotation", wrapped)
+	}
+	for range 2 {
+		if n, err := RotateBuildSecrets(ctx, h.store, vault); err != nil || n != len(names) {
+			t.Fatalf("rotated %d, %v", n, err)
+		}
+		readable("after a rotation", len(names))
+	}
+
+	// The local key is not needed any more, and another key of the service can take over.
+	h.app.buildVault = secretbox.NewVault(nil, kms, "key-2", "key-1")
+	readable("without the local key", len(names))
+	if _, err := RotateBuildSecrets(ctx, h.store, h.app.buildVault); err != nil {
+		t.Fatal(err)
+	}
+	h.app.buildVault = secretbox.NewVault(nil, kms, "key-2")
+	readable("with another key", len(names))
+
+	// A copied row does not open for another repository.
+	secrets, err := h.store.BuildSecrets(ctx, h.workspaceID, 101)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stolen := secrets[0]
+	stolen.RepositoryGitHubID = 102
+	if _, err := openSecret(ctx, h.app.buildVault, stolen); err == nil {
+		t.Fatal("a row copied to another repository opened")
+	}
+
+	// While the service is down, an upload fails and keeps the old value, and a build that signs is not charged.
+	kms.left = 0
+	if status := save("NSGO_A"); status != http.StatusInternalServerError {
+		t.Fatalf("save without the service = %d", status)
+	}
+	readable("after a failed upload", len(names))
+	h.start(t)
+	kms.left = 1
+	if status := h.runnerPost(t, buildrunner.ClaimPath, h.machines.last(t).LaunchToken, "{}"); status != http.StatusBadGateway {
+		t.Fatalf("claim without the service = %d", status)
+	}
+	if build := h.latest(t); build.Status != store.BuildError || build.BilledCredits != 0 {
+		t.Fatalf("build = %+v", build)
 	}
 }

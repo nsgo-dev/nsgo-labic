@@ -175,14 +175,27 @@ func testBuilds(t *testing.T, st Store) {
 	must(st.SetBuildSecret(ctx, secret))
 	secrets, err := st.BuildSecrets(ctx, mine.ID, 7)
 	must(err)
-	if len(secrets) != 1 || string(secrets[0].Ciphertext) != "two" || secrets[0].Detail != "Example" || secrets[0].ExpiresAt == nil || !secrets[0].ExpiresAt.Equal(expires) {
+	if len(secrets) != 1 || secrets[0].KeyID != "" || len(secrets[0].WrappedKey) != 0 || string(secrets[0].Ciphertext) != "two" || secrets[0].Detail != "Example" || secrets[0].ExpiresAt == nil || !secrets[0].ExpiresAt.Equal(expires) {
 		t.Fatalf("secrets = %+v", secrets)
 	}
 	// A rotation that read an old value must not overwrite a newer one.
-	must(st.ReplaceBuildSecretCiphertext(ctx, secrets[0].ID, []byte("one"), []byte("stale")))
-	must(st.ReplaceBuildSecretCiphertext(ctx, secrets[0].ID, []byte("two"), []byte("three")))
-	if all, err := st.AllBuildSecrets(ctx); err != nil || len(all) != 1 || string(all[0].Ciphertext) != "three" {
+	replacement := secrets[0]
+	replacement.Ciphertext, replacement.KeyID, replacement.WrappedKey = []byte("stale"), "stale-key", []byte("stale-data-key")
+	must(st.ReplaceBuildSecretCiphertext(ctx, []byte("one"), replacement))
+	if all, err := st.AllBuildSecrets(ctx); err != nil || len(all) != 1 || string(all[0].Ciphertext) != "two" || all[0].KeyID != "" {
+		t.Fatalf("after a late rotation: %+v, %v", all, err)
+	}
+	replacement.Ciphertext, replacement.KeyID, replacement.WrappedKey = []byte("three"), "key", []byte("data-key")
+	must(st.ReplaceBuildSecretCiphertext(ctx, []byte("two"), replacement))
+	all, err := st.AllBuildSecrets(ctx)
+	if err != nil || len(all) != 1 || string(all[0].Ciphertext) != "three" || all[0].KeyID != "key" || string(all[0].WrappedKey) != "data-key" || all[0].Detail != "Example" {
 		t.Fatalf("all secrets = %+v, %v", all, err)
+	}
+	// A new value under a local key drops the wrapped data key of the old one.
+	secret.Ciphertext = []byte("four")
+	must(st.SetBuildSecret(ctx, secret))
+	if all, err := st.AllBuildSecrets(ctx); err != nil || len(all) != 1 || string(all[0].Ciphertext) != "four" || all[0].KeyID != "" || len(all[0].WrappedKey) != 0 {
+		t.Fatalf("replaced secret = %+v, %v", all, err)
 	}
 	if leaked, _ := st.BuildSecrets(ctx, other.ID, 7); len(leaked) != 0 {
 		t.Fatalf("bob reads %+v", leaked)

@@ -33,8 +33,7 @@ are in [`nsgo-cloud.md`](nsgo-cloud.md). Builds are off by default.
 
 5. Open **Builds**, choose the repository, ref and target, and start a build.
 
-Keep `LABIC_BUILD_SECRETS_KEY` safe and backed up. Without it, stored signing
-secrets cannot be read. Encrypt the disk that holds the package directory.
+Keep `LABIC_BUILD_SECRETS_KEY` safe and backed up. Without it, stored signing secrets cannot be read. A public service uses [a key of Cloud KMS](deploy.md#create-the-signing-key) instead. Encrypt the disk that holds the package directory.
 
 The Docker launcher is for demonstrations and CI: containers share the host's
 kernel. Do not use it for builds from more than one customer.
@@ -46,7 +45,10 @@ kernel. Do not use it for builds from more than one customer.
 | Variable | Default | Purpose |
 |----------|---------|---------|
 | `LABIC_BUILDS_ENABLED` | `false` | Turns builds on |
-| `LABIC_BUILD_SECRETS_KEY` | - | 32 or more characters, different from `LABIC_SECRET_KEY` |
+| `LABIC_BUILD_KMS_KEY` | - | The [Cloud KMS key](deploy.md#create-the-signing-key) that protects signing credentials. Required for `gcp`. `GOOGLE_APPLICATION_CREDENTIALS` names the credential file for it |
+| `LABIC_BUILD_KMS_OLD_KEYS` | - | Earlier KMS keys, during a [move to another key](#move-to-kms) |
+| `LABIC_BUILD_ALLOW_LOCAL_KEY` | `false` | `true` lets the `gcp` launcher run without a KMS key |
+| `LABIC_BUILD_SECRETS_KEY` | - | 32 or more characters, different from `LABIC_SECRET_KEY`. Not needed with a KMS key, except for credentials from before it |
 | `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](#rotate-the-encryption-key) |
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages, or for uploads in progress with [object storage](#package-storage) |
 | `LABIC_BUILD_SITE` | - | `preview` or `public` shows the [product site](#product-site) |
@@ -292,9 +294,19 @@ encryption is tied to the old owner; enter them again.
 Customers upload the credentials that [`cloud/signing.md`](cloud/signing.md)
 describes.
 
-Unit tests cover the checks, the choice of credentials per target, the refs, the rotation, and the runner's commands against a stand-in for `security`. The end-to-end test uploads a generated Android keystore and Windows certificate through the form and compares them with the signers of the APK, the app bundle and the Windows installer. On a Mac it checks the ad hoc signature of an app without a certificate. No build has been signed with a real Apple certificate yet, or with a Windows or Android certificate of a customer.
+Unit tests cover the checks, the choice of credentials per target, the branches and tags that may sign, the rotation, a stand-in for Cloud KMS, and the runner's commands against a stand-in for `security`. The end-to-end test uploads a generated Android keystore and Windows certificate through the form and compares them with the signers of the APK, the app bundle and the Windows installer. On a Mac it checks the ad hoc signature of an app without a certificate. No build has been signed with a real Apple certificate yet, or with a Windows or Android certificate of a customer, and no real KMS key has been used.
+
+### Move to KMS
+
+1. [Create the key](deploy.md#create-the-signing-key), set `LABIC_BUILD_KMS_KEY` and `GOOGLE_APPLICATION_CREDENTIALS`, and keep `LABIC_BUILD_SECRETS_KEY`. Restart. New credentials use KMS, and the old ones still open.
+2. Run `labic-server rotate-secrets` with the same environment. It replaces each credential in one step, after it has opened the new form again. If it stops, every credential is still readable: run it again.
+3. When `labic-server check` no longer warns about `signing credentials`, remove `LABIC_BUILD_SECRETS_KEY` and restart. Backups made before the move still need it.
+
+KMS rotates its key by itself, and older versions of the key still open what they encrypted. Run `labic-server rotate-secrets` before you disable an old version. To move to another KMS key, set `LABIC_BUILD_KMS_KEY` to the new one and `LABIC_BUILD_KMS_OLD_KEYS` to the previous one, and do the same steps.
 
 ### Rotate the encryption key
+
+Without KMS:
 
 1. Set `LABIC_BUILD_SECRETS_KEY` to a new key and `LABIC_BUILD_SECRETS_OLD_KEYS`
    to the previous one. Several old keys are separated by spaces. Restart.

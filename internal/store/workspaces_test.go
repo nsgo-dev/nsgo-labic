@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -116,15 +117,26 @@ func testWorkspaces(t *testing.T, st Store) {
 	}
 	must(st.DeleteInvitation(ctx, team.ID, open[0].ID))
 
-	repo := WorkspaceRepository{WorkspaceID: team.ID, GitHubID: 7, InstallationGitHubID: 10, FullName: "acme/app", Private: true}
+	repo := WorkspaceRepository{WorkspaceID: team.ID, GitHubID: 7, InstallationGitHubID: 10, FullName: "acme/app", Private: true, DefaultBranch: "main"}
 	must(st.SaveWorkspaceRepository(ctx, repo))
-	must(st.SetSigningRefs(ctx, team.ID, 7, "main v*"))
-	if err := st.SetSigningRefs(ctx, personal.ID, 7, ""); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("changed another workspace's refs: %v", err)
+	if rules, err := st.SigningRules(ctx, team.ID); err != nil || len(rules) != 0 {
+		t.Fatalf("rules of a new repository = %+v, %v", rules, err)
+	}
+	must(st.SetSigningRules(ctx, team.ID, 7, []SigningRule{{RefKind: RefBranch, Pattern: "old"}}))
+	rules := []SigningRule{{RepositoryGitHubID: 7, RefKind: RefBranch, Pattern: "main"}, {RepositoryGitHubID: 7, RefKind: RefTag, Pattern: "main"}}
+	must(st.SetSigningRules(ctx, team.ID, 7, rules))
+	if err := st.SetSigningRules(ctx, personal.ID, 7, nil); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("changed another workspace's rules: %v", err)
+	}
+	if foreign, _ := st.SigningRules(ctx, personal.ID); len(foreign) != 0 {
+		t.Fatalf("foreign rules = %+v", foreign)
 	}
 	// Saving the repository again must keep who may sign.
-	repo.FullName = "acme/renamed"
+	repo.FullName, repo.DefaultBranch = "acme/renamed", ""
 	must(st.SaveWorkspaceRepository(ctx, repo))
+	if kept, err := st.SigningRules(ctx, team.ID); err != nil || !slices.Equal(kept, rules) {
+		t.Fatalf("rules = %+v, %v", kept, err)
+	}
 	must(st.SetBuildSecret(ctx, BuildSecret{WorkspaceID: team.ID, RepositoryGitHubID: 7, Kind: "env", Name: "NSGO_X", Ciphertext: []byte("x"), UpdatedAt: now}))
 	trigger := BuildTrigger{WorkspaceID: team.ID, RepositoryGitHubID: 7, UserID: bob.ID, CreatedBy: "ws-bob", RefKind: RefTag, Pattern: "v*", AppDir: ".", Target: "ios", Channel: "store", Pool: PoolPlatform, CreatedAt: now}
 	first, err := st.CreateBuildTrigger(ctx, trigger)
@@ -146,7 +158,7 @@ func testWorkspaces(t *testing.T, st Store) {
 	}
 	repos, err := st.WorkspaceRepositories(ctx, team.ID)
 	must(err)
-	repo.SigningRefs = "main v*"
+	repo.DefaultBranch = "main"
 	if len(repos) != 1 || repos[0] != repo {
 		t.Fatalf("repositories = %+v", repos)
 	}
@@ -156,6 +168,9 @@ func testWorkspaces(t *testing.T, st Store) {
 	must(st.DeleteWorkspaceRepository(ctx, team.ID, 7))
 	if secrets, _ := st.BuildSecrets(ctx, team.ID, 7); len(secrets) != 0 {
 		t.Fatalf("secrets outlived the repository: %+v", secrets)
+	}
+	if rules, _ := st.SigningRules(ctx, team.ID); len(rules) != 0 {
+		t.Fatalf("rules outlived the repository: %+v", rules)
 	}
 	if triggers, _ := st.BuildTriggers(ctx, team.ID); len(triggers) != 0 {
 		t.Fatalf("triggers outlived the repository: %+v", triggers)
@@ -244,5 +259,41 @@ func TestRoleOrder(t *testing.T) {
 	}
 	if Role("").AtLeast(RoleViewer) || Role("root").AtLeast(RoleViewer) || Role("root").AtLeast("root") {
 		t.Error("an unknown role allows something")
+	}
+}
+
+func TestPostgresSigningPolicyMigration(t *testing.T) {
+	st := testStore(t)
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	user, err := st.UpsertUser(ctx, 905, "policy-erin", "", "")
+	must(err)
+	workspace, err := st.PersonalWorkspace(ctx, user.ID)
+	must(err)
+	for id := range int64(2) {
+		must(st.SaveWorkspaceRepository(ctx, WorkspaceRepository{WorkspaceID: workspace.ID, GitHubID: 7 + id, InstallationGitHubID: 10, FullName: "acme/app"}))
+	}
+	must(st.SetBuildSecret(ctx, BuildSecret{WorkspaceID: workspace.ID, RepositoryGitHubID: 7, Kind: "env", Name: "NSGO_X", Ciphertext: []byte("sealed before"), UpdatedAt: time.Now()}))
+	if _, err := st.pool.Exec(ctx, `
+		drop table build_signing_rules;
+		alter table workspace_repositories drop column default_branch;
+		alter table builds drop column ref_kind;
+		alter table build_secrets drop column key_id, drop column wrapped_key;
+		update workspace_repositories set signing_refs = 'main v*' where repository_github_id = 7;
+		delete from schema_migrations where version = '032_signing_policy.sql'`); err != nil {
+		t.Fatal(err)
+	}
+	must(st.Migrate(ctx))
+	want := []SigningRule{{7, RefBranch, "main"}, {7, RefBranch, "v*"}, {7, RefTag, "main"}, {7, RefTag, "v*"}}
+	if rules, err := st.SigningRules(ctx, workspace.ID); err != nil || !slices.Equal(rules, want) {
+		t.Fatalf("rules after the migration = %+v, %v", rules, err)
+	}
+	if secrets, err := st.BuildSecrets(ctx, workspace.ID, 7); err != nil || len(secrets) != 1 || string(secrets[0].Ciphertext) != "sealed before" || secrets[0].KeyID != "" {
+		t.Fatalf("secrets after the migration = %+v, %v", secrets, err)
 	}
 }

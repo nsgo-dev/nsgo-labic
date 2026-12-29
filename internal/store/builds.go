@@ -37,9 +37,11 @@ type Build struct {
 	InstallationGitHubID int64
 	Private              bool
 	Ref                  string
-	CommitSHA            string
-	AppDir               string
-	Target               string
+	// RefKind is RefBranch or RefTag, or empty for a commit id.
+	RefKind   string
+	CommitSHA string
+	AppDir    string
+	Target    string
 	// Channel is "store" for packages meant for an app store.
 	Channel string
 	// HostOS is the system the build needs: OSLinux or OSMacOS.
@@ -137,6 +139,9 @@ type BuildSecret struct {
 	Kind               string
 	Name               string
 	Ciphertext         []byte
+	// KeyID and WrappedKey belong to Ciphertext, as in secretbox.Sealed.
+	KeyID      string
+	WrappedKey []byte
 	// Detail and ExpiresAt describe a credential without revealing it.
 	Detail    string
 	ExpiresAt *time.Time
@@ -267,8 +272,8 @@ type BuildStore interface {
 	BuildSecrets(ctx context.Context, workspaceID, repositoryGitHubID int64) ([]BuildSecret, error)
 	// AllBuildSecrets returns the secrets of every workspace, for key rotation.
 	AllBuildSecrets(ctx context.Context) ([]BuildSecret, error)
-	// ReplaceBuildSecretCiphertext stores the same value under another key. It
+	// ReplaceBuildSecretCiphertext stores the Ciphertext, KeyID and WrappedKey of a secret whose value stays the same. It
 	// changes nothing when the secret was changed since old was read.
-	ReplaceBuildSecretCiphertext(ctx context.Context, id int64, old, replacement []byte) error
+	ReplaceBuildSecretCiphertext(ctx context.Context, old []byte, secret BuildSecret) error
 	DeleteBuildSecret(ctx context.Context, workspaceID, id int64) (BuildSecret, error)
 }

@@ -58,7 +58,11 @@ func runCheck() error {
 	r := &report{out: os.Stdout}
 	r.ok("settings", "complete")
 	checkAddress(ctx, r, cfg)
-	checkDatabase(ctx, r, cfg)
+	var vault *secretbox.Vault
+	if cfg.Builds.Enabled {
+		vault = checkSigningKey(ctx, r, cfg.Builds)
+	}
+	checkDatabase(ctx, r, cfg, vault)
 	checkApp(ctx, r, cfg, newGitHub(cfg.GitHub, key))
 	cloud := gcp.New(cfg.GCP.ComputeBaseURL, cfg.GCP.TokenBaseURL, &http.Client{Timeout: 30 * time.Second})
 	if cfg.Runners.Enabled() {
@@ -104,7 +108,29 @@ func checkAddress(ctx context.Context, r *report, cfg config.Config) {
 	r.ok(subject, "answers")
 }
 
-func checkDatabase(ctx context.Context, r *report, cfg config.Config) {
+// checkSigningKey returns nil when the key does not work.
+func checkSigningKey(ctx context.Context, r *report, cfg config.Builds) *secretbox.Vault {
+	const subject = "signing key"
+	vault, err := newBuildVault(ctx, cfg)
+	if err != nil {
+		r.fail(subject, err.Error())
+		return nil
+	}
+	if cfg.KMSKey == "" {
+		r.warn(subject, "LABIC_BUILD_KMS_KEY is not set, so the settings and a copy of the database open every signing credential")
+		return vault
+	}
+	// Sealing also opens the value again.
+	if _, err := vault.Seal(ctx, "check", []byte("check")); err != nil {
+		r.fail(subject, err.Error())
+		return nil
+	}
+	r.ok(subject, "encrypts and decrypts")
+	return vault
+}
+
+// checkDatabase leaves the signing credentials out without a vault.
+func checkDatabase(ctx context.Context, r *report, cfg config.Config, vault *secretbox.Vault) {
 	const subject = "database"
 	db, err := store.OpenPostgres(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -132,21 +158,19 @@ func checkDatabase(ctx context.Context, r *report, cfg config.Config) {
 		return
 	}
 	r.ok(subject, "the schema is current")
-	if !cfg.Builds.Enabled {
+	if vault == nil {
 		return
 	}
 	const secrets = "signing credentials"
-	box, err := secretbox.New(cfg.Builds.SecretsKey, cfg.Builds.OldSecretsKeys...)
-	if err != nil {
-		r.fail(secrets, err.Error())
-		return
+	count, local, err := server.CheckBuildSecrets(ctx, db, vault)
+	switch {
+	case err != nil:
+		r.fail(secrets, "the keys do not open "+err.Error())
+	case local > 0 && cfg.Builds.KMSKey != "":
+		r.warn(secrets, fmt.Sprintf("the keys open all %d, but LABIC_BUILD_SECRETS_KEY still protects %d: run labic-server rotate-secrets", count, local))
+	default:
+		r.ok(secrets, fmt.Sprintf("the keys open all %d", count))
 	}
-	count, err := server.CheckBuildSecrets(ctx, db, box)
-	if err != nil {
-		r.fail(secrets, "LABIC_BUILD_SECRETS_KEY does not open "+err.Error())
-		return
-	}
-	r.ok(secrets, fmt.Sprintf("the key opens all %d", count))
 }
 
 // appNeeds returns the permissions and events that the settings need.

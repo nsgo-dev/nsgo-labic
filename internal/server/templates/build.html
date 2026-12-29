@@ -4,7 +4,7 @@
   <div>
     <p class="eyebrow">Build #{{$build.ID}}</p>
     <h1>{{$build.Repository}}</h1>
-    <p class="lede">{{$build.Target}}{{if $build.Channel}} for the app {{$build.Channel}}{{end}} from {{$build.Ref}}</p>
+    <p class="lede">{{$build.Target}}{{if $build.Channel}} for the app {{$build.Channel}}{{end}} from {{with $build.RefKind}}{{.}} {{end}}{{$build.Ref}}</p>
   </div>
   <span class="state state-{{$build.Status}}">{{$build.Status}}</span>
 </section>

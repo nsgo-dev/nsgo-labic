@@ -69,12 +69,12 @@ type Server struct {
 	capacityDeclined map[int64]map[string]time.Time
 	capacityRetry    time.Duration
 
-	machines *machinePool
-	launcher launcher.Launcher
-	buildBox *secretbox.Box
-	packages blob.Store
-	stripe   *stripe.Client
-	stripeMu sync.Mutex
+	machines   *machinePool
+	launcher   launcher.Launcher
+	buildVault *secretbox.Vault
+	packages   blob.Store
+	stripe     *stripe.Client
+	stripeMu   sync.Mutex
 	// started is when this process began to listen to build runners.
 	started time.Time
 	// storeFaults holds the ids of builds whose last package could not be stored.
@@ -196,7 +196,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /builds/triggers/{id}/delete", s.handleDeleteTrigger)
 		mux.HandleFunc("POST /builds/secrets", s.handleSetBuildSecret)
 		mux.HandleFunc("POST /builds/credentials", s.handleSetCredential)
-		mux.HandleFunc("POST /builds/signing-refs", s.handleSetSigningRefs)
+		mux.HandleFunc("POST /builds/signing-refs", s.handleSetSigningRules)
 		mux.HandleFunc("POST /builds/secrets/{id}/delete", s.handleDeleteBuildSecret)
 		mux.HandleFunc("POST "+buildhost.SyncPath, s.handleBuildHostSync)
 		mux.HandleFunc("POST /workspace/hosts", s.handleCreateBuildHost)

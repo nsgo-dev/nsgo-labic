@@ -44,9 +44,11 @@ func TestManifestSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Runners.Classes) != 4 || !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || len(cfg.TrustedProxies) == 0 {
+	if len(cfg.Runners.Classes) != 4 || !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || cfg.Builds.KMSKey == "" || len(cfg.TrustedProxies) == 0 {
 		t.Fatalf("the example is not complete: %+v", cfg)
 	}
+	// Google's client reads this one itself.
+	read["GOOGLE_APPLICATION_CREDENTIALS"] = true
 	for name := range settings {
 		if !read[name] {
 			t.Errorf("%s is not a setting", name)

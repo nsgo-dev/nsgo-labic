@@ -16,6 +16,20 @@ import (
 // ErrRefNotFound reports a ref that does not name a commit in the repository.
 var ErrRefNotFound = errors.New("github: ref not found")
 
+// ErrAmbiguousRef reports a name that a branch and a tag share.
+var ErrAmbiguousRef = errors.New("github: a branch and a tag have that name")
+
+const (
+	Branch = "branch"
+	Tag    = "tag"
+)
+
+// Ref is a commit and the kind of the ref that named it: Branch, Tag, or empty when neither has the name. GitHub also finds the commits of forks and pull requests by id in the parent repository, but only people who can push make a branch or tag.
+type Ref struct {
+	Kind      string
+	CommitSHA string
+}
+
 // SourceToken mints a token that can only read the contents of one repository.
 func (c *HTTPClient) SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error) {
 	return c.repositoryToken(ctx, installationID, repositoryID, "contents", "read")
@@ -135,16 +149,109 @@ func (c *HTTPClient) SetCommitStatus(ctx context.Context, installationID, reposi
 	})
 }
 
-// ResolveCommit returns the commit id of a branch, tag or commit.
-func (c *HTTPClient) ResolveCommit(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (string, error) {
-	sha := ""
-	err := c.withToken(ctx, installationID, repositoryID, "contents", "read", func(token string) (err error) {
-		sha, err = c.resolveCommit(ctx, token, fullName, ref)
+func (c *HTTPClient) ResolveRef(ctx context.Context, installationID, repositoryID int64, fullName, kind, name string) (Ref, error) {
+	kinds := []string{Branch, Tag}
+	if kind != "" {
+		kinds = []string{kind}
+	}
+	ref := Ref{}
+	err := c.withToken(ctx, installationID, repositoryID, "contents", "read", func(token string) error {
+		for _, kind := range kinds {
+			sha, err := c.lookupRef(ctx, token, fullName, kind, name)
+			if errors.Is(err, ErrRefNotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if ref.Kind != "" {
+				return ErrAmbiguousRef
+			}
+			ref = Ref{Kind: kind, CommitSHA: sha}
+		}
+		if ref.Kind != "" {
+			return nil
+		}
+		if kind != "" {
+			return ErrRefNotFound
+		}
+		var err error
+		ref.CommitSHA, err = c.resolveCommit(ctx, token, fullName, name)
 		return err
 	})
-	return sha, err
+	if err != nil {
+		return Ref{}, err
+	}
+	return ref, nil
 }
 
+// lookupRef returns the commit of the branch or tag with exactly that name.
+func (c *HTTPClient) lookupRef(ctx context.Context, token, fullName, kind, name string) (string, error) {
+	namespace := "heads/"
+	if kind == Tag {
+		namespace = "tags/"
+	}
+	type object struct {
+		Type string `json:"type"`
+		SHA  string `json:"sha"`
+	}
+	parts := strings.Split(name, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	var payload struct {
+		Ref    string `json:"ref"`
+		Object object `json:"object"`
+	}
+	if err := c.gitObject(ctx, token, repoPath(fullName)+"/git/ref/"+namespace+strings.Join(parts, "/"), &payload); err != nil {
+		return "", err
+	}
+	if payload.Ref != "refs/"+namespace+name {
+		return "", ErrRefNotFound
+	}
+	// An annotated tag is an object of its own, which can name another one.
+	target := payload.Object
+	for range 5 {
+		if target.Type != "tag" {
+			break
+		}
+		var tag struct {
+			Object object `json:"object"`
+		}
+		if err := c.gitObject(ctx, token, repoPath(fullName)+"/git/tags/"+url.PathEscape(target.SHA), &tag); err != nil {
+			return "", err
+		}
+		target = tag.Object
+	}
+	if target.Type != "commit" {
+		return "", ErrRefNotFound
+	}
+	if !validSHA(target.SHA) {
+		return "", errors.New("github look up ref: unexpected response")
+	}
+	return target.SHA, nil
+}
+
+func (c *HTTPClient) gitObject(ctx context.Context, token, path string, into any) error {
+	resp, err := c.send(ctx, http.MethodGet, path, token, "application/vnd.github+json", nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into)
+	case http.StatusNotFound:
+		return ErrRefNotFound
+	}
+	return fmt.Errorf("github look up ref: %s", resp.Status)
+}
+
+func validSHA(sha string) bool {
+	return len(sha) >= 40 && strings.Trim(sha, "0123456789abcdef") == ""
+}
+
+// resolveCommit returns the commit id of anything that GitHub takes for one.
 func (c *HTTPClient) resolveCommit(ctx context.Context, token, fullName, ref string) (string, error) {
 	resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/commits/"+url.PathEscape(ref), token, "application/vnd.github.sha", nil)
 	if err != nil {
@@ -162,37 +269,10 @@ func (c *HTTPClient) resolveCommit(ctx context.Context, token, fullName, ref str
 		return "", err
 	}
 	sha := strings.TrimSpace(string(raw))
-	if len(sha) < 40 || strings.Trim(sha, "0123456789abcdef") != "" {
+	if !validSHA(sha) {
 		return "", errors.New("github resolve commit: unexpected response")
 	}
 	return sha, nil
-}
-
-func (c *HTTPClient) IsBranchOrTag(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (bool, error) {
-	parts := strings.Split(ref, "/")
-	for i, part := range parts {
-		parts[i] = url.PathEscape(part)
-	}
-	found := false
-	err := c.withToken(ctx, installationID, repositoryID, "contents", "read", func(token string) error {
-		for _, kind := range []string{"heads", "tags"} {
-			resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/git/ref/"+kind+"/"+strings.Join(parts, "/"), token, "application/vnd.github+json", nil)
-			if err != nil {
-				return err
-			}
-			resp.Body.Close()
-			switch resp.StatusCode {
-			case http.StatusOK:
-				found = true
-				return nil
-			case http.StatusNotFound:
-			default:
-				return fmt.Errorf("github look up ref: %s", resp.Status)
-			}
-		}
-		return nil
-	})
-	return found, err
 }
 
 func (c *HTTPClient) send(ctx context.Context, method, path, token, accept string, body []byte) (*http.Response, error) {

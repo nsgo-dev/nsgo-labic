@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,9 +33,22 @@ func TestSourceTokenIsScopedAndRevoked(t *testing.T) {
 		w.WriteHeader(http.StatusCreated)
 		w.Write([]byte(`{"token":"scoped"}`))
 	})
-	mux.HandleFunc("GET /repos/acme/one/git/ref/tags/release/1", func(w http.ResponseWriter, r *http.Request) {})
+	object := func(path, ref, kind, sha string) {
+		mux.HandleFunc("GET /repos/acme/one/git/"+path, func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"ref": %q, "object": {"type": %q, "sha": %q}}`, ref, kind, sha)
+		})
+	}
+	branch, tag := strings.Repeat("b", 40), strings.Repeat("c", 40)
+	object("ref/heads/feature/x", "refs/heads/feature/x", "commit", branch)
+	object("ref/heads/both", "refs/heads/both", "commit", branch)
+	object("ref/tags/both", "refs/tags/both", "commit", tag)
+	object("ref/tags/release/1", "refs/tags/release/1", "tag", "outer")
+	object("tags/outer", "", "tag", "inner")
+	object("tags/inner", "", "commit", tag)
+	object("ref/tags/tree", "refs/tags/tree", "tree", tag)
+	object("ref/heads/rel", "refs/heads/release", "commit", branch)
 	mux.HandleFunc("GET /repos/acme/one/commits/{ref}", func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer scoped" || r.PathValue("ref") != "feature/x" {
+		if r.Header.Get("Authorization") != "Bearer scoped" || r.PathValue("ref") != sha && r.PathValue("ref") != "pull/5/head" {
 			w.WriteHeader(http.StatusUnprocessableEntity)
 			return
 		}
@@ -47,19 +61,30 @@ func TestSourceTokenIsScopedAndRevoked(t *testing.T) {
 	server := httptest.NewServer(mux)
 	defer server.Close()
 	client := New(1, "id", "secret", "app", server.URL, server.URL, key, nil)
-	got, err := client.ResolveCommit(context.Background(), 10, 101, "acme/one", "feature/x")
-	if err != nil || got != sha {
-		t.Fatalf("commit = %q, %v", got, err)
+	tests := []struct {
+		kind, name string
+		want       Ref
+		err        error
+	}{
+		{"", "feature/x", Ref{Branch, branch}, nil},
+		{Branch, "feature/x", Ref{Branch, branch}, nil},
+		{Tag, "feature/x", Ref{}, ErrRefNotFound},
+		{"", "release/1", Ref{Tag, tag}, nil},
+		{"", "both", Ref{}, ErrAmbiguousRef},
+		{Branch, "both", Ref{Branch, branch}, nil},
+		{Tag, "both", Ref{Tag, tag}, nil},
+		{"", "pull/5/head", Ref{"", sha}, nil},
+		{"", sha, Ref{"", sha}, nil},
+		{"", "none", Ref{}, ErrRefNotFound},
+		{"", "tree", Ref{}, ErrRefNotFound},
+		{"", "rel", Ref{}, ErrRefNotFound},
 	}
-	if _, err := client.ResolveCommit(context.Background(), 10, 101, "acme/one", "none"); !errors.Is(err, ErrRefNotFound) {
-		t.Fatalf("missing ref = %v", err)
-	}
-	for ref, want := range map[string]bool{"release/1": true, sha: false, "pull/5/head": false} {
-		if got, err := client.IsBranchOrTag(context.Background(), 10, 101, "acme/one", ref); err != nil || got != want {
-			t.Fatalf("%s is a branch or tag = %v, %v", ref, got, err)
+	for _, test := range tests {
+		if got, err := client.ResolveRef(context.Background(), 10, 101, "acme/one", test.kind, test.name); got != test.want || !errors.Is(err, test.err) {
+			t.Errorf("%s %s = %+v, %v", test.kind, test.name, got, err)
 		}
 	}
-	if revoked != 5 {
+	if revoked != len(tests) {
 		t.Fatalf("revoked = %d", revoked)
 	}
 }

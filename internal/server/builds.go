@@ -25,12 +25,12 @@ const (
 	maxBuildLogLines  = 20000
 )
 
-// UseBuilds sets the machine launcher and the box for signing secrets. It is
+// UseBuilds sets the machine launcher and the vault for signing secrets. It is
 // required when builds are enabled. A nil launcher leaves all builds to build
 // hosts.
-func (s *Server) UseBuilds(l launcher.Launcher, box *secretbox.Box) {
+func (s *Server) UseBuilds(l launcher.Launcher, vault *secretbox.Vault) {
 	s.launcher = l
-	s.buildBox = box
+	s.buildVault = vault
 	if s.packages == nil {
 		s.packages = blob.Dir(s.cfg.Builds.ArtifactDir)
 	}

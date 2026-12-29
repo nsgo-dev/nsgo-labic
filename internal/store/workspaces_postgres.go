@@ -326,26 +326,56 @@ func (p *Postgres) DeleteInvitation(ctx context.Context, workspaceID, invitation
 
 func (p *Postgres) SaveWorkspaceRepository(ctx context.Context, r WorkspaceRepository) error {
 	_, err := p.pool.Exec(ctx, `
-		insert into workspace_repositories (workspace_id, repository_github_id, installation_github_id, full_name, private)
-		values ($1, $2, $3, $4, $5)
+		insert into workspace_repositories (workspace_id, repository_github_id, installation_github_id, full_name, private, default_branch)
+		values ($1, $2, $3, $4, $5, $6)
 		on conflict (workspace_id, repository_github_id) do update
-		set installation_github_id = excluded.installation_github_id, full_name = excluded.full_name, private = excluded.private`,
-		r.WorkspaceID, r.GitHubID, r.InstallationGitHubID, r.FullName, r.Private)
+		set installation_github_id = excluded.installation_github_id, full_name = excluded.full_name, private = excluded.private,
+		    default_branch = coalesce(nullif(excluded.default_branch, ''), workspace_repositories.default_branch)`,
+		r.WorkspaceID, r.GitHubID, r.InstallationGitHubID, r.FullName, r.Private, r.DefaultBranch)
 	return err
 }
 
-func (p *Postgres) SetSigningRefs(ctx context.Context, workspaceID, githubID int64, refs string) error {
-	tag, err := p.pool.Exec(ctx, `
-		update workspace_repositories set signing_refs = $3 where workspace_id = $1 and repository_github_id = $2`, workspaceID, githubID, refs)
-	if err == nil && tag.RowsAffected() == 0 {
+func (p *Postgres) SetSigningRules(ctx context.Context, workspaceID, githubID int64, rules []SigningRule) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	// The row lock makes two changes of one repository take turns.
+	tag, err := tx.Exec(ctx, `
+		select 1 from workspace_repositories where workspace_id = $1 and repository_github_id = $2 for update`, workspaceID, githubID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
-	return err
+	if _, err := tx.Exec(ctx, `delete from build_signing_rules where workspace_id = $1 and repository_github_id = $2`, workspaceID, githubID); err != nil {
+		return err
+	}
+	for _, rule := range rules {
+		if _, err := tx.Exec(ctx, `
+			insert into build_signing_rules (workspace_id, repository_github_id, ref_kind, pattern) values ($1, $2, $3, $4)`,
+			workspaceID, githubID, rule.RefKind, rule.Pattern); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (p *Postgres) SigningRules(ctx context.Context, workspaceID int64) ([]SigningRule, error) {
+	rows, err := p.pool.Query(ctx, `
+		select repository_github_id, ref_kind, pattern from build_signing_rules
+		where workspace_id = $1 order by repository_github_id, ref_kind, pattern`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[SigningRule])
 }
 
 func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error) {
 	rows, err := p.pool.Query(ctx, `
-		select workspace_id, repository_github_id, installation_github_id, full_name, private, signing_refs
+		select workspace_id, repository_github_id, installation_github_id, full_name, private, default_branch
 		from workspace_repositories where workspace_id = $1 order by lower(full_name)`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -354,7 +384,7 @@ func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64)
 	out := []WorkspaceRepository{}
 	for rows.Next() {
 		var r WorkspaceRepository
-		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private, &r.SigningRefs); err != nil {
+		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private, &r.DefaultBranch); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

@@ -275,20 +275,39 @@
       </form>
     </details>
     <details>
-      <summary>Refs that may sign</summary>
-      <p class="card-desc">Branch and tag names, separated by spaces. A star matches any text without a slash, such as v*. Leave it empty to allow every ref. Protect these branches and tags on GitHub too.</p>
+      <summary>Branches and tags that may sign</summary>
+      <p class="card-desc">Nothing signs until you name a branch or tag. Saving replaces the earlier names of the repository. Separate names with spaces. A star matches any text without a slash, such as v*. Protect them on GitHub too.</p>
       <form class="create" method="post" action="/builds/signing-refs">
         <input type="hidden" name="csrf" value="{{$.CSRF}}">
         <input type="hidden" name="workspace" value="{{$workspace.ID}}">
         <label>Repository
           <select name="repository" required>{{range $page.Repos}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}</select>
         </label>
-        <label>Refs <input name="refs" maxlength="500" placeholder="main v*" autocomplete="off"></label>
-        <button class="primary" type="submit">Save refs</button>
+        <label>Branches <input name="branches" maxlength="500" placeholder="main" autocomplete="off"></label>
+        <label>Tags <input name="tags" maxlength="500" placeholder="v*" autocomplete="off"></label>
+        <button class="primary" type="submit">Save branches and tags</button>
       </form>
     </details>
     <ul class="list">
-      {{range $page.Repos}}{{if .SigningRefs}}<li><span>{{.FullName}}</span><span class="muted">signs {{.SigningRefs}}</span></li>{{end}}{{end}}
+      {{range $page.Signing}}
+      <li>
+        <span>{{.FullName}}</span>
+        {{if .Rules}}
+        <span class="muted">{{range $i, $rule := .Rules}}{{if $i}}, {{end}}{{$rule.RefKind}} {{$rule.Pattern}}{{end}} may sign</span>
+        {{else}}
+        <span class="muted">No branch or tag may sign yet</span>
+        {{if .DefaultBranch}}
+        <form method="post" action="/builds/signing-refs">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+          <input type="hidden" name="repository" value="{{.GitHubID}}">
+          <input type="hidden" name="branches" value="{{.DefaultBranch}}">
+          <button class="ghost small" type="submit">Allow branch {{.DefaultBranch}}</button>
+        </form>
+        {{end}}
+        {{end}}
+      </li>
+      {{end}}
     </ul>
     {{else}}
     <p class="muted">Signing needs a paid plan.</p>

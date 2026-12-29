@@ -26,9 +26,10 @@ type User struct {
 }
 
 type Repo struct {
-	ID       int64  `json:"id"`
-	FullName string `json:"full_name"`
-	Private  bool   `json:"private"`
+	ID            int64  `json:"id"`
+	FullName      string `json:"full_name"`
+	Private       bool   `json:"private"`
+	DefaultBranch string `json:"default_branch"`
 }
 
 type Installation struct {
@@ -74,9 +75,8 @@ type Client interface {
 	// RedeliverWebhook asks GitHub to send a delivery again, which it does after its answer. ErrGone means that it cannot send this one.
 	RedeliverWebhook(ctx context.Context, id int64) error
 	SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error)
-	ResolveCommit(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (string, error)
-	// IsBranchOrTag reports whether ref is the exact name of one.
-	IsBranchOrTag(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (bool, error)
+	// ResolveRef finds the commit of the branch or tag with that name. An empty kind looks for both, returns ErrAmbiguousRef when both exist, and takes the name as a commit when neither does.
+	ResolveRef(ctx context.Context, installationID, repositoryID int64, fullName, kind, name string) (Ref, error)
 	CanRead(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (bool, error)
 	SetCommitStatus(ctx context.Context, installationID, repositoryID int64, fullName, sha string, status CommitStatus) error
 }

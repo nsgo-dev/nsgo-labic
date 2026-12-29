@@ -285,7 +285,8 @@ func run() error {
 		return err
 	}
 	if cfg.Builds.Enabled {
-		buildBox, err := secretbox.New(cfg.Builds.SecretsKey, cfg.Builds.OldSecretsKeys...)
+		// The vault still opens credentials for the requests that a shutdown waits for.
+		vault, err := newBuildVault(context.WithoutCancel(ctx), cfg.Builds)
 		if err != nil {
 			return err
 		}
@@ -293,7 +294,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		app.UseBuilds(machines, buildBox)
+		app.UseBuilds(machines, vault)
 		if bucket := cfg.Builds.S3; bucket.BucketURL != "" {
 			packages, err := newBucket(bucket)
 			if err != nil {
