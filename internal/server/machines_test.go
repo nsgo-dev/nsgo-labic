@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http/cookiejar"
 	"slices"
 	"strings"
 	"sync"
@@ -916,5 +917,50 @@ func TestManyJobsAtOnce(t *testing.T) {
 	}
 	if made := len(h.recent(t)); made != jobs {
 		t.Fatalf("%d machines for %d jobs", made, jobs)
+	}
+}
+
+func TestPagesShowMachines(t *testing.T) {
+	h := newMachineHarness(t, func(r *config.Runners) { r.Classes[0].MaxMachines = 2 })
+	h.queue(t, 501)
+	h.event(t, "queued", 502, []string{"self-hosted", "labic-linux"}, "", "")
+	h.queue(t, 503)
+	running, waiting := h.recent(t)[0].Name, h.recent(t)[1].Name
+	h.event(t, "in_progress", 501, nil, "", running)
+	page := func(path string, want ...string) string {
+		t.Helper()
+		resp, body := h.get(t, path)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s = %d", path, resp.StatusCode)
+		}
+		for _, text := range want {
+			if !strings.Contains(body, text) {
+				t.Errorf("%s does not show %q", path, text)
+			}
+		}
+		return body
+	}
+	// Both ways to write the label are one row: two jobs wait and one machine is ready.
+	page("/dashboard", `<td class="mono" data-label="Labels">labic-linux</td>`, "1 / 2", `data-label="Agent">on-demand</td>`)
+	page("/runners", running, waiting, "c3d in a", "state-running", "state-waiting")
+	if body := page("/runners?source=on-demand&state=running", running); strings.Contains(body, waiting) {
+		t.Error("the filter shows a waiting machine as running")
+	}
+	job, _ := h.store.JobByGitHubID(context.Background(), 501)
+	if body := page(fmt.Sprintf("/jobs/%d", job.ID), "c3d in a · running", "https://github.com/acme/one/actions/runs/500/job/501"); strings.Contains(body, "Waiting for runner output") {
+		t.Error("the job page waits for a log that no agent sends")
+	}
+	h.compute.preempted[running] = true
+	h.compute.instances[running].status = "STOPPING"
+	h.pass()
+	page("/runners?state=failed", running, "preempted")
+	page(fmt.Sprintf("/jobs/%d", job.ID), "c3d in a · preempted")
+
+	// Another person sees neither.
+	h.github.codes["bob-code"], h.github.users["bob-token"] = "bob-token", githubclient.User{ID: 2, Login: "bob"}
+	h.client.Jar, _ = cookiejar.New(nil)
+	h.login(t, "bob-code")
+	if body := page("/runners"); strings.Contains(body, "labic-job-") {
+		t.Error("someone else sees the machines")
 	}
 }

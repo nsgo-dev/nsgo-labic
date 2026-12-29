@@ -279,11 +279,19 @@ func (s *Server) handleJobPage(w http.ResponseWriter, r *http.Request) {
 	if len(logs) > 0 {
 		logsAfter = logs[len(logs)-1].ID
 	}
+	var machine *runnerView
+	if job.RunnerClass != "" && job.RunnerName != "" {
+		if found, err := s.store.MachineByName(r.Context(), job.RunnerName); err == nil && found.UserID == user.ID {
+			view := machineView(found, s.now())
+			machine = &view
+		}
+	}
 	s.render(w, "job", pageData{
 		Status:       http.StatusOK,
 		User:         &user,
 		ActiveNav:    "jobs",
 		Job:          &job,
+		JobMachine:   machine,
 		JobLedger:    ledger,
 		LedgerPager:  ledgerPager,
 		JobLogs:      logs,

@@ -283,6 +283,7 @@ type pageData struct {
 	Pools               []poolView
 	Jobs                []store.Job
 	Job                 *store.Job
+	JobMachine          *runnerView
 	JobLedger           []store.JobLedgerEntry
 	JobLogs             []store.JobLogLine
 	JobLogsAfter        int64

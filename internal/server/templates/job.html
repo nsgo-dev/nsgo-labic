@@ -19,9 +19,10 @@
       </header>
       <ul class="list">
         <li><span class="muted">Labels</span><span class="mono">{{.Job.Labels}}</span></li>
-        <li><span class="muted">Agent</span><span class="mono">{{if .Job.AgentName}}{{.Job.AgentName}}{{else}}—{{end}}</span></li>
-        <li><span class="muted">Runner</span><span class="mono">{{if .Job.RunnerName}}{{.Job.RunnerName}}{{else}}—{{end}}</span></li>
-        <li><span class="muted">GitHub job</span><span class="mono">{{.Job.GitHubJobID}}</span></li>
+        {{if .Job.RunnerClass}}<li><span class="muted">Machine</span><span class="mono">{{with .JobMachine}}{{.Machine}} · {{.StateLabel}}{{else}}—{{end}}</span></li>
+        {{else}}<li><span class="muted">Agent</span><span class="mono">{{if .Job.AgentName}}{{.Job.AgentName}}{{else}}—{{end}}</span></li>
+        {{end}}        <li><span class="muted">Runner</span><span class="mono">{{if .Job.RunnerName}}{{.Job.RunnerName}}{{else}}—{{end}}</span></li>
+        <li><span class="muted">GitHub job</span>{{if .Job.RunnerClass}}<a class="mono" href="https://github.com/{{.Job.RepositoryFullName}}/actions/runs/{{.Job.RunID}}/job/{{.Job.GitHubJobID}}">Log on GitHub</a>{{else}}<span class="mono">{{.Job.GitHubJobID}}</span>{{end}}</li>
         <li><span class="muted">GitHub run</span><span class="mono">{{.Job.RunID}}</span></li>
         <li><span class="muted">Conclusion</span><span class="mono">{{if .Job.Conclusion}}{{.Job.Conclusion}}{{else}}—{{end}}</span></li>
       </ul>
@@ -45,6 +46,7 @@
   </div>
 </div>
 
+{{if not .Job.RunnerClass}}
 <div class="tray">
   <section class="card" id="logs">
     <header class="card-head">
@@ -91,6 +93,7 @@
   </section>
 </div>
 
+{{end}}
 <script src="/static/pager.js" defer></script>
 <script src="/static/job-log.js" defer></script>
 {{end}}

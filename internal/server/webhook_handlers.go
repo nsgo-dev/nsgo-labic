@@ -277,7 +277,9 @@ func (s *Server) handleCompletedWebhook(ctx context.Context, payload workflowJob
 		slog.Warn("audit finished job failed", "error", err)
 	}
 	s.settleJobBilling(ctx, updated)
-	go s.scheduleUserJobs(updated.UserID)
+	if updated.RunnerClass == "" {
+		go s.scheduleUserJobs(updated.UserID)
+	}
 }
 
 func jobTerminalState(conclusion string) (store.JobState, string) {

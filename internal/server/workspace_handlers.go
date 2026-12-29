@@ -44,6 +44,35 @@ type runnerView struct {
 	UpdatedLabel string
 	RemovalState string
 	RemovalError string
+	// Machine is the type and zone of an on-demand machine.
+	Machine string
+}
+
+// machineView shows an on-demand machine as the runner that it is.
+func machineView(m store.Machine, now time.Time) runnerView {
+	updated := m.CreatedAt
+	for _, at := range []*time.Time{m.LaunchedAt, m.StartedAt, m.EndedAt} {
+		if at != nil {
+			updated = *at
+		}
+	}
+	view := runnerView{
+		RunnerName: m.Name, StateKey: string(m.State), StateLabel: string(m.State), Repository: m.RepositoryFullName, Labels: m.Class, Source: "on-demand",
+		UpdatedAgo: relativeTime(now, updated), UpdatedLabel: updated.UTC().Format("2006-01-02 15:04") + " UTC",
+	}
+	if m.Zone != "" {
+		view.Machine = m.MachineType + " in " + m.Zone
+	}
+	switch {
+	case m.State == store.MachineCreating:
+		view.StateKey = "launching"
+	case m.State == store.MachineEnded:
+		view.StateKey, view.StateLabel = "failed", strings.ReplaceAll(m.Reason, "_", " ")
+		if m.Reason == machineFinished || m.Reason == machineNotNeeded || m.Reason == machineInterrupted {
+			view.StateKey = "stopped"
+		}
+	}
+	return view
 }
 
 func normalizeRunnerState(state string) string {
@@ -146,6 +175,29 @@ func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
 		views = append(views, view)
 	}
 
+	machines, err := s.store.MachinesByUser(r.Context(), user.ID, now.Add(-24*time.Hour))
+	if err != nil {
+		slog.Error("load runner machines failed", "error", err)
+		s.fail(w, r, http.StatusInternalServerError, "Could not load your runners.")
+		return
+	}
+	machineViews := make([]runnerView, 0, len(machines))
+	for _, machine := range machines {
+		view := machineView(machine, now)
+		repoSet[view.Repository] = true
+		if machine.State != store.MachineEnded {
+			stats.Registered++
+		}
+		if view.StateKey == "running" {
+			stats.Active++
+		}
+		if view.StateKey == "failed" {
+			stats.Failed++
+		}
+		machineViews = append(machineViews, view)
+	}
+	views = append(machineViews, views...)
+
 	filter := runnerFilter{
 		Q:          strings.TrimSpace(r.URL.Query().Get("q")),
 		State:      strings.ToLower(strings.TrimSpace(r.URL.Query().Get("state"))),
@@ -164,7 +216,7 @@ func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
 		if filter.Repository != "" && view.Repository != filter.Repository {
 			continue
 		}
-		if needle != "" && !strings.Contains(strings.ToLower(view.RunnerName+" "+view.Repository+" "+view.AgentName+" "+view.Labels), needle) {
+		if needle != "" && !strings.Contains(strings.ToLower(view.RunnerName+" "+view.Repository+" "+view.AgentName+" "+view.Labels+" "+view.Machine), needle) {
 			continue
 		}
 		matched = append(matched, view)

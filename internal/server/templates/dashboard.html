@@ -309,7 +309,7 @@
             </td>
             <td class="mono" data-label="Repository">{{.RepositoryFullName}}</td>
             <td class="mono" data-label="Labels">{{.Labels}}</td>
-            <td class="mono" data-label="Agent">{{if .AgentName}}{{.AgentName}}{{else}}—{{end}}</td>
+            <td class="mono" data-label="Agent">{{if .AgentName}}{{.AgentName}}{{else if .RunnerClass}}on-demand{{else}}—{{end}}</td>
             <td class="mono" data-label="Runner">{{if .RunnerName}}{{.RunnerName}}{{else}}—{{end}}</td>
             <td data-label="State"><span class="state state-{{.State}}">{{.State}}</span>{{if .Conclusion}}<div class="sub">{{.Conclusion}}</div>{{end}}</td>
             <td class="mono" data-label="Updated (UTC)">{{.UpdatedAt.UTC.Format "2006-01-02 15:04"}}</td>
