@@ -78,6 +78,8 @@ Commit statuses are the only thing the App writes. Leave the permission out if `
 
 A database outside the cluster needs one more egress rule, because the policy only opens port 443 to public addresses and port 5432 to the pods of `labic-db`.
 
+To run [on-demand runners](on-demand-runners.md), add `runners.json` and the keys that it names to the Secret `labic-files`, and set `LABIC_RUNNERS_FILE=/run/secrets/labic/runners.json`. They need an App with other permissions than builds, so give them an overlay of their own with another namespace, database and address, and `LABIC_BUILDS_ENABLED=false`.
+
 ## Connect the public address
 
 Point the public host name at the Service `labic`, port 80. For a Cloudflare tunnel, the service of the host name is `http://labic.nsgo-cloud.svc.cluster.local:80`.
@@ -104,6 +106,7 @@ The command uses the settings of the pod and prints one line for each result. `F
 | `GitHub App`, `GitHub webhook` | Names each missing permission and event, and compares the App and the webhook address with the settings |
 | `package directory`, `package store` | Writes, links and deletes a small file, and that the bucket refuses a file with a wrong SHA-256 |
 | `build machines` | The service account works, and the machine type and the image exist. It does not create a machine |
+| `runners <label>` | For each class of on-demand machines: the service account works, and every machine type and the image exist |
 | `Stripe prices`, `Stripe webhook` | The prices are active and of the right type, and each needed event reaches the endpoint |
 
 Then start a build of a small app on every target.

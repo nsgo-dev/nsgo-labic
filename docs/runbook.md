@@ -47,7 +47,7 @@ A queued build ends without a charge after 6 hours. There is no switch that stop
 
 ## A machine is not destroyed
 
-Compute Engine deletes every running machine 15 minutes after its build's limit, so a leak is bounded. Until then it costs money and can run a customer's code.
+Compute Engine deletes every running machine 15 minutes after the limit of its build or job, so a leak is bounded. Until then it costs money and can run a customer's code.
 
 1. Find the machines and compare them with the open builds. The name holds the build's id: `labic-build-<id>-<suffix>`.
 
@@ -55,8 +55,23 @@ Compute Engine deletes every running machine 15 minutes after its build's limit,
    gcloud compute instances list --project=<project> --filter='labels.managed-by=labic-builds'
    ```
 
-2. Fix the cause that the log names after `destroy build runner failed`. The control plane tries again every minute.
-3. Delete a machine whose build has ended by hand if the cause takes longer: `gcloud compute instances delete <name> --zone=<zone>`. The control plane accepts that it is gone.
+   [On-demand machines](on-demand-runners.md) have the label `managed-by=labic-runners` and are in the table `runner_machines`, where `instance_deleted_at` is null while the instance exists.
+2. Fix the cause that the log names after `destroy build runner failed` or `delete runner machine failed`. The control plane tries again every minute.
+3. Delete a machine whose build or job has ended by hand if the cause takes longer: `gcloud compute instances delete <name> --zone=<zone>`. The control plane accepts that it is gone.
+
+## Jobs wait for a machine
+
+1. The log names the cause after `launch runner machine failed`. `out of capacity` and `quota exceeded` pass by themselves or need another zone or machine type in the class. `configuration refused` is a wrong setting or a missing role. `labic-server check` tries the account, the machine types and the images. `reason=github_refused` is about the App: a permission that the owner has not accepted, or an organization that forbids runners of its repositories.
+2. After `a runner did not come online`, read the output of the startup script while the next machine boots: `gcloud compute instances get-serial-port-output <name> --zone=<zone>`.
+3. Without errors, the machines may be at their limit. Compare them with `max_machines`:
+
+   ```sql
+   select class, state, count(*) from runner_machines where instance_deleted_at is null group by class, state;
+   ```
+
+4. A job that is not on the dashboard was never announced, for example during an outage. Redeliver its event under **Advanced** in the GitHub App, or start it again. Under **Ignored jobs**, the dashboard gives the reason why nothing runs a job.
+
+To stop all on-demand machines, remove the accounts from the runners file and restart. Jobs that run go on.
 
 ## Packages cannot be stored
 

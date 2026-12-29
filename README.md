@@ -189,6 +189,10 @@ LABIC_AGENT_BOOTSTRAP_URL=https://<host>/labic-agent   # optional artifact
 LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 ```
 
+### On-demand runners (disabled by default)
+
+With `LABIC_RUNNERS_FILE`, each queued job that asks for a class of the file gets a Compute Engine machine of its own, which is deleted when the job ends. The operator pays for the machines and lists the GitHub accounts that may use them. See [`docs/on-demand-runners.md`](docs/on-demand-runners.md).
+
 ### Configuration
 
 | Variable | Required | Default | Purpose |
@@ -219,13 +223,14 @@ LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 | `LABIC_AGENT_PONG_TIMEOUT` | no | `15s` | Host stream pong timeout, shorter than the ping interval |
 | `LABIC_AGENT_DIST_DIR` | no | - | Directory with agent binaries served by `/install.sh` and `/labic-agent/...` |
 | `LABIC_WEBHOOK_RETENTION` | no | `720h` | How long webhook delivery ids are kept for deduplication |
-| `LABIC_JOB_STALE_AFTER` | no | `2h` | Mark jobs without a terminal webhook as failed `stale` after this window |
+| `LABIC_JOB_STALE_AFTER` | no | `2h` | Mark jobs without a terminal webhook as failed `stale` after this window; jobs of on-demand machines are looked up on GitHub instead |
 | `LABIC_CLOUD_HOST_TIMEOUT` | no | `10m` | Mark cloud hosts that have not enrolled after this window |
 | `LABIC_AGENT_BOOTSTRAP_URL` | no | - | HTTPS URL of the agent binary for cloud VMs |
 | `LABIC_AGENT_BOOTSTRAP_SHA256` | no | - | Digest checked by the startup script |
 | `LABIC_CREDITS_PER_MINUTE_LINUX` | no | `1` | Platform rate |
 | `LABIC_CREDITS_PER_MINUTE_WINDOWS` | no | `2` | Platform rate |
 | `LABIC_CREDITS_PER_MINUTE_MACOS` | no | `6` | Platform rate |
+| `LABIC_RUNNERS_FILE` | no | - | JSON file with the classes of on-demand machines and the accounts that may use them, see [`docs/on-demand-runners.md`](docs/on-demand-runners.md) |
 | `LABIC_CLOUD_ENABLED` | no | `false` | Show GCP cloud accounts and provisioning |
 
 ### Security model
@@ -347,6 +352,7 @@ allowed to fail; the page falls back to system fonts.
 | `scripts/shoot.mjs` | Preview renderer |
 | `scripts/build-preview.mjs` | Builds the artifact preview fragment |
 | `docs/jobs.md` | Webhook, label matching and ledger contract |
+| `docs/on-demand-runners.md` | Disposable machines for GitHub Actions jobs |
 | `TASKS.md` | Task record |
 
 ## Accessibility

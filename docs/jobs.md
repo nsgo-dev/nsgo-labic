@@ -20,7 +20,8 @@ The endpoint verifies `X-Hub-Signature-256` with HMAC-SHA256. A missing or
 invalid signature returns 401. Deliveries are idempotent by
 `X-GitHub-Delivery`. Delivery ids are kept for `LABIC_WEBHOOK_RETENTION`
 (default 30 days); expired ids are pruned when a new delivery is recorded.
-Only `workflow_job` events with `self-hosted` in the labels create work. Jobs
+Only `workflow_job` events with `self-hosted` or the label of an [on-demand
+class](on-demand-runners.md) in the labels create work. Jobs
 for repositories the App has not installed, or for another installation, are
 ignored. A queued job for an installation whose repository is not connected is
 recorded in `ignored_jobs` (keyed by GitHub job id with an occurrence counter
@@ -67,7 +68,7 @@ provides:
 - every custom label passed with `--labels`
 
 A job for `runs-on: [self-hosted, linux, x64, labic-linux-x64]` needs all four
-labels. A job without `self-hosted` never reaches an agent.
+labels. A job without `self-hosted` never reaches an agent. A job that names an [on-demand class](on-demand-runners.md) gets a machine of its own instead of an agent, with or without `self-hosted`.
 
 ## Pools
 
