@@ -1,0 +1,164 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"math"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
+
+	"github.com/nsgo-dev/nsgo-labic/app/locales"
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+)
+
+// describe says in the app's own words why the server did not do something. What the server writes is meant for the web and logs, and a store app must not repeat its words about plans.
+func describe(m locales.Messages, err error) string {
+	var refused *cloudapi.Error
+	if errors.As(err, &refused) {
+		switch refused.Code {
+		case cloudapi.CodeUnauthenticated:
+			return m.ErrorSignedOut()
+		case cloudapi.CodeForbiddenRole, cloudapi.CodeForbiddenScope:
+			return m.ErrorForbidden()
+		case cloudapi.CodeNotFound:
+			return m.ErrorNotFound()
+		case cloudapi.CodeInvalidField:
+			return m.ErrorInvalid()
+		case cloudapi.CodeWorkspaceSuspended:
+			return m.ErrorSuspended()
+		case cloudapi.CodePlanRequired, cloudapi.CodeApplePlanRequired, cloudapi.CodePrivatePlanRequired:
+			return m.ErrorNotIncluded()
+		case cloudapi.CodeCreditsExhausted:
+			return m.ErrorNoCredits()
+		case cloudapi.CodeBuildsExhausted:
+			return m.ErrorNoBuilds()
+		case cloudapi.CodeAccountTooNew:
+			return m.ErrorTooNew()
+		case cloudapi.CodeTargetUnavailable:
+			return m.ErrorTarget()
+		case cloudapi.CodeRefNotFound:
+			return m.ErrorRef()
+		case cloudapi.CodeGitHubUnconfirmed:
+			return m.ErrorGitHub()
+		case cloudapi.CodeAlreadyEnded:
+			return m.ErrorAlreadyEnded()
+		case cloudapi.CodeApprovalMismatch, cloudapi.CodeIdempotencyConflict:
+			return m.ErrorChanged()
+		case cloudapi.CodeRateLimited:
+			return m.ErrorRateLimited(max(int(math.Ceil(refused.RetryAfter.Minutes())), 1))
+		case cloudapi.CodeClientOutdated:
+			return m.ErrorOutdated()
+		case "":
+			return m.ErrorNotAServer()
+		}
+		if refused.RequestID != "" {
+			return m.ErrorServerRequest(refused.RequestID)
+		}
+		return m.ErrorServer()
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return m.ErrorTimeout()
+	}
+	return m.ErrorUnreachable()
+}
+
+// statusLook is how a build's state shows.
+type statusLook struct {
+	icon  func() *core.SVG
+	word  string
+	color core.Color
+}
+
+func lookOf(m locales.Messages, s cloudapi.BuildStatus) statusLook {
+	switch s {
+	case cloudapi.BuildAwaitingApproval:
+		return statusLook{lucide.Hand, m.StatusAwaitingApproval(), core.ColorWarning}
+	case cloudapi.BuildQueued:
+		return statusLook{lucide.Clock, m.StatusQueued(), core.ColorTextMuted}
+	case cloudapi.BuildLaunching:
+		return statusLook{lucide.LoaderCircle, m.StatusLaunching(), core.ColorAccent}
+	case cloudapi.BuildRunning:
+		return statusLook{lucide.LoaderCircle, m.StatusRunning(), core.ColorAccent}
+	case cloudapi.BuildSucceeded:
+		return statusLook{lucide.CircleCheck, m.StatusSucceeded(), core.ColorSuccess}
+	case cloudapi.BuildFailed:
+		return statusLook{lucide.CircleX, m.StatusFailed(), core.ColorDanger}
+	case cloudapi.BuildCancelled:
+		return statusLook{lucide.Ban, m.StatusCancelled(), core.ColorTextMuted}
+	case cloudapi.BuildError:
+		return statusLook{lucide.TriangleAlert, m.StatusError(), core.ColorDanger}
+	}
+	// A state of a newer server.
+	return statusLook{lucide.CircleDashed, string(s), core.ColorTextMuted}
+}
+
+// repositoryName is the part of a full name after its owner, which the workspace already says.
+func repositoryName(full string) string {
+	if _, name, ok := strings.Cut(full, "/"); ok {
+		return name
+	}
+	return full
+}
+
+func shortCommit(sha string) string { return sha[:min(len(sha), 7)] }
+
+// ago is how far t is from now, in the app's language, such as "5 min. ago" or "in 3 days".
+func ago(cx *core.Scope, now, t time.Time) string {
+	lang, d := cx.Env().Locale(), t.Sub(now)
+	value, unit := d.Minutes(), i18n.Minutes
+	switch far := d.Abs(); {
+	case far < time.Minute:
+		value, unit = 0, i18n.Seconds
+	case far >= 24*time.Hour:
+		value, unit = d.Hours()/24, i18n.Days
+	case far >= time.Hour:
+		value, unit = d.Hours(), i18n.Hours
+	}
+	// Whole units, so 119 minutes are one hour.
+	value = math.Trunc(value)
+	return i18n.FormatRelativeTime(lang, value, unit, i18n.RelativeOptions{Named: true, Width: i18n.ShortWidth})
+}
+
+// lasted is a duration in minutes and seconds, such as "4:05".
+func lasted(d time.Duration) string {
+	d = max(d, 0).Truncate(time.Second)
+	two := func(n int64) string { return string([]byte{byte('0' + n/10), byte('0' + n%10)}) }
+	hours, minutes, seconds := int64(d/time.Hour), int64(d/time.Minute)%60, int64(d/time.Second)%60
+	if hours > 0 {
+		return i18n.FormatInteger("en", float64(hours)) + ":" + two(minutes) + ":" + two(seconds)
+	}
+	return i18n.FormatInteger("en", float64(minutes)) + ":" + two(seconds)
+}
+
+func fileSize(lang string, bytes int64) string {
+	units, value, i := []string{"kilobyte", "megabyte", "gigabyte"}, float64(bytes)/1000, 0
+	for value >= 1000 && i < len(units)-1 {
+		value, i = value/1000, i+1
+	}
+	return i18n.FormatUnitWith(lang, value, units[i], i18n.ShortWidth, i18n.NumberOptions{MaxFraction: 1})
+}
+
+// escapes are the colors and cursor moves that tools write for terminals.
+var escapes = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+
+func plainLine(text string) string {
+	return strings.TrimRight(escapes.ReplaceAllString(text, ""), "\r\n")
+}
+
+// isError reports whether a line of a log looks like what went wrong.
+func isError(text string) bool {
+	text = strings.ToLower(text)
+	return strings.Contains(text, "error:") || strings.HasPrefix(text, "error") || strings.Contains(text, "--- fail") || strings.Contains(text, "panic:") || strings.Contains(text, "fatal:")
+}
+
+var (
+	rowTitle = core.Style{FontSize: 16, LineHeight: 21, FontWeight: ui.Semibold}
+	rowSub   = core.Style{FontSize: 13, LineHeight: 18, Color: core.ColorTextMuted}
+	logType  = core.Style{FontSize: 12, LineHeight: 17, FontFamily: ui.Mono}
+)

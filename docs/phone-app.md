@@ -1,0 +1,49 @@
+# Phone app
+
+NSGo Cloud on iOS and Android, in [`app/`](../app): follow builds, read their logs, start, cancel and repeat them, and install packages on Android. It is a module of its own on NSGo v0.8.0, with the app ID `dev.nsgo.cloud`.
+
+**The server does not answer the API yet.** The app speaks the contract in [`cloud-api.md`](cloud-api.md) and runs against `cloudapi/sandbox`, a server in memory, in its tests and in its demo. Signing in to a real server fails until the routes exist.
+
+## Running it
+
+In `app/`, with Go alone for Android and with Xcode for iOS:
+
+```sh
+go tool nsgo dev -target ios_simulator
+go tool nsgo dev -target android
+go tool nsgo check
+go tool nsgo test
+```
+
+**Try a demo** on the first page needs no server, account or network. Builds started there run through their states in half a minute.
+
+Run on a phone or emulator, `TestScreenshots` saves the main screens in both languages, light and dark, to `.nsgo/test/screenshots/`. On Android with NSGo 0.8.0 it stops at the builds list: presses in a list under the system header land one header too high there. Without a device it checks the same walk and saves nothing. After a change of `locales/*.yaml`, `go tool nsgo i18n` writes the catalog again.
+
+## Files
+
+| File | Holds |
+|------|-------|
+| `app.go`, `home.go` | The session, what every answer may end, the workspace and the tabs |
+| `load.go` | Values of the server: loading, saved copies and repeating requests |
+| `welcome.go` | Server address, sign-in through the browser and pairing |
+| `builds.go`, `build.go`, `logpage.go`, `start.go`, `usage.go`, `settings.go` | One page each |
+| `install.go` | Download, checksum and Android's installer |
+| `words.go`, `locales/` | What codes and states are called |
+| `demo.go` | The demo's server |
+
+## Rules it keeps
+
+- The token is only in the system's secure store, together with its server, and never goes to another one.
+- A refusal shows in the app's own words by its code, never in the server's, and no page names a price or an offer, as store rules demand. A build's `reason` is the exception: it shows as the server wrote it, so the server must not write about plans or prices there.
+- Nothing is queued offline. Buttons that change something are off, and the last lists stay readable with their age.
+- When the answer to a new or repeated build is lost, every press sends the same `Idempotency-Key` until the server answers it, so a second build cannot start while the page is open.
+- What the app saves belongs to one account. Signing out erases it, and signing in as someone else does too. Logs stay in memory.
+- A package reaches Android's installer only when its size and SHA-256 are what the server described. iOS opens the build in the browser.
+- Status 401 leads to the sign-in and back to the same build. Status 426 leaves only the saved builds to read.
+- Plain `http` works only for private addresses and only in development builds.
+
+## Missing
+
+- On Android with NSGo 0.8.0 the system tab bar follows the phone's light or dark mode, not the app's own setting.
+- App links to `cloud.nsgo.dev`, notifications and approvals wait for the server.
+- `nsgo.yaml` asks for `REQUEST_INSTALL_PACKAGES`, which Google Play accepts only from apps whose purpose needs it. NSGo cannot leave a permission out of one store's build yet, so decide this before a Play release.

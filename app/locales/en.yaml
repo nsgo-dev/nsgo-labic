@@ -1,0 +1,190 @@
+appName: NSGo Cloud
+NSCameraUsageDescription: Scans the code that signs you in.
+NSLocalNetworkUsageDescription: Connects to an NSGo Cloud server on your network.
+
+# Common
+back: Back
+cancel: Cancel
+continue: Continue
+save: Save
+retry: Try again
+loading: Loading
+more: More
+find: Search
+sections: Sections
+loadFailed: Could not load this
+offline: You are offline.
+offlineBody: Builds show again once you are connected.
+updated:
+  message: Updated {when}.
+  description: "when is a relative time, such as 5 min. ago"
+openWeb: Open in browser
+nothingFound: Nothing found
+
+# Signing in
+signInGitHub: Sign in with GitHub
+signIn: Sign in
+pairWithCode: Use a code
+tryDemo: Try a demo
+signingIn: Signing in…
+finishInBrowser: Finish in the browser.
+signInTimeout: Signing in took too long. Try again.
+signInDenied: The sign-in was declined.
+signInFailed: Signing in did not work. Try again.
+server: Server
+serverNamed: "Server: {name}"
+address: Address
+serverInvalid: Enter the address of a server, such as cloud.nsgo.dev.
+serverNeedsHTTPS: This server needs an address that starts with https.
+localNetworkDenied: Allow access to the local network in the system settings to use this server.
+useDefault: Use {name}
+pairHow: Sign in to {server} on another device and choose to connect a phone. It shows a code that works for 5 minutes.
+scan: Scan the code
+scanFailed: The camera could not be used. Type the code instead.
+code: Code
+codeExpired: This code expired or was already used. Show a new one.
+notAPairingCode: This is not a code of NSGo Cloud.
+otherServerTitle: Sign in to {server}?
+otherServerBody: The code is from a server other than the one you chose. Continue only if you trust it.
+notStoredTitle: You are signed in until you close the app
+notStoredBody: This device could not store the sign-in safely.
+updateTitle: Update NSGo Cloud
+updateBody: The server needs a newer version of this app.
+savedBuilds: Saved builds, {when}
+
+# Builds
+builds: Builds
+build: Build
+buildNumber: "Build {number, number, ::group-off}"
+buildLabel: "{name}, {target}, {status}, {when}"
+workspace: Workspace
+workspaceNamed: "Workspace: {name}"
+noWorkspace: You are not in a workspace yet.
+filter: Show
+filterAll: All
+filterMine: Mine
+filterRunning: Active
+filterFailed: Failed
+allRepositories: All repositories
+loadMore: Load more
+nothingFiltered: No matching builds
+showAll: Show all builds
+noBuilds: No builds yet
+startFirst: Start a build
+noRepository: No repository connected
+noRepositoryBody: Connect one on the web to build it.
+statusAwaitingApproval: Waiting for approval
+statusQueued: Queued
+statusLaunching: Starting
+statusRunning: Running
+statusSucceeded: Succeeded
+statusFailed: Failed
+statusCancelled: Cancelled
+statusError: Platform error
+repository: Repository
+ref: Branch or tag
+commit: Commit
+target: Target
+targetForStore: "{target}, app store"
+startedBy: Started by
+onPush: "{name}, on push"
+credits: Credits
+openLogAtError: Open the log
+shareLink: Share link
+cancelBuild: Cancel build
+cancelTitle: Cancel this build?
+cancelBody: It stops now and has to start over if you still need it.
+keepBuilding: Keep building
+buildAgain: Build again
+sameCommit: Same commit, {commit}
+latestOf: Latest of {ref}
+mayHaveHappened: The change may still have been made.
+packages: Packages
+packageExpires:
+  message: expires {when}
+  description: "when is a relative time, such as in 6 days"
+packageExpired: expired
+packageGone: The package is no longer kept.
+
+# Installing
+install: Install
+installAsk: Allow NSGo Cloud to install apps.
+installAllow: Settings
+downloading: Downloading
+installOpened: Android asks you to install it.
+installChecksum: The download does not match its checksum, so it was deleted.
+installFailed: The package could not be downloaded or opened.
+
+# Log
+log: Log
+findInLog: Find in the log
+jumpToError: Go to the last error
+jumpToEnd: Go to the end
+wrapLines: Wrap lines
+copyLines: Copy the lines
+copied: Copied
+loadEarlier: Earlier lines
+following: Following
+reconnecting: Reconnecting…
+waitingForMachine: Waiting for a machine
+noLog: There is no log.
+
+# Starting
+start: Start
+startBuild: Start build
+appFolder: App folder
+appFolderRoot: Root of the repository
+packagesFor: Packages for
+forDevices: Direct install
+forStore: App store
+safeToRepeat: Try again. It will not start a second build.
+
+# Usage
+usage: Usage
+plan: Plan
+creditsReserved: Reserved for active builds
+creditsExtra: Extra credits
+resetsOn: Resets on
+day: "{day, date, medium}"
+left: "{amount} left"
+
+# Settings
+settings: Settings
+demo: Demo
+leaveDemo: Leave the demo
+language: Language
+appearance: Appearance
+followSystem: System
+light: Light
+dark: Dark
+version: Version {version}
+signOut: Sign out
+signOutTitle: Sign out?
+signOutBody: What the app saved on this device is erased.
+devices: Signed-in devices
+thisDevice: This device
+lastUsed: Last used {when}
+endSessionTitle: Sign out {name}?
+
+# What went wrong
+errorUnreachable: The server cannot be reached.
+errorTimeout: The server took too long to answer.
+errorNotAServer: No NSGo Cloud server answers at this address.
+errorServer: The server had a problem.
+errorServerRequest: The server had a problem ({request}).
+errorSignedOut: Your sign-in ended. Sign in again.
+errorForbidden: Your role in this workspace does not allow this.
+errorNotFound: It no longer exists, or you cannot see it.
+errorInvalid: The server did not accept this value.
+errorSuspended: This workspace is suspended and cannot start builds.
+errorNotIncluded: This workspace cannot build this.
+errorNoCredits: The workspace has no credits left.
+errorNoBuilds: The workspace has no builds left this month.
+errorTooNew: Your GitHub account is too new to start builds.
+errorTarget: No machine can build this target now.
+errorRef: This branch or tag does not exist.
+errorGitHub: GitHub did not confirm your access to the repository.
+errorAlreadyEnded: The build has already ended.
+errorChanged: It changed in the meantime. Check it and try again.
+errorRateLimited: "{minutes, plural, one {Too many requests. Try again in # minute.} other {Too many requests. Try again in # minutes.}}"
+errorOutdated: The server needs a newer version of this app.
