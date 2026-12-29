@@ -184,7 +184,18 @@ type Store interface {
 	StartJob(ctx context.Context, githubJobID int64, runnerName string, now time.Time) (Job, error)
 	FinishJob(ctx context.Context, githubJobID int64, state JobState, conclusion string, now time.Time) (Job, error)
 	FailAgentJobs(ctx context.Context, agentID int64, now time.Time) ([]int64, error)
+	// StaleJobs leaves out the jobs of on-demand machines, which OpenClassJobs returns for a check with GitHub.
 	StaleJobs(ctx context.Context, before time.Time, limit int) ([]Job, error)
+	// OpenClassJobs returns the jobs of all users that wait for or run on an on-demand machine, the oldest first.
+	OpenClassJobs(ctx context.Context) ([]Job, error)
+	CreateMachine(ctx context.Context, machine Machine) (Machine, error)
+	// UpdateMachine saves the machine as change leaves it, unless change returns false. Changes of one machine run one after another, and change must not use the store.
+	UpdateMachine(ctx context.Context, id int64, change func(*Machine) bool) (Machine, error)
+	MachineByName(ctx context.Context, name string) (Machine, error)
+	// OpenMachines returns the machines of all users whose instance or runner may still exist, the oldest first.
+	OpenMachines(ctx context.Context) ([]Machine, error)
+	// MachinesByUser returns the user's machines that have not ended, or ended after a time, the newest first.
+	MachinesByUser(ctx context.Context, userID int64, endedAfter time.Time) ([]Machine, error)
 	AddJobLedger(ctx context.Context, entry JobLedgerEntry) (bool, error)
 	JobLedger(ctx context.Context, jobID int64) ([]JobLedgerEntry, error)
 	JobLedgerPage(ctx context.Context, jobID int64, limit, offset int) ([]JobLedgerEntry, int, error)

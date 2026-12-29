@@ -49,6 +49,8 @@ type Job struct {
 	UpdatedAt            time.Time
 	LedgerCount          int
 	LastLedger           string
+	// RunnerClass is the label of the on-demand machines that the job asks for. It is empty for a job that waits for an agent.
+	RunnerClass string
 }
 
 // JobLogLine is one line of runner output for a job.

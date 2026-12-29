@@ -10,7 +10,7 @@ import (
 
 const jobSelect = `
 	select j.id, j.github_job_id, j.run_id, j.user_id, j.repository_id, p.full_name,
-	       j.installation_github_id, j.workflow_name, j.job_name, j.labels, j.status,
+	       j.installation_github_id, j.workflow_name, j.job_name, j.labels, j.runner_class, j.status,
 	       j.conclusion, j.agent_id, coalesce(a.name, ''), j.runner_name,
 	       j.accepted_at, j.started_at, j.finished_at, j.billed_minutes, j.billed_credits,
 	       j.created_at, j.updated_at,
@@ -25,7 +25,7 @@ func scanJob(row pgx.Row) (Job, error) {
 	var state string
 	err := row.Scan(&job.ID, &job.GitHubJobID, &job.RunID, &job.UserID, &job.RepositoryID,
 		&job.RepositoryFullName, &job.InstallationGitHubID, &job.WorkflowName, &job.JobName,
-		&job.Labels, &state, &job.Conclusion, &job.AgentID, &job.AgentName, &job.RunnerName,
+		&job.Labels, &job.RunnerClass, &state, &job.Conclusion, &job.AgentID, &job.AgentName, &job.RunnerName,
 		&job.AcceptedAt, &job.StartedAt, &job.FinishedAt, &job.BilledMinutes, &job.BilledCredits,
 		&job.CreatedAt, &job.UpdatedAt,
 		&job.LedgerCount, &job.LastLedger)
@@ -125,17 +125,18 @@ func (p *Postgres) UpsertJob(ctx context.Context, job Job, now time.Time) (Job, 
 	var id int64
 	err := p.pool.QueryRow(ctx, `
 		insert into jobs (github_job_id, run_id, user_id, repository_id, installation_github_id,
-		                  workflow_name, job_name, labels, status, created_at, updated_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $9)
+		                  workflow_name, job_name, labels, runner_class, status, created_at, updated_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $10)
 		on conflict (github_job_id) do update
 		set run_id = excluded.run_id,
 		    workflow_name = excluded.workflow_name,
 		    job_name = excluded.job_name,
 		    labels = excluded.labels,
+		    runner_class = excluded.runner_class,
 		    updated_at = excluded.updated_at
 		returning id`,
 		job.GitHubJobID, job.RunID, job.UserID, job.RepositoryID, job.InstallationGitHubID,
-		job.WorkflowName, job.JobName, job.Labels, now).Scan(&id)
+		job.WorkflowName, job.JobName, job.Labels, job.RunnerClass, now).Scan(&id)
 	if err != nil {
 		return Job{}, err
 	}
@@ -270,7 +271,7 @@ func (p *Postgres) StaleJobs(ctx context.Context, before time.Time, limit int) (
 		limit = 100
 	}
 	rows, err := p.pool.Query(ctx, jobSelect+`
-		where j.status in ('accepted', 'running')
+		where j.runner_class = '' and j.status in ('accepted', 'running')
 		  and coalesce(j.started_at, j.accepted_at) is not null
 		  and coalesce(j.started_at, j.accepted_at) < $1
 		order by j.id limit $2`, before, limit)

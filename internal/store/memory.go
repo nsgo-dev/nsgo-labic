@@ -38,6 +38,7 @@ type Memory struct {
 	runnerEvents      []RunnerEvent
 	webhookDeliveries map[string]time.Time
 	ignoredJobs       map[int64]*IgnoredJob
+	machines          map[int64]*Machine
 	builds            memoryBuilds
 	workspaces        memoryWorkspaces
 }
@@ -66,6 +67,7 @@ func NewMemory() *Memory {
 		agentRunners:      map[string]*AgentRunner{},
 		webhookDeliveries: map[string]time.Time{},
 		ignoredJobs:       map[int64]*IgnoredJob{},
+		machines:          map[int64]*Machine{},
 	}
 }
 

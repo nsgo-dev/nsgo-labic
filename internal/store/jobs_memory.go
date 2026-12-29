@@ -137,6 +137,7 @@ func (m *Memory) UpsertJob(_ context.Context, job Job, now time.Time) (Job, erro
 		existing.WorkflowName = job.WorkflowName
 		existing.JobName = job.JobName
 		existing.Labels = job.Labels
+		existing.RunnerClass = job.RunnerClass
 		existing.UpdatedAt = now
 		return m.jobOut(existing), nil
 	}
@@ -150,6 +151,7 @@ func (m *Memory) UpsertJob(_ context.Context, job Job, now time.Time) (Job, erro
 		WorkflowName:         job.WorkflowName,
 		JobName:              job.JobName,
 		Labels:               job.Labels,
+		RunnerClass:          job.RunnerClass,
 		State:                JobPending,
 		CreatedAt:            now,
 		UpdatedAt:            now,
@@ -321,7 +323,7 @@ func (m *Memory) StaleJobs(_ context.Context, before time.Time, limit int) ([]Jo
 	}
 	ids := []int64{}
 	for id, job := range m.jobs {
-		if job.State != JobAccepted && job.State != JobRunning {
+		if job.RunnerClass != "" || job.State != JobAccepted && job.State != JobRunning {
 			continue
 		}
 		start := job.StartedAt
