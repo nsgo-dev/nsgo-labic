@@ -2,13 +2,14 @@
 
 // Package e2e builds a real NSGo app through the whole system: PostgreSQL, the
 // control plane, a disposable Docker container and the released nsgo. Only
-// GitHub is a stand-in, which serves one private repository and enforces its
+// GitHub is a stand-in, which serves private repositories and enforces their
 // tokens. scripts/ci-e2e.sh runs it. On a Mac, scripts/ci-e2e-macos.sh runs it
 // through a build host instead, without isolation and without PostgreSQL.
 package e2e
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/rand"
@@ -19,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -27,6 +29,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -39,18 +42,24 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
+	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
 const (
 	repoName = "acme/private-app"
-	sha      = "0123456789abcdef0123456789abcdef01234567"
-	secret   = "e2e-signing-password"
+	// olderRepoName requires an earlier NSGo and does not declare its tool.
+	olderRepoName = "acme/older-app"
+	sha           = "0123456789abcdef0123456789abcdef01234567"
+	secret        = "e2e-signing-password"
 )
 
-// github serves one private repository. A source token works until revoked.
+var repoIDs = map[string]string{repoName: "101", olderRepoName: "102"}
+
+// github serves private repositories. A source token works until revoked.
 type github struct {
-	appDir string
+	// apps maps the names of repositories to their directories.
+	apps   map[string]string
 	mu     sync.Mutex
 	live   map[string]bool
 	served int
@@ -81,7 +90,11 @@ func (g *github) handler(t *testing.T) http.Handler {
 		reply(w, 200, map[string]any{"installations": []any{map[string]any{"id": 10, "account": map[string]string{"login": "acme"}}}})
 	})
 	mux.HandleFunc("GET /user/installations/10/repositories", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]any{"repositories": []any{map[string]any{"id": 101, "full_name": repoName, "private": true}}})
+		repositories := []any{}
+		for name := range g.apps {
+			repositories = append(repositories, map[string]any{"id": json.Number(repoIDs[name]), "full_name": name, "private": true})
+		}
+		reply(w, 200, map[string]any{"repositories": repositories})
 	})
 	mux.HandleFunc("POST /app/installations/10/access_tokens", func(w http.ResponseWriter, r *http.Request) {
 		g.mu.Lock()
@@ -102,19 +115,19 @@ func (g *github) handler(t *testing.T) http.Handler {
 		g.mu.Unlock()
 		w.WriteHeader(204)
 	})
-	mux.HandleFunc("GET /repos/acme/private-app/commits/{ref}", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /repos/acme/{repo}/commits/{ref}", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := g.authorized(r); !ok {
 			w.WriteHeader(404)
 			return
 		}
 		io.WriteString(w, sha)
 	})
-	mux.HandleFunc("GET /repos/acme/private-app/git/ref/heads/main", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /repos/acme/{repo}/git/ref/heads/main", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := g.authorized(r); !ok {
 			w.WriteHeader(404)
 		}
 	})
-	mux.HandleFunc("GET /repos/acme/private-app/tarball/"+sha, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /repos/acme/{repo}/tarball/"+sha, func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := g.authorized(r); !ok {
 			w.WriteHeader(404)
 			return
@@ -122,7 +135,7 @@ func (g *github) handler(t *testing.T) http.Handler {
 		g.mu.Lock()
 		g.served++
 		g.mu.Unlock()
-		if err := writeTarball(w, g.appDir); err != nil {
+		if err := writeTarball(w, g.apps["acme/"+r.PathValue("repo")]); err != nil {
 			t.Errorf("serve the source: %v", err)
 		}
 	})
@@ -144,7 +157,7 @@ func writeTarball(w io.Writer, dir string) error {
 		if err != nil {
 			return err
 		}
-		header := &tar.Header{Name: "acme-private-app-0123456/" + filepath.ToSlash(name), Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}
+		header := &tar.Header{Name: "acme-app-0123456/" + filepath.ToSlash(name), Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}
 		if err := tw.WriteHeader(header); err != nil {
 			return err
 		}
@@ -166,24 +179,51 @@ type browser struct {
 	client *http.Client
 }
 
+func (b *browser) csrf() string {
+	base, _ := url.Parse(b.base)
+	for _, cookie := range b.client.Jar.Cookies(base) {
+		if cookie.Name == "labic_csrf" {
+			return cookie.Value
+		}
+	}
+	return ""
+}
+
 func (b *browser) do(method, path string, form url.Values) (*http.Response, string) {
 	b.t.Helper()
-	var body io.Reader
-	if form != nil {
-		base, _ := url.Parse(b.base)
-		for _, cookie := range b.client.Jar.Cookies(base) {
-			if cookie.Name == "labic_csrf" {
-				form.Set("csrf", cookie.Value)
-			}
-		}
-		body = strings.NewReader(form.Encode())
+	if form == nil {
+		return b.send(method, path, "", nil)
 	}
+	form.Set("csrf", b.csrf())
+	return b.send(method, path, "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+}
+
+// upload submits a form with a file, as the signing page does.
+func (b *browser) upload(path string, form map[string]string, file []byte) (*http.Response, string) {
+	b.t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	form["csrf"] = b.csrf()
+	for name, value := range form {
+		mw.WriteField(name, value)
+	}
+	part, err := mw.CreateFormFile("file", "credential.p12")
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	part.Write(file)
+	mw.Close()
+	return b.send("POST", path, mw.FormDataContentType(), &body)
+}
+
+func (b *browser) send(method, path, contentType string, body io.Reader) (*http.Response, string) {
+	b.t.Helper()
 	req, err := http.NewRequest(method, b.base+path, body)
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := b.client.Do(req)
 	if err != nil {
@@ -233,9 +273,35 @@ func screenshots(t *testing.T, chrome, base, out string) {
 	}
 }
 
+// build is one build of the test. A target of E2E_TARGETS may end in /store, for
+// an app store package.
+type build struct{ repository, target, channel string }
+
+func (b build) name() string {
+	name := b.target
+	if b.repository != repoName {
+		name = strings.TrimPrefix(b.repository, "acme/") + "-" + name
+	}
+	if b.channel != "" {
+		name += "-" + b.channel
+	}
+	return name
+}
+
 func TestPrivateRepositoryToDownload(t *testing.T) {
 	ctx := context.Background()
-	gh := &github{appDir: env(t, "E2E_APP_DIR"), live: map[string]bool{}}
+	gh := &github{apps: map[string]string{repoName: env(t, "E2E_APP_DIR")}, live: map[string]bool{}}
+	builds := []build{}
+	for _, target := range strings.Fields(env(t, "E2E_TARGETS")) {
+		target, channel, _ := strings.Cut(target, "/")
+		builds = append(builds, build{repoName, target, channel})
+	}
+	versions := map[string]string{repoName: env(t, "E2E_NSGO_VERSION")}
+	if older := os.Getenv("E2E_OLDER_APP_DIR"); older != "" {
+		gh.apps[olderRepoName] = older
+		versions[olderRepoName] = env(t, "E2E_OLDER_NSGO_VERSION")
+		builds = append(builds, build{olderRepoName, builds[0].target, ""})
+	}
 	ghServer := httptest.NewServer(gh.handler(t))
 	defer ghServer.Close()
 
@@ -309,7 +375,11 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		host, err := db.CreateBuildHost(ctx, store.BuildHost{Name: "mac", OS: store.OSMacOS}, hash, time.Now())
+		system := store.OSLinux
+		if runtime.GOOS == "darwin" {
+			system = store.OSMacOS
+		}
+		host, err := db.CreateBuildHost(ctx, store.BuildHost{Name: "host", OS: system}, hash, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -342,11 +412,10 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		t.Fatalf("the private repository is not connected: %d", resp.StatusCode)
 	}
 
-	start := func(target string) (*http.Response, string) {
-		return b.do("POST", "/builds", url.Values{"repository": {"101"}, "ref": {"main"}, "target": {target}, "app_dir": {"."}})
+	start := func(build build) (*http.Response, string) {
+		return b.do("POST", "/builds", url.Values{"repository": {repoIDs[build.repository]}, "ref": {"main"}, "target": {build.target}, "channel": {build.channel}, "app_dir": {"."}})
 	}
-	targets := strings.Fields(env(t, "E2E_TARGETS"))
-	if resp, _ := start(targets[0]); resp.StatusCode != http.StatusPaymentRequired {
+	if resp, _ := start(builds[0]); resp.StatusCode != http.StatusPaymentRequired {
 		t.Fatalf("the free plan started a private build: %d", resp.StatusCode)
 	}
 	user, err := db.UserByLogin(ctx, "alice")
@@ -363,18 +432,27 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if resp, body := b.do("POST", "/builds/secrets", url.Values{"repository": {"101"}, "kind": {"env"}, "name": {"NSGO_E2E_PASSWORD"}, "value": {secret}}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save secret = %d %s", resp.StatusCode, body)
 	}
-
-	// The Starter plan runs two builds at once; others wait for a slot.
-	pages := map[string]string{}
-	for _, target := range targets {
-		resp, body := start(target)
-		if resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("start %s = %d %s", target, resp.StatusCode, body)
+	// signers maps the system of a target to the certificate that must sign it.
+	signers := map[string]string{}
+	for system, kind := range map[string]string{"android": signing.AndroidKeystore, "windows": signing.WindowsCertificate} {
+		file, print := signingFile(t, "NSGo Cloud e2e "+system)
+		signers[system] = print
+		if resp, body := b.upload("/builds/credentials", map[string]string{"repository": "101", "kind": kind, "password": filePassword}, file); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("upload the %s credential = %d %s", system, resp.StatusCode, body)
 		}
-		pages[target] = resp.Header.Get("Location")
 	}
 
-	deadline := time.Now().Add(20 * time.Minute)
+	// The Starter plan runs two builds at once; others wait for a slot.
+	pages := map[build]string{}
+	for _, build := range builds {
+		resp, body := start(build)
+		if resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("start %s = %d %s", build.name(), resp.StatusCode, body)
+		}
+		pages[build] = resp.Header.Get("Location")
+	}
+
+	deadline := time.Now().Add(30 * time.Minute)
 	for {
 		open, err := db.OpenBuilds(ctx)
 		if err != nil {
@@ -393,16 +471,21 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 
 	magic := map[string]struct{ suffix, prefix string }{
-		"linux_x64":     {".deb", "!<arch>\n"},
-		"windows_x64":   {"-setup.exe", "MZ"},
-		"android_arm64": {".apk", "PK"},
-		"ios":           {".ipa", "PK"},
+		"linux_x64":           {".deb", "!<arch>\n"},
+		"linux_arm64":         {".deb", "!<arch>\n"},
+		"windows_x64":         {"-setup.exe", "MZ"},
+		"android_arm64":       {".apk", "PK"},
+		"android_arm64-store": {".aab", "PK"},
+		"ios":                 {".ipa", "PK"},
 		// A disk image has its signature at the end.
 		"macos_arm64": {".dmg", ""},
+		"macos_x64":   {".dmg", ""},
 	}
 	out := env(t, "E2E_OUT_DIR")
 	link := regexp.MustCompile(`href="(/builds/\d+/packages/\d+)">([^<]+)</a><br><span class="muted mono" title="([0-9a-f]{64})"`)
-	for target, page := range pages {
+	for build, page := range pages {
+		target := build.name()
+		want := magic[strings.TrimPrefix(target, "older-app-")]
 		_, body := b.do("GET", page, nil)
 		if err := os.WriteFile(filepath.Join(out, "build-"+target+".html"), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -413,7 +496,13 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		if strings.Contains(body, secret) {
 			t.Fatalf("%s: the page shows the secret", target)
 		}
-		found := false
+		if strings.Contains(body, filePassword) {
+			t.Fatalf("%s: the page shows the password of a certificate", target)
+		}
+		if version := versions[build.repository]; !strings.Contains(body, "\nnsgo "+version+"\n") {
+			t.Fatalf("%s: the log does not say that NSGo %s built it:\n%s", target, version, body)
+		}
+		found, scripts := false, false
 		for _, match := range link.FindAllStringSubmatch(body, -1) {
 			resp, raw := b.do("GET", match[1], nil)
 			sum := sha256.Sum256([]byte(raw))
@@ -421,15 +510,32 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 				t.Fatalf("download %s = %d, checksum differs", match[2], resp.StatusCode)
 			}
 			t.Logf("%s: %s, %d bytes", target, match[2], len(raw))
-			if strings.HasSuffix(match[2], magic[target].suffix) {
-				found = strings.HasPrefix(raw, magic[target].prefix)
-				if err := os.WriteFile(filepath.Join(out, match[2]), []byte(raw), 0o644); err != nil {
+			scripts = scripts || match[2] == "install.sh" && strings.Contains(raw, build.repository)
+			if strings.HasSuffix(match[2], want.suffix) {
+				found = strings.HasPrefix(raw, want.prefix)
+				path := filepath.Join(out, match[2])
+				if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
 					t.Fatal(err)
+				}
+				system, _, _ := strings.Cut(build.target, "_")
+				if expected := signers[system]; expected != "" {
+					got, err := signer(match[2], []byte(raw))
+					if err != nil || got != expected {
+						t.Fatalf("%s: %s is signed by %s, want %s: %v", target, match[2], got, expected, err)
+					}
+					t.Logf("%s: signed by the uploaded certificate, SHA-256 %s", target, got)
+				}
+				if system == "macos" {
+					checkAdHoc(t, path)
 				}
 			}
 		}
 		if !found {
-			t.Fatalf("%s has no valid %s package", target, magic[target].suffix)
+			t.Fatalf("%s has no valid %s package", target, want.suffix)
+		}
+		// nsgo takes the repository in the install scripts from the origin remote.
+		if strings.HasPrefix(build.target, "linux_") && !scripts {
+			t.Fatalf("%s has no install.sh for %s", target, build.repository)
 		}
 	}
 
@@ -438,7 +544,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if usage.Builds != int64(len(targets)) || usage.Credits < int64(len(targets)) || usage.Reserved != 0 {
+	if usage.Builds != int64(len(builds)) || usage.Credits < int64(len(builds)) || usage.Reserved != 0 {
 		t.Fatalf("usage = %+v", usage)
 	}
 	t.Logf("usage: %+v", usage)
@@ -466,7 +572,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 	gh.mu.Lock()
 	defer gh.mu.Unlock()
-	if gh.served != len(targets) || len(gh.live) != 0 {
+	if gh.served != len(builds) || len(gh.live) != 0 {
 		t.Fatalf("source served %d times, live tokens %v", gh.served, gh.live)
 	}
 }

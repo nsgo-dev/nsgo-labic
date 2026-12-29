@@ -218,7 +218,7 @@ func TestBuildPrivateRepository(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the nsgo stand-in is a shell script")
 	}
-	source := newSourceServer(t, map[string]string{"app/nsgo.yaml": "name: Demo\n", "app/main.go": "package main // private source\n"})
+	source := newSourceServer(t, map[string]string{"app/go.mod": "module example.com/demo\n", "app/nsgo.yaml": "name: Demo\n", "app/main.go": "package main // private source\n"})
 	h := newBuildHarness(t, source.URL, "starter")
 	ctx := context.Background()
 
@@ -248,6 +248,7 @@ func TestBuildPrivateRepository(t *testing.T) {
 	nsgo := filepath.Join(t.TempDir(), "nsgo")
 	script := `#!/bin/sh
 set -eu
+if [ "$1" = version ]; then echo "nsgo v0.8.0"; exit; fi
 [ "$1 $2 $3 $4" = "build -target linux_x64 -output" ]
 [ -f nsgo.yaml ]
 [ "$(cat assets/codesign.pfx)" = PFX-BYTES ]
@@ -263,7 +264,7 @@ printf extra > "$5/releases/sub/note.txt"
 	}
 	t.Setenv("LABIC_LAUNCH_TOKEN", launch.LaunchToken)
 	work := filepath.Join(t.TempDir(), "work")
-	runner := &buildrunner.Runner{URL: h.server.URL, LaunchToken: launch.LaunchToken, WorkDir: work, Command: nsgo}
+	runner := &buildrunner.Runner{URL: h.server.URL, LaunchToken: launch.LaunchToken, WorkDir: work, Command: nsgo, Go: "go"}
 	if err := runner.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -408,15 +409,15 @@ func TestFailedBuildIsReported(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the nsgo stand-in is a shell script")
 	}
-	source := newSourceServer(t, map[string]string{"main.go": "package main\n"})
+	source := newSourceServer(t, map[string]string{"go.mod": "module example.com/one\n", "main.go": "package main\n"})
 	h := newBuildHarness(t, source.URL, "team")
 	h.start(t)
 	launch := h.machines.last(t)
 	nsgo := filepath.Join(t.TempDir(), "nsgo")
-	if err := os.WriteFile(nsgo, []byte("#!/bin/sh\necho 'main.go:1: broken'\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(nsgo, []byte("#!/bin/sh\n[ $1 != version ] || exit 0\necho 'main.go:1: broken'\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runner := &buildrunner.Runner{URL: h.server.URL, LaunchToken: launch.LaunchToken, WorkDir: filepath.Join(t.TempDir(), "w"), Command: nsgo}
+	runner := &buildrunner.Runner{URL: h.server.URL, LaunchToken: launch.LaunchToken, WorkDir: filepath.Join(t.TempDir(), "w"), Command: nsgo, Go: "go"}
 	if err := runner.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}

@@ -54,6 +54,7 @@ func TestPrepareSigning(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		target      string
+		channel     string
 		credentials []signing.Credential
 		// args and env use DIR for the directory of the credentials.
 		args     []string
@@ -61,18 +62,21 @@ func TestPrepareSigning(t *testing.T) {
 		fetches  bool
 		keychain bool
 	}{
-		{"nothing", "ios", nil, nil, nil, false, false},
-		{"windows", "windows_x64", []signing.Credential{{Kind: signing.WindowsCertificate, File: []byte("pfx"), Password: "one"}},
+		{"nothing", "ios", "", nil, nil, nil, false, false},
+		{"windows", "windows_x64", "", []signing.Credential{{Kind: signing.WindowsCertificate, File: []byte("pfx"), Password: "one"}},
 			[]string{"-certificate", "DIR/windows.pfx"}, []string{"NSGO_CERTIFICATE_PASSWORD=one"}, false, false},
-		{"android", "android_arm64", []signing.Credential{{Kind: signing.AndroidKeystore, File: []byte("jks"), Password: "one", KeyPassword: "two", Alias: "release"}},
+		{"android", "android_arm64", "", []signing.Credential{{Kind: signing.AndroidKeystore, File: []byte("jks"), Password: "one", KeyPassword: "two", Alias: "release"}},
 			[]string{"-keystore", "DIR/android.keystore", "-key-alias", "release"}, []string{"NSGO_KEYSTORE_PASSWORD=one", "NSGO_KEY_PASSWORD=two"}, false, false},
-		{"notarized mac", "macos_universal", []signing.Credential{certificate(t, signing.DeveloperID, developerID), apiKey},
+		{"notarized mac", "macos_universal", "", []signing.Credential{certificate(t, signing.DeveloperID, developerID), apiKey},
 			[]string{"-sign", developerID}, []string{"NSGO_NOTARY_KEY=DIR/AuthKey_ABCDE12345.p8", "NSGO_NOTARY_KEY_ID=ABCDE12345", "NSGO_NOTARY_ISSUER=issuer"}, false, true},
-		{"ios with a profile", "ios", []signing.Credential{distribution, apiKey, {Kind: signing.AppleProfile, Name: "ios", File: []byte("profile")}},
+		{"ios with a profile", "ios", "store", []signing.Credential{distribution, apiKey, {Kind: signing.AppleProfile, Name: "ios", File: []byte("profile")}},
 			[]string{"-profile", "DIR/ios.mobileprovision"}, nil, false, true},
-		{"ios without a profile", "ios", []signing.Credential{distribution, apiKey}, nil, nil, true, true},
-		{"mac store without an installer certificate", "macos_arm64", []signing.Credential{distribution, apiKey}, nil, nil, false, true},
-		{"api key alone", "ios", []signing.Credential{apiKey}, nil, nil, false, false},
+		{"ios without a profile", "ios", "store", []signing.Credential{distribution, apiKey}, nil, nil, true, true},
+		{"mac store without an installer certificate", "macos_arm64", "store", []signing.Credential{distribution, apiKey}, nil, nil, false, true},
+		{"api key alone", "ios", "store", []signing.Credential{apiKey}, nil, nil, false, false},
+		{"mac without credentials", "macos_arm64", "", nil, []string{"-sign", "-", "-notarize", ""}, nil, false, false},
+		{"mac with an api key alone", "macos_x64", "", []signing.Credential{apiKey}, []string{"-sign", "-", "-notarize", ""}, nil, false, false},
+		{"mac store without credentials", "macos_arm64", "store", nil, nil, nil, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tools, work := t.TempDir(), t.TempDir()
@@ -85,7 +89,7 @@ func TestPrepareSigning(t *testing.T) {
 			runner := &Runner{WorkDir: work, Security: security}
 			home := filepath.Join(work, "home")
 			var logs bytes.Buffer
-			setup, err := runner.prepareSigning(context.Background(), Spec{Target: tc.target, Signing: tc.credentials}, []string{"HOME=" + home}, &logs)
+			setup, err := runner.prepareSigning(context.Background(), Spec{Target: tc.target, Channel: tc.channel, Signing: tc.credentials}, []string{"HOME=" + home}, &logs)
 			if err != nil {
 				t.Fatal(err)
 			}

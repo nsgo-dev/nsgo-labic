@@ -142,6 +142,8 @@ Runners must reach the control plane at a public address on port 443.
 
 ### Image
 
+`deploy/versions.env` holds the versions of Go and NSGo, and NSGo's checksums, for both images and for CI. For a new release, change it there, and change the base image of the Dockerfile when Go changes, then build new images.
+
 ```bash
 gcloud compute instances create image-builder --zone=<zone> \
   --network=nsgo-builds --subnet=nsgo-builds --no-address \
@@ -290,9 +292,7 @@ encryption is tied to the old owner; enter them again.
 Customers upload the credentials that [`cloud/signing.md`](cloud/signing.md)
 describes.
 
-Unit tests cover the checks, the choice of credentials per target, the refs, the
-rotation, and the runner's commands against a stand-in for `security`. No build
-has been signed with a real Apple, Windows or Android release certificate yet.
+Unit tests cover the checks, the choice of credentials per target, the refs, the rotation, and the runner's commands against a stand-in for `security`. The end-to-end test uploads a generated Android keystore and Windows certificate through the form and compares them with the signers of the APK, the app bundle and the Windows installer. On a Mac it checks the ad hoc signature of an app without a certificate. No build has been signed with a real Apple certificate yet, or with a Windows or Android certificate of a customer.
 
 ### Rotate the encryption key
 
@@ -312,14 +312,12 @@ has been signed with a real Apple, Windows or Android release certificate yet.
 - **Package for: App store** runs `nsgo build -channel store`. Web has no store
   package.
 - A build that finds no free machine within 6 hours ends without a charge.
-- Private Go modules and Git submodules are not fetched.
+- Private Go modules are not fetched. A build whose repository has Git submodules, or files in Git LFS that GitHub's source archive holds as pointers, stops with a message. Files marked `export-ignore` are missing without one.
+- The machine runs the NSGo version that the app's `go.mod` requires. It compiles that version during the build when the image has another one. NSGo 0.6.0 is the oldest supported version, the first with `nsgo sign`.
 - A build may upload 50 files of up to 1 GiB each.
 - The newest 20,000 log lines are kept.
 - Plans follow calendar months in UTC.
 
 ## Test
 
-`scripts/ci-e2e.sh OUTPUT_DIR` creates an NSGo app, serves it from a stand-in for
-a private GitHub repository, builds it for Linux, Windows and Android in disposable
-containers, and downloads and checks the packages. CI runs it as `build-e2e` and
-keeps the packages and build pages as an artifact.
+`scripts/ci-e2e.sh OUTPUT_DIR` creates an NSGo app, serves it from a stand-in for a private GitHub repository, builds it for Linux, Windows and Android in disposable containers, and downloads and checks the packages and their signers. A second app requires an earlier NSGo. CI runs it as `build-e2e` and keeps the packages and build pages as an artifact.

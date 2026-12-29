@@ -37,6 +37,15 @@ func (s *signSetup) close() {
 // deleted with the work directory.
 func (r *Runner) prepareSigning(ctx context.Context, spec Spec, env []string, logs io.Writer) (*signSetup, error) {
 	setup := &signSetup{}
+	target := signing.AppleTarget(spec.Target)
+	if target == "macos" && spec.Channel != signing.ChannelStore &&
+		!slices.ContainsFunc(spec.Signing, func(c signing.Credential) bool {
+			return c.Kind == signing.AppleCertificate && c.Name == signing.DeveloperID
+		}) {
+		// nsgo leaves the app unsigned without this. The identity and the notary profile in nsgo.yaml belong to a keychain that this machine does not have, and nsgo refuses to notarize an ad hoc signature.
+		fmt.Fprintln(logs, "No Developer ID certificate: the app gets an ad hoc signature")
+		setup.args = append(setup.args, "-sign", "-", "-notarize", "")
+	}
 	if len(spec.Signing) == 0 {
 		return setup, nil
 	}
@@ -55,7 +64,6 @@ func (r *Runner) prepareSigning(ctx context.Context, spec Spec, env []string, lo
 		developerID  string
 		hasProfile   bool
 	)
-	target := signing.AppleTarget(spec.Target)
 	for _, c := range spec.Signing {
 		switch c.Kind {
 		case signing.AppleCertificate:

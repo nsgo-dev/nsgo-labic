@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -140,4 +142,57 @@ func writeFile(root *os.Root, name string, r io.Reader, mode os.FileMode) error 
 		return err
 	}
 	return file.Close()
+}
+
+// checkSource stops a build whose source is not complete in GitHub's archive:
+// files in Git LFS are pointers there, and submodules are empty directories.
+func checkSource(dir string) error {
+	modules, err := os.ReadFile(filepath.Join(dir, ".gitmodules"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if strings.Contains(string(modules), "[submodule") {
+		return errors.New("the repository has Git submodules (.gitmodules), which NSGo Cloud does not download: put the files that the app needs into the repository, or use a Go module")
+	}
+	pointers := []string{}
+	// Pointers are smaller than 1024 bytes.
+	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || !entry.Type().IsRegular() {
+			return err
+		}
+		if info, err := entry.Info(); err != nil || info.Size() >= 1024 {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err == nil && strings.HasPrefix(string(data), "version https://git-lfs.github.com/spec/v1\n") && strings.Contains(string(data), "\noid sha256:") {
+			name, _ := filepath.Rel(dir, path)
+			pointers = append(pointers, filepath.ToSlash(name))
+		}
+		return err
+	})
+	if err != nil || len(pointers) == 0 {
+		return err
+	}
+	names := pointers[0]
+	if more := len(pointers) - 1; more > 0 {
+		names += fmt.Sprintf(" and %d more", more)
+	}
+	return fmt.Errorf("%s: stored in Git LFS, and GitHub's source archive holds only pointers. Turn on \"Include Git LFS objects in archives\" in the repository's settings on GitHub, or store the files in Git", names)
+}
+
+// initRepository makes the unpacked source a Git repository with its GitHub
+// address as origin, without a token. nsgo reads it for install scripts and
+// updates when nsgo.yaml names no repository.
+func initRepository(ctx context.Context, repository, dir string, env []string) error {
+	for _, args := range [][]string{
+		{"init", "--quiet"},
+		{"remote", "add", "origin", "https://github.com/" + repository + ".git"},
+	} {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir, cmd.Env = dir, env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
+		}
+	}
+	return nil
 }

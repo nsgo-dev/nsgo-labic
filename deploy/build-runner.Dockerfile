@@ -9,15 +9,17 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -o /labic-build-runner ./cmd/build-runner
 
 FROM golang:1.27.5-bookworm
-ARG NSGO_VERSION=0.7.0
 ARG TARGETARCH
 RUN apt-get update \
     && apt-get install -y --no-install-recommends nsis \
     && rm -rf /var/lib/apt/lists/*
+COPY deploy/versions.env /usr/local/share/labic/versions.env
 RUN set -eu; \
+    . /usr/local/share/labic/versions.env; \
+    [ "$(go env GOVERSION)" = "go$GO_VERSION" ] || { echo "the base image has $(go env GOVERSION), but versions.env says $GO_VERSION" >&2; exit 1; }; \
     case "$TARGETARCH" in \
-      amd64) sum=742f0c23adaa476594c658001421249676b781d16a713bb407defbfd4d6fa31c ;; \
-      arm64) sum=cb4f5f346034b6c48744436deb92748924f64f935bca143e19c93b7b757f66b2 ;; \
+      amd64) sum=$NSGO_SHA256_LINUX_AMD64 ;; \
+      arm64) sum=$NSGO_SHA256_LINUX_ARM64 ;; \
       *) echo "unsupported architecture $TARGETARCH" >&2; exit 1 ;; \
     esac; \
     curl -fsSL -o /tmp/nsgo.tar.gz "https://github.com/nsgo-dev/nsgo/releases/download/v${NSGO_VERSION}/nsgo_${NSGO_VERSION}_linux_${TARGETARCH}.tar.gz"; \
