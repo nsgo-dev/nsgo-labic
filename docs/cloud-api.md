@@ -1,6 +1,6 @@
 # NSGo Cloud API
 
-The contract between an NSGo Cloud server and its clients: the phone app, command line tools and other programs. The Go package [`cloudapi`](../cloudapi) holds its types, error codes and a client, on the standard library only.
+The contract between an NSGo Cloud server and its clients: the [phone app](phone-app.md), command line tools and other programs. The Go package [`cloudapi`](../cloudapi) holds its types, error codes and a client, on the standard library only.
 
 **No server answers these routes yet.** The clients run against `cloudapi/sandbox`, a server in memory that speaks this contract.
 
