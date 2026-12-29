@@ -29,7 +29,7 @@ export LABIC_GITHUB_CLIENT_ID=... LABIC_GITHUB_CLIENT_SECRET=... LABIC_GITHUB_AP
 export LABIC_GITHUB_WEBHOOK_SECRET=...   # enables workflow_job dispatch
 make run            # http://localhost:8080
 make test           # unit and handler tests; no network, no database
-make test-db        # migrations and store tests against LABIC_TEST_DATABASE_URL
+make test-db        # migration, store and process tests against LABIC_TEST_DATABASE_URL, whose user may create databases
 ```
 
 ### Workspace pages
@@ -136,7 +136,7 @@ See [`docs/jobs.md`](docs/jobs.md) for the webhook, label and ledger contract.
 
 `.github/workflows/ci.yml` runs `make test`, `npm test` and
 `./scripts/ci-test-db.sh` on GitHub-hosted `ubuntu-latest` for push to `main`,
-pull requests and manual dispatch. That hosted job is the current required
+pull requests and manual dispatch. It also runs `./scripts/ci-deploy.sh`, which validates the Kubernetes manifests and starts the server image. That hosted job is the current required
 gate. The self-hosted macOS arm64 job (labels `self-hosted`, `macOS`, `ARM64`
 and `labic-macos-arm64`) is kept as a fallback but is manual dispatch only
 until a matching agent is registered; restore its push/PR trigger after the
@@ -197,7 +197,8 @@ LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 | `LABIC_BRAND` | no | `Labic` | Name shown in the UI |
 | `LABIC_LISTEN` | no | `:8080` | Listen address |
 | `LABIC_BASE_URL` | no | `http://localhost:8080` | Public URL; `https` turns on secure cookies |
-| `LABIC_DATABASE_URL` | yes | - | PostgreSQL connection string |
+| `LABIC_TRUSTED_PROXIES` | no | - | Comma-separated networks whose `X-Forwarded-For` header names the client, such as `10.42.0.0/16` |
+| `LABIC_DATABASE_URL` | yes | - | PostgreSQL connection string; direct, not through a transaction pooler |
 | `LABIC_SECRET_KEY` | yes | - | 32 or more characters; signs state, encrypts GitHub tokens |
 | `LABIC_SESSION_TTL` | no | `168h` | Session lifetime |
 | `LABIC_GITHUB_APP_ID` | yes | - | GitHub App id, used to sign app JWTs |
@@ -267,6 +268,17 @@ packages for download. Plans limit credits, builds, concurrency and access to
 private repositories. [`docs/builds.md`](docs/builds.md) is the operator guide
 and [`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) the design: plans, cost model,
 private build security and roadmap.
+
+### Run in production
+
+[`docs/deploy.md`](docs/deploy.md) deploys the control plane on Kubernetes from `deploy/k8s/base`, and [`docs/runbook.md`](docs/runbook.md) is for incidents. Two commands help on any platform:
+
+```bash
+labic-server check            # tries the database, GitHub App, bucket, build machines and Stripe
+labic-server migrate --plan   # lists the migrations that the next start applies
+```
+
+The control plane migrates the database when it starts. Operator commands never do, and refuse a schema of another version. A second control plane on the same database waits until the first one stops.
 
 ### Move between organizations
 

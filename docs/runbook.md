@@ -1,0 +1,152 @@
+# Runbook
+
+What to do when NSGo Cloud fails. Commands assume the namespace `nsgo-cloud`; account names, contacts and who is on call belong in the private operations repository. Begin with these two:
+
+```bash
+kubectl -n nsgo-cloud logs deployment/labic --since=30m
+kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
+```
+
+`labic-server <command>` below means the second form. SQL runs with `kubectl cnpg psql -n nsgo-cloud labic-db -- labic`.
+
+## The control plane is down
+
+1. `kubectl -n nsgo-cloud get pods` and the log of the last pod (`logs --previous`) show the reason.
+
+   | Log | Meaning |
+   |-----|---------|
+   | `LABIC_… is required` or `must …` | A setting is wrong. Fix the overlay |
+   | `failed to connect` | The database is down, or the NetworkPolicy blocks it. See `kubectl cnpg status labic-db` |
+   | `lost the database lock` | The connection to the database broke, for example in a failover. The next pod takes over by itself |
+   | `waiting for another control plane to stop` | A second process uses the database. Find it by the query below |
+   | `the database schema is newer` | An old image started after an upgrade. Deploy the newer one |
+
+   ```sql
+   select a.pid, a.client_addr, a.backend_start from pg_locks l join pg_stat_activity a using (pid)
+   where l.locktype = 'advisory' and l.objid = 727002 and l.granted;
+   ```
+
+   A process that is gone loses the lock after 25 seconds. `select pg_terminate_backend(<pid>)` takes it away at once, which ends that process if it still runs.
+2. Builds on machines go on without the control plane for a while. A build that reports its end during the outage is lost; give its credits back with `labic-server build-credits`.
+3. A push during the outage started nothing. Redeliver the events under **Advanced** in the GitHub App. Stripe sends its events again by itself.
+
+## Builds do not start
+
+1. The log names the cause after `launch build runner failed`. `403` means a missing role or a disabled API, `404` a wrong zone, image or network, and `429` or a quota error the project's limits. `labic-server check` tries the account, the machine type and the image.
+2. Without errors, compare the open machines with `LABIC_BUILD_MAX_RUNNERS`:
+
+   ```sql
+   select status, count(*) from builds where status in ('queued', 'launching', 'running') group by status;
+   ```
+
+3. macOS builds wait for a [build host](build-hosts.md). `labic-server build-host` lists when each was last seen.
+4. A build that failed to launch ended without a charge. Its owner has to start it again.
+5. `maintenance builds failed` means that queued builds, timeouts and cleanup stand still. The error is almost always from the database.
+
+A queued build ends without a charge after 6 hours. There is no switch that stops new builds for everyone; suspend single workspaces, or scale the Deployment to zero.
+
+## A machine is not destroyed
+
+Compute Engine deletes every running machine 15 minutes after its build's limit, so a leak is bounded. Until then it costs money and can run a customer's code.
+
+1. Find the machines and compare them with the open builds. The name holds the build's id: `labic-build-<id>-<suffix>`.
+
+   ```bash
+   gcloud compute instances list --project=<project> --filter='labels.managed-by=labic-builds'
+   ```
+
+2. Fix the cause that the log names after `destroy build runner failed`. The control plane tries again every minute.
+3. Delete a machine whose build has ended by hand if the cause takes longer: `gcloud compute instances delete <name> --zone=<zone>`. The control plane accepts that it is gone.
+
+## Packages cannot be stored
+
+A build whose package cannot be stored ends as a platform fault and costs nothing, but its owner has to start it again.
+
+1. `labic-server check` writes a file to the bucket and names the answer: `403` for a wrong key, `404` for a wrong address.
+2. `no space left on device`, or a pod that was evicted, means that uploads in progress filled the volume `packages`. Delete the pod to empty it, and raise its `sizeLimit` in the overlay if it happens again.
+3. If only large packages fail, the proxy in front refuses their size; see [`deploy.md`](deploy.md#connect-the-public-address).
+
+## A charge is wrong
+
+1. Compare the workspace's **Billing** page with the customer in Stripe.
+2. Fix the cause that the log names, then send the event again from Stripe's Dashboard. That is safe: the control plane reads the current state from Stripe, and never adds the same credits twice.
+
+   | Log | Cause |
+   |-----|-------|
+   | `has no known price` | The price is missing in `LABIC_STRIPE_PRICE_…` |
+   | `unknown customer` | The customer belongs to another deployment or database |
+   | `several subscriptions` | Cancel all but one in Stripe |
+   | `possibly fraudulent payment` | A person decides: a refund now can prevent a dispute |
+
+3. Correct credits with `labic-server build-credits --workspace <id> --credits <n> --reason "<text>"`. The customer sees the text. Refund money in Stripe; that takes purchased credits back by itself.
+
+## A workspace is abused
+
+```bash
+labic-server build-activity --days 1
+labic-server suspend --workspace <id> --reason "<text>"
+```
+
+A suspension ends open builds within a minute and destroys their machines. The customer sees the text. Members can still read builds and download packages. `--lift` undoes it.
+
+## A key leaked
+
+Replace the key first and look for damage afterwards. After changing a Secret, restart the server: `kubectl -n nsgo-cloud rollout restart deployment/labic`.
+
+| Key | Replace it | Damage |
+|-----|------------|--------|
+| GitHub App private key | Generate a new one in the App's settings, deploy it, then delete the old one | It can read every connected repository. Tell the customers |
+| GitHub client or webhook secret | Generate a new one in the App's settings and deploy it | A webhook secret can start builds of configured triggers |
+| Launcher's service account key | Create a new key, deploy it, then delete the old one with `gcloud iam service-accounts keys delete` | It can create and read machines in the build project |
+| Bucket key | Create a new one, deploy it, then delete the old one | It can read every package |
+| Stripe key | Roll it in the Dashboard | Review the account's log |
+| `LABIC_SECRET_KEY` | Deploy a new one, then sign everyone out with `delete from sessions`: sessions do not depend on the key, but the stored GitHub tokens cannot be read until people sign in again. Saved Google Cloud accounts must be entered again | With a copy of the database, it opens users' GitHub tokens |
+| `LABIC_BUILD_SECRETS_KEY` | [Rotate it](builds.md#rotate-the-encryption-key) | With a copy of the database, it opens every signing credential. Customers must then revoke their certificates and keys: tell them at once |
+| Database password | Change it with `alter role`, and update the Secret `labic-db-app` | Everything in the database |
+
+If a customer's own credential appears in a build log, ask the customer to revoke it: logs stay until the plan's retention ends.
+
+## Restore the database
+
+A restore puts back the state of a moment. Builds, credits and settings after it are lost.
+
+1. Stop the control plane: pause automated sync in Argo CD, then `kubectl -n nsgo-cloud scale deployment/labic --replicas=0`.
+2. Keep what is left. If the old database still answers, take a last backup.
+3. Delete the Cluster `labic-db`, and create it again from the archive. Leave `targetTime` out for the newest state. The new archive needs a name of its own, because PostgreSQL refuses to write into an old one:
+
+   ```yaml
+   apiVersion: postgresql.cnpg.io/v1
+   kind: Cluster
+   metadata:
+     name: labic-db
+   spec:
+     instances: 2
+     imageName: ghcr.io/cloudnative-pg/postgresql:18
+     storage:
+       size: 20Gi
+     bootstrap:
+       recovery:
+         source: origin
+         database: labic
+         owner: labic
+         recoveryTarget:
+           targetTime: "2027-01-31 12:00:00+00"
+     externalClusters:
+       - name: origin
+         plugin:
+           name: barman-cloud.cloudnative-pg.io
+           parameters:
+             barmanObjectName: labic-db
+             serverName: labic-db
+     plugins:
+       - name: barman-cloud.cloudnative-pg.io
+         isWALArchiver: true
+         parameters:
+           barmanObjectName: labic-db
+           serverName: labic-db-2
+   ```
+
+4. Start the control plane with the version that made the backup, or a newer one, and run `labic-server check`. `signing credentials` must be `ok`; after a rotation, an old backup also needs the old key in `LABIC_BUILD_SECRETS_OLD_KEYS`.
+5. Delete the build machines that the restored database does not know; see [above](#a-machine-is-not-destroyed).
+6. Send the Stripe events since the backup again, so that plans and purchased credits are right.
+7. Tell customers which hours are missing.

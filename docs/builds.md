@@ -5,8 +5,7 @@ are in [`nsgo-cloud.md`](nsgo-cloud.md). Builds are off by default.
 
 ## Set up
 
-1. Give the GitHub App the repository permission **Contents: read**, in addition
-   to those in the README. Existing installations must accept the change.
+1. Give the GitHub App the repository permission **Contents: read**. An App only for builds needs the permissions in [`deploy.md`](deploy.md#register-the-github-app) and none of the README's runner permissions. Existing installations must accept a change.
 2. Build the runner image:
 
    ```bash
@@ -40,6 +39,8 @@ secrets cannot be read. Encrypt the disk that holds the package directory.
 The Docker launcher is for demonstrations and CI: containers share the host's
 kernel. Do not use it for builds from more than one customer.
 
+[`deploy.md`](deploy.md) describes the production deployment on Kubernetes, and [`runbook.md`](runbook.md) what to do when something fails.
+
 ## Settings
 
 | Variable | Default | Purpose |
@@ -49,6 +50,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](#rotate-the-encryption-key) |
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages, or for uploads in progress with [object storage](#package-storage) |
 | `LABIC_BUILD_SITE` | - | `preview` or `public` shows the [product site](#product-site) |
+| `LABIC_BUILD_DEMO` | `false` | `true` lets a `preview` site run with the docker launcher or over http |
 | `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
@@ -167,7 +169,7 @@ invoices in Stripe's customer portal.
 
 | Variable | Purpose |
 |----------|---------|
-| `LABIC_STRIPE_KEY` | Restricted key that can write customers, Checkout sessions and portal sessions, and read subscriptions, PaymentIntents, charges and disputes |
+| `LABIC_STRIPE_KEY` | Restricted key that can write customers, Checkout sessions and portal sessions, and read subscriptions, PaymentIntents, charges and disputes. `labic-server check` also reads prices and webhook endpoints |
 | `LABIC_STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint |
 | `LABIC_STRIPE_PRICE_STARTER`, `LABIC_STRIPE_PRICE_TEAM`, `LABIC_STRIPE_PRICE_CREDITS` | Price ids. To change a price, put the new id first and keep the old ones after it, separated by spaces: subscriptions keep the price they started with |
 | `LABIC_STRIPE_TAX` | `true` lets Stripe Tax add tax, and collects addresses and tax ids |
@@ -176,8 +178,7 @@ invoices in Stripe's customer portal.
 **Go live.** The first start with `LABIC_STRIPE_LIVE=true` removes the customers,
 plans and credits that came from test mode. Plans and credits that an operator gave
 stay. After that, the control plane refuses to start with a test key on the same
-database. Run one control plane process: events take turns inside it, and two
-processes could overwrite each other's result.
+database. Events take turns inside the control plane, which is one reason why only one process can [use a database](deploy.md#one-process).
 
 An event only tells the control plane what changed. It then reads the current
 state from Stripe, so repeated or late events cannot set a wrong plan or add
@@ -239,6 +240,8 @@ address; the control plane cannot do that.
 | unset | No site; `/` leads to the sign-in page |
 | `preview` | The pages say that nothing is on sale, and ask search engines not to list them |
 | `public` | The pages invite people to sign up. Set it at launch |
+
+With a site, the control plane refuses to start with the docker launcher or an address that is not https. `LABIC_BUILD_DEMO=true` allows both for a `preview` site on your own computer.
 
 Plan limits come from `internal/plans`, and credit rates from the settings of the
 control plane, so the pages cannot differ from what builds are charged.

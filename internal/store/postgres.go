@@ -30,6 +30,16 @@ func (p *Postgres) Ping(ctx context.Context) error { return p.pool.Ping(ctx) }
 // Migrate applies the embedded schema files.
 func (p *Postgres) Migrate(ctx context.Context) error { return Migrate(ctx, p.pool) }
 
+// Schema reads which migrations the database has. It changes nothing.
+func (p *Postgres) Schema(ctx context.Context) (Schema, error) { return readSchema(ctx, p.pool) }
+
+// Encrypted reports whether the connection uses TLS or stays on this computer.
+func (p *Postgres) Encrypted(ctx context.Context) (bool, error) {
+	encrypted := false
+	err := p.pool.QueryRow(ctx, `select ssl or inet_server_addr() is null from pg_stat_ssl where pid = pg_backend_pid()`).Scan(&encrypted)
+	return encrypted, err
+}
+
 func (p *Postgres) Close() { p.pool.Close() }
 
 func (p *Postgres) UpsertUser(ctx context.Context, githubID int64, login, name, avatarURL string) (User, error) {

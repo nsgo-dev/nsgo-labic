@@ -205,6 +205,20 @@ func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildr
 	return nil
 }
 
+// CheckBuildSecrets opens every secret with the box's keys and returns how many there are.
+func CheckBuildSecrets(ctx context.Context, st store.Store, box *secretbox.Box) (int, error) {
+	secrets, err := st.AllBuildSecrets(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, secret := range secrets {
+		if _, err := box.OpenFor(secretContext(secret), secret.Ciphertext); err != nil {
+			return 0, fmt.Errorf("credential %d: %w", secret.ID, err)
+		}
+	}
+	return len(secrets), nil
+}
+
 // RotateBuildSecrets encrypts every secret with the box's current key and
 // returns how many it handled.
 func RotateBuildSecrets(ctx context.Context, st store.Store, box *secretbox.Box) (int, error) {

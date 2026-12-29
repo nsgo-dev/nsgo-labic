@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: labic
+  labels:
+    app.kubernetes.io/name: labic
+spec:
+  # One process owns the database. A second one would only wait for its lock.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: labic
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: labic
+    spec:
+      automountServiceAccountToken: false
+      # A Service named labic would otherwise add LABIC_ variables.
+      enableServiceLinks: false
+      # An upper limit: the server ends open requests and stops much earlier.
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: labic-server
+          image: ghcr.io/nsgo-dev/nsgo-labic
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: labic
+            - secretRef:
+                name: labic
+          env:
+            # CloudNativePG writes this Secret for a Cluster named labic-db. Its address is the -rw service. The server's lock needs a direct connection, so never use a pooler here.
+            - name: LABIC_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: labic-db-app
+                  key: uri
+          # Ten minutes to wait for the previous process and to migrate.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          # Without the database a restart helps nobody, so this path does not use it.
+          livenessProbe:
+            httpGet:
+              path: /static/favicon.svg
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+              ephemeral-storage: 1Gi
+            limits:
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: packages
+              mountPath: /var/lib/labic/packages
+            - name: tmp
+              mountPath: /tmp
+            - name: files
+              mountPath: /run/secrets/labic
+              readOnly: true
+      volumes:
+        # Only uploads in progress, one of up to 1 GiB for each running build. Finished packages are in the bucket.
+        - name: packages
+          emptyDir:
+            sizeLimit: 20Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+        - name: files
+          secret:
+            secretName: labic-files
+            defaultMode: 0440

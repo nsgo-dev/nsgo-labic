@@ -29,10 +29,17 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
 )
 
+// version is set when the image is built.
+var version = "dev"
+
 func main() {
 	if len(os.Args) > 1 {
 		var err error
 		switch os.Args[1] {
+		case "check":
+			err = runCheck()
+		case "migrate":
+			err = runMigrate(os.Args[2:])
 		case "export":
 			err = runExport(os.Args[2:])
 		case "import":
@@ -74,26 +81,79 @@ func main() {
 	}
 }
 
-func openDatabase(ctx context.Context) (*store.Postgres, error) {
+func connectDatabase(ctx context.Context) (*store.Postgres, error) {
 	dsn := os.Getenv("LABIC_DATABASE_URL")
 	if dsn == "" {
 		return nil, errors.New("LABIC_DATABASE_URL is required")
 	}
-	db, err := store.OpenPostgres(ctx, dsn)
+	return store.OpenPostgres(ctx, dsn)
+}
+
+// openDatabase serves the operator commands. They never migrate, because a newer program would change the schema under a running control plane.
+func openDatabase(ctx context.Context) (*store.Postgres, error) {
+	db, err := connectDatabase(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := db.Migrate(ctx); err != nil {
+	schema, err := db.Schema(ctx)
+	if err == nil {
+		err = schema.Current()
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
 	return db, nil
 }
 
+// runMigrate applies pending migrations while no control plane runs, or lists them.
+func runMigrate(args []string) error {
+	flags := flag.NewFlagSet("migrate", flag.ExitOnError)
+	plan := flags.Bool("plan", false, "list the pending migrations and change nothing")
+	flags.Parse(args)
+	ctx := context.Background()
+	db, err := connectDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if !*plan {
+		lock, err := db.LockServer(ctx)
+		if errors.Is(err, store.ErrServerRunning) {
+			return fmt.Errorf("%w: stop it first", err)
+		}
+		if err != nil {
+			return err
+		}
+		defer lock.Release()
+	}
+	schema, err := db.Schema(ctx)
+	if err != nil {
+		return err
+	}
+	if !*plan {
+		if err := db.Migrate(ctx); err != nil {
+			return err
+		}
+	}
+	for _, name := range schema.Pending {
+		fmt.Println(name)
+	}
+	for _, name := range schema.Unknown {
+		fmt.Println(name, "(unknown to this program)")
+	}
+	if *plan {
+		fmt.Printf("%d migrations pending\n", len(schema.Pending))
+	} else {
+		fmt.Printf("%d migrations applied\n", len(schema.Pending))
+	}
+	return nil
+}
+
 // runExport writes business data without sessions, tokens or credentials.
 func runExport(args []string) error {
 	flags := flag.NewFlagSet("export", flag.ExitOnError)
-	out := flags.String("out", "", "output file")
+	out := flags.String("out", "", "output file; it moves users and repositories to another deployment and is not a backup")
 	flags.Parse(args)
 	if *out == "" {
 		return errors.New("--out is required")
@@ -149,28 +209,44 @@ func runImport(args []string) error {
 	return nil
 }
 
-func run() error {
+// loadSettings reads what the control plane cannot start without.
+func loadSettings() (config.Config, *rsa.PrivateKey, error) {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
-		return err
+		return cfg, nil, err
 	}
 	if cfg.DatabaseURL == "" {
-		return errors.New("LABIC_DATABASE_URL is required")
+		return cfg, nil, errors.New("LABIC_DATABASE_URL is required")
 	}
 	if !cfg.GitHubConfigured() {
-		return errors.New("LABIC_GITHUB_CLIENT_ID, LABIC_GITHUB_CLIENT_SECRET and LABIC_GITHUB_APP_SLUG are required")
+		return cfg, nil, errors.New("LABIC_GITHUB_CLIENT_ID, LABIC_GITHUB_CLIENT_SECRET and LABIC_GITHUB_APP_SLUG are required")
 	}
 	if cfg.GitHub.AppID == 0 || cfg.GitHub.PrivateKeyFile == "" {
-		return errors.New("LABIC_GITHUB_APP_ID and LABIC_GITHUB_PRIVATE_KEY_FILE are required to create runners")
+		return cfg, nil, errors.New("LABIC_GITHUB_APP_ID and LABIC_GITHUB_PRIVATE_KEY_FILE are required to create runners")
 	}
 	keyPEM, err := os.ReadFile(cfg.GitHub.PrivateKeyFile)
 	if err != nil {
-		return err
+		return cfg, nil, err
 	}
-	var appKey *rsa.PrivateKey
-	appKey, err = githubclient.ParsePrivateKey(keyPEM)
+	key, err := githubclient.ParsePrivateKey(keyPEM)
+	return cfg, key, err
+}
+
+func run() error {
+	cfg, appKey, err := loadSettings()
 	if err != nil {
 		return err
+	}
+	if cfg.Builds.Enabled {
+		if err := preparePackages(cfg.Builds); err != nil {
+			return err
+		}
+		if cfg.GitHub.WebhookSecret == "" {
+			slog.Warn("LABIC_GITHUB_WEBHOOK_SECRET is not set, so a push starts no build")
+		}
+		if cfg.Builds.Site != "" && cfg.Builds.S3.BucketURL == "" {
+			slog.Warn("LABIC_BUILD_S3_BUCKET_URL is not set, so packages are kept on this computer only")
+		}
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -181,6 +257,19 @@ func run() error {
 		return err
 	}
 	defer db.Close()
+	lock, err := lockServer(ctx, db)
+	if ctx.Err() != nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// The lock ends with the process. Without it another process can own the database, so nothing may finish here.
+	go func() {
+		<-lock.Lost()
+		slog.Error("lost the database lock of the control plane")
+		os.Exit(1)
+	}()
 	if err := db.Migrate(ctx); err != nil {
 		return err
 	}
@@ -189,16 +278,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	client := githubclient.New(
-		cfg.GitHub.AppID,
-		cfg.GitHub.ClientID,
-		cfg.GitHub.ClientSecret,
-		cfg.GitHub.AppSlug,
-		cfg.GitHub.APIBaseURL,
-		cfg.GitHub.OAuthBaseURL,
-		appKey,
-		&http.Client{Timeout: 15 * time.Second},
-	)
+	client := newGitHub(cfg.GitHub, appKey)
 	cloud := gcp.New(cfg.GCP.ComputeBaseURL, cfg.GCP.TokenBaseURL, &http.Client{Timeout: 30 * time.Second})
 	app, err := server.New(cfg, db, client, cloud, box)
 	if err != nil {
@@ -215,17 +295,14 @@ func run() error {
 		}
 		app.UseBuilds(machines, buildBox)
 		if bucket := cfg.Builds.S3; bucket.BucketURL != "" {
-			// Large packages take minutes, so only the request's context ends them.
-			packages, err := blob.NewS3(bucket.BucketURL, bucket.Region, bucket.KeyID, bucket.SecretKey, &http.Client{})
+			packages, err := newBucket(bucket)
 			if err != nil {
 				return err
 			}
 			app.UsePackageStore(packages)
 		}
 		if cfg.Builds.StripeKey != "" {
-			payments, err := stripe.New(stripe.Options{
-				Key: cfg.Builds.StripeKey, WebhookSecret: cfg.Builds.StripeWebhookSecret, Live: cfg.Builds.StripeLive, Tax: cfg.Builds.StripeTax,
-			}, &http.Client{Timeout: 15 * time.Second})
+			payments, err := newStripe(cfg.Builds)
 			if err != nil {
 				return err
 			}
@@ -256,7 +333,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.ListenAndServe() }()
-	slog.Info("control plane listening", "addr", cfg.Listen, "edition", cfg.Edition, "brand", cfg.Brand)
+	slog.Info("control plane listening", "version", version, "addr", cfg.Listen, "edition", cfg.Edition, "brand", cfg.Brand)
 
 	select {
 	case err := <-errCh:
@@ -267,8 +344,59 @@ func run() error {
 	case <-ctx.Done():
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return srv.Shutdown(shutdown)
+		err := srv.Shutdown(shutdown)
+		if errors.Is(err, context.DeadlineExceeded) {
+			slog.Warn("ended open requests to stop in time")
+			return srv.Close()
+		}
+		return err
 	}
+}
+
+// lockServer waits until no other control plane uses the database.
+func lockServer(ctx context.Context, db *store.Postgres) (*store.ServerLock, error) {
+	for waiting := 0; ; waiting++ {
+		lock, err := db.LockServer(ctx)
+		if !errors.Is(err, store.ErrServerRunning) {
+			return lock, err
+		}
+		if waiting%30 == 0 {
+			slog.Warn("waiting for another control plane to stop")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// preparePackages creates the package directory and proves that it is writable, because it is first needed at the end of a customer's build.
+func preparePackages(cfg config.Builds) error {
+	if err := os.MkdirAll(cfg.ArtifactDir, 0o700); err != nil {
+		return fmt.Errorf("LABIC_BUILD_ARTIFACT_DIR: %w", err)
+	}
+	probe, err := os.CreateTemp(cfg.ArtifactDir, "probe-*")
+	if err != nil {
+		return fmt.Errorf("LABIC_BUILD_ARTIFACT_DIR: %w", err)
+	}
+	return errors.Join(probe.Close(), os.Remove(probe.Name()))
+}
+
+func newGitHub(cfg config.GitHub, key *rsa.PrivateKey) *githubclient.HTTPClient {
+	return githubclient.New(cfg.AppID, cfg.ClientID, cfg.ClientSecret, cfg.AppSlug, cfg.APIBaseURL, cfg.OAuthBaseURL, key,
+		&http.Client{Timeout: 15 * time.Second})
+}
+
+// newBucket sets no timeout: large packages take minutes, so only the request's context ends them.
+func newBucket(cfg config.BuildsS3) (*blob.S3, error) {
+	return blob.NewS3(cfg.BucketURL, cfg.Region, cfg.KeyID, cfg.SecretKey, &http.Client{})
+}
+
+func newStripe(cfg config.Builds) (*stripe.Client, error) {
+	return stripe.New(stripe.Options{
+		Key: cfg.StripeKey, WebhookSecret: cfg.StripeWebhookSecret, Live: cfg.StripeLive, Tax: cfg.StripeTax,
+	}, &http.Client{Timeout: 15 * time.Second})
 }
 
 func randomAgentToken() (string, string, error) {

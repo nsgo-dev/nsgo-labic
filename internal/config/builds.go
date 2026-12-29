@@ -200,5 +200,15 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	default:
 		return Builds{}, fmt.Errorf("LABIC_BUILD_LAUNCHER must be docker, gcp or hosts")
 	}
+	// A site invites customers, whose builds must not share a kernel and whose sessions, sources and secrets must not cross a network in the clear.
+	demo := getenv("LABIC_BUILD_DEMO") == "true" && b.Site == SitePreview
+	if b.Site != "" && !demo {
+		if b.Launcher == "docker" {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_LAUNCHER=docker does not isolate customers, so LABIC_BUILD_SITE refuses it")
+		}
+		if !strings.HasPrefix(cfg.BaseURL, "https://") || !strings.HasPrefix(b.RunnerURL, "https://") {
+			return Builds{}, fmt.Errorf("LABIC_BASE_URL and LABIC_BUILD_RUNNER_URL must use https with LABIC_BUILD_SITE")
+		}
+	}
 	return b, nil
 }

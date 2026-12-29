@@ -305,7 +305,7 @@ and must not run builds from more than one customer.
    Payment Services Act, apply to credits that do not expire.
 6. Publish terms, a privacy policy and a data processing agreement.
 7. Commission an external security review of runner isolation and secrets.
-8. Add monitoring, backups and an incident process.
+8. Watch the service from outside, run a restore drill, and name who answers alerts. [`deploy.md`](deploy.md) and [`runbook.md`](runbook.md) hold the rest.
 
 ## Roadmap
 

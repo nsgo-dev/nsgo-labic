@@ -1,0 +1,45 @@
+name: Image
+
+# Publishes the control plane's image for a version tag, such as v0.1.0. A deployment pins the digest from the summary of the run.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit of main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Build and push
+        # This shell sets pipefail, so a missing digest fails the step.
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --file deploy/Dockerfile \
+            --build-arg "VERSION=$GITHUB_REF_NAME" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "ghcr.io/$GITHUB_REPOSITORY:$GITHUB_REF_NAME" \
+            --metadata-file image.json --push .
+          jq -er '"ghcr.io/\(env.GITHUB_REPOSITORY)@\(."containerimage.digest")"' image.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io

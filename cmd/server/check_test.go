@@ -1,0 +1,194 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/blob"
+	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
+)
+
+const cloudURL = "https://cloud.example.com"
+
+func expect(t *testing.T, r *report, out *strings.Builder, failed int, lines ...string) {
+	t.Helper()
+	if r.failed != failed || strings.Count(out.String(), "FAIL ") != failed {
+		t.Errorf("%d checks failed, want %d", r.failed, failed)
+	}
+	for _, line := range lines {
+		if !strings.Contains(out.String(), line+"\n") {
+			t.Errorf("no line %q", line)
+		}
+	}
+	if t.Failed() {
+		t.Log(out.String())
+	}
+}
+
+func TestCheckNamesWhatTheAppMisses(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, hook := "", ""
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, app) })
+	mux.HandleFunc("GET /app/hook/config", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, hook) })
+	gh := httptest.NewServer(mux)
+	defer gh.Close()
+	client := githubclient.New(1, "Iv1.app", "secret", "nsgo-cloud", gh.URL, gh.URL, key, nil)
+	cfg := config.Config{BaseURL: cloudURL}
+	cfg.GitHub = config.GitHub{AppSlug: "nsgo-cloud", ClientID: "Iv1.app", WebhookSecret: "webhook-secret-value"}
+	cfg.Builds = config.Builds{Enabled: true, CommitStatus: true}
+
+	check := func() (*report, *strings.Builder) {
+		out := &strings.Builder{}
+		r := &report{out: out}
+		checkApp(context.Background(), r, cfg, client)
+		return r, out
+	}
+	app = `{"slug":"nsgo-cloud","client_id":"Iv1.app","permissions":{"metadata":"read","contents":"write","statuses":"write"},"events":["push"]}`
+	hook = `{"url":"` + cloudURL + `/api/v1/github/webhook","insecure_ssl":"0"}`
+	r, out := check()
+	expect(t, r, out, 0, "ok    GitHub App: has the permissions it needs", "ok    GitHub webhook: sends the events it needs")
+
+	app = `{"slug":"other","client_id":"Iv1.other","permissions":{"metadata":"read","statuses":"read"},"events":["workflow_job"]}`
+	hook = `{"url":"https://old.example.com/hook","insecure_ssl":1}`
+	r, out = check()
+	expect(t, r, out, 7,
+		"FAIL  GitHub App: missing permission contents: read",
+		"FAIL  GitHub App: missing permission statuses: write",
+		"FAIL  GitHub App: LABIC_GITHUB_APP_SLUG is not the App of the private key",
+		"FAIL  GitHub App: LABIC_GITHUB_CLIENT_ID is not the App of the private key",
+		"FAIL  GitHub webhook: missing event push",
+		"FAIL  GitHub webhook: the App sends events to another address than "+cloudURL+"/api/v1/github/webhook",
+		"FAIL  GitHub webhook: SSL verification is off")
+
+	// Without builds the App serves runners.
+	cfg.Builds = config.Builds{}
+	r, out = check()
+	if text := out.String(); !strings.Contains(text, "missing permission administration: write") || strings.Contains(text, "missing event") {
+		t.Fatalf("runner checks:\n%s", text)
+	}
+	cfg.GitHub.WebhookSecret = ""
+	r, out = check()
+	if !strings.Contains(out.String(), "warn  GitHub webhook") {
+		t.Fatalf("without a webhook secret:\n%s", out)
+	}
+}
+
+func TestCheckStripe(t *testing.T) {
+	events := `"*"`
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/prices/{id}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("id") {
+		case "price_starter", "price_team":
+			io.WriteString(w, `{"active":true,"type":"recurring"}`)
+		case "price_credits":
+			io.WriteString(w, `{"active":true,"type":"one_time"}`)
+		case "price_archived":
+			io.WriteString(w, `{"active":false,"type":"recurring"}`)
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+	})
+	mux.HandleFunc("GET /v1/webhook_endpoints", func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"data":[{"url":"`+cloudURL+`/api/v1/stripe/webhook","status":"disabled","enabled_events":["*"]},
+			{"url":"`+cloudURL+`/api/v1/stripe/webhook","status":"enabled","enabled_events":[`+events+`]}]}`)
+	})
+	api := httptest.NewServer(mux)
+	defer api.Close()
+	client, err := stripe.New(stripe.Options{Key: "rk_test_hidden", Base: api.URL}, api.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{BaseURL: cloudURL}
+	cfg.Builds.StripePrices = map[string]string{"starter": "price_starter", "team": "price_team", "credits": "price_credits"}
+	out := &strings.Builder{}
+	r := &report{out: out}
+	checkStripe(context.Background(), r, cfg, client)
+	expect(t, r, out, 0, "ok    Stripe prices: on sale", "ok    Stripe webhook: sends the events it needs")
+
+	cfg.Builds.StripePrices = map[string]string{"starter": "price_archived", "team": "price_credits", "credits": "price_unknown"}
+	events = `"invoice.paid"`
+	out.Reset()
+	checkStripe(context.Background(), r, cfg, client)
+	expect(t, r, out, 3+len(stripe.WebhookEvents)-1,
+		"FAIL  Stripe prices: LABIC_STRIPE_PRICE_STARTER is archived",
+		"FAIL  Stripe prices: LABIC_STRIPE_PRICE_TEAM must be a recurring price",
+		"FAIL  Stripe webhook: missing event charge.refunded")
+	if !strings.Contains(out.String(), "LABIC_STRIPE_PRICE_CREDITS: stripe") || strings.Contains(out.String(), "hidden") {
+		t.Fatalf("output:\n%s", out)
+	}
+}
+
+func TestCheckBucket(t *testing.T) {
+	files := map[string]string{}
+	digests, readable := true, true
+	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPut:
+			body, _ := io.ReadAll(r.Body)
+			if sum := sha256.Sum256(body); digests && hex.EncodeToString(sum[:]) != r.Header.Get("X-Amz-Content-Sha256") {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			files[r.URL.Path] = string(body)
+		case http.MethodGet:
+			if !readable || r.URL.Query().Get("X-Amz-Signature") == "" {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			io.WriteString(w, files[r.URL.Path])
+		case http.MethodDelete:
+			delete(files, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer bucket.Close()
+	packages, err := blob.NewS3(bucket.URL, "auto", "id", "secret", bucket.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	try := func() error { return tryBucket(context.Background(), packages, dir) }
+	if err := try(); err != nil {
+		t.Fatal(err)
+	}
+	digests = false
+	if err := try(); err == nil || !strings.Contains(err.Error(), "SHA-256") {
+		t.Fatalf("a bucket that ignores digests = %v", err)
+	}
+	digests, readable = true, false
+	if err := try(); err == nil || !strings.HasPrefix(err.Error(), "read: 403") {
+		t.Fatalf("a bucket that cannot be read = %v", err)
+	}
+	left, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if len(files) != 0 || len(left) != 0 {
+		t.Fatalf("files remain: %v, %v", files, left)
+	}
+}
+
+func TestPackageDirectoryMustBeWritable(t *testing.T) {
+	dir := t.TempDir()
+	if err := preparePackages(config.Builds{ArtifactDir: filepath.Join(dir, "new", "packages")}); err != nil {
+		t.Fatal(err)
+	}
+	r := &report{out: &strings.Builder{}}
+	// A path below a file cannot be made, for the root user either.
+	checkPackages(context.Background(), r, config.Builds{ArtifactDir: "/dev/null/packages"})
+	if r.failed != 1 {
+		t.Fatalf("an unusable directory gave %d failures", r.failed)
+	}
+}
