@@ -1,7 +1,7 @@
 #!/bin/bash
 # gcp-network.sh PROJECT REGION [NAME]: makes the network of the build machines in a dedicated Google Cloud project, named nsgo-builds by default. It can run again at any time, and then puts changed rules and NAT settings back. docs/builds.md explains it.
 #
-# Machines get no public address and reach the internet through Cloud NAT, on the web ports only. Nothing can connect to them, and they cannot connect to each other or to other internal hosts. No firewall rule covers the metadata server of Compute Engine: internal/launcher/gcp-startup.sh closes it on the machine.
+# Machines reach the internet on the web ports only, through Cloud NAT or through a public address of their own, which build machines never get and on-demand runners can have. The rules are for every machine and address of the network: nothing can connect to them, and they cannot connect to each other or to other internal hosts. No firewall rule covers the metadata server of Compute Engine: internal/launcher/gcp-startup.sh closes it on the machine.
 set -euo pipefail
 if [ $# -lt 2 ]; then
   echo "usage: gcp-network.sh PROJECT REGION [NAME]" >&2

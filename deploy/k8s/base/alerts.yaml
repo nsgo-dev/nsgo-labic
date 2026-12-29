@@ -24,12 +24,19 @@ groups:
           summary: Builds fail before they start.
           runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
       - alert: LabicMachineNotDestroyed
-        expr: sum(count_over_time({container="labic-server"} |= "destroy build runner failed" [15m])) > 3
+        expr: sum(count_over_time({container="labic-server"} |~ "destroy build runner failed|delete runner machine failed" [15m])) > 3
         labels:
           severity: critical
         annotations:
-          summary: A build machine is still there after several attempts, and costs money.
+          summary: A machine is still there after several attempts, and costs money.
           runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#a-machine-is-not-destroyed
+      - alert: LabicRunnersNotStarting
+        expr: sum(count_over_time({container="labic-server"} |~ "launch runner machine failed|a runner did not come online" [30m])) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: GitHub Actions jobs wait for on-demand machines.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#jobs-wait-for-a-machine
       - alert: LabicMaintenanceFailing
         expr: sum(count_over_time({container="labic-server"} |= "maintenance builds failed" [10m])) > 2
         labels:

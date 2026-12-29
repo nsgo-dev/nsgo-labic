@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -49,24 +50,27 @@ func ceilMinutes(start, end time.Time) int64 {
 
 // settleJobBilling charges the repository owner when a terminal job ran on a
 // platform-sourced agent. The store makes repeated calls for one job a no-op.
-func (s *Server) settleJobBilling(ctx context.Context, job store.Job) {
+func (s *Server) settleJobBilling(ctx context.Context, job store.Job) error {
 	if !job.State.Terminal() || job.State == store.JobCancelled || job.AgentID == nil {
-		return
+		return nil
 	}
 	start := job.StartedAt
 	if start == nil {
 		start = job.AcceptedAt
 	}
 	if start == nil {
-		return
+		return nil
 	}
 	agent, err := s.store.AgentRecord(ctx, *job.AgentID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
 	if err != nil {
 		slog.Warn("load job agent for billing failed", "job", job.ID, "error", err)
-		return
+		return err
 	}
 	if agent.Source != "platform" {
-		return
+		return nil
 	}
 	end := s.now()
 	if job.FinishedAt != nil {
@@ -77,12 +81,13 @@ func (s *Server) settleJobBilling(ctx context.Context, job store.Job) {
 	charged, err := s.store.ChargeJobUsage(ctx, job.ID, job.UserID, -(minutes * rate), minutes, rate, billingOS(agent.OS))
 	if err != nil {
 		slog.Error("charge job usage failed", "job", job.ID, "error", err)
-		return
+		return err
 	}
 	if !charged {
-		return
+		return nil
 	}
 	if err := s.store.AddAudit(ctx, job.UserID, "credits_charged", "job:"+strconv.FormatInt(job.ID, 10)); err != nil {
 		slog.Warn("audit job charge failed", "job", job.ID, "error", err)
 	}
+	return nil
 }

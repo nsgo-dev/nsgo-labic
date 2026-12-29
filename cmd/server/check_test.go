@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-labic/internal/blob"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
 )
@@ -81,10 +83,50 @@ func TestCheckNamesWhatTheAppMisses(t *testing.T) {
 	if text := out.String(); !strings.Contains(text, "missing permission administration: write") || strings.Contains(text, "missing event") {
 		t.Fatalf("runner checks:\n%s", text)
 	}
+	// With both, the App needs what each of them needs.
+	cfg.Builds = config.Builds{Enabled: true}
+	cfg.Runners = config.Runners{Classes: []config.RunnerClass{{Label: "labic-linux"}}}
+	app = `{"slug":"nsgo-cloud","client_id":"Iv1.app","permissions":{"metadata":"read"},"events":["repository"]}`
+	r, out = check()
+	for _, want := range []string{"permission administration: write", "permission actions: read", "permission contents: read", "event workflow_job", "event push"} {
+		if !strings.Contains(out.String(), "missing "+want) {
+			t.Errorf("no line about %s:\n%s", want, out)
+		}
+	}
 	cfg.GitHub.WebhookSecret = ""
 	r, out = check()
 	if !strings.Contains(out.String(), "warn  GitHub webhook") {
 		t.Fatalf("without a webhook secret:\n%s", out)
+	}
+}
+
+// machineTypes is a Google Cloud that has only some machine types.
+type machineTypes struct {
+	gcp.Client
+	have string
+}
+
+func (m machineTypes) Validate(_ context.Context, _ []byte, _, zone, machineType, _ string) error {
+	if !strings.Contains(m.have, zone+"/"+machineType) {
+		return errors.New("404 Not Found")
+	}
+	return nil
+}
+
+func TestCheckRunners(t *testing.T) {
+	cfg := config.Runners{Accounts: []string{"acme"}, Classes: []config.RunnerClass{
+		{Label: "labic-linux", Zones: []string{"a", "b"}, MachineTypes: []string{"c3d", "n2"}},
+		{Label: "labic-windows", Zones: []string{"a"}, MachineTypes: []string{"n2"}},
+	}}
+	out := &strings.Builder{}
+	r := &report{out: out}
+	checkRunners(context.Background(), r, cfg, machineTypes{have: "a/c3d a/n2 b/n2"})
+	expect(t, r, out, 1, "FAIL  runners labic-linux: c3d in b: 404 Not Found", "ok    runners labic-windows: the machine types and the image exist")
+	out.Reset()
+	cfg.Accounts = nil
+	checkRunners(context.Background(), r, cfg, machineTypes{have: "a/c3d a/n2 b/n2 b/c3d"})
+	if !strings.Contains(out.String(), "warn  on-demand runners: accounts is empty") {
+		t.Fatal(out)
 	}
 }
 

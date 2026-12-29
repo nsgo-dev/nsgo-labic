@@ -83,6 +83,7 @@ type Config struct {
 	StaleJobAfter    time.Duration
 	CloudHostTimeout time.Duration
 	Builds           Builds
+	Runners          Runners
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -314,6 +315,10 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	cfg.Builds, err = loadBuilds(getenv, cfg)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Runners, err = loadRunners(getenv, cfg)
 	if err != nil {
 		return Config{}, err
 	}

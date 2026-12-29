@@ -18,9 +18,10 @@ runner.
 
 The endpoint verifies `X-Hub-Signature-256` with HMAC-SHA256. A missing or
 invalid signature returns 401. Deliveries are idempotent by
-`X-GitHub-Delivery`. Delivery ids are kept for `LABIC_WEBHOOK_RETENTION`
+`X-GitHub-Delivery`: a delivery that was applied is not applied again, and one that failed halfway is answered with 500 and can come again. Delivery ids are kept for `LABIC_WEBHOOK_RETENTION`
 (default 30 days); expired ids are pruned when a new delivery is recorded.
-Only `workflow_job` events with `self-hosted` in the labels create work. Jobs
+Only `workflow_job` events with `self-hosted` or the label of an [on-demand
+class](on-demand-runners.md) in the labels create work. Jobs
 for repositories the App has not installed, or for another installation, are
 ignored. A queued job for an installation whose repository is not connected is
 recorded in `ignored_jobs` (keyed by GitHub job id with an occurrence counter
@@ -31,6 +32,17 @@ recorded the same way with reason `repository is not active`; activate the
 repository on the Repositories page and rerun the workflow. Entries older than
 seven days are pruned when a new ignored job is recorded. An unknown
 installation is recorded without a user owner, and so is a private repository that the owner cannot read on GitHub.
+
+### Lost events
+
+GitHub does not repeat a delivery that failed. Every minute, the control plane reads the list of deliveries from GitHub and asks for the `workflow_job` events again that nothing has accepted. It needs no permission for this.
+
+- An event must be at most six hours old, and among the last 1000 deliveries of the App. After a longer outage, redeliver older events under **Advanced** in the App's settings, or start the jobs again.
+- An event gets up to eight more attempts, after 1, 2, 4, 8, 16 and 32 minutes and then every hour.
+- A pass asks for at most 50 events. When GitHub refuses, the next pass waits for one minute, then two, and at most five.
+- Other events, such as pushes and changes of repositories, are not requested again.
+
+Events can come late and in any order. When a queued event is about a job that is older than a minute, the control plane first asks GitHub whether the job still waits. A job that has started or ended meanwhile is recorded that way and gets no runner.
 
 ## Who sees and owns an installation
 
@@ -67,7 +79,7 @@ provides:
 - every custom label passed with `--labels`
 
 A job for `runs-on: [self-hosted, linux, x64, labic-linux-x64]` needs all four
-labels. A job without `self-hosted` never reaches an agent.
+labels. A job without `self-hosted` never reaches an agent. A job that names an [on-demand class](on-demand-runners.md) gets a machine of its own instead of an agent, with or without `self-hosted`.
 
 ## Pools
 

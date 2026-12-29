@@ -246,6 +246,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Warn("load ignored jobs failed", "error", err)
 	}
+	machines, err := s.store.MachinesByUser(r.Context(), user.ID, s.now())
+	if err != nil {
+		slog.Warn("load runner machines failed", "error", err)
+	}
 	agentGroups, err := s.store.AgentGroupsByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load agent groups failed", "error", err)
@@ -276,9 +280,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		AgentOnline:   s.agents.onlineIDs(),
 		AgentBusy:     busyAgentIDs(activeJobs),
 		AgentActive:   activeAgentJobs(activeJobs),
-		Pools:         s.poolViews(pendingJobs, poolAgents),
+		Pools:         s.poolViews(pendingJobs, poolAgents, machines),
 		Balance:       balance,
 		MaxActive:     s.cfg.RunnerMaxActive,
+		OnDemand:      s.cfg.Runners.Enabled(),
 		CSRF:          s.ensureCSRF(w, r),
 	})
 }

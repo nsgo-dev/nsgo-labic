@@ -102,6 +102,10 @@ func (s *Server) scheduleUserJobs(userID int64) {
 
 	demand := map[string]*poolDemand{}
 	for _, job := range pending {
+		if job.RunnerClass != "" {
+			// On-demand machines run it.
+			continue
+		}
 		labels := splitLabels(job.Labels)
 		key := poolKey(job.RepositoryFullName, labels)
 		pool := demand[key]
@@ -332,13 +336,16 @@ func (s *Server) scheduleUserJobs(userID int64) {
 }
 
 // poolViews summarizes the pending queue and the allocated runners.
-func (s *Server) poolViews(jobs []store.Job, agents []store.Agent) []poolView {
+func (s *Server) poolViews(jobs []store.Job, agents []store.Agent, machines []store.Machine) []poolView {
 	pending := map[string]int{}
 	repository := map[string]string{}
 	labels := map[string]string{}
 	for _, job := range jobs {
 		if job.State != store.JobPending {
 			continue
+		}
+		if job.RunnerClass != "" {
+			job.Labels = job.RunnerClass
 		}
 		key := poolKey(job.RepositoryFullName, splitLabels(job.Labels))
 		pending[key]++
@@ -362,6 +369,13 @@ func (s *Server) poolViews(jobs []store.Job, agents []store.Agent) []poolView {
 			if name, ok := names[agentID]; ok {
 				agentsFor[key] = append(agentsFor[key], name)
 			}
+		}
+	}
+	for _, machine := range machines {
+		if machine.State == store.MachineCreating || machine.State == store.MachineWaiting {
+			key := poolKey(machine.RepositoryFullName, []string{machine.Class})
+			actual[key]++
+			agentsFor[key] = []string{"on-demand"}
 		}
 	}
 	keys := map[string]bool{}

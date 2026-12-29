@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -23,6 +24,8 @@ const (
 	// A push lists its commits and an installation its repositories, so they can
 	// be larger than other events.
 	maxListBody = 8 << 20
+	// lateEventTime is how old a job is when its queued event is no longer taken at its word.
+	lateEventTime = time.Minute
 )
 
 type workflowJobEvent struct {
@@ -36,6 +39,7 @@ type workflowJobEvent struct {
 		Conclusion   string   `json:"conclusion"`
 		RunnerID     int64    `json:"runner_id"`
 		RunnerName   string   `json:"runner_name"`
+		CreatedAt    string   `json:"created_at"`
 		StartedAt    string   `json:"started_at"`
 		CompletedAt  string   `json:"completed_at"`
 		WorkflowName string   `json:"workflow_name"`
@@ -124,6 +128,15 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "delivery id is required", http.StatusBadRequest)
 		return
 	}
+	if event == "workflow_job" {
+		if err := s.handleWorkflowJob(r.Context(), delivery, body); err != nil {
+			slog.Error("apply workflow_job webhook failed", "delivery", delivery, "error", err)
+			http.Error(w, "could not apply webhook", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
 	inserted, err := s.store.InsertWebhookDelivery(r.Context(), delivery, event, s.now())
 	if err != nil {
 		slog.Error("record webhook delivery failed", "error", err)
@@ -143,51 +156,54 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 	case "installation", "installation_repositories", "repository":
 		s.handleAccessChange(r.Context(), event, body)
 	}
-	if event != "workflow_job" {
-		w.WriteHeader(http.StatusAccepted)
-		return
-	}
-
-	var payload workflowJobEvent
-	if err := json.Unmarshal(body, &payload); err != nil {
-		slog.Warn("ignored malformed workflow_job webhook", "error", err)
-		w.WriteHeader(http.StatusAccepted)
-		return
-	}
-	if payload.WorkflowJob.ID == 0 || payload.Repository.FullName == "" {
-		w.WriteHeader(http.StatusAccepted)
-		return
-	}
-	switch payload.Action {
-	case "queued":
-		s.handleQueuedWebhook(r, payload)
-	case "in_progress":
-		s.handleStartedWebhook(r, payload)
-	case "completed":
-		s.handleCompletedWebhook(r, payload)
-	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
-func (s *Server) handleQueuedWebhook(r *http.Request, payload workflowJobEvent) {
-	labels := normalizeDispatchLabels(payload.WorkflowJob.Labels)
-	if !hasLabel(labels, "self-hosted") {
-		return
+// handleWorkflowJob applies an event unless an earlier delivery did. It records the delivery last: after an error, or when the process ends halfway, the event must work when GitHub sends it again. All of it can run twice.
+func (s *Server) handleWorkflowJob(ctx context.Context, delivery string, body []byte) error {
+	seen, err := s.store.HasWebhookDelivery(ctx, delivery)
+	if err != nil || seen {
+		return err
 	}
-	repo, userID, err := s.store.RepositoryOwner(r.Context(), payload.Repository.FullName, payload.Installation.ID)
+	var payload workflowJobEvent
+	if err := json.Unmarshal(body, &payload); err != nil {
+		slog.Warn("ignored malformed workflow_job webhook", "error", err)
+	} else if payload.WorkflowJob.ID != 0 && payload.Repository.FullName != "" {
+		switch payload.Action {
+		case "queued":
+			err = s.handleQueuedWebhook(ctx, payload)
+		case "in_progress", "completed":
+			err = s.applyJobEvent(ctx, payload)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := s.store.InsertWebhookDelivery(ctx, delivery, "workflow_job", s.now()); err != nil {
+		return err
+	}
+	s.pruneWebhookDeliveries(ctx)
+	return nil
+}
+
+// jobOf returns the record of a job that agents or on-demand machines can run. Without one it returns why the job is refused, or nothing when the job is not meant for them.
+func (s *Server) jobOf(ctx context.Context, payload workflowJobEvent) (*store.Job, string, error) {
+	labels := normalizeDispatchLabels(payload.WorkflowJob.Labels)
+	class, refused := s.jobClass(payload)
+	if class == "" && !hasLabel(labels, "self-hosted") {
+		return nil, refused, nil
+	}
+	repo, userID, err := s.store.RepositoryOwner(ctx, payload.Repository.FullName, payload.Installation.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		s.recordIgnoredJob(r.Context(), payload, "repository is not connected")
-		return
+		return nil, "repository is not connected", nil
 	}
 	if err != nil {
-		slog.Error("resolve webhook repository failed", "error", err)
-		return
+		return nil, "", fmt.Errorf("resolve webhook repository: %w", err)
 	}
 	if !repo.Active {
-		s.recordIgnoredJob(r.Context(), payload, "repository is not active")
-		return
+		return nil, "repository is not active", nil
 	}
-	job, err := s.store.UpsertJob(r.Context(), store.Job{
+	return &store.Job{
 		GitHubJobID:          payload.WorkflowJob.ID,
 		RunID:                payload.WorkflowJob.RunID,
 		UserID:               userID,
@@ -196,32 +212,87 @@ func (s *Server) handleQueuedWebhook(r *http.Request, payload workflowJobEvent) 
 		WorkflowName:         payload.WorkflowJob.WorkflowName,
 		JobName:              payload.WorkflowJob.Name,
 		Labels:               strings.Join(labels, ","),
-	}, s.now())
-	if err != nil {
-		slog.Error("store queued job failed", "error", err)
-		return
-	}
-	if err := s.store.AddAudit(r.Context(), userID, "job_queued", fmtJobSubject(job.ID)); err != nil {
-		slog.Warn("audit queued job failed", "error", err)
-	}
-	go s.scheduleUserJobs(userID)
+		RunnerClass:          class,
+	}, "", nil
 }
 
-func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent) {
-	job, err := s.store.JobByGitHubID(r.Context(), payload.WorkflowJob.ID)
-	if errors.Is(err, store.ErrNotFound) {
-		return
+func (s *Server) handleQueuedWebhook(ctx context.Context, payload workflowJobEvent) error {
+	found, refused, err := s.jobOf(ctx, payload)
+	if err != nil {
+		return err
+	}
+	if found == nil {
+		if refused != "" {
+			s.recordIgnoredJob(ctx, payload, refused)
+		}
+		return nil
+	}
+	if created := parseWebhookTime(payload.WorkflowJob.CreatedAt); created != nil && s.now().Sub(*created) > lateEventTime {
+		waits, err := s.jobStillWaits(ctx, &payload)
+		if err != nil {
+			return err
+		}
+		if !waits {
+			return s.applyJobEvent(ctx, payload)
+		}
+	}
+	job, err := s.store.UpsertJob(ctx, *found, s.now())
+	if err != nil {
+		return fmt.Errorf("store queued job: %w", err)
+	}
+	if err := s.store.AddAudit(ctx, job.UserID, "job_queued", fmtJobSubject(job.ID)); err != nil {
+		slog.Warn("audit queued job failed", "error", err)
+	}
+	if job.RunnerClass != "" {
+		s.background(s.settleMachines)
+		return nil
+	}
+	go s.scheduleUserJobs(job.UserID)
+	return nil
+}
+
+// jobStillWaits asks GitHub about a job whose queued event comes late, because it can have run elsewhere or been cancelled since. When it no longer waits, the payload becomes the event that is true now.
+func (s *Server) jobStillWaits(ctx context.Context, payload *workflowJobEvent) (bool, error) {
+	// GitHub waits ten seconds for the answer to the webhook.
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	owner, repo, _ := strings.Cut(payload.Repository.FullName, "/")
+	found, err := s.github.WorkflowJob(ctx, payload.Installation.ID, owner, repo, payload.WorkflowJob.ID)
+	if errors.Is(err, githubclient.ErrGone) {
+		// Someone deleted the run, which GitHub only allows after its end.
+		found, err = githubclient.WorkflowJob{Status: "completed", Conclusion: "cancelled"}, nil
 	}
 	if err != nil {
-		slog.Error("load started job failed", "error", err)
-		return
+		return false, fmt.Errorf("check late job: %w", err)
+	}
+	return !payload.become(found), nil
+}
+
+// become turns the event into the one that GitHub sent, or will send, for what it knows about the job now. It returns false for a job that has not started.
+func (event *workflowJobEvent) become(found githubclient.WorkflowJob) bool {
+	if found.Status != "completed" && found.Status != "in_progress" {
+		return false
+	}
+	event.Action = found.Status
+	event.WorkflowJob.RunnerName, event.WorkflowJob.Conclusion = found.RunnerName, found.Conclusion
+	event.WorkflowJob.StartedAt, event.WorkflowJob.CompletedAt = found.StartedAt, found.CompletedAt
+	return true
+}
+
+func (s *Server) handleStartedWebhook(ctx context.Context, payload workflowJobEvent) error {
+	job, err := s.store.JobByGitHubID(ctx, payload.WorkflowJob.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load started job: %w", err)
 	}
 	runnerName := strings.TrimSpace(payload.WorkflowJob.RunnerName)
 	if job.AgentID == nil && runnerName != "" {
-		if agentID, err := s.store.AgentIDByRunnerName(r.Context(), runnerName); err == nil {
-			if agent, err := s.store.AgentRecord(r.Context(), agentID); err == nil &&
+		if agentID, err := s.store.AgentIDByRunnerName(ctx, runnerName); err == nil {
+			if agent, err := s.store.AgentRecord(ctx, agentID); err == nil &&
 				(agent.UserID == job.UserID || agent.Source == "platform") {
-				if err := s.store.SetJobAgent(r.Context(), job.ID, agentID); err != nil {
+				if err := s.store.SetJobAgent(ctx, job.ID, agentID); err != nil {
 					slog.Warn("attach job agent failed", "error", err)
 				}
 			}
@@ -231,46 +302,47 @@ func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent)
 	if parsed := parseWebhookTime(payload.WorkflowJob.StartedAt); parsed != nil {
 		started = *parsed
 	}
-	updated, err := s.store.StartJob(r.Context(), payload.WorkflowJob.ID, runnerName, started)
+	updated, err := s.store.StartJob(ctx, payload.WorkflowJob.ID, runnerName, started)
 	if errors.Is(err, store.ErrNotFound) {
-		return
+		return nil
 	}
 	if err != nil {
-		slog.Error("start job failed", "error", err)
-		return
+		return fmt.Errorf("start job: %w", err)
 	}
 	if job.State != store.JobRunning {
-		if err := s.store.AddAudit(r.Context(), updated.UserID, "job_started", fmtJobSubject(updated.ID)); err != nil {
+		if err := s.store.AddAudit(ctx, updated.UserID, "job_started", fmtJobSubject(updated.ID)); err != nil {
 			slog.Warn("audit started job failed", "error", err)
 		}
 	}
+	return nil
 }
 
-func (s *Server) handleCompletedWebhook(r *http.Request, payload workflowJobEvent) {
-	if _, err := s.store.JobByGitHubID(r.Context(), payload.WorkflowJob.ID); errors.Is(err, store.ErrNotFound) {
-		return
+func (s *Server) handleCompletedWebhook(ctx context.Context, payload workflowJobEvent) error {
+	if _, err := s.store.JobByGitHubID(ctx, payload.WorkflowJob.ID); errors.Is(err, store.ErrNotFound) {
+		return nil
 	} else if err != nil {
-		slog.Error("load completed job failed", "error", err)
-		return
+		return fmt.Errorf("load completed job: %w", err)
 	}
 	state, action := jobTerminalState(payload.WorkflowJob.Conclusion)
 	finished := s.now()
 	if parsed := parseWebhookTime(payload.WorkflowJob.CompletedAt); parsed != nil {
 		finished = *parsed
 	}
-	updated, err := s.store.FinishJob(r.Context(), payload.WorkflowJob.ID, state, payload.WorkflowJob.Conclusion, finished)
+	updated, err := s.store.FinishJob(ctx, payload.WorkflowJob.ID, state, payload.WorkflowJob.Conclusion, finished)
 	if errors.Is(err, store.ErrNotFound) {
-		return
+		return nil
 	}
 	if err != nil {
-		slog.Error("finish job failed", "error", err)
-		return
+		return fmt.Errorf("finish job: %w", err)
 	}
-	if err := s.store.AddAudit(r.Context(), updated.UserID, action, fmtJobSubject(updated.ID)); err != nil {
+	if err := s.store.AddAudit(ctx, updated.UserID, action, fmtJobSubject(updated.ID)); err != nil {
 		slog.Warn("audit finished job failed", "error", err)
 	}
-	s.settleJobBilling(r.Context(), updated)
-	go s.scheduleUserJobs(updated.UserID)
+	err = s.settleJobBilling(ctx, updated)
+	if updated.RunnerClass == "" {
+		go s.scheduleUserJobs(updated.UserID)
+	}
+	return err
 }
 
 func jobTerminalState(conclusion string) (store.JobState, string) {

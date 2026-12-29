@@ -27,24 +27,30 @@ func (s *Server) ReconcileStaleJobs(ctx context.Context, now time.Time) (int, er
 	}
 	reconciled := 0
 	for _, job := range jobs {
-		updated, err := s.store.FinishJob(ctx, job.GitHubJobID, store.JobFailed, "stale", now)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
+		if s.finishStaleJob(ctx, job, now) {
+			reconciled++
 		}
-		if err != nil {
-			slog.Warn("reconcile stale job failed", "job", job.ID, "error", err)
-			continue
-		}
-		reconciled++
-		if err := s.store.AddAudit(ctx, updated.UserID, "job_reconciled", fmtJobSubject(updated.ID)); err != nil {
-			slog.Warn("audit reconciled job failed", "job", job.ID, "error", err)
-		}
-		s.settleJobBilling(ctx, updated)
 	}
 	return reconciled, nil
 }
 
-// RunMaintenance runs periodic reconciliation until the context ends.
+func (s *Server) finishStaleJob(ctx context.Context, job store.Job, now time.Time) bool {
+	updated, err := s.store.FinishJob(ctx, job.GitHubJobID, store.JobFailed, "stale", now)
+	if errors.Is(err, store.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		slog.Warn("reconcile stale job failed", "job", job.ID, "error", err)
+		return false
+	}
+	if err := s.store.AddAudit(ctx, updated.UserID, "job_reconciled", fmtJobSubject(updated.ID)); err != nil {
+		slog.Warn("audit reconciled job failed", "job", job.ID, "error", err)
+	}
+	s.settleJobBilling(ctx, updated)
+	return true
+}
+
+// RunMaintenance runs periodic reconciliation until the context ends. The first pass comes after one interval, when a new pod is reachable for the webhooks that it asks for.
 func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = time.Minute
@@ -56,6 +62,17 @@ func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if s.cfg.GitHub.WebhookSecret != "" {
+				webhookCtx, cancelWebhooks := context.WithTimeout(ctx, 2*time.Minute)
+				sent, err := s.RedeliverWebhooks(webhookCtx)
+				cancelWebhooks()
+				if err != nil {
+					slog.Warn("maintenance webhook redelivery failed", "error", err)
+				}
+				if sent > 0 {
+					slog.Info("asked github to send job events again", "count", sent)
+				}
+			}
 			runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			reconciled, err := s.ReconcileStaleJobs(runCtx, s.now())
 			cancel()

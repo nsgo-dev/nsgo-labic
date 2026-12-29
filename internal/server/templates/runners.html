@@ -2,7 +2,7 @@
 <section class="head">
   <div>
     <h1>Runners</h1>
-    <p class="lede">Runner slots reported by the host agents enrolled in this account.</p>
+    <p class="lede">Runner slots of the host agents enrolled in this account, and on-demand machines of the last day.</p>
   </div>
 </section>
 
@@ -20,7 +20,7 @@
     <div>
       <p class="stat-label">Registered runners</p>
       <p class="stat-value">{{.RunnerStats.Registered}}</p>
-      <p class="stat-desc">Reported by enrolled agents.</p>
+      <p class="stat-desc">Agent slots and on-demand machines.</p>
     </div>
   </section>
   <section class="card stat-card">
@@ -45,6 +45,7 @@
         <select name="state">
           <option value="">All states</option>
           <option value="running"{{if eq .RunnerFilter.State "running"}} selected{{end}}>Running</option>
+          <option value="waiting"{{if eq .RunnerFilter.State "waiting"}} selected{{end}}>Waiting</option>
           <option value="configured"{{if eq .RunnerFilter.State "configured"}} selected{{end}}>Configured</option>
           <option value="stopped"{{if eq .RunnerFilter.State "stopped"}} selected{{end}}>Stopped</option>
           <option value="failed"{{if eq .RunnerFilter.State "failed"}} selected{{end}}>Failed</option>
@@ -56,6 +57,7 @@
           <option value="">All sources</option>
           <option value="user"{{if eq .RunnerFilter.Source "user"}} selected{{end}}>User</option>
           <option value="cloud"{{if eq .RunnerFilter.Source "cloud"}} selected{{end}}>Cloud</option>
+          <option value="on-demand"{{if eq .RunnerFilter.Source "on-demand"}} selected{{end}}>On-demand</option>
         </select>
       </label>
       <label class="field">
@@ -91,13 +93,13 @@
         <span class="runner-sub"><span class="mono">{{.Repository}}</span>{{if .Labels}}<span class="muted"> · </span><span class="mono">{{.Labels}}</span>{{end}}</span>
       </span>
       <span class="runner-meta">
-        <span class="runner-agent">{{.AgentName}}{{if .Source}}<span class="muted"> · </span>{{.Source}}{{end}}</span>
+        <span class="runner-agent">{{if .Machine}}{{.Machine}}<span class="muted"> · </span>{{else if .AgentName}}{{.AgentName}}<span class="muted"> · </span>{{end}}{{.Source}}</span>
         <span class="sub">{{.UpdatedAgo}} · {{.UpdatedLabel}}</span>
       </span>
       <span class="runner-chevron" aria-hidden="true">&#9662;</span>
     </summary>
     <dl class="runner-detail">
-      <div><dt>Agent</dt><dd>{{.AgentName}}</dd></div>
+      {{if .Machine}}<div><dt>Machine</dt><dd class="mono">{{.Machine}}</dd></div>{{else}}<div><dt>Agent</dt><dd>{{if .AgentName}}{{.AgentName}}{{else}}&mdash;{{end}}</dd></div>{{end}}
       <div><dt>Source</dt><dd>{{.Source}}</dd></div>
       <div><dt>Repository</dt><dd class="mono">{{.Repository}}</dd></div>
       <div><dt>Labels</dt><dd class="mono">{{if .Labels}}{{.Labels}}{{else}}&mdash;{{end}}</dd></div>

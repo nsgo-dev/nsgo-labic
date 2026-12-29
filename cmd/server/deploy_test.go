@@ -35,6 +35,7 @@ func TestManifestSettings(t *testing.T) {
 			settings[key] = value
 		}
 	}
+	settings["LABIC_RUNNERS_FILE"] = exampleRunners(t)
 	read := map[string]bool{}
 	cfg, err := config.Load(func(name string) string {
 		read[name] = true
@@ -43,7 +44,7 @@ func TestManifestSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || len(cfg.TrustedProxies) == 0 {
+	if len(cfg.Runners.Classes) != 4 || !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || len(cfg.TrustedProxies) == 0 {
 		t.Fatalf("the example is not complete: %+v", cfg)
 	}
 	for name := range settings {
@@ -51,6 +52,27 @@ func TestManifestSettings(t *testing.T) {
 			t.Errorf("%s is not a setting", name)
 		}
 	}
+}
+
+// exampleRunners returns the example of the runners file with credentials files that exist here.
+func exampleRunners(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(manifests, "example/runners.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mounted = "/run/secrets/labic/"
+	dir := t.TempDir() + "/"
+	for _, match := range regexp.MustCompile(`"`+mounted+`([^"]+)"`).FindAllStringSubmatch(string(data), -1) {
+		if err := os.WriteFile(dir+match[1], []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := dir + "runners.json"
+	if err := os.WriteFile(file, []byte(strings.ReplaceAll(string(data), mounted, dir)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return file
 }
 
 // TestAlertsMatchTheCode keeps alerts from watching for messages that nobody logs, or pointing at sections that do not exist.

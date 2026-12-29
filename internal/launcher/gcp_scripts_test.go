@@ -58,12 +58,13 @@ func TestGCPNetworkScript(t *testing.T) {
 	}
 	first := changes("1")
 	if len(first) != 8 || !strings.HasPrefix(first[0], "networks create nsgo-builds --subnet-mode=custom") ||
-		!strings.HasPrefix(first[5], "networks subnets create ") || !strings.Contains(first[5], "--enable-flow-logs") ||
+		// The rules have no IPv6 ranges, so machines must not get such an address.
+		!strings.HasPrefix(first[5], "networks subnets create ") || !strings.Contains(first[5], " --stack-type=IPV4_ONLY ") || !strings.Contains(first[5], "--enable-flow-logs") ||
 		!strings.HasPrefix(first[6], "routers create ") || !strings.HasPrefix(first[7], "routers nats create ") {
 		t.Fatalf("a new project:\n%s", strings.Join(first, "\n"))
 	}
 	for i, rule := range rules {
-		// The rules exist before the subnet, which machines need.
+		// The rules exist before the subnet, which machines need. They name no machines, so they are also for those with a public address.
 		if first[i+1] != heads[i]+rule {
 			t.Errorf("rule %d = %s", i, first[i+1])
 		}

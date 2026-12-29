@@ -69,6 +69,7 @@ type Server struct {
 	capacityDeclined map[int64]map[string]time.Time
 	capacityRetry    time.Duration
 
+	machines *machinePool
 	launcher launcher.Launcher
 	buildBox *secretbox.Box
 	packages blob.Store
@@ -78,6 +79,8 @@ type Server struct {
 	started time.Time
 	// storeFaults holds the ids of builds whose last package could not be stored.
 	storeFaults sync.Map
+	// redeliveries belongs to the maintenance loop.
+	redeliveries redeliveries
 	// background runs work that outlives a request. Tests run it inline.
 	background func(func())
 }
@@ -115,6 +118,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		allocations:      map[int64]map[string]int{},
 		capacityDeclined: map[int64]map[string]time.Time{},
 		capacityRetry:    30 * time.Second,
+		machines:         newMachinePool(),
 		background:       func(work func()) { go work() },
 	}
 	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "error"} {
@@ -278,9 +282,11 @@ type pageData struct {
 	AgentOnline         map[int64]bool
 	AgentBusy           map[int64]bool
 	AgentActive         map[int64]int
+	OnDemand            bool
 	Pools               []poolView
 	Jobs                []store.Job
 	Job                 *store.Job
+	JobMachine          *runnerView
 	JobLedger           []store.JobLedgerEntry
 	JobLogs             []store.JobLogLine
 	JobLogsAfter        int64

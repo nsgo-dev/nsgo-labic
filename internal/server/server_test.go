@@ -26,6 +26,8 @@ import (
 )
 
 type fakeGitHub struct {
+	fakeRunners
+	fakeHook
 	mu    sync.Mutex
 	codes map[string]string
 	// grants are the tokens of codes that expire, and refreshes what each
@@ -194,6 +196,10 @@ func (f *fakeGCP) WaitOperation(context.Context, []byte, string, string, string)
 
 func (f *fakeGCP) ListInstances(context.Context, []byte, string, string, map[string]string) ([]gcp.Instance, error) {
 	return nil, nil
+}
+
+func (f *fakeGCP) Preempted(context.Context, []byte, string, string, string) (bool, error) {
+	return false, nil
 }
 
 func (f *fakeGCP) GetInstanceStatus(context.Context, []byte, string, string, string) (string, error) {
