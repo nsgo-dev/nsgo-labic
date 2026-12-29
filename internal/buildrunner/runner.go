@@ -28,8 +28,9 @@ type Runner struct {
 	LaunchToken string
 	// WorkDir holds the source, caches and packages. It is deleted at the end.
 	WorkDir string
-	// Command is the nsgo executable.
+	// Command is the nsgo executable, and Go the go command.
 	Command string
+	Go      string
 	// Security is the macOS security executable.
 	Security string
 	HTTP     *http.Client
@@ -115,7 +116,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	if err := r.post(ctx, ClaimPath, r.LaunchToken, struct{}{}, &spec); err != nil {
 		return fmt.Errorf("claim the build: %w", err)
 	}
-	defer os.RemoveAll(r.WorkDir)
+	defer removeAll(r.WorkDir)
 
 	buildCtx, cancel := context.WithTimeout(ctx, time.Duration(spec.MaxMinutes)*time.Minute)
 	defer cancel()
@@ -136,7 +137,13 @@ func (r *Runner) Run(ctx context.Context) error {
 		}, cancel)
 	}()
 
+	machine, kills := filepath.Dir(r.WorkDir), memoryKills()
+	fmt.Fprintln(logs, "Build machine:", machineState(machine))
 	buildErr := r.build(buildCtx, spec, logs)
+	fmt.Fprintln(logs, "Build machine at the end:", machineState(machine))
+	if buildCtx.Err() == nil {
+		buildErr = nameShortage(buildErr, logs.sawDiskFull(), memoryKills() > kills)
+	}
 	stopStream()
 	<-streamDone
 	result := Finish{Succeeded: buildErr == nil}
@@ -174,6 +181,9 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 	if err := fetchSource(ctx, r.HTTP, spec, source); err != nil {
 		return err
 	}
+	if err := checkSource(source); err != nil {
+		return err
+	}
 	env, err := applySecrets(spec.Secrets, source)
 	if err != nil {
 		return err
@@ -186,6 +196,15 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 		}
 	}
 
+	if err := initRepository(ctx, spec.Repository, source, env); err != nil {
+		return err
+	}
+	appDir := filepath.Join(source, filepath.FromSlash(spec.AppDir))
+	command, err := r.appNSGo(ctx, appDir, env, logs)
+	if err != nil {
+		return err
+	}
+
 	sign, err := r.prepareSigning(ctx, spec, env, logs)
 	defer sign.close()
 	if err != nil {
@@ -196,24 +215,23 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 	if spec.Channel != "" {
 		args = append(args, "-channel", spec.Channel)
 	}
-	appDir := filepath.Join(source, filepath.FromSlash(spec.AppDir))
 	if sign.fetchProfiles {
 		fmt.Fprintln(logs, "Running nsgo sign to get provisioning profiles from App Store Connect")
-		if err := r.nsgo(ctx, appDir, append(slices.Clone(env), sign.fetchEnv...), logs, "sign", "-target", signing.AppleTarget(spec.Target), "."); err != nil {
+		if err := r.nsgo(ctx, command, appDir, append(slices.Clone(env), sign.fetchEnv...), logs, "sign", "-target", signing.AppleTarget(spec.Target), "."); err != nil {
 			return err
 		}
 	}
 	fmt.Fprintf(logs, "Running nsgo %s\n", strings.Join(append(args[:3:3], args[5:]...), " "))
 	args = append(append(args, sign.args...), ".")
-	if err := r.nsgo(ctx, appDir, append(slices.Clone(env), sign.env...), logs, args...); err != nil {
+	if err := r.nsgo(ctx, command, appDir, append(slices.Clone(env), sign.env...), logs, args...); err != nil {
 		return err
 	}
 	return r.upload(ctx, spec, filepath.Join(output, "releases"), logs)
 }
 
-// nsgo runs the tool in the app's directory.
-func (r *Runner) nsgo(ctx context.Context, dir string, env []string, logs io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, r.Command, args...)
+// nsgo runs the command that appNSGo returned in the app's directory.
+func (r *Runner) nsgo(ctx context.Context, command []string, dir string, env []string, logs io.Writer, args ...string) error {
+	cmd := exec.CommandContext(ctx, command[0], append(slices.Clone(command[1:]), args...)...)
 	cmd.Dir = dir
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, logs, logs
 	killTree(cmd)
@@ -226,6 +244,21 @@ func (r *Runner) nsgo(ctx context.Context, dir string, env []string, logs io.Wri
 		return fmt.Errorf("nsgo %s failed: %w", args[0], err)
 	}
 	return nil
+}
+
+// removeAll deletes dir with everything in it. The go command can leave read-only
+// directories in its module cache, and those cannot be emptied.
+func removeAll(dir string) {
+	if os.RemoveAll(dir) == nil {
+		return
+	}
+	_ = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err == nil && entry.IsDir() {
+			err = os.Chmod(path, 0o700)
+		}
+		return err
+	})
+	os.RemoveAll(dir)
 }
 
 // applySecrets writes file secrets into the source and returns the variables.

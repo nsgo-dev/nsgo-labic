@@ -67,7 +67,7 @@ allows two macOS virtual machines at one time on one Mac.
 Start from a macOS image with Xcode and the Tart guest agent, which `tart exec`
 needs. Then install, inside the machine:
 
-1. Go, and `nsgo` at the version you offer, both on the login shell's `PATH`
+1. Go, and `nsgo`, at the versions in `deploy/versions.env`, both on the login shell's `PATH`
 2. The Xcode platforms you offer: iOS, tvOS, watchOS
 3. `labic-build-runner` from `cmd/build-runner` at
    `/usr/local/bin/labic-build-runner`

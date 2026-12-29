@@ -21,6 +21,12 @@ are available. **Package for: App store** runs `nsgo build -channel store`.
 What a package contains, such as its name, icon and version, comes from your
 `nsgo.yaml`.
 
+## NSGo version
+
+A build uses the NSGo version that your `go.mod` requires, and the log names it. NSGo 0.6.0 is the oldest supported version. The machines have one release installed. Another version is compiled during the build, which takes some of your build minutes.
+
+If `go.mod` replaces `github.com/nsgo-dev/nsgo`, declare its tool, so that the build runs the version you replaced it with: `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo@<version>`, with the version that `go.mod` requires.
+
 ## Build on push
 
 Under **Builds → Build on push**, choose a repository, a branch or tag, and a
@@ -56,8 +62,11 @@ every package that you release.
 ## When a build fails
 
 - **A module is missing**: run `go mod tidy` and commit `go.sum`.
-- **A private module cannot be fetched**: private Go modules and Git submodules
-  are not supported yet.
+- **A private module cannot be fetched**: private Go modules are not supported yet.
+- **The repository has Git submodules**: they are not downloaded, so the build stops. Put the files into the repository, or use a Go module.
+- **A file is stored in Git LFS**: GitHub's source archive holds only a pointer to it, so the build stops. Turn on **Include Git LFS objects in archives** in the repository's settings on GitHub, or store the file in Git.
+- **A file is missing**: files that `.gitattributes` marks `export-ignore` are not in the source.
+- **The machine ran out of disk space or memory**: the reason says so, and the log shows what was free at the start and at the end.
 - **It works on your computer**: build from a new clone. The machine sees only
   committed files.
 - **It ran out of time**: the limit depends on the plan, and gets shorter when few

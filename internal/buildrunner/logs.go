@@ -28,6 +28,8 @@ type logWriter struct {
 	partial []byte
 	lines   []string
 	dropped bool
+	// diskFull is set once a line says that the disk is full.
+	diskFull bool
 }
 
 func newLogWriter(secrets []Secret, credentials []signing.Credential) *logWriter {
@@ -78,7 +80,16 @@ func (w *logWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// sawDiskFull reports whether the output said that the disk is full.
+func (w *logWriter) sawDiskFull() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.diskFull
+}
+
 func (w *logWriter) addLocked(line string) {
+	// C programs write the message with a capital N.
+	w.diskFull = w.diskFull || strings.Contains(line, "o space left on device")
 	if len(w.lines) >= maxLogQueue {
 		w.dropped = true
 		return

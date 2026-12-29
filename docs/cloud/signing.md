@@ -14,8 +14,7 @@ Open **Builds → Signing** and save what your targets need:
 | Windows | Code signing certificate as `.pfx` |
 | Android | JKS or PKCS#12 keystore |
 
-Without credentials, builds still work: Mac apps get an ad hoc signature, IPAs
-are unsigned, Android packages get a debug key, and Windows packages are unsigned.
+Without credentials, builds still work: Mac apps for direct download get an ad hoc signature, also when `nsgo.yaml` sets `sign.identity` or `sign.notarize`. IPAs are unsigned, Android packages get a debug key, and Windows packages are unsigned.
 
 ## Export the files
 

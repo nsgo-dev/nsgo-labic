@@ -45,7 +45,7 @@ jobs:
     # Builds a new NSGo app from a private repository stand-in in disposable containers.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,10 +54,13 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Read the versions of the build machines
+        id: versions
+        run: grep -v '^#' deploy/versions.env >> "$GITHUB_OUTPUT"
       - name: Set up NSGo
         uses: nsgo-dev/setup-nsgo@v1
         with:
-          version: v0.7.0
+          version: v${{ steps.versions.outputs.NSGO_VERSION }}
       - name: Build the runner image
         run: docker build -f deploy/build-runner.Dockerfile -t labic-build-runner .
       - name: Private repository to downloaded packages
