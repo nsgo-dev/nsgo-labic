@@ -79,6 +79,8 @@ type Server struct {
 	started time.Time
 	// storeFaults holds the ids of builds whose last package could not be stored.
 	storeFaults sync.Map
+	// redeliveries belongs to the maintenance loop.
+	redeliveries redeliveries
 	// background runs work that outlives a request. Tests run it inline.
 	background func(func())
 }

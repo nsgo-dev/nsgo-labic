@@ -28,7 +28,7 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
 
    A process that is gone loses the lock after 25 seconds. `select pg_terminate_backend(<pid>)` takes it away at once, which ends that process if it still runs.
 2. Builds on machines go on without the control plane for a while. A build that reports its end during the outage is lost; give its credits back with `labic-server build-credits`.
-3. A push during the outage started nothing. Redeliver the events under **Advanced** in the GitHub App. Stripe sends its events again by itself.
+3. A push during the outage started nothing. Redeliver the events under **Advanced** in the GitHub App. Events of GitHub Actions jobs [come again](jobs.md#lost-events) by themselves for six hours. Stripe sends its events again by itself.
 
 ## Builds do not start
 
@@ -69,7 +69,7 @@ Compute Engine deletes every running machine 15 minutes after the limit of its b
    select class, state, count(*) from runner_machines where instance_deleted_at is null group by class, state;
    ```
 
-4. A job that is not on the dashboard was never announced, for example during an outage. Redeliver its event under **Advanced** in the GitHub App, or start it again. Under **Ignored jobs**, the dashboard gives the reason why nothing runs a job.
+4. A job that is not on the dashboard was never announced. Lost events [come again](jobs.md#lost-events) by themselves for six hours, and `maintenance webhook redelivery failed` in the log says why they do not. For an older job, redeliver its event under **Advanced** in the GitHub App, or start it again. Under **Ignored jobs**, the dashboard gives the reason why nothing runs a job.
 
 To stop all on-demand machines, remove the accounts from the runners file and restart. Jobs that run go on.
 

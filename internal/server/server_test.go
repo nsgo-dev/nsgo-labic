@@ -27,6 +27,7 @@ import (
 
 type fakeGitHub struct {
 	fakeRunners
+	fakeHook
 	mu    sync.Mutex
 	codes map[string]string
 	// grants are the tokens of codes that expire, and refreshes what each

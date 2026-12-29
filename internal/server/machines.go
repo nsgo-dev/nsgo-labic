@@ -56,15 +56,22 @@ type machinePool struct {
 	mu sync.Mutex
 	// launching has the machines that a goroutine of this process creates.
 	launching map[int64]bool
-	backoff   map[string]machineBackoff
+	backoff   map[string]retryDelay
 	// checked says when a job or a machine was last compared with GitHub.
 	checked  map[string]time.Time
 	packages map[string]cachedPackage
 }
 
-type machineBackoff struct {
+// retryDelay grows with each failure, up to five minutes.
+type retryDelay struct {
 	failures int
 	until    time.Time
+}
+
+func (d retryDelay) after(now time.Time) retryDelay {
+	d.failures++
+	d.until = now.Add(min(time.Minute<<min(d.failures-1, 3), 5*time.Minute))
+	return d
 }
 
 type cachedPackage struct {
@@ -73,7 +80,7 @@ type cachedPackage struct {
 }
 
 func newMachinePool() *machinePool {
-	return &machinePool{launching: map[int64]bool{}, backoff: map[string]machineBackoff{}, checked: map[string]time.Time{}, packages: map[string]cachedPackage{}}
+	return &machinePool{launching: map[int64]bool{}, backoff: map[string]retryDelay{}, checked: map[string]time.Time{}, packages: map[string]cachedPackage{}}
 }
 
 // due reports whether something was not compared with GitHub lately, and notes that it is now.
@@ -99,9 +106,7 @@ func (p *machinePool) failed(key string, now time.Time) {
 	if now.Before(state.until) {
 		return
 	}
-	state.failures++
-	state.until = now.Add(min(time.Minute<<min(state.failures-1, 3), 5*time.Minute))
-	p.backoff[key] = state
+	p.backoff[key] = state.after(now)
 }
 
 func (p *machinePool) worked(keys ...string) {

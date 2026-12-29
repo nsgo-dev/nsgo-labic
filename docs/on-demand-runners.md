@@ -95,7 +95,7 @@ A machine that an image shuts down counts as lost and is deleted.
 
 Every minute, the control plane compares its records with Compute Engine and GitHub. A machine with its labels and without a record is deleted, and it never touches a machine without them. Jobs and runners without an event for five minutes are looked up on GitHub, so a lost event holds nothing for long. When the control plane is gone, Compute Engine deletes each machine at its time limit.
 
-An event that arrives while the control plane is down is lost, and GitHub does not send it again by itself. A job that was queued then waits for no machine: redeliver the event under **Advanced** in the settings of the App, or start the job again.
+Events that GitHub cannot deliver while the control plane is down, as in every update, [come again](jobs.md#lost-events) a minute or two after it is back.
 
 ## Watch
 

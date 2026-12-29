@@ -69,6 +69,10 @@ type Client interface {
 	// RunnerStatus and WorkflowJob return ErrGone when GitHub no longer has the runner or the job.
 	RunnerStatus(ctx context.Context, installationID int64, owner, repo string, runnerID int64) (RunnerStatus, error)
 	WorkflowJob(ctx context.Context, installationID int64, owner, repo string, jobID int64) (WorkflowJob, error)
+	// WebhookDeliveries returns the deliveries of the App's webhook since a time, the newest first, from at most this many pages of a hundred.
+	WebhookDeliveries(ctx context.Context, since time.Time, pages int) ([]WebhookDelivery, error)
+	// RedeliverWebhook asks GitHub to send a delivery again, which it does after its answer. ErrGone means that it cannot send this one.
+	RedeliverWebhook(ctx context.Context, id int64) error
 	SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error)
 	ResolveCommit(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (string, error)
 	// IsBranchOrTag reports whether ref is the exact name of one.

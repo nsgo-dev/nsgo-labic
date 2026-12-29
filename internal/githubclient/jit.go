@@ -51,17 +51,23 @@ func (c *HTTPClient) repoCall(ctx context.Context, installationID int64, method,
 	if err != nil {
 		return err
 	}
+	_, err = c.callJSON(ctx, token, method, "/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo)+path, body, into)
+	return err
+}
+
+// callJSON decodes a successful answer and returns its headers.
+func (c *HTTPClient) callJSON(ctx context.Context, token, method, path string, body, into any) (http.Header, error) {
 	var payload io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		payload = bytes.NewReader(encoded)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.apiBase+"/repos/"+url.PathEscape(owner)+"/"+url.PathEscape(repo)+path, payload)
+	req, err := http.NewRequestWithContext(ctx, method, c.apiBase+path, payload)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -71,17 +77,17 @@ func (c *HTTPClient) repoCall(ctx context.Context, installationID int64, method,
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return ErrGone
+		return nil, ErrGone
 	}
 	if resp.StatusCode/100 != 2 {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-		return &statusError{path: path, status: resp.Status, code: resp.StatusCode}
+		return nil, &statusError{path: path, status: resp.Status, code: resp.StatusCode}
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(into)
+	return resp.Header, json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(into)
 }
 
 func (c *HTTPClient) JITRunner(ctx context.Context, installationID int64, owner, repo, name string, labels []string) (JITRunner, error) {

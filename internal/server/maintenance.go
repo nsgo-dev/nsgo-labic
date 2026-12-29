@@ -50,7 +50,7 @@ func (s *Server) finishStaleJob(ctx context.Context, job store.Job, now time.Tim
 	return true
 }
 
-// RunMaintenance runs periodic reconciliation until the context ends.
+// RunMaintenance runs periodic reconciliation until the context ends. The first pass comes after one interval, when a new pod is reachable for the webhooks that it asks for.
 func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = time.Minute
@@ -62,6 +62,17 @@ func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			if s.cfg.GitHub.WebhookSecret != "" {
+				webhookCtx, cancelWebhooks := context.WithTimeout(ctx, 2*time.Minute)
+				sent, err := s.RedeliverWebhooks(webhookCtx)
+				cancelWebhooks()
+				if err != nil {
+					slog.Warn("maintenance webhook redelivery failed", "error", err)
+				}
+				if sent > 0 {
+					slog.Info("asked github to send job events again", "count", sent)
+				}
+			}
 			runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			reconciled, err := s.ReconcileStaleJobs(runCtx, s.now())
 			cancel()
