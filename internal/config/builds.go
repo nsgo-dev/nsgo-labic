@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"path"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -29,7 +31,9 @@ type Builds struct {
 	// FreeAccountDays is how old a GitHub account must be for free builds.
 	FreeAccountDays int
 	// MaxRunners caps machines across all accounts, which caps spending.
-	MaxRunners    int
+	MaxRunners int
+	// Deployment names this control plane on its machines, so two of them in one project can tell their machines apart.
+	Deployment    string
 	Launcher      string
 	DockerImage   string
 	DockerNetwork string
@@ -65,6 +69,8 @@ type BuildsGCP struct {
 	Image           string
 	Network         string
 	Subnet          string
+	DiskGB          int64
+	DiskType        string
 }
 
 const (
@@ -72,6 +78,9 @@ const (
 	SitePreview = "preview"
 	SitePublic  = "public"
 )
+
+// deploymentName is what Compute Engine accepts as the value of a label.
+var deploymentName = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
 
 func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	b := Builds{
@@ -89,6 +98,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		CommitStatus:    getenv("LABIC_BUILD_COMMIT_STATUS") == "true" || getenv("LABIC_BUILD_COMMIT_STATUS") == "1",
 		MaxRunners:      10,
 		FreeAccountDays: 30,
+		Deployment:      getenv("LABIC_BUILD_DEPLOYMENT"),
 		Launcher:        getenv("LABIC_BUILD_LAUNCHER"),
 		DockerImage:     getenv("LABIC_BUILD_DOCKER_IMAGE"),
 		DockerNetwork:   getenv("LABIC_BUILD_DOCKER_NETWORK"),
@@ -100,6 +110,8 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			Image:           getenv("LABIC_BUILD_GCP_IMAGE"),
 			Network:         getenv("LABIC_BUILD_GCP_NETWORK"),
 			Subnet:          getenv("LABIC_BUILD_GCP_SUBNET"),
+			DiskGB:          60,
+			DiskType:        getenv("LABIC_BUILD_GCP_DISK_TYPE"),
 		},
 	}
 	if !b.Enabled {
@@ -188,8 +200,25 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		if b.GCP.MachineType == "" {
 			b.GCP.MachineType = "e2-standard-4"
 		}
+		if b.GCP.DiskType == "" {
+			b.GCP.DiskType = "pd-balanced"
+		}
+		if value := getenv("LABIC_BUILD_GCP_DISK_GB"); value != "" {
+			size, err := strconv.ParseInt(value, 10, 64)
+			if err != nil || size < 20 {
+				return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_DISK_GB must be 20 or more, the size of the runner image")
+			}
+			b.GCP.DiskGB = size
+		}
 		if b.GCP.CredentialsFile == "" || b.GCP.Project == "" || b.GCP.Zone == "" || b.GCP.Image == "" {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_CREDENTIALS_FILE, _PROJECT, _ZONE and _IMAGE are required for the gcp launcher")
+		}
+		// On the default network, builds of different customers can reach each other, and the internet can reach them.
+		if b.GCP.Network == "" || path.Base(b.GCP.Network) == "default" || b.GCP.Subnet == "" {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_NETWORK and _SUBNET must name the network of deploy/gcp-network.sh, not the default network")
+		}
+		if !deploymentName.MatchString(b.Deployment) {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_DEPLOYMENT is required for the gcp launcher: up to 63 lowercase letters, digits, - and _")
 		}
 		// Launch tokens and signing secrets cross the network here.
 		if !strings.HasPrefix(b.RunnerURL, "https://") {

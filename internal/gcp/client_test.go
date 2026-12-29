@@ -61,7 +61,7 @@ func TestValidateAndCreateInstance(t *testing.T) {
 		creates++
 		json.NewDecoder(r.Body).Decode(&body)
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"name":"labic-abc123"}`))
+		w.Write([]byte(`{"name":"operation-1"}`))
 	})
 	mux.HandleFunc("DELETE /projects/demo/zones/us-central1-a/instances/labic-abc123", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -76,7 +76,7 @@ func TestValidateAndCreateInstance(t *testing.T) {
 	if err := client.Validate(ctx, credentials, "demo", "us-central1-a", "e2-standard-4", "projects/demo/global/images/labic-runner"); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	name, err := client.CreateInstance(ctx, credentials, Spec{
+	operation, err := client.CreateInstance(ctx, credentials, Spec{
 		Project:     "demo",
 		Zone:        "us-central1-a",
 		MachineType: "e2-standard-4",
@@ -85,8 +85,8 @@ func TestValidateAndCreateInstance(t *testing.T) {
 		Metadata:    map[string]string{"labic-url": "https://ci.example", "labic-machine-token": "secret"},
 		Labels:      map[string]string{"managed-by": "labic"},
 	})
-	if err != nil || name != "labic-abc123" {
-		t.Fatalf("create = %q %v", name, err)
+	if err != nil || operation != "operation-1" {
+		t.Fatalf("create = %q %v", operation, err)
 	}
 	if creates != 1 || body.MachineType != "zones/us-central1-a/machineTypes/e2-standard-4" {
 		t.Fatalf("body = %+v", body)

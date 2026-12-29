@@ -190,6 +190,12 @@ func (f *fakeGCP) CreateInstance(_ context.Context, _ []byte, spec gcp.Spec) (st
 	return spec.Name, nil
 }
 
+func (f *fakeGCP) WaitOperation(context.Context, []byte, string, string, string) error { return nil }
+
+func (f *fakeGCP) ListInstances(context.Context, []byte, string, string, map[string]string) ([]gcp.Instance, error) {
+	return nil, nil
+}
+
 func (f *fakeGCP) GetInstanceStatus(context.Context, []byte, string, string, string) (string, error) {
 	if f.statusErr != nil {
 		return "", f.statusErr

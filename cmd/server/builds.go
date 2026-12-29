@@ -31,6 +31,7 @@ func newLauncher(cfg config.Builds, cloud gcp.Client) (launcher.Launcher, error)
 	return launcher.GCP{
 		Client: cloud, Credentials: credentials, Project: cfg.GCP.Project, Zone: cfg.GCP.Zone,
 		MachineType: cfg.GCP.MachineType, Image: cfg.GCP.Image, Network: cfg.GCP.Network, Subnet: cfg.GCP.Subnet,
+		DiskGB: cfg.GCP.DiskGB, DiskType: cfg.GCP.DiskType, Deployment: cfg.Deployment,
 	}, nil
 }
 

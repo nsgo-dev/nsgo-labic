@@ -64,11 +64,57 @@ func TestBuildsConfig(t *testing.T) {
 		"unknown site":         {"LABIC_BUILD_SITE": "on"},
 		"zero runners":         {"LABIC_BUILD_MAX_RUNNERS": "0"},
 		"incomplete":           {"LABIC_BUILD_LAUNCHER": "gcp"},
-		"plain http": {"LABIC_BUILD_LAUNCHER": "gcp", "LABIC_BUILD_GCP_CREDENTIALS_FILE": "f",
-			"LABIC_BUILD_GCP_PROJECT": "p", "LABIC_BUILD_GCP_ZONE": "z", "LABIC_BUILD_GCP_IMAGE": "i"},
 	} {
 		if _, err := load(changes); err == nil {
 			t.Errorf("%s was accepted", name)
+		}
+	}
+}
+
+func TestBuildsGCPConfig(t *testing.T) {
+	load := func(changes map[string]string) (Builds, error) {
+		values := map[string]string{
+			"LABIC_SECRET_KEY":                 strings.Repeat("a", 32),
+			"LABIC_BUILDS_ENABLED":             "true",
+			"LABIC_BUILD_SECRETS_KEY":          strings.Repeat("b", 32),
+			"LABIC_BUILD_ARTIFACT_DIR":         "/var/lib/labic",
+			"LABIC_BUILD_LAUNCHER":             "gcp",
+			"LABIC_BUILD_RUNNER_URL":           "https://cloud.test",
+			"LABIC_BUILD_DEPLOYMENT":           "cloud-test",
+			"LABIC_BUILD_GCP_CREDENTIALS_FILE": "f",
+			"LABIC_BUILD_GCP_PROJECT":          "p",
+			"LABIC_BUILD_GCP_ZONE":             "z",
+			"LABIC_BUILD_GCP_IMAGE":            "i",
+			"LABIC_BUILD_GCP_NETWORK":          "builds",
+			"LABIC_BUILD_GCP_SUBNET":           "builds",
+		}
+		for name, value := range changes {
+			values[name] = value
+		}
+		cfg, err := Load(func(name string) string { return values[name] })
+		return cfg.Builds, err
+	}
+	b, err := load(nil)
+	if err != nil || b.GCP.DiskGB != 60 || b.GCP.DiskType != "pd-balanced" || b.Deployment != "cloud-test" {
+		t.Fatalf("defaults = %+v, %v", b, err)
+	}
+	b, err = load(map[string]string{"LABIC_BUILD_GCP_DISK_GB": "100", "LABIC_BUILD_GCP_DISK_TYPE": "pd-ssd"})
+	if err != nil || b.GCP.DiskGB != 100 || b.GCP.DiskType != "pd-ssd" {
+		t.Fatalf("chosen disk = %+v, %v", b.GCP, err)
+	}
+	for name, test := range map[string]struct{ variable, value, says string }{
+		"no network":             {"LABIC_BUILD_GCP_NETWORK", "", "default network"},
+		"default network":        {"LABIC_BUILD_GCP_NETWORK", "default", "default network"},
+		"path of the default":    {"LABIC_BUILD_GCP_NETWORK", "projects/p/global/networks/default", "default network"},
+		"no subnet":              {"LABIC_BUILD_GCP_SUBNET", "", "_SUBNET"},
+		"no deployment":          {"LABIC_BUILD_DEPLOYMENT", "", "LABIC_BUILD_DEPLOYMENT"},
+		"deployment is no label": {"LABIC_BUILD_DEPLOYMENT", "Cloud.Test", "LABIC_BUILD_DEPLOYMENT"},
+		"disk without a size":    {"LABIC_BUILD_GCP_DISK_GB", "big", "DISK_GB"},
+		"disk under the image":   {"LABIC_BUILD_GCP_DISK_GB", "10", "DISK_GB"},
+		"plain http":             {"LABIC_BUILD_RUNNER_URL", "http://cloud.test", "https"},
+	} {
+		if _, err := load(map[string]string{test.variable: test.value}); err == nil || !strings.Contains(err.Error(), test.says) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

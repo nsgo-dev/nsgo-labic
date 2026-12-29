@@ -32,7 +32,7 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
 
 ## Builds do not start
 
-1. The log names the cause after `launch build runner failed`. `403` means a missing role or a disabled API, `404` a wrong zone, image or network, and `429` or a quota error the project's limits. `labic-server check` tries the account, the machine type and the image.
+1. The log names the cause after `launch build runner failed`. `configuration refused` means a wrong setting or a project that is not ready: `403` a missing role or a disabled API, `404` a wrong zone, image or network. `quota exceeded` names one of the project's limits, and `out of capacity` a full zone. `labic-server check` tries the account, the machine type and the image.
 2. Without errors, compare the open machines with `LABIC_BUILD_MAX_RUNNERS`:
 
    ```sql
