@@ -14,14 +14,14 @@ import (
 const launchLock = 727003
 
 const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-	git_ref, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
+	git_ref, ref_kind, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
 	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
-		&b.Ref, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
+		&b.Ref, &b.RefKind, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
 		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -120,11 +120,11 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	}
 	created, err := scanBuild(tx.QueryRow(ctx, `
 		insert into builds (workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits, ref_kind)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
 		returning `+buildColumns,
 		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
-		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits))
+		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits, b.RefKind))
 	if err != nil {
 		return Build{}, err
 	}
@@ -406,19 +406,20 @@ func (p *Postgres) DeleteBuildArtifact(ctx context.Context, id int64) error {
 
 func (p *Postgres) SetBuildSecret(ctx context.Context, s BuildSecret) error {
 	_, err := p.pool.Exec(ctx, `
-		insert into build_secrets (workspace_id, repository_github_id, kind, name, ciphertext, detail, expires_at, updated_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8)
+		insert into build_secrets (workspace_id, repository_github_id, kind, name, ciphertext, detail, expires_at, updated_at, key_id, wrapped_key)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		on conflict (workspace_id, repository_github_id, kind, name) do update
-		set ciphertext = excluded.ciphertext, detail = excluded.detail, expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
-		s.WorkspaceID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.Detail, s.ExpiresAt, s.UpdatedAt)
+		set ciphertext = excluded.ciphertext, detail = excluded.detail, expires_at = excluded.expires_at, updated_at = excluded.updated_at,
+		    key_id = excluded.key_id, wrapped_key = excluded.wrapped_key`,
+		s.WorkspaceID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.Detail, s.ExpiresAt, s.UpdatedAt, s.KeyID, s.WrappedKey)
 	return err
 }
 
-const secretColumns = `id, workspace_id, repository_github_id, kind, name, ciphertext, detail, expires_at, updated_at`
+const secretColumns = `id, workspace_id, repository_github_id, kind, name, ciphertext, key_id, wrapped_key, detail, expires_at, updated_at`
 
 func scanSecret(row pgx.Row) (BuildSecret, error) {
 	var s BuildSecret
-	err := row.Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.Detail, &s.ExpiresAt, &s.UpdatedAt)
+	err := row.Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.KeyID, &s.WrappedKey, &s.Detail, &s.ExpiresAt, &s.UpdatedAt)
 	return s, notFound(err)
 }
 
@@ -448,8 +449,9 @@ func (p *Postgres) AllBuildSecrets(ctx context.Context) ([]BuildSecret, error) {
 	return p.querySecrets(ctx, `select `+secretColumns+` from build_secrets order by id`)
 }
 
-func (p *Postgres) ReplaceBuildSecretCiphertext(ctx context.Context, id int64, old, replacement []byte) error {
-	_, err := p.pool.Exec(ctx, `update build_secrets set ciphertext = $3 where id = $1 and ciphertext = $2`, id, old, replacement)
+func (p *Postgres) ReplaceBuildSecretCiphertext(ctx context.Context, old []byte, s BuildSecret) error {
+	_, err := p.pool.Exec(ctx, `
+		update build_secrets set ciphertext = $3, key_id = $4, wrapped_key = $5 where id = $1 and ciphertext = $2`, s.ID, old, s.Ciphertext, s.KeyID, s.WrappedKey)
 	return err
 }
 

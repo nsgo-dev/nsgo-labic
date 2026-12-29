@@ -42,7 +42,21 @@ func TestBuildsConfig(t *testing.T) {
 	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "public", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test"}); err != nil {
 		t.Fatalf("a public site = %v", err)
 	}
+	const key = "projects/p/locations/global/keyRings/r/cryptoKeys/k"
+	if cfg, err := load(map[string]string{"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_KMS_OLD_KEYS": key + "1 " + key + "2"}); err != nil || cfg.Builds.KMSKey != key || len(cfg.Builds.OldKMSKeys) != 2 || len(cfg.Builds.SecretsKey) == 0 {
+		t.Fatalf("a KMS key next to the local one = %+v, %v", cfg.Builds, err)
+	}
+	if cfg, err := load(map[string]string{"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_SECRETS_KEY": ""}); err != nil || cfg.Builds.KMSKey != key {
+		t.Fatalf("a KMS key alone = %+v, %v", cfg.Builds, err)
+	}
 	for name, changes := range map[string]map[string]string{
+		"no key":                   {"LABIC_BUILD_SECRETS_KEY": ""},
+		"short key next to KMS":    {"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_SECRETS_KEY": "short"},
+		"old keys alone":           {"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_SECRETS_KEY": "", "LABIC_BUILD_SECRETS_OLD_KEYS": "one"},
+		"old KMS keys alone":       {"LABIC_BUILD_KMS_OLD_KEYS": key},
+		"version of a KMS key":     {"LABIC_BUILD_KMS_KEY": key + "/cryptoKeyVersions/1"},
+		"short name of a KMS key":  {"LABIC_BUILD_KMS_KEY": "k"},
+		"bad old KMS key":          {"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_KMS_OLD_KEYS": "k"},
 		"docker with a site":       {"LABIC_BUILD_SITE": "preview", "LABIC_BASE_URL": "https://cloud.test"},
 		"http with a site":         {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts"},
 		"http pages with a site":   {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "http://cloud.test", "LABIC_BUILD_RUNNER_URL": "https://cloud.test"},
@@ -80,6 +94,7 @@ func TestBuildsGCPConfig(t *testing.T) {
 			"LABIC_BUILD_SECRETS_KEY":          strings.Repeat("b", 32),
 			"LABIC_BUILD_ARTIFACT_DIR":         "/var/lib/labic",
 			"LABIC_BUILD_LAUNCHER":             "gcp",
+			"LABIC_BUILD_KMS_KEY":              "projects/p/locations/global/keyRings/r/cryptoKeys/k",
 			"LABIC_BUILD_RUNNER_URL":           "https://cloud.test",
 			"LABIC_BUILD_DEPLOYMENT":           "cloud-test",
 			"LABIC_BUILD_GCP_CREDENTIALS_FILE": "f",
@@ -106,7 +121,15 @@ func TestBuildsGCPConfig(t *testing.T) {
 	if err != nil || b.GCP.DiskGB != 100 || b.GCP.DiskType != "pd-ssd" {
 		t.Fatalf("chosen disk = %+v, %v", b.GCP, err)
 	}
+	if _, err := load(map[string]string{"LABIC_BUILD_KMS_KEY": "", "LABIC_BUILD_ALLOW_LOCAL_KEY": "true"}); err != nil {
+		t.Fatalf("a local key that the operator allows: %v", err)
+	}
+	// A control plane for on-demand runners only has no signing credentials.
+	if b, err := load(map[string]string{"LABIC_BUILDS_ENABLED": "false", "LABIC_BUILD_KMS_KEY": "", "LABIC_BUILD_SECRETS_KEY": ""}); err != nil || b.Enabled {
+		t.Fatalf("without builds = %+v, %v", b, err)
+	}
 	for name, test := range map[string]struct{ variable, value, says string }{
+		"no KMS key":             {"LABIC_BUILD_KMS_KEY", "", "LABIC_BUILD_KMS_KEY"},
 		"no network":             {"LABIC_BUILD_GCP_NETWORK", "", "default network"},
 		"default network":        {"LABIC_BUILD_GCP_NETWORK", "default", "default network"},
 		"path of the default":    {"LABIC_BUILD_GCP_NETWORK", "projects/p/global/networks/default", "default network"},

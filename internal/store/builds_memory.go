@@ -431,12 +431,12 @@ func (m *Memory) AllBuildSecrets(context.Context) ([]BuildSecret, error) {
 	return slices.Clone(m.builds.secrets), nil
 }
 
-func (m *Memory) ReplaceBuildSecretCiphertext(_ context.Context, id int64, old, replacement []byte) error {
+func (m *Memory) ReplaceBuildSecretCiphertext(_ context.Context, old []byte, secret BuildSecret) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i := range m.builds.secrets {
-		if s := &m.builds.secrets[i]; s.ID == id && bytes.Equal(s.Ciphertext, old) {
-			s.Ciphertext = replacement
+		if s := &m.builds.secrets[i]; s.ID == secret.ID && bytes.Equal(s.Ciphertext, old) {
+			s.Ciphertext, s.KeyID, s.WrappedKey = secret.Ciphertext, secret.KeyID, secret.WrappedKey
 		}
 	}
 	return nil

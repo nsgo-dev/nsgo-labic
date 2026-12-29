@@ -118,6 +118,7 @@ Replace the key first and look for damage afterwards. After changing a Secret, r
 | Bucket key | Create a new one, deploy it, then delete the old one | It can read every package |
 | Stripe key | Roll it in the Dashboard | Review the account's log |
 | `LABIC_SECRET_KEY` | Deploy a new one, then sign everyone out with `delete from sessions`: sessions do not depend on the key, but the stored GitHub tokens cannot be read until people sign in again. Saved Google Cloud accounts must be entered again | With a copy of the database, it opens users' GitHub tokens |
+| Credential for the signing key, `kms.json` | Create a new key of the service account, deploy it, then delete the old one with `gcloud iam service-accounts keys delete`. Compare the audit log of Cloud KMS with the builds that signed | With a copy of the database, it opens every signing credential until it is deleted. If the log shows foreign use, customers must revoke their certificates and keys: tell them at once |
 | `LABIC_BUILD_SECRETS_KEY` | [Rotate it](builds.md#rotate-the-encryption-key) | With a copy of the database, it opens every signing credential. Customers must then revoke their certificates and keys: tell them at once |
 | Database password | Change it with `alter role`, and update the Secret `labic-db-app` | Everything in the database |
 
@@ -163,7 +164,7 @@ A restore puts back the state of a moment. Builds, credits and settings after it
            serverName: labic-db-2
    ```
 
-4. Start the control plane with the version that made the backup, or a newer one, and run `labic-server check`. `signing credentials` must be `ok`; after a rotation, an old backup also needs the old key in `LABIC_BUILD_SECRETS_OLD_KEYS`.
+4. Start the control plane with the version that made the backup, or a newer one, and run `labic-server check`. `signing credentials` must be `ok`; after a rotation, an old backup also needs the old key in `LABIC_BUILD_SECRETS_OLD_KEYS`, and one from before the move to KMS needs `LABIC_BUILD_SECRETS_KEY`.
 5. Delete the build machines that the restored database does not know; see [above](#a-machine-is-not-destroyed).
 6. Send the Stripe events since the backup again, so that plans and purchased credits are right.
 7. Tell customers which hours are missing.

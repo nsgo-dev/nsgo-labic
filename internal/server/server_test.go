@@ -134,15 +134,25 @@ func (f *fakeGitHub) SourceToken(_ context.Context, installationID, repositoryID
 	return fmt.Sprintf("source-%d-%d", installationID, repositoryID), nil
 }
 
-func (f *fakeGitHub) ResolveCommit(_ context.Context, _, _ int64, _, ref string) (string, error) {
-	if ref == "missing" {
-		return "", githubclient.ErrRefNotFound
+// ResolveRef knows "both" as a branch and a tag, names that start with v as tags, pull requests and ids as commits, and other names as branches.
+func (f *fakeGitHub) ResolveRef(_ context.Context, _, _ int64, _, kind, name string) (githubclient.Ref, error) {
+	ref := githubclient.Ref{Kind: githubclient.Branch, CommitSHA: strings.Repeat("a", 40)}
+	switch {
+	case name == "missing":
+		return githubclient.Ref{}, githubclient.ErrRefNotFound
+	case name == "both" && kind == "":
+		return githubclient.Ref{}, githubclient.ErrAmbiguousRef
+	case name == "both":
+		ref.Kind = kind
+	case strings.HasPrefix(name, "pull/") || len(name) >= 40:
+		ref.Kind = ""
+	case strings.HasPrefix(name, "v"):
+		ref.Kind = githubclient.Tag
 	}
-	return strings.Repeat("a", 40), nil
-}
-
-func (f *fakeGitHub) IsBranchOrTag(_ context.Context, _, _ int64, _, ref string) (bool, error) {
-	return !strings.HasPrefix(ref, "pull/") && len(ref) < 40, nil
+	if kind != "" && ref.Kind != kind {
+		return githubclient.Ref{}, githubclient.ErrRefNotFound
+	}
+	return ref, nil
 }
 
 func (f *fakeGitHub) CanRead(_ context.Context, installationID, repositoryID int64, _ string, user githubclient.User) (bool, error) {
@@ -374,7 +384,7 @@ func singleUser(t *testing.T, gh *fakeGitHub) {
 	gh.users["alice-token"] = githubclient.User{ID: 1, Login: "alice", Name: "Alice"}
 	gh.insts["alice-token"] = []githubclient.Installation{{ID: 10, AccountLogin: "acme"}}
 	gh.repos["alice-token"] = map[int64][]githubclient.Repo{
-		10: {{ID: 101, FullName: "acme/one", Private: true}},
+		10: {{ID: 101, FullName: "acme/one", Private: true, DefaultBranch: "main"}},
 	}
 }
 

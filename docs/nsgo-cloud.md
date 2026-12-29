@@ -128,7 +128,7 @@ members. Team workspaces have members with one role each:
 | A build attacks another machine, or sends mail | GCP machines have no public address, and firewall rules leave them only the web ports of the internet; see [`builds.md`](builds.md#network) |
 | A stolen runner token starts or reads another build | The launch token is single use and bound to one build; its replacement stops working when the build ends |
 | A repository token leaks | It is limited to one repository and `contents: read`, expires within an hour, and is revoked before customer code runs |
-| A database leak exposes certificates | AES-256-GCM encryption with a key kept outside the database |
+| A database leak exposes certificates | AES-256-GCM encryption with a data key for each credential, which a key in Cloud KMS wraps |
 | A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine. A runner that goes silent is charged until its last contact, so stopping it does not make a build free |
 | A former collaborator builds a repository they lost | Access is checked again with GitHub under the user's own authorization on each build |
 | A member learns the names of private repositories they cannot read | Each person's list comes from GitHub under their own authorization. Webhooks cover the whole installation, so they only remove and rename |
@@ -136,8 +136,8 @@ members. Team workspaces have members with one role each:
 | Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
 
 A customer's own build code can read that customer's own signing secrets, as in
-any CI system. Anyone who can push to a ref that may sign is trusted with them, and
-admins limit which refs those are.
+any CI system. Anyone who can push to a branch or tag that may sign is trusted with
+them. None may until an admin names it.
 
 ### Life of a build
 
@@ -179,17 +179,12 @@ the account and follow the same retention as packages.
 - Credentials belong to one repository: Apple certificates, profiles and App Store
   Connect keys, Windows certificates and Android keystores, checked when they are
   saved. [`cloud/signing.md`](cloud/signing.md) describes them.
-- A build gets only the credentials that its target needs, and none when its ref
-  may not sign. A ref must be the name of a branch or tag: GitHub also finds the
-  commits of forks by id, and their authors may not push.
-- Encryption uses `LABIC_BUILD_SECRETS_KEY`, separate from the session key. The
-  account, repository and secret name are authenticated with the ciphertext, so
-  a row copied to another repository does not decrypt.
+- A build gets only the credentials that its target needs, and only when a rule of the repository names its branch or tag. Without a rule nothing signs. A rule is for branches or for tags, and the build records which of them its ref was when it started. A commit id is neither: GitHub also finds the commits of forks by id, and their authors may not push.
+- Each credential has a random data key, which a key in Google Cloud KMS wraps. The account, repository and secret name are authenticated with both, so a row copied to another repository does not decrypt. The row names its KMS key, and only keys in the settings are used.
+- A deployment without KMS encrypts with `LABIC_BUILD_SECRETS_KEY`, separate from the session key. The gcp launcher refuses that unless the operator allows it.
 - Values are delivered once, when the runner claims the build, and masked in
   logs.
-- An operator can rotate the key without losing credentials. Before launch, it
-  moves from configuration to a cloud KMS, which needs a cloud project that does
-  not exist yet.
+- An operator can [rotate the key or move to KMS](builds.md#move-to-kms) without losing credentials.
 
 ### Audit
 
@@ -308,8 +303,7 @@ The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`]
 1. Publish a GitHub App with `contents: read` and test it on real private
    repositories.
 2. Publish the GCP runner image, make the network with `deploy/gcp-network.sh`, and run `scripts/gcp-probe.sh` in the dedicated project.
-3. Move the secrets key to a KMS, and create the package bucket with encryption
-   and lifecycle rules.
+3. Create the [signing key](deploy.md#create-the-signing-key) in Cloud KMS, and the package bucket with encryption and lifecycle rules.
 4. Replace assumed costs with measured ones.
 5. Create the live Stripe account, prices, tax settings and refund policy. Check
    with a lawyer whether rules for prepaid payment instruments, such as Japan's

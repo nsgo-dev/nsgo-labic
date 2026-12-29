@@ -91,9 +91,16 @@ type WorkspaceRepository struct {
 	InstallationGitHubID int64
 	FullName             string
 	Private              bool
-	// SigningRefs are patterns of the refs that may use signing credentials,
-	// separated by spaces. Empty allows every ref.
-	SigningRefs string
+	// DefaultBranch is empty until GitHub has named it.
+	DefaultBranch string
+}
+
+// SigningRule names refs of a repository whose builds may use its signing credentials. A repository without rules signs nothing.
+type SigningRule struct {
+	RepositoryGitHubID int64
+	// RefKind is RefBranch or RefTag.
+	RefKind string
+	Pattern string
 }
 
 type WorkspaceEvent struct {
@@ -141,9 +148,11 @@ type WorkspaceStore interface {
 	DeclineInvitation(ctx context.Context, invitationID, githubID int64) error
 	DeleteInvitation(ctx context.Context, workspaceID, invitationID int64) error
 
+	// SaveWorkspaceRepository keeps the stored default branch when repo has none.
 	SaveWorkspaceRepository(ctx context.Context, repo WorkspaceRepository) error
-	// SetSigningRefs changes SigningRefs, which SaveWorkspaceRepository keeps.
-	SetSigningRefs(ctx context.Context, workspaceID, githubID int64, refs string) error
+	// SetSigningRules replaces the rules of one repository, which must differ from each other.
+	SetSigningRules(ctx context.Context, workspaceID, githubID int64, rules []SigningRule) error
+	SigningRules(ctx context.Context, workspaceID int64) ([]SigningRule, error)
 	WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error)
 	DeleteWorkspaceRepository(ctx context.Context, workspaceID, githubID int64) error
 

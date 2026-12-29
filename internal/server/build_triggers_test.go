@@ -81,7 +81,7 @@ func TestBuildOnPush(t *testing.T) {
 		t.Fatal("the tag did not start a build")
 	}
 	build := h.latest(t)
-	if build.CommitSHA != commit || build.Ref != "v1.0" || build.Target != "windows_x64" || build.Channel != "store" || !build.OnPush || build.CreatedBy != "alice" {
+	if build.CommitSHA != commit || build.Ref != "v1.0" || build.RefKind != store.RefTag || build.Target != "windows_x64" || build.Channel != "store" || !build.OnPush || build.CreatedBy != "alice" {
 		t.Fatalf("build = %+v", build)
 	}
 	h.app.endBuild(ctx, build.ID, store.BuildFailed, "secret detail")

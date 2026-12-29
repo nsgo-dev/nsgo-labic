@@ -33,7 +33,7 @@ its own.
 ## What you control
 
 - Your build runs your code and its dependencies. They can read the credentials of
-  that build. Review new dependencies, and list the refs that may sign.
+  that build. Review new dependencies, and let only protected branches and tags sign.
 - Remove NSGo Cloud from a repository at any time in your GitHub settings. New
   builds then stop.
 - Delete a credential on the **Builds** page. The next build no longer gets it.

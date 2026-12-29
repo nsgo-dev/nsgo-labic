@@ -14,11 +14,16 @@ import (
 // Builds configures NSGo Cloud builds. They are off by default.
 type Builds struct {
 	Enabled bool
-	// SecretsKey encrypts signing secrets. It is separate from SecretKey, so
-	// rotating or leaking one does not affect the other.
+	// SecretsKey encrypts signing secrets unless KMSKey is set. It is separate
+	// from SecretKey, so rotating or leaking one does not affect the other.
 	SecretsKey []byte
 	// OldSecretsKeys can still open secrets until they are rotated.
 	OldSecretsKeys [][]byte
+	// KMSKey is the Google Cloud KMS key that wraps a data key for each signing
+	// secret. SecretsKey then only opens what it sealed before, and may be empty.
+	KMSKey string
+	// OldKMSKeys can still open secrets until they are rotated.
+	OldKMSKeys []string
 	// ArtifactDir holds packages, or only uploads in progress when S3 is set.
 	ArtifactDir string
 	S3          BuildsS3
@@ -85,10 +90,15 @@ var gcpZone = regexp.MustCompile(`^[a-z0-9-]+$`)
 // deploymentName is what Compute Engine accepts as the value of a label.
 var deploymentName = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
 
+// kmsKeyName is a key of Google Cloud KMS without a version.
+var kmsKeyName = regexp.MustCompile(`^projects/[^/\s]+/locations/[^/\s]+/keyRings/[^/\s]+/cryptoKeys/[^/\s]+$`)
+
 func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	b := Builds{
 		Enabled:     getenv("LABIC_BUILDS_ENABLED") == "true" || getenv("LABIC_BUILDS_ENABLED") == "1",
 		SecretsKey:  []byte(getenv("LABIC_BUILD_SECRETS_KEY")),
+		KMSKey:      strings.TrimSpace(getenv("LABIC_BUILD_KMS_KEY")),
+		OldKMSKeys:  strings.Fields(getenv("LABIC_BUILD_KMS_OLD_KEYS")),
 		ArtifactDir: strings.TrimSpace(getenv("LABIC_BUILD_ARTIFACT_DIR")),
 		S3: BuildsS3{
 			BucketURL: getenv("LABIC_BUILD_S3_BUCKET_URL"),
@@ -120,7 +130,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	if !b.Enabled {
 		return Builds{}, nil
 	}
-	if len(b.SecretsKey) < 32 {
+	if len(b.SecretsKey) < 32 && (b.KMSKey == "" || len(b.SecretsKey) > 0) {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SECRETS_KEY must be at least 32 characters")
 	}
 	if string(b.SecretsKey) == string(cfg.SecretKey) {
@@ -128,6 +138,17 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	}
 	for _, key := range strings.Fields(getenv("LABIC_BUILD_SECRETS_OLD_KEYS")) {
 		b.OldSecretsKeys = append(b.OldSecretsKeys, []byte(key))
+	}
+	if len(b.OldSecretsKeys) > 0 && len(b.SecretsKey) == 0 {
+		return Builds{}, fmt.Errorf("LABIC_BUILD_SECRETS_OLD_KEYS needs LABIC_BUILD_SECRETS_KEY")
+	}
+	if len(b.OldKMSKeys) > 0 && b.KMSKey == "" {
+		return Builds{}, fmt.Errorf("LABIC_BUILD_KMS_OLD_KEYS needs LABIC_BUILD_KMS_KEY")
+	}
+	for _, name := range append([]string{b.KMSKey}, b.OldKMSKeys...) {
+		if name != "" && !kmsKeyName.MatchString(name) {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_KMS_KEY and _OLD_KEYS must be projects/<project>/locations/<location>/keyRings/<ring>/cryptoKeys/<key>, without a version")
+		}
 	}
 	if b.ArtifactDir == "" {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_ARTIFACT_DIR is required for builds")
@@ -231,6 +252,10 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		// Launch tokens and signing secrets cross the network here.
 		if !strings.HasPrefix(b.RunnerURL, "https://") {
 			return Builds{}, fmt.Errorf("the gcp launcher needs an https runner URL")
+		}
+		// These builds serve customers, whose certificates a copy of the environment and the database must not open.
+		if b.KMSKey == "" && getenv("LABIC_BUILD_ALLOW_LOCAL_KEY") != "true" {
+			return Builds{}, fmt.Errorf("the gcp launcher needs LABIC_BUILD_KMS_KEY, or LABIC_BUILD_ALLOW_LOCAL_KEY=true to encrypt signing credentials with LABIC_BUILD_SECRETS_KEY only")
 		}
 	case "hosts":
 		// Build hosts ask for work themselves.

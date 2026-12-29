@@ -125,7 +125,9 @@ func (g *github) handler(t *testing.T) http.Handler {
 	mux.HandleFunc("GET /repos/acme/{repo}/git/ref/heads/main", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := g.authorized(r); !ok {
 			w.WriteHeader(404)
+			return
 		}
+		io.WriteString(w, `{"ref": "refs/heads/main", "object": {"type": "commit", "sha": "`+sha+`"}}`)
 	})
 	mux.HandleFunc("GET /repos/acme/{repo}/tarball/"+sha, func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := g.authorized(r); !ok {
@@ -363,7 +365,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if runner == "" {
 		machines = launcher.Docker{Image: cfg.Builds.DockerImage, Network: cfg.Builds.DockerNetwork}
 	}
-	app.UseBuilds(machines, buildBox)
+	app.UseBuilds(machines, secretbox.NewVault(buildBox, nil))
 	front.Config.Handler = app.Handler()
 	// The same deadlines as production, so large transfers are covered.
 	front.Config.ReadTimeout, front.Config.WriteTimeout = 15*time.Second, 30*time.Second
@@ -440,6 +442,9 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		if resp, body := b.upload("/builds/credentials", map[string]string{"repository": "101", "kind": kind, "password": filePassword}, file); resp.StatusCode != http.StatusSeeOther {
 			t.Fatalf("upload the %s credential = %d %s", system, resp.StatusCode, body)
 		}
+	}
+	if resp, body := b.do("POST", "/builds/signing-refs", url.Values{"repository": {"101"}, "branches": {"main"}}); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("allow signing = %d %s", resp.StatusCode, body)
 	}
 
 	// The Starter plan runs two builds at once; others wait for a slot.

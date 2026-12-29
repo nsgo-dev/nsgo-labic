@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"sort"
@@ -14,11 +15,17 @@ type memoryMember struct {
 	Role        Role
 }
 
+type memorySigningRule struct {
+	workspaceID int64
+	SigningRule
+}
+
 type memoryWorkspaces struct {
 	byID        map[int64]*Workspace
 	members     []*memoryMember
 	invitations []Invitation
 	repos       []WorkspaceRepository
+	rules       []memorySigningRule
 	events      []WorkspaceEvent
 }
 
@@ -298,7 +305,7 @@ func (m *Memory) SaveWorkspaceRepository(_ context.Context, repo WorkspaceReposi
 	defer m.mu.Unlock()
 	for i, other := range m.workspaces.repos {
 		if other.WorkspaceID == repo.WorkspaceID && other.GitHubID == repo.GitHubID {
-			repo.SigningRefs = other.SigningRefs
+			repo.DefaultBranch = cmp.Or(repo.DefaultBranch, other.DefaultBranch)
 			m.workspaces.repos[i] = repo
 			return nil
 		}
@@ -307,16 +314,39 @@ func (m *Memory) SaveWorkspaceRepository(_ context.Context, repo WorkspaceReposi
 	return nil
 }
 
-func (m *Memory) SetSigningRefs(_ context.Context, workspaceID, githubID int64, refs string) error {
+func (m *Memory) SetSigningRules(_ context.Context, workspaceID, githubID int64, rules []SigningRule) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for i := range m.workspaces.repos {
-		if repo := &m.workspaces.repos[i]; repo.WorkspaceID == workspaceID && repo.GitHubID == githubID {
-			repo.SigningRefs = refs
-			return nil
+	if !slices.ContainsFunc(m.workspaces.repos, func(r WorkspaceRepository) bool { return r.WorkspaceID == workspaceID && r.GitHubID == githubID }) {
+		return ErrNotFound
+	}
+	m.deleteSigningRulesLocked(workspaceID, githubID)
+	for _, rule := range rules {
+		rule.RepositoryGitHubID = githubID
+		m.workspaces.rules = append(m.workspaces.rules, memorySigningRule{workspaceID: workspaceID, SigningRule: rule})
+	}
+	return nil
+}
+
+func (m *Memory) deleteSigningRulesLocked(workspaceID, githubID int64) {
+	m.workspaces.rules = slices.DeleteFunc(m.workspaces.rules, func(r memorySigningRule) bool {
+		return r.workspaceID == workspaceID && r.RepositoryGitHubID == githubID
+	})
+}
+
+func (m *Memory) SigningRules(_ context.Context, workspaceID int64) ([]SigningRule, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []SigningRule{}
+	for _, rule := range m.workspaces.rules {
+		if rule.workspaceID == workspaceID {
+			out = append(out, rule.SigningRule)
 		}
 	}
-	return ErrNotFound
+	slices.SortFunc(out, func(a, b SigningRule) int {
+		return cmp.Or(cmp.Compare(a.RepositoryGitHubID, b.RepositoryGitHubID), cmp.Compare(a.RefKind, b.RefKind), cmp.Compare(a.Pattern, b.Pattern))
+	})
+	return out, nil
 }
 
 func (m *Memory) WorkspaceRepositories(_ context.Context, workspaceID int64) ([]WorkspaceRepository, error) {
@@ -347,6 +377,7 @@ func (m *Memory) DeleteWorkspaceRepository(_ context.Context, workspaceID, githu
 			}
 		}
 		m.builds.secrets = secrets
+		m.deleteSigningRulesLocked(workspaceID, githubID)
 		m.builds.triggers = slices.DeleteFunc(m.builds.triggers, func(t BuildTrigger) bool {
 			return t.WorkspaceID == workspaceID && t.RepositoryGitHubID == githubID
 		})

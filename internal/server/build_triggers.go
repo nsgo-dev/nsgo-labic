@@ -33,6 +33,8 @@ type pushEvent struct {
 		ID       int64  `json:"id"`
 		FullName string `json:"full_name"`
 		Private  bool   `json:"private"`
+		// DefaultBranch is the name without refs/heads/.
+		DefaultBranch string `json:"default_branch"`
 	} `json:"repository"`
 	Installation struct {
 		ID int64 `json:"id"`
@@ -113,7 +115,7 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 	}
 	repo := store.WorkspaceRepository{
 		WorkspaceID: trigger.WorkspaceID, GitHubID: push.Repository.ID, InstallationGitHubID: push.Installation.ID,
-		FullName: push.Repository.FullName, Private: push.Repository.Private,
+		FullName: push.Repository.FullName, Private: push.Repository.Private, DefaultBranch: push.Repository.DefaultBranch,
 	}
 	allowed, err := s.github.CanRead(ctx, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, githubclient.User{ID: user.GitHubID, Login: user.Login})
 	if err != nil {
@@ -127,7 +129,7 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 		return err
 	}
 	_, err = s.startBuild(ctx, member.Workspace, repo, store.Build{
-		UserID: user.ID, CreatedBy: user.Login, OnPush: true, Ref: ref, CommitSHA: push.HeadCommit.ID,
+		UserID: user.ID, CreatedBy: user.Login, OnPush: true, Ref: ref, RefKind: trigger.RefKind, CommitSHA: push.HeadCommit.ID,
 		AppDir: trigger.AppDir, Target: trigger.Target, Channel: trigger.Channel, Pool: trigger.Pool,
 	}, githubActor)
 	var refused *buildRefusal

@@ -37,6 +37,36 @@ Register an App for builds only, in the organization that runs the service. Do n
 
 Commit statuses are the only thing the App writes. Leave the permission out if `LABIC_BUILD_COMMIT_STATUS` is off.
 
+## Create the signing key
+
+Signing credentials are encrypted with a key of Google Cloud KMS. Whoever has the settings and a copy of the database still needs the service to open one. The service can log each use, and access to it can be taken away. Use a project apart from the build machines, because their launcher must not reach the key. A key cannot move to another location or project, so choose both first, with a location near the control plane: a build that signs makes one call for each of its credentials before it starts.
+
+```bash
+gcloud config set project <key-project>
+gcloud services enable cloudkms.googleapis.com
+gcloud kms keyrings create nsgo-cloud --location=<location>
+gcloud kms keys create signing --keyring=nsgo-cloud --location=<location> --purpose=encryption \
+  --rotation-period=90d --next-rotation-time=<date>
+gcloud iam service-accounts create nsgo-cloud-signing
+gcloud kms keys add-iam-policy-binding signing --keyring=nsgo-cloud --location=<location> \
+  --member=serviceAccount:nsgo-cloud-signing@<key-project>.iam.gserviceaccount.com \
+  --role=roles/cloudkms.cryptoKeyEncrypterDecrypter
+gcloud iam service-accounts keys create kms.json \
+  --iam-account=nsgo-cloud-signing@<key-project>.iam.gserviceaccount.com
+```
+
+| Setting | Value |
+|---------|-------|
+| `LABIC_BUILD_KMS_KEY` | `projects/<key-project>/locations/<location>/keyRings/nsgo-cloud/cryptoKeys/signing` |
+| `GOOGLE_APPLICATION_CREDENTIALS` | `/run/secrets/labic/kms.json`. A configuration for workload identity federation works too and holds no private key |
+
+- The role on this one key is all that the account needs. Never give it to the launcher's account.
+- Turn on Data Access audit logs of Cloud KMS in the project, for reads and writes. They are off by default, and without them nothing records who opened a credential.
+- Never destroy a version of the key while a credential or a backup that you keep needs it.
+- While KMS does not answer, uploads of credentials fail, and builds that sign end without a charge. Everything else works, and the control plane starts.
+
+With the gcp launcher, the server refuses to start without the key unless `LABIC_BUILD_ALLOW_LOCAL_KEY=true`, which leaves `LABIC_BUILD_SECRETS_KEY` as the only protection. A control plane without builds, such as one for on-demand runners, needs neither. An existing deployment [moves to KMS](builds.md#move-to-kms) without losing credentials.
+
 ## Prepare the overlay
 
 1. Copy `deploy/k8s/example` to a private repository. Point it at the base of a release, and pin the image by the digest that the **Image** workflow prints for the same tag:
@@ -57,17 +87,17 @@ Commit statuses are the only thing the App writes. Leave the permission out if `
    | Secret | Keys |
    |--------|------|
    | `labic` | The names in `deploy/k8s/example/secret.env`, and the [Stripe settings](builds.md#payments-through-stripe) if plans are sold |
-   | `labic-files` | `github-app.pem`, the App's private key, and `gcp.json`, the launcher's service account key |
+   | `labic-files` | `github-app.pem`, the App's private key, `gcp.json`, the launcher's service account key, and `kms.json`, the credential for the [signing key](#create-the-signing-key) |
    | `labic-db-app` | `uri`. CloudNativePG creates it; for any other database, create it yourself |
    | `labic-db-backup` | `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` of the backup bucket |
 
    ```bash
    kubectl -n nsgo-cloud create secret generic labic --from-env-file=secret.env
-   kubectl -n nsgo-cloud create secret generic labic-files --from-file=github-app.pem --from-file=gcp.json
+   kubectl -n nsgo-cloud create secret generic labic-files --from-file=github-app.pem --from-file=gcp.json --from-file=kms.json
    ```
 
    A changed Secret does not restart the pod: run `kubectl -n nsgo-cloud rollout restart deployment/labic`. A changed setting does.
-4. Store `LABIC_SECRET_KEY` and `LABIC_BUILD_SECRETS_KEY` in a place of their own as well, apart from the database backups. A backup without the second key has lost every signing credential, and both together expose them all.
+4. Store `LABIC_SECRET_KEY` in a place of its own as well, apart from the database backups. Do the same with `LABIC_BUILD_SECRETS_KEY` if you ever used one: a backup with credentials that it encrypts has lost them without the key, and both together expose them all.
 5. Label the namespace of the tunnel or ingress controller. The NetworkPolicy lets nothing else reach the server:
 
    ```bash
@@ -102,7 +132,8 @@ The command uses the settings of the pod and prints one line for each result. `F
 |------|---------------|
 | `public address` | `<base-url>/healthz` answers |
 | `database` | TLS, and a schema that this version knows |
-| `signing credentials` | `LABIC_BUILD_SECRETS_KEY` opens every stored credential |
+| `signing key` | KMS encrypts a value and decrypts it again |
+| `signing credentials` | The keys open every stored credential. Warns while `LABIC_BUILD_SECRETS_KEY` still protects some next to KMS |
 | `GitHub App`, `GitHub webhook` | Names each missing permission and event, and compares the App and the webhook address with the settings |
 | `package directory`, `package store` | Writes, links and deletes a small file, and that the bucket refuses a file with a wrong SHA-256 |
 | `build machines` | The service account works, and the machine type and the image exist. It does not create a machine |
