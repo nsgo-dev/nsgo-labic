@@ -3,9 +3,11 @@ package launcher
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
@@ -17,6 +19,10 @@ type recordingGCP struct {
 	waited  string
 	waitErr error
 	deleted string
+	status  string
+	// listed are the instances of each zone. A zone without an entry does not answer.
+	listed map[string][]gcp.Instance
+	labels map[string]string
 }
 
 func (r *recordingGCP) CreateInstance(_ context.Context, _ []byte, spec gcp.Spec) (string, error) {
@@ -34,11 +40,27 @@ func (r *recordingGCP) DeleteInstance(_ context.Context, _ []byte, project, zone
 	return nil
 }
 
+func (r *recordingGCP) GetInstanceStatus(context.Context, []byte, string, string, string) (string, error) {
+	return r.status, nil
+}
+
+func (r *recordingGCP) ListInstances(_ context.Context, _ []byte, _, zone string, labels map[string]string) ([]gcp.Instance, error) {
+	r.labels = labels
+	instances, ok := r.listed[zone]
+	if !ok {
+		return nil, errors.New("no answer")
+	}
+	return instances, nil
+}
+
 func TestGCPLaunch(t *testing.T) {
 	client := &recordingGCP{}
-	l := GCP{Client: client, Project: "p", Zone: "z", MachineType: "e2-standard-4", Image: "projects/p/global/images/i",
+	l := GCP{Client: client, Project: "p", Zones: []string{"z", "y"}, MachineType: "e2-standard-4", Image: "projects/p/global/images/i",
 		Network: "builds", Subnet: "machines", DiskGB: 60, DiskType: "pd-balanced", Deployment: "cloud-test"}
-	req := Request{RunnerID: "labic-build-1-aa", URL: "https://labic.test", LaunchToken: "tok", MaxMinutes: 30}
+	if places := l.Places(); !slices.Equal(places, []Place{{"z", "e2-standard-4"}, {"y", "e2-standard-4"}}) {
+		t.Fatalf("places = %v", places)
+	}
+	req := Request{RunnerID: "labic-build-1-aa", URL: "https://labic.test", LaunchToken: "tok", MaxMinutes: 30, Place: l.Places()[0]}
 	if err := l.Launch(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
@@ -48,18 +70,59 @@ func TestGCPLaunch(t *testing.T) {
 	if client.waited != "p/z/operation-1" {
 		t.Fatalf("waited for %q", client.waited)
 	}
-	if s := client.spec; s.PublicAddress || s.Network != "builds" || s.Subnet != "machines" || s.DiskGB != 60 || s.DiskType != "pd-balanced" {
+	if s := client.spec; s.MachineType != "e2-standard-4" || s.PublicAddress || s.Network != "builds" || s.Subnet != "machines" || s.DiskGB != 60 || s.DiskType != "pd-balanced" {
 		t.Fatalf("spec = %+v", s)
 	}
 	if l := client.spec.Labels; l["managed-by"] != "labic-builds" || l["labic-deployment"] != "cloud-test" {
 		t.Fatalf("labels = %+v", l)
 	}
-	if err := l.Destroy(context.Background(), req.RunnerID); err != nil || client.deleted != "p/z/labic-build-1-aa" {
-		t.Fatalf("deleted = %q, %v", client.deleted, err)
+	// An accepted request is not a deleted machine.
+	client.status = "STOPPING"
+	if gone, err := l.Destroy(context.Background(), req.RunnerID, "y"); err != nil || gone || client.deleted != "p/y/labic-build-1-aa" {
+		t.Fatalf("deleted = %q, %t, %v", client.deleted, gone, err)
+	}
+	client.status = "NOT_FOUND"
+	if gone, err := l.Destroy(context.Background(), req.RunnerID, ""); err != nil || !gone || client.deleted != "p/z/labic-build-1-aa" {
+		t.Fatalf("deleted = %q, %t, %v", client.deleted, gone, err)
+	}
+	client.listed = map[string][]gcp.Instance{"y": {{Name: "labic-build-2-bb"}}}
+	found, err := l.List(context.Background())
+	if err == nil || !slices.Equal(found, []Machine{{"labic-build-2-bb", "y"}}) || !maps.Equal(client.labels, client.spec.Labels) {
+		t.Fatalf("list = %v with %v, %v", found, client.labels, err)
 	}
 	req.URL = "https://x' ; id '"
 	if err := l.Launch(context.Background(), req); err == nil {
 		t.Fatal("a quote in the URL was accepted")
+	}
+}
+
+func TestFirstPlace(t *testing.T) {
+	places := []Place{{Zone: "a"}, {Zone: "b"}, {Zone: "c"}}
+	lost := errors.New("connection reset")
+	for name, tc := range map[string]struct {
+		answers []error
+		want    error
+		tried   int
+	}{
+		"room in the first":           {[]error{nil}, nil, 1},
+		"room in the last":            {[]error{gcp.ErrCapacity, gcp.ErrConfiguration, nil}, nil, 3},
+		"a lost answer ends the list": {[]error{gcp.ErrQuota, lost}, lost, 2},
+		"capacity says more":          {[]error{gcp.ErrConfiguration, gcp.ErrCapacity, gcp.ErrConfiguration}, gcp.ErrCapacity, 3},
+	} {
+		tried := 0
+		err := FirstPlace(places, func(at Place) error {
+			if at != places[tried] {
+				t.Errorf("%s: try %d was %v", name, tried, at)
+			}
+			tried++
+			return tc.answers[tried-1]
+		})
+		if err != tc.want || tried != tc.tried {
+			t.Errorf("%s: %v after %d tries", name, err, tried)
+		}
+	}
+	if FirstPlace(nil, nil) == nil {
+		t.Error("no place counts as a machine")
 	}
 }
 

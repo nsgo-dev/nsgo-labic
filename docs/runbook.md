@@ -32,18 +32,19 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
 
 ## Builds do not start
 
-1. The log names the cause after `launch build runner failed`. `configuration refused` means a wrong setting or a project that is not ready: `403` a missing role or a disabled API, `404` a wrong zone, image or network. `quota exceeded` names one of the project's limits, and `out of capacity` a full zone. `labic-server check` tries the account, the machine type and the image.
-2. Without errors, compare the open machines with `LABIC_BUILD_MAX_RUNNERS`:
+1. The log names the cause after `launch build runner failed`, and `build machine has no place` the answer of each zone. `configuration refused` means a wrong setting or a project that is not ready: `403` a missing role or a disabled API, `404` a wrong zone, image or network. `quota exceeded` names one of the project's limits, and `out of capacity` a full zone; more zones in `LABIC_BUILD_GCP_ZONE` help. `labic-server check` tries the account, the machine type and the image.
+2. Without errors, look for a pause, and compare the machines that still exist with `LABIC_BUILD_MAX_RUNNERS`:
 
    ```sql
-   select status, count(*) from builds where status in ('queued', 'launching', 'running') group by status;
+   select reason, changed_at from build_pause where reason <> '';
+   select m.name, m.zone, m.created_at, m.launched_at, b.status from build_machines m join builds b on b.id = m.build_id where m.deleted_at is null;
    ```
 
 3. macOS builds wait for a [build host](build-hosts.md). `labic-server build-host` lists when each was last seen.
-4. A build that failed to launch ended without a charge. Its owner has to start it again.
+4. `a build machine did not claim its build` means that machines start but do not reach the control plane: a broken image, a closed network or a wrong `LABIC_BUILD_RUNNER_URL`. Read `gcloud compute instances get-serial-port-output <name> --zone=<zone>` while the next one boots. After three such machines, a build ends without a charge, and its owner has to start it again.
 5. `maintenance builds failed` means that queued builds, timeouts and cleanup stand still. The error is almost always from the database.
 
-A queued build ends without a charge after 6 hours. There is no switch that stops new builds for everyone; suspend single workspaces, or scale the Deployment to zero.
+Builds wait through an outage and start by themselves afterwards. A queued build ends without a charge after 6 hours. For a longer repair, or to stop all new machines at once, use `labic-server pause --reason "<text>"`: the wait then has no end until `labic-server resume`. Builds that have a machine go on.
 
 ## A machine is not destroyed
 
@@ -56,8 +57,9 @@ Compute Engine deletes every running machine 15 minutes after the limit of its b
    ```
 
    [On-demand machines](on-demand-runners.md) have the label `managed-by=labic-runners` and are in the table `runner_machines`, where `instance_deleted_at` is null while the instance exists.
-2. Fix the cause that the log names after `destroy build runner failed` or `delete runner machine failed`. The control plane tries again every minute.
-3. Delete a machine whose build or job has ended by hand if the cause takes longer: `gcloud compute instances delete <name> --zone=<zone>`. The control plane accepts that it is gone.
+2. In `build_machines`, `deleted_at` is null while a machine can exist. `deleting a build machine that nothing needs` in the log is a leftover that the control plane found by its labels, and needs no action when it happens once.
+3. Fix the cause that the log names after `destroy build runner failed` or `delete runner machine failed`. The control plane tries again every minute.
+4. Delete a machine whose build or job has ended by hand if the cause takes longer: `gcloud compute instances delete <name> --zone=<zone>`. The control plane accepts that it is gone.
 
 ## Jobs wait for a machine
 

@@ -54,17 +54,18 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
-| `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts |
+| `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts. A machine counts until it is gone |
 | `LABIC_BUILD_LAUNCHER` | - | `docker`, `gcp`, or `hosts` when only [build hosts](build-hosts.md) run builds |
 | `LABIC_BUILD_DOCKER_IMAGE` | - | Runner image |
 | `LABIC_BUILD_DOCKER_NETWORK` | - | Docker network |
 | `LABIC_BUILD_GCP_CREDENTIALS_FILE` | - | Service account key that creates instances |
-| `LABIC_BUILD_GCP_PROJECT`, `LABIC_BUILD_GCP_ZONE` | - | Where instances run |
+| `LABIC_BUILD_GCP_PROJECT` | - | Where instances run |
+| `LABIC_BUILD_GCP_ZONE` | - | One zone, or several with spaces between them. The next one is tried when a zone has no room |
 | `LABIC_BUILD_GCP_IMAGE` | - | `projects/<project>/global/images/<name>` |
 | `LABIC_BUILD_GCP_MACHINE_TYPE` | `e2-standard-4` | Machine type |
 | `LABIC_BUILD_GCP_NETWORK`, `LABIC_BUILD_GCP_SUBNET` | - | The network that [`deploy/gcp-network.sh`](#network) made. The default network is refused |
 | `LABIC_BUILD_GCP_DISK_GB`, `LABIC_BUILD_GCP_DISK_TYPE` | `60`, `pd-balanced` | Disk of each machine; source, module and build caches and packages share it |
-| `LABIC_BUILD_DEPLOYMENT` | - | Required for `gcp`. A name of this control plane that no other one in the project has, such as `cloud-nsgo-dev`; it labels the machines |
+| `LABIC_BUILD_DEPLOYMENT` | - | Required for `gcp`. A name of this control plane that no other one in the project has, such as `cloud-nsgo-dev`; it labels the machines. A control plane deletes the machines with its name that it does not know. The docker launcher deletes such leftovers only when this is set |
 
 `LABIC_CREDITS_PER_MINUTE_LINUX` and `LABIC_CREDITS_PER_MINUTE_MACOS` set the
 rates of a build minute. With `LABIC_BUILD_SITE`, the Linux rate must be 1, because
@@ -116,7 +117,20 @@ stand-in bucket, not against a real one yet.
 
 Each build gets an instance with no service account and no public address. The control plane deletes it when the build ends, and Compute Engine itself 15 minutes after the build's limit. A machine never shuts itself down, because Compute Engine drops that time limit when an instance stops. The image needs what `deploy/build-runner.Dockerfile` installs, `iptables`, the runner at `/usr/local/bin/labic-build-runner` and a `builder` user.
 
-The control plane waits up to a minute for the operation that creates the machine, so a full zone, a used up quota or a wrong setting ends the build at once, with the reason in the control plane's log.
+### When a machine does not start
+
+A build does not end because Google Cloud refuses a machine or does not answer. It waits in the queue for up to 6 hours:
+
+| What happens | Result |
+|--------------|--------|
+| A zone has no room, a quota is used up or a setting is wrong | The next zone is tried |
+| All zones refuse, or Google Cloud does not answer | The build returns to the queue, and no build starts for one minute, then two, four and at most five, until a launch works |
+| A machine starts but does not claim its build within 10 minutes | The build gets another machine after a minute or two, and ends without a charge after the third |
+| The control plane restarts during a launch | The build returns to the queue about a minute after the restart |
+
+The table `build_machines` has every machine with its zone, type and times. A machine counts as gone only when Compute Engine says that it does not exist. When a launch got no answer, the machine can appear late, so it keeps its slot for 10 minutes even if it does not exist. Every 5 minutes the control plane also lists the instances with its labels, and deletes those that no build needs. It never touches [on-demand machines](on-demand-runners.md), which have other labels, nor those of another deployment, so all of them can share a project.
+
+The subnet needs the same name in the region of every zone.
 
 ### Network
 
@@ -260,6 +274,15 @@ labic-server suspend --workspace <id> --lift
 
 Look at `build-activity` daily while the free plan is open. Many failed builds
 that use all their minutes are typical of mining. On GCP, the [network](#network) blocks mail ports and other internal hosts.
+
+## Pause all builds
+
+```bash
+labic-server pause --reason "<text>"    # customers see the text on the pages for builds and billing
+labic-server resume
+```
+
+During a pause, new builds wait in the queue, also those for customers' own build hosts, and builds that have a machine go on. The time of the pause does not count towards the 6 hours that a build may wait. On-demand machines for GitHub Actions jobs are not affected.
 
 ## Product site
 

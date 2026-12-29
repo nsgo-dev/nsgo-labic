@@ -58,7 +58,7 @@ type Client interface {
 	Validate(ctx context.Context, credentials []byte, project, zone, machineType, image string) error
 	// CreateInstance returns the operation that creates the instance. Compute Engine reports a full zone or a used up quota there, not in the answer.
 	CreateInstance(ctx context.Context, credentials []byte, spec Spec) (string, error)
-	// WaitOperation returns when a zone operation is done, with its error, or when ctx ends.
+	// WaitOperation returns when a zone operation is done, with its error, or when ctx ends. Only an error with a class says that the operation surely failed.
 	WaitOperation(ctx context.Context, credentials []byte, project, zone, operation string) error
 	// ListInstances returns the zone's instances that have all the labels, whatever their status.
 	ListInstances(ctx context.Context, credentials []byte, project, zone string, labels map[string]string) ([]Instance, error)
@@ -386,7 +386,8 @@ func (c *HTTPClient) WaitOperation(ctx context.Context, credentials []byte, proj
 			err = c.call(ctx, token, http.MethodGet, zonePath(project, zone)+"/operations/"+url.PathEscape(operation), "read operation", nil, &state)
 		}
 		if errors.Is(err, ErrConfiguration) {
-			return err
+			// Google Cloud accepted the operation, and only its result is unknown. An error with a class would say that it failed.
+			return fmt.Errorf("gcp wait for operation %s: %v", operation, err)
 		}
 		if err == nil && state.Status == "DONE" {
 			if len(state.Error.Errors) == 0 {

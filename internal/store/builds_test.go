@@ -110,14 +110,17 @@ func testBuilds(t *testing.T, st Store) {
 	if _, err := st.TouchBuild(ctx, "session-1", now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("session outlived the build: %v", err)
 	}
-	unreleased, err := st.UnreleasedBuilds(ctx)
+	unneeded, err := st.UnneededBuildMachines(ctx)
 	must(err)
-	if len(unreleased) != 1 || unreleased[0].ID != first.ID {
-		t.Fatalf("unreleased = %+v", unreleased)
+	if len(unneeded) != 1 || unneeded[0].BuildID != first.ID || unneeded[0].Name != launched.RunnerID {
+		t.Fatalf("unneeded = %+v", unneeded)
 	}
-	must(st.MarkBuildReleased(ctx, first.ID))
-	if unreleased, _ = st.UnreleasedBuilds(ctx); len(unreleased) != 0 {
-		t.Fatalf("still unreleased: %+v", unreleased)
+	must(st.BuildMachineDeleted(ctx, unneeded[0].Name, now))
+	if unneeded, _ = st.UnneededBuildMachines(ctx); len(unneeded) != 0 {
+		t.Fatalf("still there: %+v", unneeded)
+	}
+	if done, err = st.BuildByID(ctx, mine.ID, first.ID); err != nil || !done.RunnerReleased {
+		t.Fatalf("released = %+v, %v", done, err)
 	}
 
 	// A platform fault before the claim costs neither credits nor a build.
@@ -277,7 +280,7 @@ func testBuildHosts(t *testing.T, st Store) {
 	if _, _, err := st.FinishBuild(ctx, mac.ID, BuildFailed, "", now); err != nil {
 		t.Fatal(err)
 	}
-	if left, _ := st.UnreleasedBuilds(ctx); len(left) != 0 {
+	if left, _ := st.UnneededBuildMachines(ctx); len(left) != 0 {
 		t.Fatalf("the launcher must not clean up host machines: %+v", left)
 	}
 	if left, _ := st.HostBuilds(ctx, shared.ID); len(left) != 1 || left[0].ID != mac.ID {

@@ -123,6 +123,8 @@ type fakeCompute struct {
 	refuse    map[string]error
 	created   func(name string)
 	deleteErr error
+	// keep accepts deletions without doing them.
+	keep      bool
 	preempted map[string]bool
 }
 
@@ -174,10 +176,22 @@ func (f *fakeCompute) DeleteInstance(_ context.Context, _ []byte, project, zone,
 	if f.deleteErr != nil {
 		return f.deleteErr
 	}
-	if instance := f.instances[name]; instance != nil && instance.Project == project && instance.Zone == zone {
+	if instance := f.instances[name]; instance != nil && instance.Project == project && instance.Zone == zone && !f.keep {
 		delete(f.instances, name)
 	}
 	return nil
+}
+
+func (f *fakeCompute) GetInstanceStatus(_ context.Context, _ []byte, project, zone, name string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.deleteErr != nil {
+		return "", f.deleteErr
+	}
+	if instance := f.instances[name]; instance != nil && instance.Project == project && instance.Zone == zone {
+		return instance.status, nil
+	}
+	return "NOT_FOUND", nil
 }
 
 func (f *fakeCompute) Preempted(_ context.Context, _ []byte, _, _, name string) (bool, error) {

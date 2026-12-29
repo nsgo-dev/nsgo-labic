@@ -169,8 +169,17 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s.allowGitHubRedirect(w)
 	s.render(w, "builds", pageData{
-		Status: http.StatusOK, User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), BuildsPage: view,
+		Status: http.StatusOK, User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), BuildsPage: view, BuildPause: s.buildPause(r.Context()),
 	})
+}
+
+// buildPause returns the reason that the pages show while all builds wait.
+func (s *Server) buildPause(ctx context.Context) string {
+	pause, err := s.store.BuildPause(ctx)
+	if err != nil {
+		slog.Error("load build pause failed", "error", err)
+	}
+	return pause.Reason
 }
 
 // buildRepositories lists the workspace's repositories and those the user
@@ -462,7 +471,7 @@ func (s *Server) handleBuildPage(w http.ResponseWriter, r *http.Request) {
 		view.LogsAfter = view.Logs[n-1].ID
 	}
 	s.render(w, "build", pageData{
-		Status: http.StatusOK, User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), Build: view,
+		Status: http.StatusOK, User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), Build: view, BuildPause: s.buildPause(r.Context()),
 	})
 }
 

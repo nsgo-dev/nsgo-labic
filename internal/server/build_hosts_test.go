@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/buildhost"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -73,6 +75,7 @@ func TestPlatformHostRunsAppleBuilds(t *testing.T) {
 	if _, page := h.get(t, "/builds"); strings.Contains(page, iosTarget) {
 		t.Fatal("iOS is offered without a Mac")
 	}
+	h.app.now = func() time.Time { return h.clock }
 	host, token := h.platformHost(t)
 	if _, page := h.get(t, "/builds"); !strings.Contains(page, iosTarget) || strings.Contains(page, `name="pool"`) {
 		t.Fatal("iOS is not offered, or own hosts are")
@@ -121,10 +124,29 @@ func TestPlatformHostRunsAppleBuilds(t *testing.T) {
 		t.Fatalf("build = %+v, %v", done, err)
 	}
 
-	// A machine that ends without claiming its build is a platform fault.
-	h.mustSync(t, token, buildhost.SyncRequest{Slots: 1, Ended: []string{resp.Launch[0].ID}})
-	if build, _ := h.store.BuildByID(ctx, h.workspaceID, second.ID); build.Status != store.BuildError || build.BilledCredits != 0 {
-		t.Fatalf("build = %+v", build)
+	// A build gets another machine when its own ends without claiming it, and ends as a platform fault after the third.
+	for attempt := 1; ; attempt++ {
+		if again := h.mustSync(t, token, buildhost.SyncRequest{Slots: 1, Ended: []string{resp.Launch[0].ID}}); len(again.Launch) != 0 {
+			t.Fatalf("no pause after attempt %d", attempt)
+		}
+		build, _ := h.store.BuildByID(ctx, h.workspaceID, second.ID)
+		if attempt == maxBuildLaunches {
+			if build.Status != store.BuildError || build.BilledCredits != 0 {
+				t.Fatalf("build = %+v", build)
+			}
+			break
+		}
+		if build.Status != store.BuildQueued || build.HostID != 0 || build.LaunchAttempts != attempt {
+			t.Fatalf("after attempt %d: %+v", attempt, build)
+		}
+		h.clock = h.clock.Add(5 * time.Minute)
+		last := resp.Launch[0]
+		if resp = h.mustSync(t, token, buildhost.SyncRequest{Slots: 1}); len(resp.Launch) != 1 || resp.Launch[0].ID == last.ID {
+			t.Fatalf("after attempt %d the host got %+v", attempt, resp)
+		}
+		if _, err := h.store.ClaimBuild(ctx, hashToken(last.LaunchToken), "late", h.clock); !errors.Is(err, store.ErrNotFound) {
+			t.Fatalf("an old machine claimed the build: %v", err)
+		}
 	}
 
 	// An operator revokes a host in the database; maintenance ends its builds.

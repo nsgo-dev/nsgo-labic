@@ -297,26 +297,28 @@ type pageData struct {
 	CloudEnabled        bool
 	BuildsEnabled       bool
 	BuildsPage          *buildsView
-	Build               *buildView
-	WorkspacePage       *workspaceView
-	BillingPage         *billingView
-	Site                *siteView
-	CloudFormMode       string
-	CloudEdit           *store.CloudAccount
-	OnPremAgents        []onPremAgent
-	Balance             int64
-	MaxActive           int
-	ActiveNav           string
-	Runners             []runnerView
-	RunnerStats         runnerStats
-	RunnerFilter        runnerFilter
-	RunnerRepos         []string
-	RunnerPager         pagerView
-	InactiveRepos       int
-	InstallRequested    bool
-	CSRF                string
-	Message             string
-	Status              int
+	// BuildPause says why all builds wait. It is empty when they do not.
+	BuildPause       string
+	Build            *buildView
+	WorkspacePage    *workspaceView
+	BillingPage      *billingView
+	Site             *siteView
+	CloudFormMode    string
+	CloudEdit        *store.CloudAccount
+	OnPremAgents     []onPremAgent
+	Balance          int64
+	MaxActive        int
+	ActiveNav        string
+	Runners          []runnerView
+	RunnerStats      runnerStats
+	RunnerFilter     runnerFilter
+	RunnerRepos      []string
+	RunnerPager      pagerView
+	InactiveRepos    int
+	InstallRequested bool
+	CSRF             string
+	Message          string
+	Status           int
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data pageData) {

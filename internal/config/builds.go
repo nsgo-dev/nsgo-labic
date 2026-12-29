@@ -64,13 +64,14 @@ type BuildsS3 struct {
 type BuildsGCP struct {
 	CredentialsFile string
 	Project         string
-	Zone            string
-	MachineType     string
-	Image           string
-	Network         string
-	Subnet          string
-	DiskGB          int64
-	DiskType        string
+	// Zones are tried in this order.
+	Zones       []string
+	MachineType string
+	Image       string
+	Network     string
+	Subnet      string
+	DiskGB      int64
+	DiskType    string
 }
 
 const (
@@ -78,6 +79,8 @@ const (
 	SitePreview = "preview"
 	SitePublic  = "public"
 )
+
+var gcpZone = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // deploymentName is what Compute Engine accepts as the value of a label.
 var deploymentName = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
@@ -105,7 +108,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		GCP: BuildsGCP{
 			CredentialsFile: getenv("LABIC_BUILD_GCP_CREDENTIALS_FILE"),
 			Project:         getenv("LABIC_BUILD_GCP_PROJECT"),
-			Zone:            getenv("LABIC_BUILD_GCP_ZONE"),
+			Zones:           strings.Fields(getenv("LABIC_BUILD_GCP_ZONE")),
 			MachineType:     getenv("LABIC_BUILD_GCP_MACHINE_TYPE"),
 			Image:           getenv("LABIC_BUILD_GCP_IMAGE"),
 			Network:         getenv("LABIC_BUILD_GCP_NETWORK"),
@@ -210,8 +213,13 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			}
 			b.GCP.DiskGB = size
 		}
-		if b.GCP.CredentialsFile == "" || b.GCP.Project == "" || b.GCP.Zone == "" || b.GCP.Image == "" {
+		if b.GCP.CredentialsFile == "" || b.GCP.Project == "" || len(b.GCP.Zones) == 0 || b.GCP.Image == "" {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_CREDENTIALS_FILE, _PROJECT, _ZONE and _IMAGE are required for the gcp launcher")
+		}
+		for _, zone := range b.GCP.Zones {
+			if !gcpZone.MatchString(zone) {
+				return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_ZONE must be one zone or several with spaces between them, not %q", zone)
+			}
 		}
 		// On the default network, builds of different customers can reach each other, and the internet can reach them.
 		if b.GCP.Network == "" || path.Base(b.GCP.Network) == "default" || b.GCP.Subnet == "" {

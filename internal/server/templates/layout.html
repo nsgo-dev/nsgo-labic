@@ -77,6 +77,15 @@
 </html>
 {{end}}
 
+{{define "paused"}}
+{{if .BuildPause}}
+<div class="tray"><section class="card" id="paused">
+  <h2>Builds are paused</h2>
+  <p class="card-desc">{{.BuildPause}} New builds wait in the queue, and builds that run go on.</p>
+</section></div>
+{{end}}
+{{end}}
+
 {{define "pager"}}
 {{if gt .Pages 1}}
 <nav class="pager" aria-label="{{.Label}}">

@@ -37,11 +37,22 @@ type fakeLauncher struct {
 	destroyed  []string
 	launchErr  error
 	destroyErr error
+	// onLaunch runs during each launch.
+	onLaunch func(launcher.Request)
 }
+
+func (f *fakeLauncher) Places() []launcher.Place {
+	return []launcher.Place{{Zone: "a", MachineType: "e2"}}
+}
+
+func (f *fakeLauncher) List(context.Context) ([]launcher.Machine, error) { return nil, nil }
 
 func (f *fakeLauncher) Launch(_ context.Context, req launcher.Request) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.onLaunch != nil {
+		f.onLaunch(req)
+	}
 	if f.launchErr != nil {
 		return f.launchErr
 	}
@@ -49,14 +60,14 @@ func (f *fakeLauncher) Launch(_ context.Context, req launcher.Request) error {
 	return nil
 }
 
-func (f *fakeLauncher) Destroy(_ context.Context, runnerID string) error {
+func (f *fakeLauncher) Destroy(_ context.Context, name, _ string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.destroyErr != nil {
-		return f.destroyErr
+		return false, f.destroyErr
 	}
-	f.destroyed = append(f.destroyed, runnerID)
-	return nil
+	f.destroyed = append(f.destroyed, name)
+	return true, nil
 }
 
 func (f *fakeLauncher) last(t *testing.T) launcher.Request {
@@ -543,7 +554,6 @@ func TestMaintenanceEndsOverdueBuilds(t *testing.T) {
 		status  store.BuildStatus
 		credits int64
 	}{
-		{"never claimed", false, true, 11 * time.Minute, store.BuildError, 0},
 		{"lost machine", true, true, 4 * time.Minute, store.BuildFailed, 1},
 		{"over the limit", true, false, 33 * time.Minute, store.BuildFailed, 30},
 		{"in time", true, false, 20 * time.Minute, store.BuildRunning, 0},
@@ -594,10 +604,10 @@ func TestRestartDoesNotLoseBuilds(t *testing.T) {
 	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
 	seen := now.Add(-10 * time.Minute)
 	build := store.Build{Status: store.BuildRunning, ClaimedAt: &seen, LastSeenAt: &seen, MaxMinutes: 30}
-	if _, _, overdue := overdueBuild(build, now.Add(-time.Minute), now); overdue {
+	if _, _, overdue := overdueBuild(build, store.BuildPause{}, now.Add(-time.Minute), now); overdue {
 		t.Fatal("a build was lost right after the start")
 	}
-	if status, _, overdue := overdueBuild(build, now.Add(-time.Hour), now); !overdue || status != store.BuildFailed {
+	if status, _, overdue := overdueBuild(build, store.BuildPause{}, now.Add(-time.Hour), now); !overdue || status != store.BuildFailed {
 		t.Fatalf("a silent build = %s", status)
 	}
 }
@@ -632,15 +642,6 @@ func TestUnstoredPackageIsNotCharged(t *testing.T) {
 		t.Fatalf("finish = %d", got)
 	}
 	if build := h.latest(t); build.Status != store.BuildError || build.BilledCredits != 0 {
-		t.Fatalf("build = %+v", build)
-	}
-}
-
-func TestLaunchFailureIsNotCharged(t *testing.T) {
-	h := newBuildHarness(t, "", "starter")
-	h.machines.launchErr = errors.New("no capacity")
-	build := h.start(t)
-	if build.Status != store.BuildError || build.BilledCredits != 0 {
 		t.Fatalf("build = %+v", build)
 	}
 }

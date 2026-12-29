@@ -7,6 +7,7 @@
   </div>
 </section>
 
+{{template "paused" .}}
 {{if and $page.Prices (not $page.Live)}}<p class="note">Payments run in Stripe test mode. No real card is charged.</p>{{end}}
 {{if $workspace.PlanPastDue}}
 <div class="tray"><section class="card" id="past-due">

@@ -93,7 +93,7 @@ A machine that an image shuts down counts as lost and is deleted.
 4. The machine is deleted when its job ends, when no job needs it any more, or when its runner is not online after 15 minutes.
 5. When Compute Engine takes back a Spot machine, a job that has not started gets a new one. GitHub fails a job that was running, and it does not start again by itself.
 
-Every minute, the control plane compares its records with Compute Engine and GitHub. A machine with its labels and without a record is deleted, and it never touches a machine without them. Jobs and runners without an event for five minutes are looked up on GitHub, so a lost event holds nothing for long. When the control plane is gone, Compute Engine deletes each machine at its time limit.
+Every minute, the control plane compares its records with Compute Engine and GitHub. A machine with its labels and without a record is deleted, and it never touches a machine without them, so [build machines](builds.md#gcp-launcher) can be in the same project. Jobs and runners without an event for five minutes are looked up on GitHub, so a lost event holds nothing for long. When the control plane is gone, Compute Engine deletes each machine at its time limit.
 
 Events that GitHub cannot deliver while the control plane is down, as in every update, [come again](jobs.md#lost-events) a minute or two after it is back.
 

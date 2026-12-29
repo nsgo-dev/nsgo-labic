@@ -15,7 +15,7 @@ Operator guide for a production control plane on Kubernetes. The manifests in `d
 One control plane process owns a database. It holds a PostgreSQL session lock for as long as it runs. A second process waits for the lock and serves nothing, and a process that loses the lock ends at once.
 
 - `LABIC_DATABASE_URL` must be a direct connection, such as the `-rw` service of CloudNativePG. A pooler in transaction mode breaks the lock.
-- The Deployment uses `Recreate`, so every update is a short pause. A runner that uploads a package or reports its result retries for about 15 seconds, and a longer pause at that moment fails the build. A machine that asks for its build during the pause does not retry, and that build fails too. Update while no build runs:
+- The Deployment uses `Recreate`, so every update is a short pause. A runner that uploads a package or reports its result retries for about 15 seconds, and a longer pause at that moment fails the build. A machine that asks for its build during the pause does not retry, and the build gets another one ten minutes later. To update without either, run `labic-server pause --reason "<text>"`, wait until this is 0, and run `labic-server resume` afterwards:
 
   ```sql
   select count(*) from builds where status in ('launching', 'running');

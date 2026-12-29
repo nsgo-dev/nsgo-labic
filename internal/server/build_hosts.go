@@ -132,8 +132,8 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 		// A machine that ended without claiming its build will never run it.
 		// A claimed build is left alone: its result may still be on the way.
 		if !running && build.Status == store.BuildLaunching && slices.Contains(req.Ended, build.RunnerID) {
-			s.endBuild(ctx, build.ID, store.BuildError, "The build machine could not be started. This build was not charged.")
-			build.Status = store.BuildError
+			s.relaunchBuild(ctx, build)
+			continue
 		}
 		switch {
 		case !build.Status.Terminal():
