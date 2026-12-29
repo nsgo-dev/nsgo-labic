@@ -64,5 +64,8 @@ every package that you release.
   credits are left.
 - **A download is refused**: Linux machines reach the internet on ports 80 and 443 only.
 - **It waits for a long time**: your plan's number of builds at one time is in
-  use, or all machines are busy. A build that finds no machine within 6 hours ends
-  without a charge.
+  use, all machines are busy, or builds are paused, which the Builds page then
+  says. A build that finds no machine within 6 hours ends without a charge; a
+  pause does not count.
+- **It goes from `launching` back to `queued`**: its machine did not start. It gets
+  another one by itself.

@@ -16,8 +16,15 @@ import (
 )
 
 const (
-	// buildLaunchTimeout is how long a machine may take to claim its build.
+	// buildLaunchTimeout is how long a machine may take to claim its build. A machine whose launch got no answer can appear for the same time.
 	buildLaunchTimeout = 10 * time.Minute
+	// buildLaunchTime covers a try of every zone, and buildTryTime one of them.
+	buildLaunchTime = 5 * time.Minute
+	buildTryTime    = time.Minute
+	// maxBuildLaunches is how many machines may fail to claim a build before it ends.
+	maxBuildLaunches = 3
+	// buildLaunches is the key for the delay of launches after a failure, and for the search for leftover machines.
+	buildLaunches = "builds"
 	// buildGrace lets a runner report its own timeout before the platform does.
 	buildGrace = 2 * time.Minute
 	// buildQueueTimeout ends builds that no machine became free for.
@@ -83,7 +90,7 @@ func secretContext(secret store.BuildSecret) string {
 	return fmt.Sprintf("build-secret:%d:%d:%s:%s", secret.WorkspaceID, secret.RepositoryGitHubID, secret.Kind, secret.Name)
 }
 
-// dispatchBuilds starts queued builds of one workspace while slots are free.
+// dispatchBuilds starts queued builds of one workspace while slots are free. After a failed launch, no build starts for a while, because the next one would fail too.
 func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 	if s.launcher == nil {
 		return
@@ -93,7 +100,7 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 		slog.Error("load plan failed", "workspace", workspaceID, "error", err)
 		return
 	}
-	for {
+	for !s.machines.waiting(buildLaunches, s.now()) {
 		token, err := randomToken()
 		if err != nil {
 			slog.Error("create launch token failed", "error", err)
@@ -109,21 +116,66 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 			slog.Error("start queued build failed", "workspace", workspaceID, "error", err)
 			return
 		}
-		launchCtx, cancel := context.WithTimeout(ctx, time.Minute)
-		err = s.launcher.Launch(launchCtx, launcher.Request{
-			RunnerID: build.RunnerID, URL: s.cfg.Builds.RunnerURL, LaunchToken: token, MaxMinutes: build.MaxMinutes,
-		})
-		cancel()
-		if err != nil {
-			slog.Error("launch build runner failed", "build", build.ID, "error", err)
-			s.endBuild(ctx, build.ID, store.BuildError, "The build machine could not be started. This build was not charged.")
-			continue
-		}
-		// A build cancelled during the launch had no machine to destroy yet.
-		if current, err := s.store.BuildByID(ctx, workspaceID, build.ID); err == nil && current.Status.Terminal() {
-			s.releaseRunner(ctx, current)
-		}
+		s.launchBuild(ctx, build, token)
 	}
+}
+
+// launchBuild starts the machine of a build. A build whose launch fails returns to the queue as if nothing had happened, because no build can cause that.
+func (s *Server) launchBuild(ctx context.Context, build store.Build, token string) {
+	// A launch that began is recorded even when the caller's time is over.
+	ctx = context.WithoutCancel(ctx)
+	launchCtx, cancel := context.WithTimeout(ctx, buildLaunchTime)
+	defer cancel()
+	err := launcher.FirstPlace(s.launcher.Places(), func(at launcher.Place) error {
+		if err := s.store.PlaceBuildMachine(launchCtx, build.RunnerID, at.Zone, at.MachineType); err != nil {
+			return err
+		}
+		tryCtx, cancel := context.WithTimeout(launchCtx, buildTryTime)
+		defer cancel()
+		err := s.launcher.Launch(tryCtx, launcher.Request{
+			RunnerID: build.RunnerID, URL: s.cfg.Builds.RunnerURL, LaunchToken: token, MaxMinutes: build.MaxMinutes, Place: at,
+		})
+		if launcher.Refused(err) {
+			slog.Warn("build machine has no place", "machine", build.RunnerID, "zone", at.Zone, "type", at.MachineType, "error", err)
+		}
+		return err
+	})
+	if err != nil {
+		slog.Error("launch build runner failed", "build", build.ID, "runner", build.RunnerID, "error", err)
+		s.machines.failed(buildLaunches, s.now())
+		s.requeueBuild(ctx, build, s.now(), false)
+		s.releaseMachine(ctx, build.RunnerID, launcher.Refused(err))
+		return
+	}
+	s.machines.worked(buildLaunches)
+	if err := s.store.BuildMachineLaunched(ctx, build.RunnerID, s.now()); err != nil {
+		slog.Error("record build machine failed", "build", build.ID, "runner", build.RunnerID, "error", err)
+	}
+	// A build cancelled during the launch had no machine to destroy yet.
+	s.releaseMachine(ctx, build.RunnerID, false)
+}
+
+// requeueBuild returns false when the machine claimed the build in the meantime, or the build ended.
+func (s *Server) requeueBuild(ctx context.Context, build store.Build, notBefore time.Time, counted bool) (store.Build, bool) {
+	queued, err := s.store.RequeueBuild(ctx, build.ID, build.RunnerID, notBefore, counted)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		slog.Error("requeue build failed", "build", build.ID, "error", err)
+	}
+	return queued, err == nil
+}
+
+// relaunchBuild gives a build another machine after one that never claimed it. The build ends when that happens too often.
+func (s *Server) relaunchBuild(ctx context.Context, build store.Build) {
+	delay := retryDelay{failures: build.LaunchAttempts}.after(s.now())
+	queued, ok := s.requeueBuild(ctx, build, delay.until, true)
+	if !ok {
+		return
+	}
+	slog.Error("a build machine did not claim its build", "build", build.ID, "runner", build.RunnerID, "host", build.HostID, "attempt", queued.LaunchAttempts)
+	if queued.LaunchAttempts >= maxBuildLaunches {
+		s.endBuild(ctx, build.ID, store.BuildError, "The build machine did not start in several tries. This build was not charged.")
+	}
+	s.releaseMachine(ctx, build.RunnerID, false)
 }
 
 // endBuild finishes a build once and destroys its machine. It reports whether
@@ -145,39 +197,94 @@ func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatu
 func (s *Server) afterBuild(ctx context.Context, build store.Build) {
 	s.storeFaults.Delete(build.ID)
 	s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_"+string(build.Status), buildSubject(build.ID))
-	s.releaseRunner(ctx, build)
+	s.releaseMachine(ctx, build.RunnerID, false)
 	background := context.WithoutCancel(ctx)
 	s.background(func() { s.reportStatus(background, build) })
 }
 
-// releaseRunner destroys a machine of the launcher. A failure leaves the build
-// unreleased and maintenance tries again. Hosts destroy their own machines and
-// report it.
-func (s *Server) releaseRunner(ctx context.Context, build store.Build) {
-	if build.RunnerID == "" || build.HostID != 0 || s.launcher == nil {
-		return
-	}
+// releaseMachine destroys a machine of the launcher that no build uses any more. The record stays open until the machine is seen to be gone, and maintenance tries again. Hosts destroy their own machines, which have no record. refused says that the launcher surely made no machine.
+func (s *Server) releaseMachine(ctx context.Context, name string, refused bool) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	if err := s.launcher.Destroy(ctx, build.RunnerID); err != nil {
-		slog.Error("destroy build runner failed", "build", build.ID, "runner", build.RunnerID, "error", err)
+	machine, err := s.store.BuildMachine(ctx, name)
+	if errors.Is(err, store.ErrNotFound) || err == nil && (machine.Needed || machine.DeletedAt != nil) {
 		return
 	}
-	if err := s.store.MarkBuildReleased(ctx, build.ID); err != nil {
-		slog.Error("record runner release failed", "build", build.ID, "error", err)
+	if err != nil {
+		slog.Error("load build machine failed", "runner", name, "error", err)
+		return
+	}
+	// Without a launcher, nobody can ask for the machine. Compute Engine deletes it at its time limit.
+	if s.launcher != nil {
+		gone, err := s.launcher.Destroy(ctx, name, machine.Zone)
+		if err != nil {
+			slog.Error("destroy build runner failed", "build", machine.BuildID, "runner", name, "zone", machine.Zone, "error", err)
+			// A refused account cannot delete either. Those launches must not use up the slots.
+			gone = refused
+		}
+		mayAppear := machine.LaunchedAt == nil && !refused && s.now().Sub(machine.CreatedAt) <= buildLaunchTimeout
+		if !gone || mayAppear {
+			return
+		}
+	}
+	if err := s.store.BuildMachineDeleted(ctx, name, s.now()); err != nil {
+		slog.Error("record runner release failed", "runner", name, "error", err)
+	}
+}
+
+// sweepBuildMachines deletes the machines of this control plane that are not on record, or that appeared after they counted as gone. It sees only machines with the labels of its builds, so never those of on-demand runners or of another deployment.
+func (s *Server) sweepBuildMachines(ctx context.Context) {
+	if s.launcher == nil || !s.machines.due(buildLaunches, s.now()) {
+		return
+	}
+	listed := s.now()
+	machines, err := s.launcher.List(ctx)
+	if err != nil {
+		slog.Error("list build machines failed", "error", err)
+	}
+	for _, found := range machines {
+		machine, err := s.store.BuildMachine(ctx, found.Name)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			slog.Error("load build machine failed", "runner", found.Name, "error", err)
+			continue
+		}
+		// The record is older than its machine. One in another zone is what an earlier try left there.
+		known := err == nil && (machine.Zone == "" || machine.Zone == found.Zone)
+		if known && (machine.DeletedAt == nil || !machine.DeletedAt.Before(listed)) {
+			continue
+		}
+		slog.Warn("deleting a build machine that nothing needs", "runner", found.Name, "zone", found.Zone)
+		if _, err := s.launcher.Destroy(ctx, found.Name, found.Zone); err != nil {
+			slog.Error("destroy build runner failed", "runner", found.Name, "zone", found.Zone, "error", err)
+		}
+	}
+}
+
+// checkLaunch gives a build another machine when its own does not claim it.
+func (s *Server) checkLaunch(ctx context.Context, build store.Build, now time.Time) {
+	switch {
+	case build.LaunchedAt == nil:
+	case now.Sub(*build.LaunchedAt) > buildLaunchTimeout:
+		s.relaunchBuild(ctx, build)
+	case build.LaunchedAt.Before(s.started):
+		// The previous process may have stopped before it asked for the machine. Its launch token is lost then.
+		machine, err := s.store.BuildMachine(ctx, build.RunnerID)
+		if err == nil && machine.LaunchedAt == nil {
+			s.requeueBuild(ctx, build, now, false)
+			s.releaseMachine(ctx, build.RunnerID, false)
+		}
 	}
 }
 
 // overdueBuild decides whether an open build must end, and how. started is when
 // the control plane began to listen, because its own downtime is not a runner's
 // silence. A lost runner is charged: the build's code can stop it on purpose, and
-// an operator can give credits back after a real fault.
-func overdueBuild(b store.Build, started, now time.Time) (store.BuildStatus, string, bool) {
+// an operator can give credits back after a real fault. The time in the queue
+// starts again after a pause.
+func overdueBuild(b store.Build, pause store.BuildPause, started, now time.Time) (store.BuildStatus, string, bool) {
 	switch {
-	case b.Status == store.BuildQueued && now.Sub(b.CreatedAt) > buildQueueTimeout:
+	case b.Status == store.BuildQueued && pause.Reason == "" && now.Sub(b.CreatedAt) > buildQueueTimeout && now.Sub(pause.ChangedAt) > buildQueueTimeout:
 		return store.BuildError, "No build machine became free in time. This build was not charged.", true
-	case b.Status == store.BuildLaunching && b.LaunchedAt != nil && now.Sub(*b.LaunchedAt) > buildLaunchTimeout:
-		return store.BuildError, "The build machine did not start in time. This build was not charged.", true
 	case b.Status == store.BuildRunning && b.ClaimedAt != nil && now.Sub(*b.ClaimedAt) > time.Duration(b.MaxMinutes)*time.Minute+buildGrace:
 		return store.BuildFailed, fmt.Sprintf("The build reached its limit of %d minutes.", b.MaxMinutes), true
 	case b.Status == store.BuildRunning && b.LastSeenAt != nil && now.Sub(*b.LastSeenAt) > store.LostAfter && now.Sub(started) > store.LostAfter:
@@ -186,11 +293,16 @@ func overdueBuild(b store.Build, started, now time.Time) (store.BuildStatus, str
 	return "", "", false
 }
 
-// MaintainBuilds ends overdue builds, retries machine cleanup, starts queued
-// builds and deletes packages and logs past their retention.
+// MaintainBuilds ends overdue builds, replaces machines that did not start,
+// retries machine cleanup, starts queued builds and deletes packages and logs
+// past their retention.
 func (s *Server) MaintainBuilds(ctx context.Context) error {
 	now := s.now()
 	open, err := s.store.OpenBuilds(ctx)
+	if err != nil {
+		return err
+	}
+	pause, err := s.store.BuildPause(ctx)
 	if err != nil {
 		return err
 	}
@@ -208,8 +320,10 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 			s.endBuild(ctx, build.ID, store.BuildCancelled, "Builds of this workspace were stopped.")
 			continue
 		}
-		if status, reason, overdue := overdueBuild(build, s.started, now); overdue {
+		if status, reason, overdue := overdueBuild(build, pause, s.started, now); overdue {
 			s.endBuild(ctx, build.ID, status, reason)
+		} else if build.Status == store.BuildLaunching {
+			s.checkLaunch(ctx, build, now)
 		}
 		if !seen[build.WorkspaceID] {
 			seen[build.WorkspaceID] = true
@@ -219,13 +333,14 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 	if err := s.endRevokedHostBuilds(ctx); err != nil {
 		return err
 	}
-	unreleased, err := s.store.UnreleasedBuilds(ctx)
+	unneeded, err := s.store.UnneededBuildMachines(ctx)
 	if err != nil {
 		return err
 	}
-	for _, build := range unreleased {
-		s.releaseRunner(ctx, build)
+	for _, machine := range unneeded {
+		s.releaseMachine(ctx, machine.Name, false)
 	}
+	s.sweepBuildMachines(ctx)
 	for _, workspace := range workspaces {
 		s.dispatchBuilds(ctx, workspace)
 	}

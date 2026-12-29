@@ -58,6 +58,10 @@ func main() {
 			err = runBuildCredits(os.Args[2:])
 		case "suspend":
 			err = runSuspend(os.Args[2:])
+		case "pause":
+			err = runPause(os.Args[2:])
+		case "resume":
+			err = runResume()
 		case "build-activity":
 			err = runBuildActivity(os.Args[2:])
 		case "rotate-secrets":

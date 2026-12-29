@@ -41,7 +41,7 @@ var (
 
 // RunnerLabels mark the on-demand machines of a control plane. It deletes only machines that have both.
 func RunnerLabels(deployment string) map[string]string {
-	return map[string]string{"managed-by": "labic-runners", "labic-deployment": deployment}
+	return labels("labic-runners", deployment)
 }
 
 // RunnerLifetime is when Compute Engine deletes a machine of the class by itself. Boot and teardown get fifteen minutes on top of the job.

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -98,6 +99,9 @@ func TestBuildsGCPConfig(t *testing.T) {
 	if err != nil || b.GCP.DiskGB != 60 || b.GCP.DiskType != "pd-balanced" || b.Deployment != "cloud-test" {
 		t.Fatalf("defaults = %+v, %v", b, err)
 	}
+	if b, err = load(map[string]string{"LABIC_BUILD_GCP_ZONE": "us-central1-a us-central1-b"}); err != nil || !slices.Equal(b.GCP.Zones, []string{"us-central1-a", "us-central1-b"}) {
+		t.Fatalf("zones = %q, %v", b.GCP.Zones, err)
+	}
 	b, err = load(map[string]string{"LABIC_BUILD_GCP_DISK_GB": "100", "LABIC_BUILD_GCP_DISK_TYPE": "pd-ssd"})
 	if err != nil || b.GCP.DiskGB != 100 || b.GCP.DiskType != "pd-ssd" {
 		t.Fatalf("chosen disk = %+v, %v", b.GCP, err)
@@ -107,6 +111,8 @@ func TestBuildsGCPConfig(t *testing.T) {
 		"default network":        {"LABIC_BUILD_GCP_NETWORK", "default", "default network"},
 		"path of the default":    {"LABIC_BUILD_GCP_NETWORK", "projects/p/global/networks/default", "default network"},
 		"no subnet":              {"LABIC_BUILD_GCP_SUBNET", "", "_SUBNET"},
+		"no zone":                {"LABIC_BUILD_GCP_ZONE", " ", "_ZONE"},
+		"zones with a comma":     {"LABIC_BUILD_GCP_ZONE", "us-central1-a,us-central1-b", "spaces"},
 		"no deployment":          {"LABIC_BUILD_DEPLOYMENT", "", "LABIC_BUILD_DEPLOYMENT"},
 		"deployment is no label": {"LABIC_BUILD_DEPLOYMENT", "Cloud.Test", "LABIC_BUILD_DEPLOYMENT"},
 		"disk without a size":    {"LABIC_BUILD_GCP_DISK_GB", "big", "DISK_GB"},

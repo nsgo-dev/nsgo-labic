@@ -10,20 +10,20 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// launchLock serialises launches so the platform-wide cap holds.
-const launchLock = 727002
+// launchLock serialises launches so the platform-wide cap holds. It differs from serverLock, which the control plane holds all the time.
+const launchLock = 727003
 
 const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
-	created_at, launched_at, claimed_at, last_seen_at, finished_at`
+	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
-		&b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt)
+		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
 	}
@@ -143,13 +143,21 @@ func (p *Postgres) launch(ctx context.Context, workspaceID int64, hostID *int64,
 	b, err := scanBuild(tx.QueryRow(ctx, `
 		update builds set status = 'launching', launch_token_hash = $4, launched_at = $6, host_id = $7,
 			runner_id = 'labic-build-' || id || '-' || $5::text
-		where id = (select id from builds where workspace_id = $1 and status = 'queued' and host_os = $8 and pool = $9 order by id limit 1)
+		where id = (select id from builds where workspace_id = $1 and status = 'queued' and host_os = $8 and pool = $9
+			and (not_before is null or not_before <= $6) order by id limit 1)
 		  and status = 'queued' -- Checked again after waiting for a cancellation of the same build.
 		  and (select count(*) from builds where workspace_id = $1 and status in ('launching', 'running')) < $2
-		  and ($9 = 'self' or (select count(*) from builds where pool = 'platform' and status in ('launching', 'running')) < $3)
+		  and ($9 = 'self' or (select count(*) from builds where pool = 'platform' and host_id is not null and status in ('launching', 'running'))
+			+ (select count(*) from build_machines where deleted_at is null) < $3)
+		  and not exists (select 1 from build_pause where reason <> '')
 		returning `+buildColumns, workspaceID, l.WorkspaceMax, l.PlatformMax, l.TokenHash, l.RunnerSuffix, now, hostID, os, string(pool)))
 	if err != nil {
 		return Build{}, err
+	}
+	if hostID == nil {
+		if _, err := tx.Exec(ctx, `insert into build_machines (name, build_id, created_at) values ($1, $2, $3)`, b.RunnerID, b.ID, now); err != nil {
+			return Build{}, err
+		}
 	}
 	return b, tx.Commit(ctx)
 }
@@ -218,6 +226,14 @@ func (p *Postgres) RevokeBuildHost(ctx context.Context, workspaceID, id int64, n
 	return scanHost(p.pool.QueryRow(ctx, `
 		update build_hosts set revoked_at = $3
 		where id = $2 and coalesce(workspace_id, 0) = $1 and revoked_at is null returning `+hostColumns, workspaceID, id, now))
+}
+
+func (p *Postgres) RequeueBuild(ctx context.Context, id int64, runnerID string, notBefore time.Time, counted bool) (Build, error) {
+	return scanBuild(p.pool.QueryRow(ctx, `
+		update builds set status = 'queued', launch_token_hash = null, launched_at = null, host_id = null, runner_id = '',
+			not_before = $3, launch_attempts = launch_attempts + case when $4 then 1 else 0 end
+		where id = $1 and runner_id = $2 and status = 'launching'
+		returning `+buildColumns, id, runnerID, notBefore, counted))
 }
 
 func (p *Postgres) ClaimBuild(ctx context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error) {
@@ -300,12 +316,6 @@ func (p *Postgres) BuildsByWorkspace(ctx context.Context, workspaceID int64, lim
 
 func (p *Postgres) OpenBuilds(ctx context.Context) ([]Build, error) {
 	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where status in ('queued', 'launching', 'running') order by id`)
-}
-
-func (p *Postgres) UnreleasedBuilds(ctx context.Context) ([]Build, error) {
-	return p.queryBuilds(ctx, `select `+buildColumns+` from builds
-		where runner_id <> '' and host_id is null and not runner_released and status not in ('queued', 'launching', 'running')
-		order by id limit 100`)
 }
 
 func (p *Postgres) MarkBuildReleased(ctx context.Context, id int64) error {

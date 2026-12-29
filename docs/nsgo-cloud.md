@@ -154,7 +154,8 @@ admins limit which refs those are.
 6. Packages and masked logs are uploaded. The control plane verifies each
    SHA-256.
 7. The build finishes, the runner deletes its workspace, and the control plane
-   destroys the machine. Destruction is retried until it succeeds, and the cloud
+   destroys the machine. Destruction is retried until the cloud says that the
+   machine does not exist, leftovers are found by their labels, and the cloud
    provider enforces its own maximum lifetime as a backstop.
 
 ### What is kept
@@ -259,10 +260,13 @@ repository and audit model.
 `queued` → `launching` → `running` → `succeeded`, `failed`, `cancelled` or
 `error`.
 
+A `launching` build returns to `queued` when its machine cannot be created or does
+not claim it; see [`builds.md`](builds.md#when-a-machine-does-not-start).
+
 `failed` is the customer's build failing, including running out of time, and is
-charged. `error` is a platform fault and costs no credits: the machine did not
-start, the build could not be prepared, or a package could not be stored. A runner
-that stops responding counts as `failed`, because the build runs as the same user
+charged. `error` is a platform fault and costs no credits: three machines
+did not start, the build could not be prepared, or a package could not be stored.
+A runner that stops responding counts as `failed`, because the build runs as the same user
 and can stop it. After a real fault of the machine, an operator gives the credits
 back with `labic-server build-credits`.
 

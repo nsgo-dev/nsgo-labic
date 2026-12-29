@@ -20,7 +20,7 @@ import (
 func newLauncher(cfg config.Builds, cloud gcp.Client) (launcher.Launcher, error) {
 	switch cfg.Launcher {
 	case "docker":
-		return launcher.Docker{Image: cfg.DockerImage, Network: cfg.DockerNetwork}, nil
+		return launcher.Docker{Image: cfg.DockerImage, Network: cfg.DockerNetwork, Deployment: cfg.Deployment}, nil
 	case "hosts":
 		return nil, nil
 	}
@@ -29,7 +29,7 @@ func newLauncher(cfg config.Builds, cloud gcp.Client) (launcher.Launcher, error)
 		return nil, err
 	}
 	return launcher.GCP{
-		Client: cloud, Credentials: credentials, Project: cfg.GCP.Project, Zone: cfg.GCP.Zone,
+		Client: cloud, Credentials: credentials, Project: cfg.GCP.Project, Zones: cfg.GCP.Zones,
 		MachineType: cfg.GCP.MachineType, Image: cfg.GCP.Image, Network: cfg.GCP.Network, Subnet: cfg.GCP.Subnet,
 		DiskGB: cfg.GCP.DiskGB, DiskType: cfg.GCP.DiskType, Deployment: cfg.Deployment,
 	}, nil
@@ -144,6 +144,49 @@ func runSuspend(args []string) error {
 		return err
 	}
 	fmt.Printf("workspace %d %s\n", *workspaceID, result)
+	return nil
+}
+
+// runPause keeps the queued builds of everyone waiting. Open builds go on.
+func runPause(args []string) error {
+	flags := flag.NewFlagSet("pause", flag.ExitOnError)
+	reason := flags.String("reason", "", "text the customers see")
+	flags.Parse(args)
+	if *reason == "" {
+		return errors.New("--reason is required")
+	}
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := db.SetBuildPause(ctx, *reason, time.Now()); err != nil {
+		return err
+	}
+	fmt.Println("builds are paused: new ones wait in the queue, and those with a machine go on")
+	return nil
+}
+
+// runResume starts the queued builds again.
+func runResume() error {
+	ctx := context.Background()
+	db, err := openDatabase(ctx)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	pause, err := db.BuildPause(ctx)
+	if err != nil {
+		return err
+	}
+	if pause.Reason == "" {
+		return errors.New("builds are not paused")
+	}
+	if err := db.SetBuildPause(ctx, "", time.Now()); err != nil {
+		return err
+	}
+	fmt.Println("queued builds start within a minute")
 	return nil
 }
 

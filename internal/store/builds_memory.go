@@ -22,6 +22,8 @@ type memoryBuilds struct {
 	hosts     []*memoryHost
 	triggers  []BuildTrigger
 	credits   []CreditEntry
+	machines  []*BuildMachine
+	pause     BuildPause
 }
 
 func (m *Memory) buildUsageLocked(workspaceID int64, periodStart time.Time) BuildUsage {
@@ -75,22 +77,30 @@ func (m *Memory) launchLocked(workspaceID, hostID int64, os string, pool BuildPo
 	own, platform := 0, 0
 	for _, b := range m.builds.builds {
 		if b.Status == BuildLaunching || b.Status == BuildRunning {
-			if b.Pool == PoolPlatform {
+			if b.Pool == PoolPlatform && b.HostID != 0 {
 				platform++
 			}
 			if b.WorkspaceID == workspaceID {
 				own++
 			}
 		}
-		if next == nil && b.WorkspaceID == workspaceID && b.Status == BuildQueued && b.HostOS == os && b.Pool == pool {
+		if next == nil && b.WorkspaceID == workspaceID && b.Status == BuildQueued && b.HostOS == os && b.Pool == pool && (b.NotBefore == nil || !b.NotBefore.After(now)) {
 			next = b
 		}
 	}
-	if next == nil || own >= l.WorkspaceMax || (pool == PoolPlatform && platform >= l.PlatformMax) {
+	for _, machine := range m.builds.machines {
+		if machine.DeletedAt == nil {
+			platform++
+		}
+	}
+	if m.builds.pause.Reason != "" || next == nil || own >= l.WorkspaceMax || (pool == PoolPlatform && platform >= l.PlatformMax) {
 		return Build{}, ErrNotFound
 	}
 	next.Status, next.launchHash, next.LaunchedAt, next.HostID = BuildLaunching, l.TokenHash, &now, hostID
 	next.RunnerID = buildRunnerID(next.ID, l.RunnerSuffix)
+	if hostID == 0 {
+		m.builds.machines = append(m.builds.machines, &BuildMachine{Name: next.RunnerID, BuildID: next.ID, CreatedAt: now})
+	}
 	return next.Build, nil
 }
 
@@ -179,6 +189,22 @@ func (m *Memory) RevokeBuildHost(_ context.Context, workspaceID, id int64, now t
 		}
 	}
 	return BuildHost{}, ErrNotFound
+}
+
+func (m *Memory) RequeueBuild(_ context.Context, id int64, runnerID string, notBefore time.Time, counted bool) (Build, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, b := range m.builds.builds {
+		if b.ID != id || b.RunnerID != runnerID || b.Status != BuildLaunching {
+			continue
+		}
+		b.Status, b.launchHash, b.LaunchedAt, b.HostID, b.RunnerID, b.NotBefore = BuildQueued, "", nil, 0, "", &notBefore
+		if counted {
+			b.LaunchAttempts++
+		}
+		return b.Build, nil
+	}
+	return Build{}, ErrNotFound
 }
 
 func (m *Memory) ClaimBuild(_ context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error) {
@@ -276,12 +302,6 @@ func (m *Memory) BuildsByWorkspace(_ context.Context, workspaceID int64, limit i
 
 func (m *Memory) OpenBuilds(context.Context) ([]Build, error) {
 	return m.selectBuilds(func(b Build) bool { return !b.Status.Terminal() }), nil
-}
-
-func (m *Memory) UnreleasedBuilds(context.Context) ([]Build, error) {
-	return m.selectBuilds(func(b Build) bool {
-		return b.Status.Terminal() && b.RunnerID != "" && b.HostID == 0 && !b.RunnerReleased
-	}), nil
 }
 
 func (m *Memory) MarkBuildReleased(_ context.Context, id int64) error {

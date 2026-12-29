@@ -94,7 +94,7 @@ func TestWaitOperationEnds(t *testing.T) {
 		t.Fatalf("unfinished operation = %v", err)
 	}
 	client, credentials = fakeCompute(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
-	if err := client.WaitOperation(context.Background(), credentials, "demo", "z", "operation-1"); class(err) != ErrConfiguration {
+	if err := client.WaitOperation(context.Background(), credentials, "demo", "z", "operation-1"); err == nil || class(err) != nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("operation without permission = %v", err)
 	}
 }
@@ -146,7 +146,7 @@ func TestCreateInstanceErrorClasses(t *testing.T) {
 		}
 	}
 	client := New("https://compute.test", "https://token.test", nil)
-	if err := client.WaitOperation(context.Background(), []byte("{}"), "demo", "z", "o"); class(err) != ErrConfiguration {
+	if err := client.WaitOperation(context.Background(), []byte("{}"), "demo", "z", "o"); err == nil || class(err) != nil {
 		t.Errorf("bad credentials = %v", err)
 	}
 }

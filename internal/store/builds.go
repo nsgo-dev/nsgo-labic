@@ -64,11 +64,15 @@ type Build struct {
 	OnPush         bool
 	RunnerID       string
 	RunnerReleased bool
-	CreatedAt      time.Time
-	LaunchedAt     *time.Time
-	ClaimedAt      *time.Time
-	LastSeenAt     *time.Time
-	FinishedAt     *time.Time
+	// LaunchAttempts counts the machines that were started for the build and never claimed it.
+	LaunchAttempts int
+	// NotBefore holds back a build that returned to the queue.
+	NotBefore  *time.Time
+	CreatedAt  time.Time
+	LaunchedAt *time.Time
+	ClaimedAt  *time.Time
+	LastSeenAt *time.Time
+	FinishedAt *time.Time
 }
 
 // BuildPool says whose machines run a build.
@@ -213,8 +217,9 @@ type BuildStore interface {
 	CreateBuild(ctx context.Context, build Build, limits BuildLimits, periodStart, now time.Time) (Build, error)
 	BuildUsage(ctx context.Context, workspaceID int64, periodStart time.Time) (BuildUsage, error)
 	// LaunchNextBuild moves the workspace's oldest queued build for the launcher
-	// to launching when the workspace and the platform have a free slot, else
-	// ErrNotFound.
+	// to launching and records its machine when the workspace and the platform
+	// have a free slot and builds are not paused, else ErrNotFound. A machine of
+	// the platform takes a slot until it is gone.
 	LaunchNextBuild(ctx context.Context, workspaceID int64, launch Launch, now time.Time) (Build, error)
 	// LaunchHostBuild does the same for builds that the host can run. Builds on
 	// a workspace's own hosts do not count towards the platform's limit.
@@ -234,6 +239,8 @@ type BuildStore interface {
 	// a zero workspace id.
 	BuildHosts(ctx context.Context, workspaceID int64) ([]BuildHost, error)
 	RevokeBuildHost(ctx context.Context, workspaceID, id int64, now time.Time) (BuildHost, error)
+	// RequeueBuild puts a launching build back into the queue, so that its machine cannot claim it any more. It returns ErrNotFound when the build ended, was claimed or has another machine by now. A counted launch is one more of LaunchAttempts.
+	RequeueBuild(ctx context.Context, id int64, runnerID string, notBefore time.Time, counted bool) (Build, error)
 	// ClaimBuild exchanges a launch token for a session token exactly once.
 	ClaimBuild(ctx context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error)
 	// TouchBuild returns the running build of a session and records contact.
@@ -248,10 +255,22 @@ type BuildStore interface {
 	BuildsByWorkspace(ctx context.Context, workspaceID int64, limit int) ([]Build, error)
 	// OpenBuilds returns every build that has not ended, oldest first.
 	OpenBuilds(ctx context.Context) ([]Build, error)
-	// UnreleasedBuilds returns ended builds whose launcher machine may still
-	// exist. Hosts report on their own machines.
-	UnreleasedBuilds(ctx context.Context) ([]Build, error)
+	// MarkBuildReleased records that a host's machine is gone.
 	MarkBuildReleased(ctx context.Context, id int64) error
+
+	// BuildMachine returns a machine of the launcher. Hosts report on their own machines, which have no record.
+	BuildMachine(ctx context.Context, name string) (BuildMachine, error)
+	// UnneededBuildMachines returns the machines that may still exist although no build uses them, oldest first.
+	UnneededBuildMachines(ctx context.Context) ([]BuildMachine, error)
+	// PlaceBuildMachine records where the launcher asks for the machine, before it does.
+	PlaceBuildMachine(ctx context.Context, name, zone, machineType string) error
+	BuildMachineLaunched(ctx context.Context, name string, now time.Time) error
+	// BuildMachineDeleted records that the machine is gone, which frees its slot.
+	BuildMachineDeleted(ctx context.Context, name string, now time.Time) error
+
+	// SetBuildPause keeps all queued builds waiting, or lets them start again with an empty reason.
+	SetBuildPause(ctx context.Context, reason string, now time.Time) error
+	BuildPause(ctx context.Context) (BuildPause, error)
 
 	AppendBuildLogs(ctx context.Context, buildID int64, lines []string, maxLines int) error
 	BuildLogsAfter(ctx context.Context, buildID, afterID int64, limit int) ([]BuildLogLine, error)

@@ -297,14 +297,17 @@ func checkMachines(ctx context.Context, r *report, cfg config.Builds, client gcp
 		return
 	}
 	credentials, err := os.ReadFile(cfg.GCP.CredentialsFile)
-	if err == nil {
-		err = client.Validate(ctx, credentials, cfg.GCP.Project, cfg.GCP.Zone, cfg.GCP.MachineType, cfg.GCP.Image)
-	}
 	if err != nil {
 		r.fail(subject, err.Error())
 		return
 	}
-	r.ok(subject, "the machine type and the image exist")
+	problems := []string{}
+	for _, zone := range cfg.GCP.Zones {
+		if err := client.Validate(ctx, credentials, cfg.GCP.Project, zone, cfg.GCP.MachineType, cfg.GCP.Image); err != nil {
+			problems = append(problems, zone+": "+err.Error())
+		}
+	}
+	r.result(subject, "the machine type and the image exist", problems)
 }
 
 // checkRunners looks for every machine type and image of the classes. Whether the account may create machines shows only when it does.

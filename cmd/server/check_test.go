@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -126,6 +127,23 @@ func TestCheckRunners(t *testing.T) {
 	cfg.Accounts = nil
 	checkRunners(context.Background(), r, cfg, machineTypes{have: "a/c3d a/n2 b/n2 b/c3d"})
 	if !strings.Contains(out.String(), "warn  on-demand runners: accounts is empty") {
+		t.Fatal(out)
+	}
+}
+
+func TestCheckMachinesInEveryZone(t *testing.T) {
+	credentials := filepath.Join(t.TempDir(), "key.json")
+	if err := os.WriteFile(credentials, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Builds{Launcher: "gcp", GCP: config.BuildsGCP{CredentialsFile: credentials, Zones: []string{"a", "b"}, MachineType: "e2"}}
+	out := &strings.Builder{}
+	r := &report{out: out}
+	checkMachines(context.Background(), r, cfg, machineTypes{have: "a/e2"})
+	expect(t, r, out, 1, "FAIL  build machines: b: 404 Not Found")
+	out.Reset()
+	checkMachines(context.Background(), r, cfg, machineTypes{have: "a/e2 b/e2"})
+	if !strings.Contains(out.String(), "ok    build machines: the machine type and the image exist") {
 		t.Fatal(out)
 	}
 }

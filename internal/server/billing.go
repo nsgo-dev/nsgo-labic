@@ -65,7 +65,7 @@ func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
 		allowFormRedirect(w, "https://checkout.stripe.com https://billing.stripe.com")
 	}
 	s.render(w, "billing", pageData{
-		Status: http.StatusOK, User: &user, ActiveNav: "billing", CSRF: s.ensureCSRF(w, r), BillingPage: view,
+		Status: http.StatusOK, User: &user, ActiveNav: "billing", CSRF: s.ensureCSRF(w, r), BillingPage: view, BuildPause: s.buildPause(r.Context()),
 	})
 }
 

@@ -50,14 +50,14 @@ const (
 	machineRefused     = "github_refused"
 )
 
-// machinePool is what the control plane knows about on-demand machines only while it runs. The records are in the store.
+// machinePool is what the control plane knows about its machines only while it runs. The records are in the store. Builds use only backoff and checked.
 type machinePool struct {
 	// mu lets one decision about jobs and machines run at a time. Nothing calls GitHub or Google Cloud under it.
 	mu sync.Mutex
 	// launching has the machines that a goroutine of this process creates.
 	launching map[int64]bool
 	backoff   map[string]retryDelay
-	// checked says when a job or a machine was last compared with GitHub.
+	// checked says when a job or a machine was last compared with GitHub, and the machines of builds with Google Cloud.
 	checked  map[string]time.Time
 	packages map[string]cachedPackage
 }
@@ -83,7 +83,7 @@ func newMachinePool() *machinePool {
 	return &machinePool{launching: map[int64]bool{}, backoff: map[string]retryDelay{}, checked: map[string]time.Time{}, packages: map[string]cachedPackage{}}
 }
 
-// due reports whether something was not compared with GitHub lately, and notes that it is now.
+// due reports whether something was not checked lately, and notes that it is now.
 func (p *machinePool) due(key string, now time.Time) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -107,6 +107,13 @@ func (p *machinePool) failed(key string, now time.Time) {
 		return
 	}
 	p.backoff[key] = state.after(now)
+}
+
+// waiting reports whether the next launch is delayed.
+func (p *machinePool) waiting(key string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return now.Before(p.backoff[key].until)
 }
 
 func (p *machinePool) worked(keys ...string) {
@@ -422,35 +429,36 @@ func (s *Server) createMachine(ctx context.Context, machine *store.Machine, clas
 	if *machine, err = s.store.UpdateMachine(ctx, machine.ID, func(m *store.Machine) bool { m.RunnerID = runner.ID; return true }); err != nil {
 		return machineLaunchError, err
 	}
-	reason := machineLaunchError
+	places := []launcher.Place{}
 	for _, zone := range class.Zones {
 		for _, machineType := range class.MachineTypes {
-			expires := s.now().Add(launcher.RunnerLifetime(class))
-			if *machine, err = s.store.UpdateMachine(ctx, machine.ID, func(m *store.Machine) bool {
-				m.Zone, m.MachineType, m.ExpiresAt = zone, machineType, &expires
-				return true
-			}); err != nil {
-				return machineLaunchError, err
-			}
-			err = s.tryMachine(ctx, class, launcher.RunnerRequest{
-				Name: machine.Name, Zone: zone, MachineType: machineType, JITConfig: runner.Config,
-				PackageURL: pack.URL, PackageSHA256: pack.SHA256, Deployment: s.cfg.Runners.Deployment,
-			})
-			switch {
-			case err == nil:
-				return "", s.recordLaunch(ctx, machine)
-			case errors.Is(err, gcp.ErrCapacity), errors.Is(err, gcp.ErrQuota):
-				reason = machineNoCapacity
-			case errors.Is(err, gcp.ErrConfiguration):
-				// Another machine type or zone may still accept the settings.
-			default:
-				// The instance may exist, so the name must not be used in another zone.
-				return machineLaunchError, err
-			}
-			slog.Warn("runner machine has no place", "machine", machine.Name, "zone", zone, "type", machineType, "error", err)
+			places = append(places, launcher.Place{Zone: zone, MachineType: machineType})
 		}
 	}
-	return reason, err
+	err = launcher.FirstPlace(places, func(at launcher.Place) error {
+		expires := s.now().Add(launcher.RunnerLifetime(class))
+		if *machine, err = s.store.UpdateMachine(ctx, machine.ID, func(m *store.Machine) bool {
+			m.Zone, m.MachineType, m.ExpiresAt = at.Zone, at.MachineType, &expires
+			return true
+		}); err != nil {
+			return err
+		}
+		err := s.tryMachine(ctx, class, launcher.RunnerRequest{
+			Name: machine.Name, Zone: at.Zone, MachineType: at.MachineType, JITConfig: runner.Config,
+			PackageURL: pack.URL, PackageSHA256: pack.SHA256, Deployment: s.cfg.Runners.Deployment,
+		})
+		if launcher.Refused(err) {
+			slog.Warn("runner machine has no place", "machine", machine.Name, "zone", at.Zone, "type", at.MachineType, "error", err)
+		}
+		return err
+	})
+	switch {
+	case err == nil:
+		return "", s.recordLaunch(ctx, machine)
+	case errors.Is(err, gcp.ErrCapacity), errors.Is(err, gcp.ErrQuota):
+		return machineNoCapacity, err
+	}
+	return machineLaunchError, err
 }
 
 func (s *Server) tryMachine(ctx context.Context, class config.RunnerClass, req launcher.RunnerRequest) error {

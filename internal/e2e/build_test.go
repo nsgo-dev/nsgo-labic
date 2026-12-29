@@ -446,17 +446,20 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	disposed := false
 	for range 20 {
 		var names []byte
-		left, err := db.HostBuilds(ctx, hostID)
+		builds, err := db.HostBuilds(ctx, hostID)
+		left := len(builds)
 		if runner == "" {
 			if names, err = exec.Command("docker", "ps", "--all", "--filter", "name=labic-build-", "--format", "{{.Names}}").Output(); err != nil {
 				t.Fatal(err)
 			}
-			left, err = db.UnreleasedBuilds(ctx)
+			var machines []store.BuildMachine
+			machines, err = db.UnneededBuildMachines(ctx)
+			left = len(machines)
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		if disposed = len(strings.TrimSpace(string(names))) == 0 && len(left) == 0; disposed {
+		if disposed = len(strings.TrimSpace(string(names))) == 0 && left == 0; disposed {
 			break
 		}
 		time.Sleep(time.Second)

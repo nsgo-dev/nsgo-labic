@@ -238,3 +238,31 @@ func TestPostgresCommandsNeverMigrate(t *testing.T) {
 		refused("schema is newer than this program (999_future.sql)", args...)
 	}
 }
+
+func TestPostgresPauseCommands(t *testing.T) {
+	dsn, conn := newDatabase(t)
+	key := writeKey(t)
+	run := func(wantCode int, want string, args ...string) {
+		t.Helper()
+		p := start(t, dsn, key, args...)
+		eventually(t, strings.Join(args, " "), p, p.ended)
+		if code := p.cmd.ProcessState.ExitCode(); code != wantCode || !strings.Contains(p.output(), want) {
+			t.Fatalf("%v ended with %d:\n%s", args, code, p.output())
+		}
+	}
+	reason := func(want string) {
+		t.Helper()
+		got := ""
+		if err := conn.QueryRow(t.Context(), `select reason from build_pause`).Scan(&got); err != nil || got != want {
+			t.Fatalf("reason = %q, %v", got, err)
+		}
+	}
+	run(0, "migrations applied", "migrate")
+	run(1, "builds are not paused", "resume")
+	run(1, "--reason is required", "pause")
+	run(0, "builds are paused", "pause", "--reason", "We are repairing the network.")
+	reason("We are repairing the network.")
+	run(0, "queued builds start", "resume")
+	reason("")
+	run(1, "builds are not paused", "resume")
+}
