@@ -291,6 +291,10 @@ Included:
 Docker containers share the host's kernel. They are for demonstrations and CI
 and must not run builds from more than one customer.
 
+## API and phone app
+
+Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. The server does not answer its routes yet.
+
 ## Before charging money
 
 1. Publish a GitHub App with `contents: read` and test it on real private

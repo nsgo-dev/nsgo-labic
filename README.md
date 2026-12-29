@@ -266,7 +266,8 @@ connected repositories, each on its own disposable machine, and offers the
 packages for download. Plans limit credits, builds, concurrency and access to
 private repositories. [`docs/builds.md`](docs/builds.md) is the operator guide
 and [`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) the design: plans, cost model,
-private build security and roadmap.
+private build security and roadmap. [`docs/cloud-api.md`](docs/cloud-api.md) is
+the API contract for apps and tools, which no server route answers yet.
 
 ### Move between organizations
 

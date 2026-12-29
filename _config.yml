@@ -5,3 +5,4 @@ exclude:
   - docs/builds.md
   - docs/build-hosts.md
   - docs/cloud
+  - docs/cloud-api.md
