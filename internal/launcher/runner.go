@@ -49,7 +49,7 @@ func RunnerLifetime(class config.RunnerClass) time.Duration {
 	return time.Duration(class.MaxMinutes+15) * time.Minute
 }
 
-// LaunchRunner creates the machine. It gets no service account, no project SSH keys and no public address.
+// LaunchRunner creates the machine. It gets no service account and no project SSH keys, and a public address only when the class says so.
 func LaunchRunner(ctx context.Context, client gcp.Client, class config.RunnerClass, req RunnerRequest) error {
 	if !jitConfig.MatchString(req.JITConfig) || !packageURL.MatchString(req.PackageURL) || !packageSHA256.MatchString(req.PackageSHA256) {
 		return errors.New("launcher: invalid character in the runner settings")
@@ -67,7 +67,7 @@ func LaunchRunner(ctx context.Context, client gcp.Client, class config.RunnerCla
 	).Replace(script)
 	return create(ctx, client, class.Credentials, gcp.Spec{
 		Project: class.Project, Zone: req.Zone, MachineType: req.MachineType, Image: class.Image, Name: req.Name,
-		Network: class.Network, Subnet: class.Subnet, DiskGB: class.DiskGB, DiskType: class.DiskType,
+		Network: class.Network, Subnet: class.Subnet, PublicAddress: class.PublicAddress, DiskGB: class.DiskGB, DiskType: class.DiskType,
 		Spot: class.Spot, NestedVirtualization: class.NestedVirtualization,
 		Metadata: metadata, Labels: RunnerLabels(req.Deployment),
 		MaxRunSeconds: int64(RunnerLifetime(class) / time.Second),

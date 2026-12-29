@@ -42,6 +42,8 @@ type RunnerClass struct {
 	Spot         bool     `json:"spot"`
 	Network      string   `json:"network"`
 	Subnet       string   `json:"subnet"`
+	// PublicAddress gives machines an address of their own for outgoing traffic, which then costs no Cloud NAT. The firewall of the network must refuse connections to them.
+	PublicAddress bool `json:"public_address"`
 
 	NestedVirtualization bool `json:"nested_virtualization"`
 	// Sudo gives jobs administrator rights, and Docker where the image has it. Such a job can reach the metadata server.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -41,6 +42,33 @@ func TestCreateSpotInstance(t *testing.T) {
 	}
 	if features, _ := body["advancedMachineFeatures"].(map[string]any); features["enableNestedVirtualization"] != true {
 		t.Fatalf("features = %+v", body["advancedMachineFeatures"])
+	}
+}
+
+func TestPublicAddress(t *testing.T) {
+	var body struct {
+		NetworkInterfaces []map[string]any `json:"networkInterfaces"`
+	}
+	client, credentials := fakeCompute(t, func(w http.ResponseWriter, r *http.Request) {
+		body.NetworkInterfaces = nil
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		w.Write([]byte(`{"name":"operation-1"}`))
+	})
+	want := map[string]any{"network": "global/networks/runners", "subnetwork": "regions/us-central1/subnetworks/runners"}
+	spec := Spec{Project: "p", Zone: "us-central1-a", MachineType: "n2-standard-8", Image: "projects/images/global/images/ci", Name: "labic-job-1", Network: "runners", Subnet: "runners"}
+	for _, public := range []bool{false, true} {
+		if spec.PublicAddress = public; public {
+			// Without natIP the address is ephemeral. It goes with the machine.
+			want["accessConfigs"] = []any{map[string]any{"name": "External NAT", "type": "ONE_TO_ONE_NAT"}}
+		}
+		if _, err := client.CreateInstance(context.Background(), credentials, spec); err != nil {
+			t.Fatal(err)
+		}
+		if len(body.NetworkInterfaces) != 1 || !reflect.DeepEqual(body.NetworkInterfaces[0], want) {
+			t.Errorf("public address %v: network interfaces = %+v", public, body.NetworkInterfaces)
+		}
 	}
 }
 

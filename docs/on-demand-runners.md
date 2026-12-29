@@ -48,6 +48,7 @@ A class has these fields:
 | `disk_gb`, `disk_type` | Boot disk, at least as large as the image. The type is `pd-balanced` without one |
 | `spot` | Cheaper machines that Compute Engine can take back |
 | `network`, `subnet` | The network of `deploy/gcp-network.sh`. The subnet needs the same name in the region of every zone |
+| `public_address` | Gives each machine an address of its own for outgoing traffic, see [Internet access](#internet-access). Off without it |
 | `nested_virtualization` | Lets a Linux job use `/dev/kvm`. The machine type must support it |
 | `sudo` | Administrator rights for jobs, see [Isolation](#isolation) |
 | `interactive` | Runs Windows jobs on a desktop, see [Images](#images) |
@@ -61,11 +62,19 @@ Several classes can use one project, and several projects one image. To spread j
 Jobs of public repositories include code from forks. Everyone who can open a pull request can run code on these machines and use them up to the limits, unless the repository requires approval for workflows from forks. Set that under **Settings → Actions → General**.
 
 - Each machine runs one job and is deleted. Its runner is registered for one repository and one job.
-- Machines have no service account, no public address and no SSH keys of the project. On the network of `deploy/gcp-network.sh` they cannot reach each other, and nothing can connect to them.
+- Machines have no service account and no SSH keys of the project, and a public address only when their class asks for one. On the network of `deploy/gcp-network.sh` they cannot reach each other or other private addresses, and nothing can connect to them, whether they have a public address or not.
 - The runner's configuration comes through the metadata server, which only root and SYSTEM can reach. The runner removes it from its environment before the job starts.
 - The runner keeps its own credentials in its directory while it runs, as every self-hosted runner does, and a job can read them. They are worth nothing after the job, because GitHub removes the runner.
 
 `sudo: true` gives jobs what GitHub's own machines give: `sudo` without a password on Linux, with membership in the `docker` group when the image has Docker, and an administrator on Windows. Such a job can open the way to the metadata server again, and a container reaches it without that. It finds the startup script with the configuration of its own runner, which is already used, and the metadata of the project. There is no token to find, because the machine has no service account. That is why the project metadata must hold no secrets. Leave `sudo` out for jobs that do not install packages.
+
+## Internet access
+
+Machines reach the internet through the Cloud NAT of the network, on ports 80 and 443. Cloud NAT costs $0.045 for each GiB in either direction and $0.0014 per hour for each machine (list prices of December 2026). A job that downloads tens of GiB can cost more in NAT than its Spot machine does.
+
+With `public_address: true`, a machine gets an ephemeral IPv4 address instead, which costs $0.0025 per hour on a Spot machine and $0.005 on others, and nothing per GiB for downloads. The address goes with the machine. The firewall is the same: it refuses every incoming connection and all traffic to private addresses.
+
+Without a public address, a wrong firewall rule alone exposes no machine to the internet. With one, the firewall is the only thing that closes it, so use it only on the network of `deploy/gcp-network.sh`, run the script again to put its rules back, and check that the list at its end has no other rule. Each region also has a quota for external addresses in use, which must cover `max_machines`, and an organization policy (`compute.vmExternalIpAccess`) can forbid them.
 
 ## Images
 

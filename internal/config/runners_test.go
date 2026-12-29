@@ -49,6 +49,18 @@ func TestParseRunnersReadsTheExample(t *testing.T) {
 	}
 }
 
+func TestPublicAddressIsOffByDefault(t *testing.T) {
+	runners, err := ParseRunners(runnersFile(t, func(_, class map[string]any) { class["public_address"] = true }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, class := range runners.Classes {
+		if class.PublicAddress != (i == 2) {
+			t.Errorf("%s: public address = %v", class.Label, class.PublicAddress)
+		}
+	}
+}
+
 func TestRunnerAccountsAreNobodyByDefault(t *testing.T) {
 	runners, err := ParseRunners(runnersFile(t, func(file, _ map[string]any) { file["accounts"] = []string{"Example-Org"} }))
 	if err != nil || !runners.Allows("example-org") || !runners.Allows("EXAMPLE-ORG") || runners.Allows("example") || runners.Allows("") {
@@ -84,6 +96,11 @@ func TestParseRunnersNamesTheBadField(t *testing.T) {
 			if err == nil || !strings.HasPrefix(err.Error(), "classes[2].") || !strings.Contains(err.Error(), field) {
 				t.Errorf("%s = %v: %v", field, value, err)
 			}
+		}
+	}
+	for _, value := range []any{"yes", 1} {
+		if _, err := ParseRunners(runnersFile(t, func(_, class map[string]any) { class["public_address"] = value })); err == nil || !strings.Contains(err.Error(), "classes.2.public_address") {
+			t.Errorf("public_address = %v: %v", value, err)
 		}
 	}
 	for field, value := range map[string]any{"deployment": "Not OK", "max_machines": -1, "accounts": []string{"a/b"}, "classes": []any{}, "machine": 1} {

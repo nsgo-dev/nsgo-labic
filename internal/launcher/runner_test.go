@@ -54,6 +54,19 @@ func TestLaunchRunner(t *testing.T) {
 	}
 }
 
+func TestOnlyAClassGivesAPublicAddress(t *testing.T) {
+	client, class := &recordingGCP{}, runnerClass()
+	for _, public := range []bool{false, true} {
+		class.PublicAddress = public
+		if err := LaunchRunner(context.Background(), client, class, runnerRequest()); err != nil {
+			t.Fatal(err)
+		}
+		if s := client.spec; s.PublicAddress != public || s.Network != class.Network || s.Subnet != class.Subnet {
+			t.Fatalf("public address %v: spec = %+v", public, s)
+		}
+	}
+}
+
 func TestLaunchWindowsRunner(t *testing.T) {
 	client := &recordingGCP{}
 	class := runnerClass()
