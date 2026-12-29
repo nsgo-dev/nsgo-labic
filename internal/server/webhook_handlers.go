@@ -160,23 +160,25 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	switch payload.Action {
 	case "queued":
-		s.handleQueuedWebhook(r, payload)
-	case "in_progress":
-		s.handleStartedWebhook(r, payload)
-	case "completed":
-		s.handleCompletedWebhook(r, payload)
+		s.handleQueuedWebhook(r.Context(), payload)
+	case "in_progress", "completed":
+		s.applyJobEvent(r.Context(), payload)
 	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
-func (s *Server) handleQueuedWebhook(r *http.Request, payload workflowJobEvent) {
+func (s *Server) handleQueuedWebhook(ctx context.Context, payload workflowJobEvent) {
 	labels := normalizeDispatchLabels(payload.WorkflowJob.Labels)
-	if !hasLabel(labels, "self-hosted") {
+	class, refused := s.jobClass(payload)
+	if class == "" && !hasLabel(labels, "self-hosted") {
+		if refused != "" {
+			s.recordIgnoredJob(ctx, payload, refused)
+		}
 		return
 	}
-	repo, userID, err := s.store.RepositoryOwner(r.Context(), payload.Repository.FullName, payload.Installation.ID)
+	repo, userID, err := s.store.RepositoryOwner(ctx, payload.Repository.FullName, payload.Installation.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		s.recordIgnoredJob(r.Context(), payload, "repository is not connected")
+		s.recordIgnoredJob(ctx, payload, "repository is not connected")
 		return
 	}
 	if err != nil {
@@ -184,10 +186,10 @@ func (s *Server) handleQueuedWebhook(r *http.Request, payload workflowJobEvent) 
 		return
 	}
 	if !repo.Active {
-		s.recordIgnoredJob(r.Context(), payload, "repository is not active")
+		s.recordIgnoredJob(ctx, payload, "repository is not active")
 		return
 	}
-	job, err := s.store.UpsertJob(r.Context(), store.Job{
+	job, err := s.store.UpsertJob(ctx, store.Job{
 		GitHubJobID:          payload.WorkflowJob.ID,
 		RunID:                payload.WorkflowJob.RunID,
 		UserID:               userID,
@@ -196,19 +198,24 @@ func (s *Server) handleQueuedWebhook(r *http.Request, payload workflowJobEvent) 
 		WorkflowName:         payload.WorkflowJob.WorkflowName,
 		JobName:              payload.WorkflowJob.Name,
 		Labels:               strings.Join(labels, ","),
+		RunnerClass:          class,
 	}, s.now())
 	if err != nil {
 		slog.Error("store queued job failed", "error", err)
 		return
 	}
-	if err := s.store.AddAudit(r.Context(), userID, "job_queued", fmtJobSubject(job.ID)); err != nil {
+	if err := s.store.AddAudit(ctx, userID, "job_queued", fmtJobSubject(job.ID)); err != nil {
 		slog.Warn("audit queued job failed", "error", err)
+	}
+	if class != "" {
+		s.background(s.settleMachines)
+		return
 	}
 	go s.scheduleUserJobs(userID)
 }
 
-func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent) {
-	job, err := s.store.JobByGitHubID(r.Context(), payload.WorkflowJob.ID)
+func (s *Server) handleStartedWebhook(ctx context.Context, payload workflowJobEvent) {
+	job, err := s.store.JobByGitHubID(ctx, payload.WorkflowJob.ID)
 	if errors.Is(err, store.ErrNotFound) {
 		return
 	}
@@ -218,10 +225,10 @@ func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent)
 	}
 	runnerName := strings.TrimSpace(payload.WorkflowJob.RunnerName)
 	if job.AgentID == nil && runnerName != "" {
-		if agentID, err := s.store.AgentIDByRunnerName(r.Context(), runnerName); err == nil {
-			if agent, err := s.store.AgentRecord(r.Context(), agentID); err == nil &&
+		if agentID, err := s.store.AgentIDByRunnerName(ctx, runnerName); err == nil {
+			if agent, err := s.store.AgentRecord(ctx, agentID); err == nil &&
 				(agent.UserID == job.UserID || agent.Source == "platform") {
-				if err := s.store.SetJobAgent(r.Context(), job.ID, agentID); err != nil {
+				if err := s.store.SetJobAgent(ctx, job.ID, agentID); err != nil {
 					slog.Warn("attach job agent failed", "error", err)
 				}
 			}
@@ -231,7 +238,7 @@ func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent)
 	if parsed := parseWebhookTime(payload.WorkflowJob.StartedAt); parsed != nil {
 		started = *parsed
 	}
-	updated, err := s.store.StartJob(r.Context(), payload.WorkflowJob.ID, runnerName, started)
+	updated, err := s.store.StartJob(ctx, payload.WorkflowJob.ID, runnerName, started)
 	if errors.Is(err, store.ErrNotFound) {
 		return
 	}
@@ -240,14 +247,14 @@ func (s *Server) handleStartedWebhook(r *http.Request, payload workflowJobEvent)
 		return
 	}
 	if job.State != store.JobRunning {
-		if err := s.store.AddAudit(r.Context(), updated.UserID, "job_started", fmtJobSubject(updated.ID)); err != nil {
+		if err := s.store.AddAudit(ctx, updated.UserID, "job_started", fmtJobSubject(updated.ID)); err != nil {
 			slog.Warn("audit started job failed", "error", err)
 		}
 	}
 }
 
-func (s *Server) handleCompletedWebhook(r *http.Request, payload workflowJobEvent) {
-	if _, err := s.store.JobByGitHubID(r.Context(), payload.WorkflowJob.ID); errors.Is(err, store.ErrNotFound) {
+func (s *Server) handleCompletedWebhook(ctx context.Context, payload workflowJobEvent) {
+	if _, err := s.store.JobByGitHubID(ctx, payload.WorkflowJob.ID); errors.Is(err, store.ErrNotFound) {
 		return
 	} else if err != nil {
 		slog.Error("load completed job failed", "error", err)
@@ -258,7 +265,7 @@ func (s *Server) handleCompletedWebhook(r *http.Request, payload workflowJobEven
 	if parsed := parseWebhookTime(payload.WorkflowJob.CompletedAt); parsed != nil {
 		finished = *parsed
 	}
-	updated, err := s.store.FinishJob(r.Context(), payload.WorkflowJob.ID, state, payload.WorkflowJob.Conclusion, finished)
+	updated, err := s.store.FinishJob(ctx, payload.WorkflowJob.ID, state, payload.WorkflowJob.Conclusion, finished)
 	if errors.Is(err, store.ErrNotFound) {
 		return
 	}
@@ -266,10 +273,10 @@ func (s *Server) handleCompletedWebhook(r *http.Request, payload workflowJobEven
 		slog.Error("finish job failed", "error", err)
 		return
 	}
-	if err := s.store.AddAudit(r.Context(), updated.UserID, action, fmtJobSubject(updated.ID)); err != nil {
+	if err := s.store.AddAudit(ctx, updated.UserID, action, fmtJobSubject(updated.ID)); err != nil {
 		slog.Warn("audit finished job failed", "error", err)
 	}
-	s.settleJobBilling(r.Context(), updated)
+	s.settleJobBilling(ctx, updated)
 	go s.scheduleUserJobs(updated.UserID)
 }
 

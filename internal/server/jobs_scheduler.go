@@ -102,6 +102,10 @@ func (s *Server) scheduleUserJobs(userID int64) {
 
 	demand := map[string]*poolDemand{}
 	for _, job := range pending {
+		if job.RunnerClass != "" {
+			// On-demand machines run it.
+			continue
+		}
 		labels := splitLabels(job.Labels)
 		key := poolKey(job.RepositoryFullName, labels)
 		pool := demand[key]

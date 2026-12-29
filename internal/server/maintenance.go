@@ -27,21 +27,27 @@ func (s *Server) ReconcileStaleJobs(ctx context.Context, now time.Time) (int, er
 	}
 	reconciled := 0
 	for _, job := range jobs {
-		updated, err := s.store.FinishJob(ctx, job.GitHubJobID, store.JobFailed, "stale", now)
-		if errors.Is(err, store.ErrNotFound) {
-			continue
+		if s.finishStaleJob(ctx, job, now) {
+			reconciled++
 		}
-		if err != nil {
-			slog.Warn("reconcile stale job failed", "job", job.ID, "error", err)
-			continue
-		}
-		reconciled++
-		if err := s.store.AddAudit(ctx, updated.UserID, "job_reconciled", fmtJobSubject(updated.ID)); err != nil {
-			slog.Warn("audit reconciled job failed", "job", job.ID, "error", err)
-		}
-		s.settleJobBilling(ctx, updated)
 	}
 	return reconciled, nil
+}
+
+func (s *Server) finishStaleJob(ctx context.Context, job store.Job, now time.Time) bool {
+	updated, err := s.store.FinishJob(ctx, job.GitHubJobID, store.JobFailed, "stale", now)
+	if errors.Is(err, store.ErrNotFound) {
+		return false
+	}
+	if err != nil {
+		slog.Warn("reconcile stale job failed", "job", job.ID, "error", err)
+		return false
+	}
+	if err := s.store.AddAudit(ctx, updated.UserID, "job_reconciled", fmtJobSubject(updated.ID)); err != nil {
+		slog.Warn("audit reconciled job failed", "job", job.ID, "error", err)
+	}
+	s.settleJobBilling(ctx, updated)
+	return true
 }
 
 // RunMaintenance runs periodic reconciliation until the context ends.

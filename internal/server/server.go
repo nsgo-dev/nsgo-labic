@@ -69,6 +69,7 @@ type Server struct {
 	capacityDeclined map[int64]map[string]time.Time
 	capacityRetry    time.Duration
 
+	machines *machinePool
 	launcher launcher.Launcher
 	buildBox *secretbox.Box
 	packages blob.Store
@@ -115,6 +116,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		allocations:      map[int64]map[string]int{},
 		capacityDeclined: map[int64]map[string]time.Time{},
 		capacityRetry:    30 * time.Second,
+		machines:         newMachinePool(),
 		background:       func(work func()) { go work() },
 	}
 	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "error"} {
