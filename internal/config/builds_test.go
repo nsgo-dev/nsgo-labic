@@ -44,6 +44,7 @@ func TestBuildsConfig(t *testing.T) {
 	for name, changes := range map[string]map[string]string{
 		"docker with a site":       {"LABIC_BUILD_SITE": "preview", "LABIC_BASE_URL": "https://cloud.test"},
 		"http with a site":         {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts"},
+		"http pages with a site":   {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "http://cloud.test", "LABIC_BUILD_RUNNER_URL": "https://cloud.test"},
 		"http runners with a site": {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_BUILD_RUNNER_URL": "http://cloud.test"},
 		"public demonstration":     {"LABIC_BUILD_SITE": "public", "LABIC_BUILD_DEMO": "true"},
 		"short key":                {"LABIC_BUILD_SECRETS_KEY": "short"},
