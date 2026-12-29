@@ -20,11 +20,15 @@ func contextWithTimeout(r *http.Request, d time.Duration) (context.Context, cont
 
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.currentUser(r); ok {
-		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		http.Redirect(w, r, s.homePage(), http.StatusFound)
 		return
 	}
 	if s.cfg.Builds.Site != "" {
-		s.renderSite(w, r, "home", siteView{Title: "Build and sign NSGo apps for every platform"})
+		title := "Build, sign and package NSGo apps"
+		if s.sellsApple() {
+			title = "Build and sign NSGo apps for every platform"
+		}
+		s.renderSite(w, r, "home", siteView{Title: title})
 		return
 	}
 	http.Redirect(w, r, "/login", http.StatusFound)
@@ -43,7 +47,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.currentUser(r); ok {
-		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		http.Redirect(w, r, s.homePage(), http.StatusFound)
 		return
 	}
 	s.render(w, "login", pageData{Status: http.StatusOK, CSRF: s.ensureCSRF(w, r)})
@@ -90,8 +94,8 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusForbidden, "GitHub answered for "+githubUser.Login+", but you are signed in as "+current.Login+". Sign out to use the other account.")
 		return
 	}
-	if !s.cfg.AllowSignup(githubUser.Login) {
-		s.fail(w, r, http.StatusForbidden, "This deployment does not allow new accounts.")
+	if err := s.admit(r.Context(), githubUser); err != nil {
+		s.refuseSignIn(w, r, err)
 		return
 	}
 
@@ -123,7 +127,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 			slog.Warn("audit authorization failed", "error", err)
 		}
 		// Most forms that need the authorization are on the builds page.
-		page := "/dashboard"
+		page := s.homePage()
 		if s.cfg.Builds.Enabled {
 			page = "/builds"
 		}
@@ -138,7 +142,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.AddAudit(r.Context(), user.ID, "login", githubUser.Login); err != nil {
 		slog.Warn("audit login failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, s.firstPage(r.Context(), user), http.StatusFound)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -350,7 +354,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.AddAudit(ctx, user.ID, "installation_synced", installations[at].AccountLogin); err != nil {
 		slog.Warn("audit installation failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, s.homePage(), http.StatusFound)
 }
 
 type repoJSON struct {

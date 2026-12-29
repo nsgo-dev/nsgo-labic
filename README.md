@@ -14,10 +14,7 @@ with GitHub, keeps accounts in PostgreSQL, mirrors the repositories the user
 selected when installing the GitHub App, and runs GitHub Actions jobs on
 host agents.
 
-One binary serves both editions. `LABIC_EDITION=community` allows any GitHub
-account; `LABIC_EDITION=official` requires `LABIC_SIGNUP_ALLOWLIST`. Everything
-else is configuration, so the open-source code is the same code the official
-deployment runs.
+One binary serves both editions. `LABIC_EDITION=community` allows any GitHub account. `LABIC_EDITION=official` admits the logins in `LABIC_SIGNUP_ALLOWLIST`, which it requires, and the people [admitted later](#who-may-sign-in). Everything else is configuration, so the open-source code is the same code the official deployment runs.
 
 ### Run locally
 
@@ -211,7 +208,10 @@ With `LABIC_RUNNERS_FILE`, each queued job that asks for a class of the file get
 | `LABIC_GITHUB_CLIENT_SECRET` | yes | - | GitHub App client secret |
 | `LABIC_GITHUB_APP_SLUG` | yes | - | GitHub App slug for the install URL |
 | `LABIC_GITHUB_WEBHOOK_SECRET` | for jobs | - | GitHub webhook secret; without it job dispatch is off |
-| `LABIC_SIGNUP_ALLOWLIST` | official | - | Comma-separated GitHub logins |
+| `LABIC_SIGNUP_ALLOWLIST` | official | - | Comma-separated GitHub logins that may [sign in](#who-may-sign-in) |
+| `LABIC_JOBS_ENABLED` | no | `true` | `false` leaves out GitHub Actions jobs: no pages for runners, jobs and agents, and no agent API. Needs `LABIC_BUILDS_ENABLED=true` |
+| `LABIC_SUPPORT_EMAIL` | with a [product site](docs/builds.md#product-site) | - | Address that pages name to people without access, with stopped builds or with a failed build |
+| `LABIC_TERMS_URL`, `LABIC_PRIVACY_URL` | with a [product site](docs/builds.md#product-site) | - | https addresses of your terms and privacy policy, shown in every footer |
 | `LABIC_GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override for tests |
 | `LABIC_GITHUB_OAUTH_BASE_URL` | no | `https://github.com/login/oauth` | Override for tests |
 | `LABIC_RUNNER_MAX_ACTIVE` | no | `20` | Open runners per user |
@@ -232,6 +232,22 @@ With `LABIC_RUNNERS_FILE`, each queued job that asks for a class of the file get
 | `LABIC_CREDITS_PER_MINUTE_MACOS` | no | `6` | Platform rate |
 | `LABIC_RUNNERS_FILE` | no | - | JSON file with the classes of on-demand machines and the accounts that may use them, see [`docs/on-demand-runners.md`](docs/on-demand-runners.md) |
 | `LABIC_CLOUD_ENABLED` | no | `false` | Show GCP cloud accounts and provisioning |
+
+### Who may sign in
+
+With `LABIC_EDITION=official`, these GitHub accounts may sign in:
+
+- The logins in `LABIC_SIGNUP_ALLOWLIST`.
+- Accounts that an operator allowed.
+- With `LABIC_BUILDS_ENABLED=true`, people with an open invitation to a [team workspace](docs/builds.md#workspaces), and its members while someone else is in it too.
+
+```bash
+labic-server allow --login <github-login> --note "<why>"
+labic-server allow --login <github-login> --revoke
+labic-server allow              # lists who was allowed or revoked
+```
+
+A revocation signs the account out and outranks everything in the list above, in both editions. Another `allow` undoes it. The command asks GitHub for the account's id, so a login that someone else takes later gets no access. The other accounts see the address in `LABIC_SUPPORT_EMAIL`.
 
 ### Security model
 

@@ -15,8 +15,9 @@ Each build gets a new machine. The machine downloads one commit from GitHub, run
 | iOS, tvOS, watchOS | yes | yes |
 
 Windows, Linux, Android and web packages are built on Linux machines. Apple
-targets need a Mac, cost more credits per minute, and are listed only while Macs
-are available. **Package for: App store** runs `nsgo build -channel store`.
+targets need a Mac, and the form lists them only when one can build them for your
+workspace. The Pricing page says whether NSGo Cloud offers Macs.
+**Package for: App store** runs `nsgo build -channel store`.
 
 What a package contains, such as its name, icon and version, comes from your
 `nsgo.yaml`.

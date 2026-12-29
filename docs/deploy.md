@@ -81,7 +81,7 @@ With the gcp launcher, the server refuses to start without the key unless `LABIC
    ```
 
    GitHub creates the package as private. Make it public once in the package settings, or give the cluster a pull secret.
-2. Set your values in `settings.env`. Every setting is described in [`builds.md`](builds.md#settings) and the [README](../README.md#configuration).
+2. Set your values in `settings.env`. Every setting is described in [`builds.md`](builds.md#settings) and the [README](../README.md#configuration). The site needs a support address and the addresses of your terms and privacy policy.
 3. Create the Secrets. Keep them out of Git, or encrypt them with a tool such as Sealed Secrets or SOPS.
 
    | Secret | Keys |
@@ -108,7 +108,7 @@ With the gcp launcher, the server refuses to start without the key unless `LABIC
 
 A database outside the cluster needs one more egress rule, because the policy only opens port 443 to public addresses and port 5432 to the pods of `labic-db`.
 
-To run [on-demand runners](on-demand-runners.md), add `runners.json` and the keys that it names to the Secret `labic-files`, and set `LABIC_RUNNERS_FILE=/run/secrets/labic/runners.json`. They need an App with other permissions than builds, so give them an overlay of their own with another namespace, database and address, and `LABIC_BUILDS_ENABLED=false`.
+To run [on-demand runners](on-demand-runners.md), add `runners.json` and the keys that it names to the Secret `labic-files`, and set `LABIC_RUNNERS_FILE=/run/secrets/labic/runners.json`. They need an App with other permissions than builds, so give them an overlay of their own with another namespace, database and address, and `LABIC_BUILDS_ENABLED=false`. Remove `LABIC_JOBS_ENABLED=false` from that copy. It needs no support address, terms or privacy policy.
 
 ## Connect the public address
 
@@ -140,9 +140,19 @@ The command uses the settings of the pod and prints one line for each result. `F
 | `runners <label>` | For each class of on-demand machines: the service account works, and every machine type and the image exist |
 | `Stripe prices`, `Stripe webhook` | The prices are active and of the right type, and each needed event reaches the endpoint |
 
-Then start a build of a small app on every target.
+Then start a build of a small app on every target that you offer.
 
-If the server does not start, its log names the wrong setting. With `LABIC_BUILD_SITE` it refuses the docker launcher and addresses without https.
+If the server does not start, its log names the wrong setting. With `LABIC_BUILD_SITE` it refuses the docker launcher, addresses without https, and missing addresses for support, terms and privacy.
+
+## Invite people to the beta
+
+The base sets `LABIC_EDITION=official`, which keeps the service closed. With `community`, every GitHub account can sign in and use the free plan. Put yourself in `LABIC_SIGNUP_ALLOWLIST` and admit others without a new rollout:
+
+```bash
+kubectl -n nsgo-cloud exec deployment/labic -- labic-server allow --login <github-login> --note "<why>"
+```
+
+People whom a customer invites to a team can sign in as well. `--revoke` keeps an account out, see [who may sign in](../README.md#who-may-sign-in).
 
 ## Back up
 

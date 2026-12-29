@@ -1,0 +1,9 @@
+{{define "legal"}}
+{{with .Support}}{{if .Any}}
+<nav class="foot-links" aria-label="Support and terms">
+  {{with .Mail ""}}<a href="{{.}}">Support</a>{{end}}
+  {{with .TermsURL}}<a href="{{.}}">Terms</a>{{end}}
+  {{with .PrivacyURL}}<a href="{{.}}">Privacy</a>{{end}}
+</nav>
+{{end}}{{end}}
+{{end}}

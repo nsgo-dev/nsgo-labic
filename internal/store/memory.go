@@ -41,6 +41,7 @@ type Memory struct {
 	machines          map[int64]*Machine
 	builds            memoryBuilds
 	workspaces        memoryWorkspaces
+	access            map[int64]AccessGrant
 }
 
 func NewMemory() *Memory {
@@ -122,6 +123,9 @@ func (m *Memory) SessionByHash(_ context.Context, tokenHash string) (Session, er
 	defer m.mu.Unlock()
 	s, ok := m.sessions[tokenHash]
 	if !ok {
+		return Session{}, ErrNotFound
+	}
+	if u, ok := m.users[s.UserID]; ok && m.access[u.GitHubID].RevokedAt != nil {
 		return Session{}, ErrNotFound
 	}
 	return *s, nil

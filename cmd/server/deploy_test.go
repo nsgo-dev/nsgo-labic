@@ -13,10 +13,11 @@ import (
 
 const manifests = "../../deploy/k8s"
 
-// TestManifestSettings loads the settings of the example overlay, so a setting that is missing, refused or misspelled fails here and not in a cluster.
-func TestManifestSettings(t *testing.T) {
+// manifestSettings reads settings files of the manifests, the later ones over the earlier.
+func manifestSettings(t *testing.T, names ...string) map[string]string {
+	t.Helper()
 	settings := map[string]string{"LABIC_DATABASE_URL": "postgres://db.example.com/labic"}
-	for _, name := range []string{"base/labic.env", "example/settings.env", "example/secret.env"} {
+	for _, name := range names {
 		data, err := os.ReadFile(filepath.Join(manifests, name))
 		if err != nil {
 			t.Fatal(err)
@@ -35,7 +36,25 @@ func TestManifestSettings(t *testing.T) {
 			settings[key] = value
 		}
 	}
-	settings["LABIC_RUNNERS_FILE"] = exampleRunners(t)
+	return settings
+}
+
+// TestRunnerServiceSettings loads what a deployment on the same base sets that only serves GitHub Actions jobs. It has no site, so it needs no support address.
+func TestRunnerServiceSettings(t *testing.T) {
+	settings := manifestSettings(t, "base/labic.env", "example/secret.env")
+	settings["LABIC_BUILDS_ENABLED"], settings["LABIC_SIGNUP_ALLOWLIST"], settings["LABIC_RUNNERS_FILE"] = "false", "octocat", exampleRunners(t)
+	cfg, err := config.Load(func(name string) string { return settings[name] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.JobsEnabled || cfg.Builds.Enabled || cfg.Builds.Site != "" || cfg.Support != (config.Support{}) || len(cfg.Runners.Classes) != 4 {
+		t.Fatalf("settings = %+v", cfg)
+	}
+}
+
+// TestManifestSettings loads the settings of the example overlay, so a setting that is missing, refused or misspelled fails here and not in a cluster.
+func TestManifestSettings(t *testing.T) {
+	settings := manifestSettings(t, "base/labic.env", "example/settings.env", "example/secret.env")
 	read := map[string]bool{}
 	cfg, err := config.Load(func(name string) string {
 		read[name] = true
@@ -44,7 +63,7 @@ func TestManifestSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cfg.Runners.Classes) != 4 || !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || cfg.Builds.KMSKey == "" || len(cfg.TrustedProxies) == 0 {
+	if cfg.JobsEnabled || !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || cfg.Builds.KMSKey == "" || len(cfg.TrustedProxies) == 0 {
 		t.Fatalf("the example is not complete: %+v", cfg)
 	}
 	// Google's client reads this one itself.

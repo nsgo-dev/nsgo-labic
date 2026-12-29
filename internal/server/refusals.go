@@ -22,6 +22,7 @@ var refusalStatus = map[cloudapi.Code]int{
 	cloudapi.CodePrivatePlanRequired: http.StatusPaymentRequired,
 	cloudapi.CodeCreditsExhausted:    http.StatusPaymentRequired,
 	cloudapi.CodeBuildsExhausted:     http.StatusPaymentRequired,
+	cloudapi.CodeAccessRequired:      http.StatusForbidden,
 	cloudapi.CodeForbiddenRole:       http.StatusForbidden,
 	cloudapi.CodeWorkspaceSuspended:  http.StatusForbidden,
 	cloudapi.CodeAccountTooNew:       http.StatusForbidden,
@@ -94,8 +95,10 @@ func (s *Server) buildFailure(w http.ResponseWriter, r *http.Request, message st
 // pageLink leads to the page where a person can remove the reason of a refusal. Without a URL, the label says who can.
 type pageLink struct{ URL, Label string }
 
-func fixFor(refused *cloudapi.Error, role store.Role) pageLink {
+func (s *Server) fixFor(refused *cloudapi.Error, role store.Role) pageLink {
 	switch refused.Code {
+	case cloudapi.CodeWorkspaceSuspended:
+		return s.support().contact("Contact support", "Stopped builds")
 	case cloudapi.CodePlanRequired, cloudapi.CodeApplePlanRequired, cloudapi.CodePrivatePlanRequired,
 		cloudapi.CodeCreditsExhausted, cloudapi.CodeBuildsExhausted, cloudapi.CodeAccountTooNew:
 		if role.AtLeast(store.RoleAdmin) {
@@ -137,10 +140,10 @@ func (f formState) status() int {
 }
 
 // refusedForm returns the form of a request to show again. It is false for errors that the form cannot show: those that are no refusal, those that need a new sign-in, and those for people or workspaces whose page has no such form.
-func refusedForm(r *http.Request, section, id string, role store.Role, err error) (formState, bool) {
+func (s *Server) refusedForm(r *http.Request, section, id string, role store.Role, err error) (formState, bool) {
 	var refused *cloudapi.Error
 	if needsSignIn(err) || !errors.As(err, &refused) || refused.Code == cloudapi.CodeForbiddenRole || refused.Code == cloudapi.CodePersonalWorkspace {
 		return formState{}, false
 	}
-	return formState{Section: section, ID: id, Refused: refused, Fix: fixFor(refused, role), values: r.PostForm}, true
+	return formState{Section: section, ID: id, Refused: refused, Fix: s.fixFor(refused, role), values: r.PostForm}, true
 }

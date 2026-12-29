@@ -128,6 +128,10 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "delivery id is required", http.StatusBadRequest)
 		return
 	}
+	if event == "workflow_job" && !s.cfg.JobsEnabled {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
 	if event == "workflow_job" {
 		if err := s.handleWorkflowJob(r.Context(), delivery, body); err != nil {
 			slog.Error("apply workflow_job webhook failed", "delivery", delivery, "error", err)

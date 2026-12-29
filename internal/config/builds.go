@@ -31,6 +31,8 @@ type Builds struct {
 	RunnerURL string
 	// Site shows the product pages: SitePreview, SitePublic or empty for none.
 	Site string
+	// Apple is AppleOff, AppleWaitlist or AppleOn: whether the platform builds for Apple systems. A customer's own Macs do so in any case.
+	Apple string
 	// CommitStatus shows results on GitHub commits.
 	CommitStatus bool
 	// FreeAccountDays is how old a GitHub account must be for free builds.
@@ -85,6 +87,14 @@ const (
 	SitePublic  = "public"
 )
 
+const (
+	// AppleOff leaves Apple targets of the platform out of every page.
+	AppleOff = "off"
+	// AppleWaitlist names them without offering them.
+	AppleWaitlist = "waitlist"
+	AppleOn       = "on"
+)
+
 var gcpZone = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // deploymentName is what Compute Engine accepts as the value of a label.
@@ -108,6 +118,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		},
 		RunnerURL:       strings.TrimRight(getenv("LABIC_BUILD_RUNNER_URL"), "/"),
 		Site:            getenv("LABIC_BUILD_SITE"),
+		Apple:           getenv("LABIC_BUILD_APPLE"),
 		CommitStatus:    getenv("LABIC_BUILD_COMMIT_STATUS") == "true" || getenv("LABIC_BUILD_COMMIT_STATUS") == "1",
 		MaxRunners:      10,
 		FreeAccountDays: 30,
@@ -163,6 +174,13 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	}
 	if b.Site != "" && b.Site != SitePreview && b.Site != SitePublic {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SITE must be preview or public")
+	}
+	switch b.Apple {
+	case "":
+		b.Apple = AppleWaitlist
+	case AppleOff, AppleWaitlist, AppleOn:
+	default:
+		return Builds{}, fmt.Errorf("LABIC_BUILD_APPLE must be off, waitlist or on, got %q", b.Apple)
 	}
 	// The site and its docs say that a credit is one Linux minute.
 	if rate, _ := cfg.RateForOS("linux"); b.Site != "" && rate > 1 {
@@ -270,6 +288,10 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		}
 		if !strings.HasPrefix(cfg.BaseURL, "https://") || !strings.HasPrefix(b.RunnerURL, "https://") {
 			return Builds{}, fmt.Errorf("LABIC_BASE_URL and LABIC_BUILD_RUNNER_URL must use https with LABIC_BUILD_SITE")
+		}
+		// Customers must be able to reach the operator and read what applies to them.
+		if !cfg.Support.complete() {
+			return Builds{}, fmt.Errorf("LABIC_SUPPORT_EMAIL, LABIC_TERMS_URL and LABIC_PRIVACY_URL are required with LABIC_BUILD_SITE")
 		}
 	}
 	return b, nil

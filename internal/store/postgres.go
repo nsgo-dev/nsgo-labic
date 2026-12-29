@@ -85,8 +85,9 @@ func (p *Postgres) CreateSession(ctx context.Context, userID int64, tokenHash st
 func (p *Postgres) SessionByHash(ctx context.Context, tokenHash string) (Session, error) {
 	var s Session
 	err := p.pool.QueryRow(ctx, `
-		select id, user_id, token_hash, expires_at, created_at
-		from sessions where token_hash = $1`, tokenHash).
+		select s.id, s.user_id, s.token_hash, s.expires_at, s.created_at
+		from sessions s join users u on u.id = s.user_id
+		where s.token_hash = $1 and not exists (select 1 from access_grants g where g.github_id = u.github_id and g.revoked_at is not null)`, tokenHash).
 		Scan(&s.ID, &s.UserID, &s.TokenHash, &s.ExpiresAt, &s.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Session{}, ErrNotFound

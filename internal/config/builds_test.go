@@ -14,6 +14,9 @@ func TestBuildsConfig(t *testing.T) {
 		"LABIC_BUILD_ARTIFACT_DIR": "/var/lib/labic",
 		"LABIC_BUILD_LAUNCHER":     "docker",
 		"LABIC_BUILD_DOCKER_IMAGE": "runner",
+		"LABIC_SUPPORT_EMAIL":      "support@example.com",
+		"LABIC_TERMS_URL":          "https://example.com/terms",
+		"LABIC_PRIVACY_URL":        "https://example.com/privacy",
 	}
 	load := func(changes map[string]string) (Config, error) {
 		return Load(func(name string) string {
@@ -36,11 +39,17 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(map[string]string{"LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BUILD_DOCKER_IMAGE": ""}); err != nil || cfg.Builds.Launcher != "hosts" {
 		t.Fatalf("hosts only = %+v, %v", cfg.Builds, err)
 	}
-	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_DEMO": "true"}); err != nil {
+	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_DEMO": "true", "LABIC_SUPPORT_EMAIL": "", "LABIC_TERMS_URL": "", "LABIC_PRIVACY_URL": ""}); err != nil {
 		t.Fatalf("a demonstration = %v", err)
 	}
 	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "public", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test"}); err != nil {
 		t.Fatalf("a public site = %v", err)
+	}
+	if cfg.Builds.Apple != AppleWaitlist || !cfg.JobsEnabled {
+		t.Fatalf("defaults = Apple %q, jobs %v", cfg.Builds.Apple, cfg.JobsEnabled)
+	}
+	if cfg, err := load(map[string]string{"LABIC_BUILD_APPLE": "on", "LABIC_JOBS_ENABLED": "false"}); err != nil || cfg.Builds.Apple != AppleOn || cfg.JobsEnabled {
+		t.Fatalf("packages only = %+v, %v", cfg.Builds, err)
 	}
 	const key = "projects/p/locations/global/keyRings/r/cryptoKeys/k"
 	if cfg, err := load(map[string]string{"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_KMS_OLD_KEYS": key + "1 " + key + "2"}); err != nil || cfg.Builds.KMSKey != key || len(cfg.Builds.OldKMSKeys) != 2 || len(cfg.Builds.SecretsKey) == 0 {
@@ -61,6 +70,16 @@ func TestBuildsConfig(t *testing.T) {
 		"http with a site":         {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts"},
 		"http pages with a site":   {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "http://cloud.test", "LABIC_BUILD_RUNNER_URL": "https://cloud.test"},
 		"http runners with a site": {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_BUILD_RUNNER_URL": "http://cloud.test"},
+		"site without support":     {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_SUPPORT_EMAIL": ""},
+		"site without terms":       {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_TERMS_URL": ""},
+		"site without privacy":     {"LABIC_BUILD_SITE": "public", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_PRIVACY_URL": ""},
+		"name in the support mail": {"LABIC_SUPPORT_EMAIL": "Support <support@example.com>"},
+		"http terms":               {"LABIC_TERMS_URL": "http://example.com/terms"},
+		"privacy without a host":   {"LABIC_PRIVACY_URL": "https:///privacy"},
+		"unknown Apple state":      {"LABIC_BUILD_APPLE": "yes"},
+		"unknown jobs state":       {"LABIC_JOBS_ENABLED": "no"},
+		"neither jobs nor builds":  {"LABIC_JOBS_ENABLED": "false", "LABIC_BUILDS_ENABLED": "false"},
+		"cloud hosts without jobs": {"LABIC_JOBS_ENABLED": "false", "LABIC_CLOUD_ENABLED": "true"},
 		"public demonstration":     {"LABIC_BUILD_SITE": "public", "LABIC_BUILD_DEMO": "true"},
 		"short key":                {"LABIC_BUILD_SECRETS_KEY": "short"},
 		"shared key":               {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("a", 32)},

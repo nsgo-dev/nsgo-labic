@@ -18,7 +18,8 @@ A workspace always has at least one owner.
 ## Invite people
 
 An admin enters a GitHub user name and a role. The person signs in to NSGo Cloud
-and accepts the invitation on the **Workspace** page. No email is sent.
+and accepts the invitation on the **Workspace** page. No email is sent. During the
+beta, an open invitation is enough to sign in, and members of a team keep that right.
 
 ## Access to code
 

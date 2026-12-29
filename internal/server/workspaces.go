@@ -106,7 +106,7 @@ func (s *Server) handleWorkspacePage(w http.ResponseWriter, r *http.Request) {
 
 // refuseOnWorkspace shows a refused form of the workspace page again.
 func (s *Server) refuseOnWorkspace(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, section, id, message string, err error) {
-	if form, ok := refusedForm(r, section, id, workspace.Role, err); ok {
+	if form, ok := s.refusedForm(r, section, id, workspace.Role, err); ok {
 		s.renderWorkspace(w, r, user, workspace, form, "")
 		return
 	}

@@ -52,7 +52,8 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](#rotate-the-encryption-key) |
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages, or for uploads in progress with [object storage](#package-storage) |
 | `LABIC_BUILD_SITE` | - | `preview` or `public` shows the [product site](#product-site) |
-| `LABIC_BUILD_DEMO` | `false` | `true` lets a `preview` site run with the docker launcher or over http |
+| `LABIC_BUILD_APPLE` | `waitlist` | Whether you build for Apple systems: `off`, `waitlist` or `on`, see [Apple targets](#apple-targets) |
+| `LABIC_BUILD_DEMO` | `false` | `true` lets a `preview` site run with the docker launcher, over http, or without support address, terms and privacy policy |
 | `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
@@ -297,10 +298,28 @@ During a pause, new builds wait in the queue, also those for customers' own buil
 | `preview` | The pages say that nothing is on sale, and ask search engines not to list them |
 | `public` | The pages invite people to sign up. Set it at launch |
 
-With a site, the control plane refuses to start with the docker launcher or an address that is not https. `LABIC_BUILD_DEMO=true` allows both for a `preview` site on your own computer.
+With a site, the control plane refuses to start with the docker launcher, with an address that is not https, or without `LABIC_SUPPORT_EMAIL`, `LABIC_TERMS_URL` and `LABIC_PRIVACY_URL`. `LABIC_BUILD_DEMO=true` allows all of that for a `preview` site on your own computer.
+
+The three settings appear in the footer of every page. The pages also name the support address to people without access, on stopped workspaces, on failed builds, and next to the Enterprise plan. This program holds no legal text: write your terms and privacy policy, and give their addresses.
 
 Plan limits come from `internal/plans`, and credit rates from the settings of the
 control plane, so the pages cannot differ from what builds are charged.
+
+## Apple targets
+
+`LABIC_BUILD_APPLE` decides what the site, the billing page and the builds page say about Apple targets, and whether they can be built:
+
+| Value | Pages | Builds |
+|-------|-------|--------|
+| `off` | Do not mention them | Refused |
+| `waitlist` | Name a waiting list, with the support address | Refused, with the same words |
+| `on` | Sell Mac minutes in the paid plans | Need a paid plan, and a [build host](build-hosts.md) of yours with macOS |
+
+A Mac that an Enterprise customer connects builds that customer's Apple targets with every value.
+
+## A server for packages only
+
+`LABIC_JOBS_ENABLED=false` turns off everything for GitHub Actions jobs: the pages for runners, jobs and agents, their balance, and the API of agents. These addresses answer 404. Sign-in then leads to **Builds**, which shows three steps until the workspace has its first package. A server like this refuses to start with `LABIC_RUNNERS_FILE` or `LABIC_CLOUD_ENABLED`.
 
 ## Workspaces
 

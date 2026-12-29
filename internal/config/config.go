@@ -84,6 +84,9 @@ type Config struct {
 	CloudHostTimeout time.Duration
 	Builds           Builds
 	Runners          Runners
+	Support          Support
+	// JobsEnabled serves GitHub Actions jobs. Without it, the server only builds packages: the pages and routes of runners and agents are missing.
+	JobsEnabled bool
 }
 
 // Load reads configuration from the environment. The same binary serves both
@@ -314,6 +317,10 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("LABIC_SIGNUP_ALLOWLIST is required for the official edition")
 	}
 
+	cfg.Support, err = loadSupport(getenv)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg.Builds, err = loadBuilds(getenv, cfg)
 	if err != nil {
 		return Config{}, err
@@ -321,6 +328,16 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg.Runners, err = loadRunners(getenv, cfg)
 	if err != nil {
 		return Config{}, err
+	}
+	switch value := getenv("LABIC_JOBS_ENABLED"); value {
+	case "", "true", "1":
+		cfg.JobsEnabled = true
+	case "false", "0":
+		if !cfg.Builds.Enabled || cfg.Runners.Enabled() || cfg.CloudEnabled {
+			return Config{}, fmt.Errorf("LABIC_JOBS_ENABLED=false needs LABIC_BUILDS_ENABLED=true, and neither LABIC_RUNNERS_FILE nor LABIC_CLOUD_ENABLED")
+		}
+	default:
+		return Config{}, fmt.Errorf("LABIC_JOBS_ENABLED must be true or false, got %q", value)
 	}
 	return cfg, nil
 }

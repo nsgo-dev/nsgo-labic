@@ -25,6 +25,15 @@ func TestSuspendedWorkspaceDoesNotBuild(t *testing.T) {
 	if resp := h.postForm(t, "/builds", h.form(t, nil)); resp.StatusCode != http.StatusForbidden {
 		t.Fatalf("build = %d", resp.StatusCode)
 	}
+	h.app.cfg.Support = testSupport
+	for _, path := range []string{"/builds", "/billing"} {
+		if _, page := h.get(t, path); !strings.Contains(page, "Unusual activity.") || !strings.Contains(page, ">Contact support</a>") {
+			t.Fatalf("%s does not lead a suspended workspace to support", path)
+		}
+	}
+	if _, page := h.postFormBody(t, "/builds", h.form(t, nil)); strings.Count(page, ">Contact support</a>") != 2 {
+		t.Fatal("the refusal does not lead to support")
+	}
 	if err := h.app.MaintainBuilds(ctx); err != nil {
 		t.Fatal(err)
 	}

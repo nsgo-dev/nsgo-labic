@@ -316,7 +316,7 @@ func (s *Server) syncPayment(ctx context.Context, paymentIntent string) error {
 	}
 	// An operator lifts this after looking at the case.
 	if payment.Disputed && workspace.Suspended == "" {
-		if err := s.store.SuspendWorkspace(ctx, workspace.ID, "A payment is disputed. Contact support."); err != nil {
+		if err := s.store.SuspendWorkspace(ctx, workspace.ID, "A payment is disputed."); err != nil {
 			return err
 		}
 		s.auditWorkspace(ctx, workspace.ID, "stripe", "workspace_suspended", "payment disputed")

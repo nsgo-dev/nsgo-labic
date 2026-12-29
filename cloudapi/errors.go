@@ -14,6 +14,7 @@ type Code string
 
 const (
 	CodeUnauthenticated     Code = "unauthenticated"
+	CodeAccessRequired      Code = "access_required"
 	CodeForbiddenRole       Code = "forbidden_role"
 	CodeForbiddenScope      Code = "forbidden_scope"
 	CodeNotFound            Code = "not_found"

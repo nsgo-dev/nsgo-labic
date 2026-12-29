@@ -157,7 +157,7 @@ func buildHarnessWith(t *testing.T, githubAPI, plan string, edit func(*config.Bu
 		cfg.GitHub.APIBaseURL = githubAPI
 		// Tests move the clock across months.
 		cfg.SessionTTL = 10 * 365 * 24 * time.Hour
-		cfg.Builds = config.Builds{Enabled: true, ArtifactDir: t.TempDir(), MaxRunners: 10, RunnerURL: "http://runner.test"}
+		cfg.Builds = config.Builds{Enabled: true, ArtifactDir: t.TempDir(), MaxRunners: 10, RunnerURL: "http://runner.test", Apple: config.AppleOn}
 		if edit != nil {
 			edit(&cfg.Builds)
 		}

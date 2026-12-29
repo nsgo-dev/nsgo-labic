@@ -407,6 +407,9 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 		}
 	}
 	target, ok := lookupTarget(build.Target)
+	if target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !s.sellsApple() {
+		return refused(s.appleClosed())
+	}
 	if target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !plan.Apple {
 		return refused(refuseField(cloudapi.CodeApplePlanRequired, "target", "Apple targets need a paid plan."))
 	}

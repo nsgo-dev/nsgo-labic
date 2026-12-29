@@ -12,6 +12,18 @@
 
 A build machine has no credentials of NSGo Cloud or of other customers.
 
+## What the GitHub App may do
+
+You install the App on the repositories you choose. It has these permissions:
+
+| Permission | Why |
+|------------|-----|
+| Metadata: read | To list your repositories |
+| Contents: read | To download the commit that a build needs |
+| Commit statuses: read and write | To show the result of a build on its commit |
+
+It cannot change code, settings, issues or workflows. GitHub tells it about pushes, for [builds on push](builds.md#build-on-push), and about renamed or deleted repositories.
+
 ## What is kept
 
 | Data | Kept |

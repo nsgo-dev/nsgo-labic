@@ -69,7 +69,7 @@ func (s *Server) offeredTargets(ctx context.Context, workspaceID int64, plan pla
 		return nil, nil, err
 	}
 	for _, host := range hosts {
-		platform[host.OS] = host.OS != store.OSMacOS || plan.Apple
+		platform[host.OS] = host.OS != store.OSMacOS || plan.Apple && s.sellsApple()
 	}
 	if plan.SelfHosted {
 		if hosts, err = s.store.BuildHosts(ctx, workspaceID); err != nil {

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -52,7 +53,7 @@ var docLink = regexp.MustCompile(`href="([a-z-]+)\.md(#[^"]*)?"`)
 // loadSite prepares the product pages: landing page, prices and user docs.
 func (s *Server) loadSite() error {
 	for _, name := range []string{"home", "pricing", "docs"} {
-		page, err := template.ParseFS(assets, "templates/site.html", "templates/site_"+name+".html")
+		page, err := template.ParseFS(assets, "templates/site.html", "templates/support.html", "templates/site_"+name+".html")
 		if err != nil {
 			return fmt.Errorf("parse site %s template: %w", name, err)
 		}
@@ -86,6 +87,9 @@ func (s *Server) renderSite(w http.ResponseWriter, r *http.Request, page string,
 	}
 	view.Preview = s.cfg.Builds.Site == config.SitePreview
 	view.Plans, view.Targets = plans.All, allBuildTargets
+	if !s.sellsApple() {
+		view.Targets = slices.DeleteFunc(slices.Clone(allBuildTargets), func(t buildTarget) bool { return t.OS == store.OSMacOS })
+	}
 	view.PackCredits, view.PackPrice = packCredits, packPrice
 	view.MacRate = 1
 	if rate, ok := s.cfg.RateForOS(store.OSMacOS); ok && rate > 0 {

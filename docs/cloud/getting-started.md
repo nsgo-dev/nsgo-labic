@@ -14,8 +14,8 @@ a repository on GitHub with its `nsgo.yaml`, `go.mod` and `go.sum`.
    checksum for each one.
 
 The free plan builds public repositories, and needs a GitHub account that is at
-least 30 days old. Private repositories, signing and Apple targets need a paid
-plan.
+least 30 days old. Private repositories and signing need a paid plan, and so do
+Apple targets where the Pricing page offers them.
 
 If a repository is missing, choose **Refresh repositories** on that page. The list shows what you can read on GitHub, so a colleague's list can differ.
 

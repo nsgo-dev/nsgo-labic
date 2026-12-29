@@ -122,7 +122,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		background:       func(work func()) { go work() },
 	}
 	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "error"} {
-		page, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
+		page, err := template.ParseFS(assets, "templates/layout.html", "templates/support.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
 		}
@@ -142,42 +142,44 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("GET /auth/start", s.handleAuthStart)
 	mux.HandleFunc("GET /auth/callback", s.handleCallback)
 	mux.HandleFunc("POST /logout", s.handleLogout)
-	mux.HandleFunc("GET /dashboard", s.handleDashboard)
-	mux.HandleFunc("GET /runners", s.handleRunners)
 	mux.HandleFunc("GET /repositories", s.handleRepositories)
 	mux.HandleFunc("POST /repositories/activate", s.handleRepositoryActivate)
 	mux.HandleFunc("POST /repositories/refresh", s.handleRefreshRepositories)
 	mux.HandleFunc("POST /repositories/{id}/active", s.handleRepositoryActive)
-	mux.HandleFunc("GET /jobs/{id}", s.handleJobPage)
-	mux.HandleFunc("GET /jobs/{id}/logs", s.handleJobLogsAPI)
 	mux.HandleFunc("GET /install", s.handleInstall)
 	mux.HandleFunc("GET /setup", s.handleSetup)
 	mux.HandleFunc("GET /api/repos", s.handleReposAPI)
 	mux.HandleFunc("GET /api/repos/{id}", s.handleRepoAPI)
-	mux.HandleFunc("GET /install.sh", s.handleInstallSh)
-	mux.HandleFunc("GET /install.ps1", s.handleInstallPs1)
-	mux.HandleFunc("GET /labic-agent/{target}/labic-agent", s.handleAgentBinary)
-	mux.HandleFunc("GET /labic-agent/{target}/sha256", s.handleAgentSha256)
-	mux.HandleFunc("POST /agent-tokens", s.handleCreateAgentToken)
-	mux.HandleFunc("POST /agent-groups", s.handleCreateAgentGroup)
-	mux.HandleFunc("POST /agent-groups/targets", s.handleSetPoolGroup)
-	mux.HandleFunc("POST /agent-groups/targets/{id}/delete", s.handleDeletePoolGroup)
-	mux.HandleFunc("POST /agents/{id}/revoke", s.handleRevokeAgent)
-	mux.HandleFunc("POST /agents/{id}/cleanup", s.handleAgentCleanup)
-	mux.HandleFunc("POST /agents/{id}/cloud/stop", s.handleStopCloudHost)
-	mux.HandleFunc("POST /agents/{id}/cloud/start", s.handleStartCloudHost)
-	mux.HandleFunc("POST /agents/{id}/group", s.handleAssignAgentGroup)
-	mux.HandleFunc("POST /agents/{id}/runners/{name}/cleanup", s.handleRunnerCleanup)
-	mux.HandleFunc("GET /api/agents", s.handleAgentsAPI)
-	mux.HandleFunc("POST /api/v1/agent-enroll", s.handleAgentEnroll)
-	mux.HandleFunc("POST /api/v1/agents/metrics", s.handleAgentMetrics)
-	mux.HandleFunc("GET /api/v1/agents/stream", s.handleAgentStream)
-	mux.HandleFunc("POST /api/v1/agents/runners/prepare", s.handleRunnerPrepare)
-	mux.HandleFunc("POST /api/v1/agents/runners/events", s.handleRunnerEvent)
-	mux.HandleFunc("POST /api/v1/agents/runners/jobs", s.handleRunnerJobEvent)
-	mux.HandleFunc("POST /api/v1/agents/runners/logs", s.handleRunnerLogs)
-	mux.HandleFunc("POST /api/v1/agents/runners/remove", s.handleRunnerRemove)
 	mux.HandleFunc("POST /api/v1/github/webhook", s.handleGitHubWebhook)
+	if cfg.JobsEnabled {
+		mux.HandleFunc("GET /dashboard", s.handleDashboard)
+		mux.HandleFunc("GET /runners", s.handleRunners)
+		mux.HandleFunc("GET /jobs/{id}", s.handleJobPage)
+		mux.HandleFunc("GET /jobs/{id}/logs", s.handleJobLogsAPI)
+		mux.HandleFunc("GET /install.sh", s.handleInstallSh)
+		mux.HandleFunc("GET /install.ps1", s.handleInstallPs1)
+		mux.HandleFunc("GET /labic-agent/{target}/labic-agent", s.handleAgentBinary)
+		mux.HandleFunc("GET /labic-agent/{target}/sha256", s.handleAgentSha256)
+		mux.HandleFunc("POST /agent-tokens", s.handleCreateAgentToken)
+		mux.HandleFunc("POST /agent-groups", s.handleCreateAgentGroup)
+		mux.HandleFunc("POST /agent-groups/targets", s.handleSetPoolGroup)
+		mux.HandleFunc("POST /agent-groups/targets/{id}/delete", s.handleDeletePoolGroup)
+		mux.HandleFunc("POST /agents/{id}/revoke", s.handleRevokeAgent)
+		mux.HandleFunc("POST /agents/{id}/cleanup", s.handleAgentCleanup)
+		mux.HandleFunc("POST /agents/{id}/cloud/stop", s.handleStopCloudHost)
+		mux.HandleFunc("POST /agents/{id}/cloud/start", s.handleStartCloudHost)
+		mux.HandleFunc("POST /agents/{id}/group", s.handleAssignAgentGroup)
+		mux.HandleFunc("POST /agents/{id}/runners/{name}/cleanup", s.handleRunnerCleanup)
+		mux.HandleFunc("GET /api/agents", s.handleAgentsAPI)
+		mux.HandleFunc("POST /api/v1/agent-enroll", s.handleAgentEnroll)
+		mux.HandleFunc("POST /api/v1/agents/metrics", s.handleAgentMetrics)
+		mux.HandleFunc("GET /api/v1/agents/stream", s.handleAgentStream)
+		mux.HandleFunc("POST /api/v1/agents/runners/prepare", s.handleRunnerPrepare)
+		mux.HandleFunc("POST /api/v1/agents/runners/events", s.handleRunnerEvent)
+		mux.HandleFunc("POST /api/v1/agents/runners/jobs", s.handleRunnerJobEvent)
+		mux.HandleFunc("POST /api/v1/agents/runners/logs", s.handleRunnerLogs)
+		mux.HandleFunc("POST /api/v1/agents/runners/remove", s.handleRunnerRemove)
+	}
 	if cfg.CloudEnabled {
 		mux.HandleFunc("GET /cloud", s.handleCloudPage)
 		mux.HandleFunc("POST /cloud/gcp", s.handleCreateCloudAccount)
@@ -297,7 +299,14 @@ type pageData struct {
 	CloudAccounts       []store.CloudAccount
 	CloudEnabled        bool
 	BuildsEnabled       bool
-	BuildsPage          *buildsView
+	JobsEnabled         bool
+	CommitStatus        bool
+	// Home is where the brand in the navigation leads.
+	Home string
+	// Apple is the state of Apple targets on the platform: config.AppleOff, AppleWaitlist or AppleOn.
+	Apple      string
+	Support    supportView
+	BuildsPage *buildsView
 	// BuildPause says why all builds wait. It is empty when they do not.
 	BuildPause       string
 	Build            *buildView
@@ -319,14 +328,18 @@ type pageData struct {
 	InstallRequested bool
 	CSRF             string
 	Message          string
-	Status           int
+	// Fix is what a person can do about the message of an error page.
+	Fix    pageLink
+	Status int
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data pageData) {
 	data.Brand = s.cfg.Brand
 	data.Edition = string(s.cfg.Edition)
 	data.CloudEnabled = s.cfg.CloudEnabled
-	data.BuildsEnabled = s.cfg.Builds.Enabled
+	data.BuildsEnabled, data.JobsEnabled = s.cfg.Builds.Enabled, s.cfg.JobsEnabled
+	data.CommitStatus, data.Apple = s.cfg.Builds.CommitStatus, s.cfg.Builds.Apple
+	data.Home, data.Support = s.homePage(), s.support()
 	tmpl, ok := s.pages[page]
 	if !ok {
 		http.Error(w, "unknown page", http.StatusInternalServerError)
@@ -348,7 +361,11 @@ func (s *Server) render(w http.ResponseWriter, page string, data pageData) {
 
 // fail shows an error page. A signed-in user keeps the navigation around it.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, message string) {
-	data := pageData{Status: status, Message: message, CSRF: s.csrfToken(r)}
+	s.failWith(w, r, status, message, pageLink{})
+}
+
+func (s *Server) failWith(w http.ResponseWriter, r *http.Request, status int, message string, fix pageLink) {
+	data := pageData{Status: status, Message: message, Fix: fix, CSRF: s.csrfToken(r)}
 	if user, ok := s.currentUser(r); ok {
 		data.User = &user
 	}

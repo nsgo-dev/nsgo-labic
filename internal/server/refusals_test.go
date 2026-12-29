@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -120,6 +121,14 @@ func TestEveryRefusalHasACode(t *testing.T) {
 		}},
 		{"Apple on the free plan", "", cloudapi.CodeApplePlanRequired, "target", func(_ *testing.T, c *refusalCase) error {
 			return c.request(func(in *cloudapi.StartBuild) { in.Target = "ios" })
+		}},
+		{"Apple during the waiting list", "", cloudapi.CodeTargetUnavailable, "target", func(_ *testing.T, c *refusalCase) error {
+			c.app.cfg.Builds.Apple = config.AppleWaitlist
+			return c.request(func(in *cloudapi.StartBuild) { in.Target = "ios" })
+		}},
+		{"closed deployment", "", cloudapi.CodeAccessRequired, "", func(_ *testing.T, c *refusalCase) error {
+			c.app.cfg.Edition = config.Official
+			return c.app.admit(c.ctx, githubclient.User{ID: 66, Login: "mallory"})
 		}},
 		{"no Mac", "starter", cloudapi.CodeTargetUnavailable, "target", func(_ *testing.T, c *refusalCase) error {
 			return c.request(func(in *cloudapi.StartBuild) { in.Target = "ios" })
