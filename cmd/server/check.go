@@ -60,9 +60,13 @@ func runCheck() error {
 	checkAddress(ctx, r, cfg)
 	checkDatabase(ctx, r, cfg)
 	checkApp(ctx, r, cfg, newGitHub(cfg.GitHub, key))
+	cloud := gcp.New(cfg.GCP.ComputeBaseURL, cfg.GCP.TokenBaseURL, &http.Client{Timeout: 30 * time.Second})
+	if cfg.Runners.Enabled() {
+		checkRunners(ctx, r, cfg.Runners, cloud)
+	}
 	if cfg.Builds.Enabled {
 		checkPackages(ctx, r, cfg.Builds)
-		checkMachines(ctx, r, cfg.Builds, gcp.New(cfg.GCP.ComputeBaseURL, cfg.GCP.TokenBaseURL, &http.Client{Timeout: 30 * time.Second}))
+		checkMachines(ctx, r, cfg.Builds, cloud)
 		if cfg.Builds.StripeKey == "" {
 			r.warn("Stripe", "not configured, so only an operator sets plans")
 		} else if client, err := newStripe(cfg.Builds); err != nil {
@@ -147,15 +151,17 @@ func checkDatabase(ctx context.Context, r *report, cfg config.Config) {
 
 // appNeeds returns the permissions and events that the settings need.
 func appNeeds(cfg config.Config) (permissions [][2]string, events []string) {
-	permissions = [][2]string{{"metadata", "read"}}
-	if !cfg.Builds.Enabled {
-		return append(permissions, [2]string{"administration", "write"}, [2]string{"actions", "read"}), []string{"workflow_job", "repository"}
+	permissions, events = [][2]string{{"metadata", "read"}}, []string{"repository"}
+	if !cfg.Builds.Enabled || cfg.Runners.Enabled() {
+		permissions, events = append(permissions, [2]string{"administration", "write"}, [2]string{"actions", "read"}), append(events, "workflow_job")
 	}
-	permissions = append(permissions, [2]string{"contents", "read"})
-	if cfg.Builds.CommitStatus {
-		permissions = append(permissions, [2]string{"statuses", "write"})
+	if cfg.Builds.Enabled {
+		permissions, events = append(permissions, [2]string{"contents", "read"}), append(events, "push")
+		if cfg.Builds.CommitStatus {
+			permissions = append(permissions, [2]string{"statuses", "write"})
+		}
 	}
-	return permissions, []string{"push", "repository"}
+	return permissions, events
 }
 
 func checkApp(ctx context.Context, r *report, cfg config.Config, client *githubclient.HTTPClient) {
@@ -299,6 +305,24 @@ func checkMachines(ctx context.Context, r *report, cfg config.Builds, client gcp
 		return
 	}
 	r.ok(subject, "the machine type and the image exist")
+}
+
+// checkRunners looks for every machine type and image of the classes. Whether the account may create machines shows only when it does.
+func checkRunners(ctx context.Context, r *report, cfg config.Runners, client gcp.Client) {
+	if len(cfg.Accounts) == 0 {
+		r.warn("on-demand runners", "accounts is empty, so no repository may use the machines")
+	}
+	for _, class := range cfg.Classes {
+		problems := []string{}
+		for _, zone := range class.Zones {
+			for _, machineType := range class.MachineTypes {
+				if err := client.Validate(ctx, class.Credentials, class.Project, zone, machineType, class.Image); err != nil {
+					problems = append(problems, machineType+" in "+zone+": "+err.Error())
+				}
+			}
+		}
+		r.result("runners "+class.Label, "the machine types and the image exist", problems)
+	}
 }
 
 func checkStripe(ctx context.Context, r *report, cfg config.Config, client *stripe.Client) {

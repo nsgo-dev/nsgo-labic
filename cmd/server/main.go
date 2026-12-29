@@ -320,6 +320,9 @@ func run() error {
 		}
 	}
 	go app.RunMaintenance(ctx, 0)
+	if cfg.Runners.Enabled() {
+		go app.RunMachines(ctx, time.Minute)
+	}
 
 	srv := &http.Server{
 		Addr:              cfg.Listen,
