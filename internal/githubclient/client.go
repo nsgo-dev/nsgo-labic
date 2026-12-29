@@ -59,7 +59,16 @@ type Client interface {
 	Installations(ctx context.Context, accessToken string) ([]Installation, error)
 	InstallationRepositories(ctx context.Context, accessToken string, installationID int64) ([]Repo, error)
 	RegistrationToken(ctx context.Context, installationID int64, owner, repo string) (string, error)
+	// RemoveRunner and RemoveRunnerID return ErrRunnerBusy while the runner runs a job. A runner that is already gone counts as removed.
 	RemoveRunner(ctx context.Context, installationID int64, owner, repo, runnerName string) error
+	RemoveRunnerID(ctx context.Context, installationID int64, owner, repo string, runnerID int64) error
+	// JITRunner registers a runner that runs one job. The runner never asks for a token: its configuration is all it needs.
+	JITRunner(ctx context.Context, installationID int64, owner, repo, name string, labels []string) (JITRunner, error)
+	// RunnerPackage returns the runner program that GitHub offers for an operating system (linux or windows) and architecture (x64 or arm64).
+	RunnerPackage(ctx context.Context, installationID int64, owner, repo, os, arch string) (RunnerPackage, error)
+	// RunnerStatus and WorkflowJob return ErrGone when GitHub no longer has the runner or the job.
+	RunnerStatus(ctx context.Context, installationID int64, owner, repo string, runnerID int64) (RunnerStatus, error)
+	WorkflowJob(ctx context.Context, installationID int64, owner, repo string, jobID int64) (WorkflowJob, error)
 	SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error)
 	ResolveCommit(ctx context.Context, installationID, repositoryID int64, fullName, ref string) (string, error)
 	// IsBranchOrTag reports whether ref is the exact name of one.

@@ -174,5 +174,8 @@ func (c *HTTPClient) deleteRunner(ctx context.Context, token, owner, repo string
 	if resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
 		return nil
 	}
+	if resp.StatusCode == http.StatusUnprocessableEntity {
+		return fmt.Errorf("github delete runner: %w", ErrRunnerBusy)
+	}
 	return fmt.Errorf("github delete runner: %s", resp.Status)
 }
