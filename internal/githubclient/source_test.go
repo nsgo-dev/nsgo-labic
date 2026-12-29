@@ -47,6 +47,11 @@ func TestSourceTokenIsScopedAndRevoked(t *testing.T) {
 	object("tags/inner", "", "commit", tag)
 	object("ref/tags/tree", "refs/tags/tree", "tree", tag)
 	object("ref/heads/rel", "refs/heads/release", "commit", branch)
+	mux.HandleFunc("GET /repos/acme/one/contents/apps/my app/nsgo.yaml", func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer scoped" || r.URL.Query().Get("ref") != sha {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	})
 	mux.HandleFunc("GET /repos/acme/one/commits/{ref}", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer scoped" || r.PathValue("ref") != sha && r.PathValue("ref") != "pull/5/head" {
 			w.WriteHeader(http.StatusUnprocessableEntity)
@@ -84,7 +89,15 @@ func TestSourceTokenIsScopedAndRevoked(t *testing.T) {
 			t.Errorf("%s %s = %+v, %v", test.kind, test.name, got, err)
 		}
 	}
-	if revoked != len(tests) {
+	for file, want := range map[string]bool{"apps/my app/nsgo.yaml": true, "nsgo.yaml": false} {
+		if got, err := client.HasFile(context.Background(), 10, 101, "acme/one", sha, file); err != nil || got != want {
+			t.Fatalf("%s is there = %v, %v", file, got, err)
+		}
+	}
+	if _, err := client.HasFile(context.Background(), 10, 101, "acme/one", "main", "apps/my app/nsgo.yaml"); err == nil {
+		t.Fatal("an outage counts as an answer")
+	}
+	if revoked != len(tests)+3 {
 		t.Fatalf("revoked = %d", revoked)
 	}
 }

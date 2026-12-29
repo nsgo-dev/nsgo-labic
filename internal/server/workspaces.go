@@ -5,12 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -29,22 +28,24 @@ var (
 )
 
 type workspaceView struct {
-	Current      store.Membership
-	Workspaces   []store.Membership
+	Current      cloudapi.Workspace
+	Workspaces   []cloudapi.WorkspaceRef
 	Plan         plans.Plan
-	Members      []store.Member
-	Invitations  []store.Invitation
-	Invited      []store.Invitation
-	Repositories []store.WorkspaceRepository
-	Events       []store.WorkspaceEvent
-	OlderEvents  int64
+	Members      []cloudapi.Member
+	Invitations  []cloudapi.Invitation
+	Invited      []cloudapi.Invitation
+	Repositories []cloudapi.Repository
+	Events       cloudapi.Page[cloudapi.Event]
 	Roles        []store.Role
-	Hosts        []hostView
+	Hosts        []cloudapi.Host
 	// NewHostToken is shown once, right after a host was added.
 	NewHostToken string
 	BaseURL      string
-	CanManage    bool
-	IsOwner      bool
+	// UserID is the signed-in member.
+	UserID    string
+	CanManage bool
+	IsOwner   bool
+	Form      formState
 }
 
 // currentWorkspace returns the workspace a request is about. A form names its
@@ -79,32 +80,20 @@ func (s *Server) workspaceUser(w http.ResponseWriter, r *http.Request, min store
 	}
 	workspace, err := s.currentWorkspace(r, user.ID)
 	if errors.Is(err, store.ErrNotFound) {
-		s.fail(w, r, http.StatusNotFound, "That workspace does not exist.")
-		return user, workspace, false
+		err = refuse(cloudapi.CodeNotFound, "That workspace does not exist.")
+	}
+	if err == nil {
+		err = requireRole(workspace.Role, min)
 	}
 	if err != nil {
 		s.buildFailure(w, r, "Could not load the workspace.", err)
 		return user, workspace, false
 	}
-	if !workspace.Role.AtLeast(min) {
-		s.fail(w, r, http.StatusForbidden, "Your role in this workspace does not allow that.")
-		return user, workspace, false
-	}
 	return user, workspace, true
 }
 
-// teamUser is workspaceUser for actions that personal workspaces do not have.
-func (s *Server) teamUser(w http.ResponseWriter, r *http.Request, min store.Role) (store.User, store.Membership, bool) {
-	user, workspace, ok := s.workspaceUser(w, r, min)
-	if ok && workspace.Personal() {
-		s.fail(w, r, http.StatusConflict, "A personal workspace has no other members. Create a team workspace instead.")
-		return user, workspace, false
-	}
-	return user, workspace, ok
-}
-
-func (s *Server) selectWorkspace(w http.ResponseWriter, id int64) {
-	s.setCookie(w, workspaceCookie, strconv.FormatInt(id, 10), int((365 * 24 * time.Hour).Seconds()), true)
+func (s *Server) selectWorkspace(w http.ResponseWriter, id string) {
+	s.setCookie(w, workspaceCookie, id, int((365 * 24 * time.Hour).Seconds()), true)
 }
 
 func (s *Server) handleWorkspacePage(w http.ResponseWriter, r *http.Request) {
@@ -112,14 +101,22 @@ func (s *Server) handleWorkspacePage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.renderWorkspace(w, r, user, workspace, "")
+	s.renderWorkspace(w, r, user, workspace, formState{}, "")
 }
 
-func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, hostToken string) {
-	ctx, now := r.Context(), s.now()
+// refuseOnWorkspace shows a refused form of the workspace page again.
+func (s *Server) refuseOnWorkspace(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, section, id, message string, err error) {
+	if form, ok := refusedForm(r, section, id, workspace.Role, err); ok {
+		s.renderWorkspace(w, r, user, workspace, form, "")
+		return
+	}
+	s.buildFailure(w, r, message, err)
+}
+
+func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, form formState, hostToken string) {
+	ctx := r.Context()
 	view := &workspaceView{
-		NewHostToken: hostToken, BaseURL: s.cfg.BaseURL,
-		Current: workspace, Plan: plans.ForWorkspace(workspace.Workspace),
+		NewHostToken: hostToken, BaseURL: s.cfg.BaseURL, UserID: apiID(user.ID), Form: form, Plan: plans.ForWorkspace(workspace.Workspace),
 		CanManage: workspace.Role.AtLeast(store.RoleAdmin), IsOwner: workspace.Role == store.RoleOwner,
 		Roles: grantableRoles(workspace.Role),
 	}
@@ -129,16 +126,20 @@ func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user st
 			err = step()
 		}
 	}
-	load(func() (e error) { view.Workspaces, e = s.store.WorkspacesByUser(ctx, user.ID); return })
-	load(func() (e error) { view.Invited, e = s.store.InvitationsFor(ctx, user.GitHubID, now); return })
-	load(func() (e error) { view.Members, e = s.store.WorkspaceMembers(ctx, workspace.ID); return })
-	load(func() (e error) { view.Repositories, e = s.store.WorkspaceRepositories(ctx, workspace.ID); return })
-	load(func() (e error) { view.Hosts, e = s.workspaceHosts(ctx, workspace.ID); return })
+	load(func() (e error) { view.Current, e = s.workspaceDetail(ctx, workspace); return })
+	load(func() (e error) { view.Workspaces, e = s.workspaceRefs(ctx, user); return })
+	load(func() (e error) { view.Invited, e = s.receivedInvitations(ctx, user); return })
+	load(func() (e error) { view.Members, e = s.workspaceMembers(ctx, workspace); return })
+	load(func() error {
+		joined, e := s.store.WorkspaceRepositories(ctx, workspace.ID)
+		view.Repositories = apiAll(joined, apiRepository)
+		return e
+	})
+	load(func() (e error) { view.Hosts, e = s.workspaceHosts(ctx, workspace); return })
 	if view.CanManage {
-		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-		load(func() (e error) { view.Invitations, e = s.store.WorkspaceInvitations(ctx, workspace.ID, now); return })
+		load(func() (e error) { view.Invitations, e = s.sentInvitations(ctx, workspace); return })
 		load(func() (e error) {
-			view.Events, e = s.store.WorkspaceEvents(ctx, workspace.ID, max(before, 0), auditPageSize)
+			view.Events, e = s.workspaceEvents(ctx, workspace, r.URL.Query().Get("before"))
 			return
 		})
 	}
@@ -146,59 +147,23 @@ func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user st
 		s.buildFailure(w, r, "Could not load the workspace.", err)
 		return
 	}
-	if n := len(view.Events); n == auditPageSize {
-		view.OlderEvents = view.Events[n-1].ID
-	}
 	s.allowGitHubRedirect(w)
 	s.render(w, "workspace", pageData{
-		Status: http.StatusOK, User: &user, ActiveNav: "workspace", CSRF: s.ensureCSRF(w, r), WorkspacePage: view,
+		Status: form.status(), User: &user, ActiveNav: "workspace", CSRF: s.ensureCSRF(w, r), WorkspacePage: view,
 	})
 }
 
-// grantableRoles lists what a member may give to others: only owners make
-// owners.
-func grantableRoles(role store.Role) []store.Role {
-	switch role {
-	case store.RoleOwner:
-		return store.Roles
-	case store.RoleAdmin:
-		return store.Roles[1:]
-	}
-	return nil
-}
-
 func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.buildUser(w, r)
+	user, selected, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	name := strings.TrimSpace(r.PostFormValue("name"))
-	if !workspaceNamePattern.MatchString(name) {
-		s.fail(w, r, http.StatusBadRequest, "A name has up to 60 letters, digits, spaces, dots, dashes and underscores.")
-		return
-	}
-	mine, err := s.store.WorkspacesByUser(r.Context(), user.ID)
+	created, err := s.createWorkspace(r.Context(), user, strings.TrimSpace(r.PostFormValue("name")))
 	if err != nil {
-		s.buildFailure(w, r, "Could not load your workspaces.", err)
+		s.refuseOnWorkspace(w, r, user, selected, "workspaces", "workspace", "Could not create the workspace.", err)
 		return
 	}
-	owned := 0
-	for _, membership := range mine {
-		if membership.Role == store.RoleOwner && !membership.Personal() {
-			owned++
-		}
-	}
-	if owned >= maxOwnedWorkspaces {
-		s.fail(w, r, http.StatusConflict, "You own the most workspaces allowed.")
-		return
-	}
-	workspace, err := s.store.CreateWorkspace(r.Context(), user.ID, name, s.now())
-	if err != nil {
-		s.buildFailure(w, r, "Could not create the workspace.", err)
-		return
-	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "workspace_created", name)
-	s.selectWorkspace(w, workspace.ID)
+	s.selectWorkspace(w, created.ID)
 	http.Redirect(w, r, "/workspace", http.StatusSeeOther)
 }
 
@@ -207,190 +172,71 @@ func (s *Server) handleSwitchWorkspace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.selectWorkspace(w, workspace.ID)
+	s.selectWorkspace(w, apiID(workspace.ID))
 	http.Redirect(w, r, "/builds", http.StatusSeeOther)
 }
 
 func (s *Server) handleRenameWorkspace(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.teamUser(w, r, store.RoleOwner)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	name := strings.TrimSpace(r.PostFormValue("name"))
-	if !workspaceNamePattern.MatchString(name) {
-		s.fail(w, r, http.StatusBadRequest, "A name has up to 60 letters, digits, spaces, dots, dashes and underscores.")
+	if err := s.renameWorkspace(r.Context(), user, workspace, strings.TrimSpace(r.PostFormValue("name"))); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "name", "name", "Could not rename the workspace.", err)
 		return
 	}
-	if err := s.store.RenameWorkspace(r.Context(), workspace.ID, name); err != nil {
-		s.buildFailure(w, r, "Could not rename the workspace.", err)
-		return
-	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "workspace_renamed", name)
 	http.Redirect(w, r, "/workspace", http.StatusSeeOther)
 }
 
-// pathMember returns the member in the URL. Only owners may change owners.
-func (s *Server) pathMember(w http.ResponseWriter, r *http.Request, workspace store.Membership) (store.Member, bool) {
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	members, err := s.store.WorkspaceMembers(r.Context(), workspace.ID)
-	if err != nil {
-		s.buildFailure(w, r, "Could not load the members.", err)
-		return store.Member{}, false
-	}
-	at := slices.IndexFunc(members, func(m store.Member) bool { return m.UserID == id })
-	if at < 0 {
-		s.fail(w, r, http.StatusNotFound, "That member does not exist.")
-		return store.Member{}, false
-	}
-	if members[at].Role == store.RoleOwner && workspace.Role != store.RoleOwner {
-		s.fail(w, r, http.StatusForbidden, "Only an owner can change an owner.")
-		return store.Member{}, false
-	}
-	return members[at], true
-}
-
 func (s *Server) handleMemberRole(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.teamUser(w, r, store.RoleAdmin)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	member, ok := s.pathMember(w, r, workspace)
-	if !ok {
+	if _, err := s.setMemberRole(r.Context(), user, workspace, r.PathValue("id"), cloudapi.Role(r.PostFormValue("role"))); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "members", "role", "Could not change the member.", err)
 		return
 	}
-	role := store.Role(r.PostFormValue("role"))
-	if !slices.Contains(grantableRoles(workspace.Role), role) {
-		s.fail(w, r, http.StatusForbidden, "You cannot give that role.")
-		return
-	}
-	err := s.store.SetMemberRole(r.Context(), workspace.ID, member.UserID, role)
-	s.finishMemberChange(w, r, err, func() {
-		s.auditWorkspace(r.Context(), workspace.ID, user.Login, "member_role_changed", member.Login+" "+string(role))
-	})
+	http.Redirect(w, r, "/workspace#members", http.StatusSeeOther)
 }
 
-// handleRemoveMember also lets a member leave.
 func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.teamUser(w, r, store.RoleViewer)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	member, ok := s.pathMember(w, r, workspace)
-	if !ok {
+	if err := s.removeMember(r.Context(), user, workspace, r.PathValue("id")); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "members", "remove", "Could not change the member.", err)
 		return
 	}
-	if member.UserID != user.ID && !workspace.Role.AtLeast(store.RoleAdmin) {
-		s.fail(w, r, http.StatusForbidden, "Your role in this workspace does not allow that.")
-		return
-	}
-	err := s.store.RemoveMember(r.Context(), workspace.ID, member.UserID)
-	s.finishMemberChange(w, r, err, func() {
-		s.auditWorkspace(r.Context(), workspace.ID, user.Login, "member_removed", member.Login)
-	})
-}
-
-func (s *Server) finishMemberChange(w http.ResponseWriter, r *http.Request, err error, done func()) {
-	switch {
-	case errors.Is(err, store.ErrLastOwner):
-		s.fail(w, r, http.StatusConflict, "A workspace needs an owner. Make someone else an owner first.")
-	case errors.Is(err, store.ErrNotFound):
-		s.fail(w, r, http.StatusNotFound, "That member does not exist.")
-	case err != nil:
-		s.buildFailure(w, r, "Could not change the member.", err)
-	default:
-		done()
-		http.Redirect(w, r, "/workspace#members", http.StatusSeeOther)
-	}
+	http.Redirect(w, r, "/workspace#members", http.StatusSeeOther)
 }
 
 func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.teamUser(w, r, store.RoleAdmin)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
-		return
-	}
-	login, role := strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("login")), "@"), store.Role(r.PostFormValue("role"))
-	if !githubLoginPattern.MatchString(login) {
-		s.fail(w, r, http.StatusBadRequest, "Enter a GitHub user name.")
-		return
-	}
-	if !slices.Contains(grantableRoles(workspace.Role), role) {
-		s.fail(w, r, http.StatusForbidden, "You cannot give that role.")
 		return
 	}
 	ctx, cancel := contextWithTimeout(r, 20*time.Second)
 	defer cancel()
-	members, err := s.store.WorkspaceMembers(ctx, workspace.ID)
-	if err != nil {
-		s.buildFailure(w, r, "Could not load the members.", err)
+	invite := cloudapi.Invite{Login: strings.TrimPrefix(strings.TrimSpace(r.PostFormValue("login")), "@"), Role: cloudapi.Role(r.PostFormValue("role"))}
+	if _, err := s.invite(ctx, user, workspace, invite); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "members", "invite", "Could not save the invitation.", err)
 		return
 	}
-	open, err := s.store.WorkspaceInvitations(ctx, workspace.ID, s.now())
-	if err != nil {
-		s.buildFailure(w, r, "Could not load the invitations.", err)
-		return
-	}
-	limit := plans.ForWorkspace(workspace.Workspace).Members
-	if limit >= 0 && len(members) >= limit {
-		s.fail(w, r, http.StatusPaymentRequired, "The workspace has as many members as its plan allows.")
-		return
-	}
-	if len(open) >= maxInvitations {
-		s.fail(w, r, http.StatusConflict, "Too many open invitations.")
-		return
-	}
-	token, err := s.userGitHubToken(ctx, user.ID)
-	if err != nil {
-		s.failGitHub(w, r, "Could not read your GitHub authorization. Try again.", err)
-		return
-	}
-	invited, err := s.github.LookupUser(ctx, token, login)
-	if errors.Is(err, githubclient.ErrUserNotFound) {
-		s.fail(w, r, http.StatusBadRequest, "GitHub has no account with that name.")
-		return
-	}
-	if err != nil {
-		s.failGitHub(w, r, "GitHub did not answer. Try again.", err)
-		return
-	}
-	if slices.ContainsFunc(members, func(m store.Member) bool { return strings.EqualFold(m.Login, invited.Login) }) {
-		s.fail(w, r, http.StatusConflict, "That person is already a member.")
-		return
-	}
-	if err := s.store.Invite(ctx, store.Invitation{
-		WorkspaceID: workspace.ID, GitHubID: invited.ID, Login: invited.Login, Role: role,
-		InvitedBy: user.Login, ExpiresAt: s.now().Add(invitationTTL),
-	}); err != nil {
-		s.buildFailure(w, r, "Could not save the invitation.", err)
-		return
-	}
-	s.auditWorkspace(ctx, workspace.ID, user.Login, "member_invited", invited.Login+" "+string(role))
 	http.Redirect(w, r, "/workspace#members", http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteInvitation(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.teamUser(w, r, store.RoleAdmin)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err := s.store.DeleteInvitation(r.Context(), workspace.ID, id); err != nil {
-		s.failInvitation(w, r, err)
+	if err := s.withdrawInvitation(r.Context(), user, workspace, r.PathValue("id")); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "members", "withdraw", "Could not change the invitation.", err)
 		return
 	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "invitation_deleted", strconv.FormatInt(id, 10))
 	http.Redirect(w, r, "/workspace#members", http.StatusSeeOther)
-}
-
-func (s *Server) failInvitation(w http.ResponseWriter, r *http.Request, err error) {
-	var quota *store.QuotaError
-	switch {
-	case errors.Is(err, store.ErrNotFound):
-		s.fail(w, r, http.StatusNotFound, "That invitation does not exist or has expired.")
-	case errors.As(err, &quota):
-		s.fail(w, r, http.StatusPaymentRequired, quota.Reason)
-	default:
-		s.buildFailure(w, r, "Could not change the invitation.", err)
-	}
 }
 
 func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) {
@@ -398,29 +244,12 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	invitations, err := s.store.InvitationsFor(r.Context(), user.GitHubID, s.now())
+	joined, err := s.acceptInvitation(r.Context(), user, r.PathValue("id"))
 	if err != nil {
-		s.failInvitation(w, r, err)
+		s.buildFailure(w, r, "Could not change the invitation.", err)
 		return
 	}
-	at := slices.IndexFunc(invitations, func(i store.Invitation) bool { return i.ID == id })
-	if at < 0 {
-		s.failInvitation(w, r, store.ErrNotFound)
-		return
-	}
-	plan, err := s.workspacePlan(r.Context(), invitations[at].WorkspaceID)
-	if err != nil {
-		s.failInvitation(w, r, err)
-		return
-	}
-	membership, err := s.store.AcceptInvitation(r.Context(), id, user, plan.Members, s.now())
-	if err != nil {
-		s.failInvitation(w, r, err)
-		return
-	}
-	s.auditWorkspace(r.Context(), membership.ID, user.Login, "member_joined", string(membership.Role))
-	s.selectWorkspace(w, membership.ID)
+	s.selectWorkspace(w, joined.ID)
 	http.Redirect(w, r, "/builds", http.StatusSeeOther)
 }
 
@@ -429,30 +258,22 @@ func (s *Server) handleDeclineInvitation(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err := s.store.DeclineInvitation(r.Context(), id, user.GitHubID); err != nil {
-		s.failInvitation(w, r, err)
+	if err := s.declineInvitation(r.Context(), user, r.PathValue("id")); err != nil {
+		s.buildFailure(w, r, "Could not change the invitation.", err)
 		return
 	}
 	http.Redirect(w, r, "/workspace", http.StatusSeeOther)
 }
 
 func (s *Server) handleDeleteWorkspaceRepository(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	err := s.store.DeleteWorkspaceRepository(r.Context(), workspace.ID, id)
-	if errors.Is(err, store.ErrNotFound) {
-		s.fail(w, r, http.StatusNotFound, "That repository is not in this workspace.")
+	if err := s.removeRepository(r.Context(), user, workspace, r.PathValue("id")); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "repositories", "remove", "Could not remove the repository.", err)
 		return
 	}
-	if err != nil {
-		s.buildFailure(w, r, "Could not remove the repository.", err)
-		return
-	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "repository_removed", strconv.FormatInt(id, 10))
 	http.Redirect(w, r, "/workspace#repositories", http.StatusSeeOther)
 }
 

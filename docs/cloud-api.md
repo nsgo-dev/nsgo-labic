@@ -14,7 +14,7 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 | Tokens | 90 days, extended by use, revocable at once, no refresh token |
 | Scopes | `read`, `build`, `approve`, `manage`, `account`, and `operator`, which is requested separately and lasts 12 hours |
 | Errors | `{"error": {"code", "message", "field"?, "details"?, "request_id"}}`. Clients branch on `code` and show their own words |
-| Lists | `?limit=30&before=<cursor>` returns `{"items", "next"}`, newest first. An empty `next` is the end |
+| Lists | `?limit=30&before=<cursor>` returns `{"items", "next"}`, newest first. An empty `next` is the end. `limit` is at most 100 |
 | Format | IDs are strings, times RFC 3339 in UTC, and a limit that does not apply is `null` |
 | Repeats | Starting a build, building again and approving need an `Idempotency-Key`. The server keeps a key for 24 hours per user. The same key and body return the build that the first request made, another body `idempotency_conflict`. A refused request leaves its key free |
 | Versions | `NSGo-Cloud-Client: ios/1.2.0` names the client. One that is too old gets status 426 and `client_outdated`, except from `/meta` |
@@ -26,11 +26,17 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 |------|--------|---------|
 | `unauthenticated` | 401 | No token, or one that expired or was revoked. Also a wrong sign-in or pairing code |
 | `forbidden_role`, `forbidden_scope` | 403 | The member's role, or the token's scopes, do not allow it |
-| `workspace_suspended`, `plan_required`, `apple_plan_required`, `private_plan_required`, `account_too_new` | 403 | The workspace may not build this |
+| `workspace_suspended`, `account_too_new` | 403 | The workspace may not build now |
+| `plan_required`, `apple_plan_required`, `private_plan_required` | 402 | The plan does not include this |
 | `credits_exhausted`, `builds_exhausted` | 402 | The month's credits or builds are used up |
 | `not_found` | 404 | It does not exist, or not for this user |
 | `invalid_field`, `target_unavailable`, `ref_not_found` | 400 | The request is wrong; `field` names the part |
 | `already_ended`, `approval_mismatch`, `idempotency_conflict` | 409 | It changed in the meantime |
+| `ref_ambiguous` | 409 | A branch and a tag have the name in `ref`. Send `refs/heads/<name>` or `refs/tags/<name>` |
+| `already_exists` | 409 | The member or trigger is there already |
+| `limit_reached` | 409 | The workspace has the most of these that the server allows on any plan |
+| `last_owner` | 409 | The change would leave a workspace without an owner |
+| `personal_workspace` | 409 | Personal workspaces have no other members |
 | `client_outdated` | 426 | Update the client |
 | `rate_limited` | 429 | Wait for `Retry-After` |
 | `internal` | 500 | Report `request_id` |
@@ -58,7 +64,7 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 | `POST /invitations/{id}/accept`, `/decline` | `account` | → `WorkspaceRef` |
 | `GET /workspaces/{w}` | viewer, `read` | `Workspace` |
 | `GET /workspaces/{w}/repositories`, `/targets` | viewer, `read` | `Repository`, `Target` lists |
-| `GET /workspaces/{w}/builds` | viewer, `read` | `status` (repeatable), `repository`, `mine=true` → `Build` list |
+| `GET /workspaces/{w}/builds` | viewer, `read` | `status` (repeatable), `repository`, `target`, `mine=true` → `Build` list |
 | `POST /workspaces/{w}/builds` | developer, `build` | `StartBuild` → 201 `BuildDetail` |
 | `GET /builds/{id}` | viewer, `read` | `BuildDetail` |
 | `POST /builds/{id}/cancel` | developer, `build` | → `BuildDetail` |

@@ -116,7 +116,7 @@ func TestOutageKeepsTheQueue(t *testing.T) {
 		h.maintain(t, time.Minute)
 		h.finishAll(t)
 	}
-	done, err := h.store.BuildsByWorkspace(context.Background(), h.workspaceID, 10)
+	done, err := h.store.BuildsByWorkspace(context.Background(), h.workspaceID, store.BuildFilter{Limit: 10})
 	if err != nil || len(done) != count {
 		t.Fatalf("builds = %+v, %v", done, err)
 	}

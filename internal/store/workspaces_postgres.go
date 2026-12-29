@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
 const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at, w.plan_past_due, w.plan_ends_at, w.suspended, w.plan_from_stripe, w.stripe_live`
@@ -236,14 +238,15 @@ func (p *Postgres) RemoveMember(ctx context.Context, id, userID int64) error {
 		`delete from workspace_members where workspace_id = $1 and user_id = $2`)
 }
 
-func (p *Postgres) Invite(ctx context.Context, i Invitation) error {
-	_, err := p.pool.Exec(ctx, `
+func (p *Postgres) Invite(ctx context.Context, i Invitation) (Invitation, error) {
+	err := p.pool.QueryRow(ctx, `
 		insert into workspace_invitations (workspace_id, github_id, login, role, invited_by, expires_at)
 		values ($1, $2, $3, $4, $5, $6)
 		on conflict (workspace_id, github_id) do update
-		set login = excluded.login, role = excluded.role, invited_by = excluded.invited_by, expires_at = excluded.expires_at`,
-		i.WorkspaceID, i.GitHubID, i.Login, string(i.Role), i.InvitedBy, i.ExpiresAt)
-	return err
+		set login = excluded.login, role = excluded.role, invited_by = excluded.invited_by, expires_at = excluded.expires_at
+		returning id`,
+		i.WorkspaceID, i.GitHubID, i.Login, string(i.Role), i.InvitedBy, i.ExpiresAt).Scan(&i.ID)
+	return i, err
 }
 
 const invitationColumns = `i.id, i.workspace_id, w.name, i.github_id, i.login, i.role, i.invited_by, i.expires_at`
@@ -302,7 +305,7 @@ func (p *Postgres) AcceptInvitation(ctx context.Context, invitationID int64, use
 		return Membership{}, err
 	}
 	if maxMembers >= 0 && members >= maxMembers {
-		return Membership{}, &QuotaError{Reason: "The workspace has as many members as its plan allows."}
+		return Membership{}, &QuotaError{Code: cloudapi.CodePlanRequired, Reason: "The workspace has as many members as its plan allows."}
 	}
 	// An existing member keeps the current role.
 	if _, err := tx.Exec(ctx, `

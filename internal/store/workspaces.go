@@ -138,8 +138,8 @@ type WorkspaceStore interface {
 	SetMemberRole(ctx context.Context, id, userID int64, role Role) error
 	RemoveMember(ctx context.Context, id, userID int64) error
 
-	// Invite creates or replaces the invitation of one GitHub account.
-	Invite(ctx context.Context, invitation Invitation) error
+	// Invite creates or replaces the invitation of one GitHub account, and returns it with its id.
+	Invite(ctx context.Context, invitation Invitation) (Invitation, error)
 	WorkspaceInvitations(ctx context.Context, id int64, now time.Time) ([]Invitation, error)
 	InvitationsFor(ctx context.Context, githubID int64, now time.Time) ([]Invitation, error)
 	// AcceptInvitation makes the invited user a member. maxMembers limits the

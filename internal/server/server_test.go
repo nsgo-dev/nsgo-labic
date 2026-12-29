@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -42,9 +44,15 @@ type fakeGitHub struct {
 	users      map[string]githubclient.User
 	insts      map[string][]githubclient.Installation
 	repos      map[string]map[int64][]githubclient.Repo
-	removeErr  error
-	removed    []string
-	statuses   []string
+	// files holds the paths in a repository, by its id, and fileErr is an outage. fileDeadline is when the last lookup had to end.
+	files        map[int64][]string
+	fileErr      error
+	fileDeadline time.Time
+	// head is the commit of every ref, when it is set.
+	head      string
+	removeErr error
+	removed   []string
+	statuses  []string
 }
 
 func (f *fakeGitHub) AuthorizeURL(state string) string {
@@ -134,9 +142,21 @@ func (f *fakeGitHub) SourceToken(_ context.Context, installationID, repositoryID
 	return fmt.Sprintf("source-%d-%d", installationID, repositoryID), nil
 }
 
+// HasFile finds every file of a repository without a list of its own.
+func (f *fakeGitHub) HasFile(ctx context.Context, _, repositoryID int64, _, _, file string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fileDeadline, _ = ctx.Deadline()
+	if f.fileErr != nil {
+		return false, f.fileErr
+	}
+	files, listed := f.files[repositoryID]
+	return !listed || slices.Contains(files, file), nil
+}
+
 // ResolveRef knows "both" as a branch and a tag, names that start with v as tags, pull requests and ids as commits, and other names as branches.
 func (f *fakeGitHub) ResolveRef(_ context.Context, _, _ int64, _, kind, name string) (githubclient.Ref, error) {
-	ref := githubclient.Ref{Kind: githubclient.Branch, CommitSHA: strings.Repeat("a", 40)}
+	ref := githubclient.Ref{Kind: githubclient.Branch, CommitSHA: cmp.Or(f.head, strings.Repeat("a", 40))}
 	switch {
 	case name == "missing":
 		return githubclient.Ref{}, githubclient.ErrRefNotFound
@@ -144,8 +164,10 @@ func (f *fakeGitHub) ResolveRef(_ context.Context, _, _ int64, _, kind, name str
 		return githubclient.Ref{}, githubclient.ErrAmbiguousRef
 	case name == "both":
 		ref.Kind = kind
-	case strings.HasPrefix(name, "pull/") || len(name) >= 40:
+	case strings.HasPrefix(name, "pull/"):
 		ref.Kind = ""
+	case len(name) >= 40:
+		ref = githubclient.Ref{CommitSHA: name}
 	case strings.HasPrefix(name, "v"):
 		ref.Kind = githubclient.Tag
 	}

@@ -89,11 +89,12 @@ type BuildFilter struct {
 	// Status matches any of them.
 	Status       []BuildStatus
 	RepositoryID string
+	Target       string
 	// Mine leaves the builds that the user started.
 	Mine bool
 	// Before is the Next of the page before.
 	Before string
-	// Limit is 30 when zero.
+	// Limit is 30 when zero, and at most 100.
 	Limit int
 }
 
@@ -104,6 +105,9 @@ func (c *Client) Builds(ctx context.Context, workspace string, f BuildFilter) (P
 	}
 	if f.RepositoryID != "" {
 		q.Set("repository", f.RepositoryID)
+	}
+	if f.Target != "" {
+		q.Set("target", f.Target)
 	}
 	if f.Mine {
 		q.Set("mine", "true")

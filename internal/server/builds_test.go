@@ -212,7 +212,7 @@ func (b *buildHarness) start(t *testing.T) store.Build {
 
 func (b *buildHarness) latest(t *testing.T) store.Build {
 	t.Helper()
-	builds, err := b.store.BuildsByWorkspace(context.Background(), b.workspaceID, 1)
+	builds, err := b.store.BuildsByWorkspace(context.Background(), b.workspaceID, store.BuildFilter{Limit: 1})
 	if err != nil || len(builds) == 0 {
 		t.Fatalf("builds = %v, %v", builds, err)
 	}

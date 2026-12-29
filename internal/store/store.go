@@ -56,6 +56,8 @@ type Repository struct {
 	GitHubID       int64
 	FullName       string
 	Private        bool
+	// DefaultBranch is empty for rows from before the server kept it.
+	DefaultBranch string
 	// Active is false after the person whose list this comes from paused it.
 	Active bool
 }

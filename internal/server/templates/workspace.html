@@ -1,5 +1,5 @@
 {{define "content"}}
-{{$page := .WorkspacePage}}{{$workspace := $page.Current}}
+{{$page := .WorkspacePage}}{{$workspace := $page.Current}}{{$form := $page.Form}}
 <section class="head">
   <div>
     <p class="eyebrow">{{if $workspace.Personal}}Personal workspace{{else}}Team workspace{{end}}</p>
@@ -30,6 +30,7 @@
 <div class="tray">
   <section class="card" id="workspaces">
     <h2>Your workspaces</h2>
+    {{if eq $form.Section "workspaces"}}{{template "refusal" $form}}{{end}}
     <ul class="list">
       {{range $page.Workspaces}}
       <li>
@@ -43,9 +44,9 @@
       </li>
       {{end}}
     </ul>
-    <form class="create" method="post" action="/workspaces">
+    <form class="create" method="post" action="/workspaces#workspaces">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>New team workspace <input name="name" required maxlength="60" autocomplete="off"></label>
+      <label>New team workspace <input name="name" value="{{$form.Value "workspace" "name" ""}}" required maxlength="60" autocomplete="off"></label>
       <button class="primary" type="submit">Create</button>
     </form>
     <p class="muted">Team workspaces need a paid plan to build and to invite people.</p>
@@ -56,6 +57,7 @@
 <div class="tray">
   <section class="card" id="members">
     <h2>Members</h2>
+    {{if eq $form.Section "members"}}{{template "refusal" $form}}{{end}}
     <p class="card-desc">Owners manage billing. Admins manage members, repositories and signing. Developers start and cancel builds. Viewers read logs and download packages. Members see every build here, including builds of private repositories they cannot open on GitHub.</p>
     <div class="table-wrap">
       <table class="data-table">
@@ -66,7 +68,7 @@
             <td data-label="Member">{{.Login}}</td>
             <td data-label="Role">
               {{if and $page.CanManage (or $page.IsOwner (ne .Role "owner"))}}
-              <form class="inline-form" method="post" action="/workspace/members/{{.UserID}}/role">
+              <form class="inline-form" method="post" action="/workspace/members/{{.ID}}/role#members">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="workspace" value="{{$workspace.ID}}">
                 <select name="role" aria-label="Role of {{.Login}}">{{range $page.Roles}}<option{{if eq . $member.Role}} selected{{end}}>{{.}}</option>{{end}}</select>
@@ -75,11 +77,11 @@
               {{else}}{{.Role}}{{end}}
             </td>
             <td data-label="Action">
-              {{if or (eq .UserID $.User.ID) (and $page.CanManage (or $page.IsOwner (ne .Role "owner")))}}
-              <form method="post" action="/workspace/members/{{.UserID}}/remove">
+              {{if or (eq .ID $page.UserID) (and $page.CanManage (or $page.IsOwner (ne .Role "owner")))}}
+              <form method="post" action="/workspace/members/{{.ID}}/remove#members">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-                <button class="ghost small" type="submit" aria-label="{{if eq .UserID $.User.ID}}Leave the workspace{{else}}Remove {{.Login}}{{end}}">{{if eq .UserID $.User.ID}}Leave{{else}}Remove{{end}}</button>
+                <button class="ghost small" type="submit" aria-label="{{if eq .ID $page.UserID}}Leave the workspace{{else}}Remove {{.Login}}{{end}}">{{if eq .ID $page.UserID}}Leave{{else}}Remove{{end}}</button>
               </form>
               {{end}}
             </td>
@@ -90,7 +92,7 @@
             <td data-label="Member">{{.Login}} <span class="muted">invited, until {{.ExpiresAt.UTC.Format "2006-01-02"}}</span></td>
             <td data-label="Role">{{.Role}}</td>
             <td data-label="Action">
-              <form method="post" action="/workspace/invitations/{{.ID}}/delete">
+              <form method="post" action="/workspace/invitations/{{.ID}}/delete#members">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="workspace" value="{{$workspace.ID}}">
                 <button class="ghost small" type="submit" aria-label="Withdraw the invitation of {{.Login}}">Withdraw</button>
@@ -102,11 +104,12 @@
       </table>
     </div>
     {{if $page.CanManage}}
-    <form class="create" method="post" action="/workspace/invitations">
+    <form class="create" method="post" action="/workspace/invitations#members">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <label>GitHub user name <input name="login" required maxlength="40" autocomplete="off" spellcheck="false"></label>
-      <label>Role <select name="role">{{range $page.Roles}}<option{{if eq . "developer"}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+      <label>GitHub user name <input name="login" value="{{$form.Value "invite" "login" ""}}" required maxlength="40" autocomplete="off" spellcheck="false"></label>
+      {{$role := $form.Value "invite" "role" "developer"}}
+      <label>Role <select name="role">{{range $page.Roles}}<option{{if eq . $role}} selected{{end}}>{{.}}</option>{{end}}</select></label>
       <button class="primary" type="submit">Invite</button>
     </form>
     <p class="muted">{{if ge $page.Plan.Members 0}}The {{$page.Plan.Name}} plan allows {{$page.Plan.Members}} {{if eq $page.Plan.Members 1}}member{{else}}members{{end}}. {{end}}No email is sent: the invitation appears on this page when the person signs in.</p>
@@ -118,6 +121,7 @@
 <div class="tray">
   <section class="card" id="repositories">
     <h2>Repositories</h2>
+    {{if eq $form.Section "repositories"}}{{template "refusal" $form}}{{end}}
     <p class="card-desc">A repository joins the workspace with its first build or signing secret. Removing it deletes its signing secrets here.</p>
     {{if $page.Repositories}}
     <ul class="list">
@@ -125,7 +129,7 @@
       <li>
         <span>{{.FullName}}{{if .Private}} <span class="muted">private</span>{{end}}</span>
         {{if $page.CanManage}}
-        <form method="post" action="/workspace/repositories/{{.GitHubID}}/delete">
+        <form method="post" action="/workspace/repositories/{{.ID}}/delete#repositories">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="workspace" value="{{$workspace.ID}}">
           <button class="ghost small" type="submit" aria-label="Remove {{.FullName}}">Remove</button>
@@ -138,10 +142,11 @@
   </section>
 </div>
 
-{{if and $page.CanManage (or $page.Plan.SelfHosted $page.Hosts)}}
+{{if and $page.CanManage (or $page.Plan.SelfHosted $page.Hosts (eq $form.Section "hosts"))}}
 <div class="tray">
   <section class="card" id="hosts">
     <h2>Build hosts</h2>
+    {{if eq $form.Section "hosts"}}{{template "refusal" $form}}{{end}}
     <p class="card-desc">Your own computers can run this workspace's builds in disposable machines. Those builds use no credits.</p>
     {{if $page.NewHostToken}}
     <p>Save this token in a file on the host. It is shown only now.</p>
@@ -154,7 +159,7 @@
       {{range $page.Hosts}}
       <li>
         <span>{{.Name}} <span class="muted">{{.OS}}, {{.Slots}} slots, {{if .Online}}online{{else if .LastSeenAt}}last seen {{.LastSeenAt.UTC.Format "2006-01-02 15:04"}} UTC{{else}}never connected{{end}}</span></span>
-        <form method="post" action="/workspace/hosts/{{.ID}}/revoke">
+        <form method="post" action="/workspace/hosts/{{.ID}}/revoke#hosts">
           <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="workspace" value="{{$workspace.ID}}">
           <button class="ghost small" type="submit" aria-label="Revoke {{.Name}}">Revoke</button>
@@ -164,11 +169,11 @@
     </ul>
     {{end}}
     {{if $page.Plan.SelfHosted}}
-    <form class="create" method="post" action="/workspace/hosts">
+    <form class="create" method="post" action="/workspace/hosts#hosts">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <label>Name <input name="name" required maxlength="60" autocomplete="off"></label>
-      <label>System <select name="os"><option value="macos">macOS</option><option value="linux">Linux</option></select></label>
+      <label>Name <input name="name" value="{{$form.Value "host" "name" ""}}" required maxlength="60" autocomplete="off"></label>
+      <label>System <select name="os"><option value="macos">macOS</option><option value="linux"{{if eq ($form.Value "host" "os" "") "linux"}} selected{{end}}>Linux</option></select></label>
       <button class="primary" type="submit">Add host</button>
     </form>
     {{end}}
@@ -180,10 +185,11 @@
 <div class="tray">
   <section class="card" id="name">
     <h2>Name</h2>
-    <form class="create" method="post" action="/workspace/name">
+    {{if eq $form.Section "name"}}{{template "refusal" $form}}{{end}}
+    <form class="create" method="post" action="/workspace/name#name">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <label>Workspace name <input name="name" value="{{$workspace.Name}}" required maxlength="60" autocomplete="off"></label>
+      <label>Workspace name <input name="name" value="{{$form.Value "name" "name" $workspace.Name}}" required maxlength="60" autocomplete="off"></label>
       <button class="primary" type="submit">Rename</button>
     </form>
   </section>
@@ -194,12 +200,12 @@
 <div class="tray">
   <section class="card" id="audit">
     <h2>Audit log</h2>
-    {{if $page.Events}}
+    {{if $page.Events.Items}}
     <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Subject</th></tr></thead>
         <tbody>
-          {{range $page.Events}}
+          {{range $page.Events.Items}}
           <tr>
             <td class="mono" data-label="Time (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05"}}</td>
             <td data-label="Actor">{{.Actor}}</td>
@@ -211,7 +217,7 @@
       </table>
     </div>
     <p class="actions">
-      {{if $page.OlderEvents}}<a class="ghost small" href="/workspace?before={{$page.OlderEvents}}#audit">Older</a>{{end}}
+      {{if $page.Events.Next}}<a class="ghost small" href="/workspace?before={{$page.Events.Next}}#audit">Older</a>{{end}}
       <a class="ghost small" href="/workspace/audit.csv">Export CSV</a>
     </p>
     {{else}}<p class="muted">No events yet.</p>{{end}}

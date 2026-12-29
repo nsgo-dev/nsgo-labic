@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -30,10 +31,9 @@ type pushEvent struct {
 		ID string `json:"id"`
 	} `json:"head_commit"`
 	Repository struct {
-		ID       int64  `json:"id"`
-		FullName string `json:"full_name"`
-		Private  bool   `json:"private"`
-		// DefaultBranch is the name without refs/heads/.
+		ID            int64  `json:"id"`
+		FullName      string `json:"full_name"`
+		Private       bool   `json:"private"`
 		DefaultBranch string `json:"default_branch"`
 	} `json:"repository"`
 	Installation struct {
@@ -132,75 +132,87 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 		UserID: user.ID, CreatedBy: user.Login, OnPush: true, Ref: ref, RefKind: trigger.RefKind, CommitSHA: push.HeadCommit.ID,
 		AppDir: trigger.AppDir, Target: trigger.Target, Channel: trigger.Channel, Pool: trigger.Pool,
 	}, githubActor)
-	var refused *buildRefusal
-	if errors.As(err, &refused) {
+	if cloudapi.CodeOf(err) != "" {
 		return nil // The audit log has the reason.
 	}
 	return err
 }
 
 func (s *Server) handleCreateTrigger(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleDeveloper)
-	if !ok {
-		return
-	}
-	request, ok := s.buildRequest(w, r)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
 	kind, pattern := r.PostFormValue("ref_kind"), strings.TrimSpace(r.PostFormValue("pattern"))
-	if _, err := path.Match(pattern, ""); err != nil || !signingRefPattern.MatchString(pattern) || (kind != store.RefBranch && kind != store.RefTag) {
-		s.fail(w, r, http.StatusBadRequest, "Choose branch or tag and enter a name, such as main or v*.")
+	if err := s.addTrigger(r.Context(), user, workspace, buildForm(r), kind, pattern); err != nil {
+		s.refuseOnBuilds(w, r, user, workspace, "triggers", "trigger", "Could not save the trigger.", err)
 		return
 	}
-	existing, err := s.store.BuildTriggers(r.Context(), workspace.ID)
+	http.Redirect(w, r, "/builds#triggers", http.StatusSeeOther)
+}
+
+// addTrigger builds a target at every push of a matching branch or tag. The ref of the request is not used.
+func (s *Server) addTrigger(ctx context.Context, user store.User, workspace store.Membership, in cloudapi.StartBuild, kind, pattern string) error {
+	if err := requireRole(workspace.Role, store.RoleDeveloper); err != nil {
+		return err
+	}
+	request, err := buildRequest(in)
 	if err != nil {
-		s.buildFailure(w, r, "Could not load the triggers.", err)
-		return
+		return err
+	}
+	if _, err := path.Match(pattern, ""); err != nil || !signingRefPattern.MatchString(pattern) || (kind != store.RefBranch && kind != store.RefTag) {
+		return refuseField(cloudapi.CodeInvalidField, "pattern", "Choose branch or tag and enter a name, such as main or v*.")
+	}
+	existing, err := s.store.BuildTriggers(ctx, workspace.ID)
+	if err != nil {
+		return err
 	}
 	if len(existing) >= maxTriggers {
-		s.fail(w, r, http.StatusConflict, "This workspace has the most triggers allowed.")
-		return
+		return refuse(cloudapi.CodeLimitReached, "This workspace has the most triggers allowed.")
 	}
-	id, _ := strconv.ParseInt(r.PostFormValue("repository"), 10, 64)
-	repo, err := s.buildRepository(r.Context(), user.ID, workspace.ID, id)
+	repo, err := s.buildRepository(ctx, user.ID, workspace.ID, idOf(in.RepositoryID))
 	if err != nil {
-		s.failRepository(w, r, err)
-		return
+		return err
 	}
-	_, err = s.store.CreateBuildTrigger(r.Context(), store.BuildTrigger{
+	_, err = s.store.CreateBuildTrigger(ctx, store.BuildTrigger{
 		WorkspaceID: workspace.ID, RepositoryGitHubID: repo.GitHubID, UserID: user.ID, CreatedBy: user.Login,
 		RefKind: kind, Pattern: pattern, AppDir: request.AppDir, Target: request.Target, Channel: request.Channel, Pool: request.Pool, CreatedAt: s.now(),
 	})
 	if errors.Is(err, store.ErrConflict) {
-		s.fail(w, r, http.StatusConflict, "That trigger exists already.")
-		return
+		return refuse(cloudapi.CodeAlreadyExists, "That trigger exists already.")
 	}
 	if err != nil {
-		s.buildFailure(w, r, "Could not save the trigger.", err)
-		return
+		return err
 	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_trigger_added", fmt.Sprintf("%s %s %s %s", repo.FullName, kind, pattern, request.Target))
-	http.Redirect(w, r, "/builds#triggers", http.StatusSeeOther)
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_trigger_added", fmt.Sprintf("%s %s %s %s", repo.FullName, kind, pattern, request.Target))
+	return nil
 }
 
 func (s *Server) handleDeleteTrigger(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleDeveloper)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	trigger, err := s.store.DeleteBuildTrigger(r.Context(), workspace.ID, id)
-	if errors.Is(err, store.ErrNotFound) {
-		s.fail(w, r, http.StatusNotFound, "That trigger does not exist.")
+	if err := s.deleteTrigger(r.Context(), user, workspace, r.PathValue("id")); err != nil {
+		s.refuseOnBuilds(w, r, user, workspace, "triggers", "delete", "Could not delete the trigger.", err)
 		return
+	}
+	http.Redirect(w, r, "/builds#triggers", http.StatusSeeOther)
+}
+
+func (s *Server) deleteTrigger(ctx context.Context, user store.User, workspace store.Membership, id string) error {
+	if err := requireRole(workspace.Role, store.RoleDeveloper); err != nil {
+		return err
+	}
+	trigger, err := s.store.DeleteBuildTrigger(ctx, workspace.ID, idOf(id))
+	if errors.Is(err, store.ErrNotFound) {
+		return refuse(cloudapi.CodeNotFound, "That trigger does not exist.")
 	}
 	if err != nil {
-		s.buildFailure(w, r, "Could not delete the trigger.", err)
-		return
+		return err
 	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_trigger_deleted", fmt.Sprintf("%s %s %s", trigger.RefKind, trigger.Pattern, trigger.Target))
-	http.Redirect(w, r, "/builds#triggers", http.StatusSeeOther)
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_trigger_deleted", fmt.Sprintf("%s %s %s", trigger.RefKind, trigger.Pattern, trigger.Target))
+	return nil
 }
 
 // reportStatus shows the state of a build next to its commit on GitHub. The

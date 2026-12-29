@@ -142,9 +142,9 @@ func (p *Postgres) InstallationsByUser(ctx context.Context, userID int64) ([]Ins
 }
 
 func (p *Postgres) ReplaceRepositories(ctx context.Context, userID, installationID int64, repos []Repository) error {
-	githubIDs, names, private := make([]int64, len(repos)), make([]string, len(repos)), make([]bool, len(repos))
+	githubIDs, names, private, branches := make([]int64, len(repos)), make([]string, len(repos)), make([]bool, len(repos)), make([]string, len(repos))
 	for i, repo := range repos {
-		githubIDs[i], names[i], private[i] = repo.GitHubID, repo.FullName, repo.Private
+		githubIDs[i], names[i], private[i], branches[i] = repo.GitHubID, repo.FullName, repo.Private, repo.DefaultBranch
 	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -161,12 +161,12 @@ func (p *Postgres) ReplaceRepositories(ctx context.Context, userID, installation
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into repositories (installation_id, github_id, full_name, private)
-		select distinct on (r.github_id) $1::bigint, r.github_id, r.full_name, r.private
-		from unnest($2::bigint[], $3::text[], $4::boolean[]) as r (github_id, full_name, private)
+		insert into repositories (installation_id, github_id, full_name, private, default_branch)
+		select distinct on (r.github_id) $1::bigint, r.github_id, r.full_name, r.private, r.default_branch
+		from unnest($2::bigint[], $3::text[], $4::boolean[], $5::text[]) as r (github_id, full_name, private, default_branch)
 		on conflict (github_id) do update
-		set installation_id = excluded.installation_id, full_name = excluded.full_name, private = excluded.private`,
-		installationID, githubIDs, names, private); err != nil {
+		set installation_id = excluded.installation_id, full_name = excluded.full_name, private = excluded.private, default_branch = excluded.default_branch`,
+		installationID, githubIDs, names, private, branches); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
@@ -252,7 +252,7 @@ func (p *Postgres) UpdateRepository(ctx context.Context, githubID int64, fullNam
 
 func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repository, error) {
 	rows, err := p.pool.Query(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, u.active
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active
 		from repositories r
 		join user_repositories u on u.repository_id = r.id
 		where u.user_id = $1 and r.installation_id is not null
@@ -264,7 +264,7 @@ func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repo
 	out := []Repository{}
 	for rows.Next() {
 		var r Repository
-		if err := rows.Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.Active); err != nil {
+		if err := rows.Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -275,11 +275,11 @@ func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repo
 func (p *Postgres) RepositoryByGitHubID(ctx context.Context, userID, githubID int64) (Repository, error) {
 	var r Repository
 	err := p.pool.QueryRow(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, u.active
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active
 		from repositories r
 		join user_repositories u on u.repository_id = r.id
 		where u.user_id = $1 and r.github_id = $2 and r.installation_id is not null`, userID, githubID).
-		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.Active)
+		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, ErrNotFound
 	}
@@ -292,9 +292,9 @@ func (p *Postgres) SetRepositoryActive(ctx context.Context, userID, githubID int
 		update user_repositories u set active = $3
 		from repositories r
 		where u.repository_id = r.id and u.user_id = $1 and r.github_id = $2 and r.installation_id is not null
-		returning r.id, r.installation_id, r.github_id, r.full_name, r.private, u.active`,
+		returning r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active`,
 		userID, githubID, active).
-		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.Active)
+		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, ErrNotFound
 	}

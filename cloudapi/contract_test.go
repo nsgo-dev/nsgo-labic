@@ -117,9 +117,9 @@ func TestBuildsPageAndFilter(t *testing.T) {
 	cloud, server := newSandbox(t, cloudapi.RoleOwner)
 	client := signedIn(cloud, server)
 	for i := range 7 {
-		b := cloudapi.Build{Workspace: "w1", Repository: "acme/notes", Status: cloudapi.BuildSucceeded, CreatedBy: "ada", CreatedAt: time.Now()}
+		b := cloudapi.Build{Workspace: "w1", Repository: "acme/notes", Target: "web", Status: cloudapi.BuildSucceeded, CreatedBy: "ada", CreatedAt: time.Now()}
 		if i%2 == 1 {
-			b.Repository, b.Status, b.CreatedBy = "acme/site", cloudapi.BuildFailed, "bob"
+			b.Repository, b.Target, b.Status, b.CreatedBy = "acme/site", "ios", cloudapi.BuildFailed, "bob"
 		}
 		cloud.AddBuild(cloudapi.BuildDetail{Build: b})
 	}
@@ -144,6 +144,7 @@ func TestBuildsPageAndFilter(t *testing.T) {
 	for name, filter := range map[string]cloudapi.BuildFilter{
 		"status":     {Status: []cloudapi.BuildStatus{cloudapi.BuildFailed, cloudapi.BuildError}},
 		"repository": {RepositoryID: "r2"},
+		"target":     {Target: "ios"},
 	} {
 		if got := list(filter); !slices.Equal(got, []int64{6, 4, 2}) {
 			t.Errorf("by %s: %v", name, got)

@@ -201,7 +201,7 @@ func (m *Memory) ReplaceRepositories(_ context.Context, userID, installationID i
 			existing = &Repository{ID: m.id(), GitHubID: repo.GitHubID}
 			m.repos[existing.ID] = existing
 		}
-		existing.InstallationID, existing.FullName, existing.Private = installationID, repo.FullName, repo.Private
+		existing.InstallationID, existing.FullName, existing.Private, existing.DefaultBranch = installationID, repo.FullName, repo.Private, repo.DefaultBranch
 		if _, ok := m.userRepos[userID][existing.ID]; !ok {
 			m.userRepos[userID][existing.ID] = true
 		}

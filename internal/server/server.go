@@ -191,6 +191,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("GET /builds/{id}", s.handleBuildPage)
 		mux.HandleFunc("GET /builds/{id}/logs", s.handleBuildLogsAPI)
 		mux.HandleFunc("POST /builds/{id}/cancel", s.handleCancelBuild)
+		mux.HandleFunc("POST /builds/{id}/retry", s.handleRetryBuild)
 		mux.HandleFunc("GET /builds/{id}/packages/{artifact}", s.handleDownloadArtifact)
 		mux.HandleFunc("POST /builds/triggers", s.handleCreateTrigger)
 		mux.HandleFunc("POST /builds/triggers/{id}/delete", s.handleDeleteTrigger)
@@ -345,18 +346,13 @@ func (s *Server) render(w http.ResponseWriter, page string, data pageData) {
 	w.Write(buf.Bytes())
 }
 
+// fail shows an error page. A signed-in user keeps the navigation around it.
 func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, message string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
 	data := pageData{Status: status, Message: message, CSRF: s.csrfToken(r)}
-	if tmpl, ok := s.pages["error"]; ok {
-		data.Brand = s.cfg.Brand
-		if err := tmpl.ExecuteTemplate(w, "layout", data); err == nil {
-			return
-		}
+	if user, ok := s.currentUser(r); ok {
+		data.User = &user
 	}
-	http.Error(w, message, status)
+	s.render(w, "error", data)
 }
 
 func randomToken() (string, error) {

@@ -122,6 +122,13 @@ func (g *github) handler(t *testing.T) http.Handler {
 		}
 		io.WriteString(w, sha)
 	})
+	mux.HandleFunc("GET /repos/acme/{repo}/contents/{file}", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := g.authorized(r); !ok || r.URL.Query().Get("ref") != sha {
+			w.WriteHeader(404)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(g.apps["acme/"+r.PathValue("repo")], r.PathValue("file")))
+	})
 	mux.HandleFunc("GET /repos/acme/{repo}/git/ref/heads/main", func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := g.authorized(r); !ok {
 			w.WriteHeader(404)
@@ -487,7 +494,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		"macos_x64":   {".dmg", ""},
 	}
 	out := env(t, "E2E_OUT_DIR")
-	link := regexp.MustCompile(`href="(/builds/\d+/packages/\d+)">([^<]+)</a><br><span class="muted mono" title="([0-9a-f]{64})"`)
+	link := regexp.MustCompile(`href="(/builds/\d+/packages/\d+)">([^<]+)</a><br><span class="muted">SHA-256 <span class="mono">([0-9a-f]{64})<`)
 	for build, page := range pages {
 		target := build.name()
 		want := magic[strings.TrimPrefix(target, "older-app-")]
