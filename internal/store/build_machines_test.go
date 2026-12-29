@@ -6,6 +6,9 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestMemoryBuildMachines(t *testing.T)   { testBuildMachines(t, NewMemory()) }
@@ -212,6 +215,75 @@ func TestPostgresLowerMigrationRunsLater(t *testing.T) {
 	for _, name := range []string{"labic-build-gone", "labic-build-host"} {
 		if _, err := st.BuildMachine(ctx, name); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("%s has a record: %v", name, err)
+		}
+	}
+}
+
+// TestPostgresMigrationsInEitherOrder migrates an empty database, and one with the tables of 042 that the lower numbers were added to later. Both must have the same columns.
+func TestPostgresMigrationsInEitherOrder(t *testing.T) {
+	base := testStore(t)
+	ctx := context.Background()
+	names, err := migrationNames()
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := []string{"030_build_machines.sql", "032_signing_policy.sql", "043_default_branches.sql"}
+	columns := map[string][]string{}
+	for _, schema := range []string{"migrate_empty", "migrate_after_042"} {
+		if _, err := base.pool.Exec(ctx, "drop schema if exists "+schema+" cascade; create schema "+schema); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { base.pool.Exec(context.Background(), "drop schema if exists "+schema+" cascade") })
+		config := base.pool.Config()
+		config.ConnConfig.RuntimeParams["search_path"] = schema
+		pool, err := pgxpool.NewWithConfig(ctx, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// This runs before the schema is dropped.
+		t.Cleanup(pool.Close)
+		if schema == "migrate_after_042" {
+			if _, err := pool.Exec(ctx, `create table schema_migrations (version text primary key, applied_at timestamptz not null default now())`); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range names {
+				if slices.Contains(late, name) {
+					continue
+				}
+				body, err := migrations.ReadFile("migrations/" + name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := pool.Exec(ctx, string(body)); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				if _, err := pool.Exec(ctx, `insert into schema_migrations (version) values ($1)`, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state, err := readSchema(ctx, pool); err != nil || !slices.Equal(state.Pending, late) {
+				t.Fatalf("schema = %+v, %v", state, err)
+			}
+		}
+		if err := Migrate(ctx, pool); err != nil {
+			t.Fatalf("%s: %v", schema, err)
+		}
+		rows, err := pool.Query(ctx, `
+			select concat_ws(' ', table_name, column_name, data_type, is_nullable, replace(column_default, current_schema() || '.', ''))
+			from information_schema.columns where table_schema = current_schema() order by 1`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if columns[schema], err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(columns["migrate_empty"], columns["migrate_after_042"]) {
+		t.Fatalf("columns differ:\n%q\n%q", columns["migrate_empty"], columns["migrate_after_042"])
+	}
+	for _, table := range []string{"repositories", "workspace_repositories"} {
+		if !slices.Contains(columns["migrate_empty"], table+" default_branch text NO ''::text") {
+			t.Errorf("%s has no default branch: %q", table, columns["migrate_empty"])
 		}
 	}
 }

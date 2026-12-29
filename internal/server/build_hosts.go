@@ -6,10 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildhost"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -194,21 +194,26 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 	return resp, nil
 }
 
-type hostView struct {
-	store.BuildHost
-	Online bool
-}
-
-func (s *Server) workspaceHosts(ctx context.Context, workspaceID int64) ([]hostView, error) {
-	hosts, err := s.store.BuildHosts(ctx, workspaceID)
+// workspaceHosts lists the workspace's own build hosts.
+func (s *Server) workspaceHosts(ctx context.Context, workspace store.Membership) ([]cloudapi.Host, error) {
+	hosts, err := s.store.BuildHosts(ctx, workspace.ID)
+	if err != nil || len(hosts) == 0 {
+		return []cloudapi.Host{}, err
+	}
+	open, err := s.store.OpenBuilds(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []hostView{}
-	for _, host := range hosts {
-		out = append(out, hostView{BuildHost: host, Online: host.LastSeenAt != nil && s.now().Sub(*host.LastSeenAt) < hostOnline})
+	running := map[int64]int{}
+	for _, build := range open {
+		running[build.HostID]++
 	}
-	return out, nil
+	return apiAll(hosts, func(host store.BuildHost) cloudapi.Host {
+		return cloudapi.Host{
+			ID: apiID(host.ID), Name: host.Name, OS: host.OS, Slots: host.Slots, Running: running[host.ID], LastSeenAt: apiTime(host.LastSeenAt),
+			Online: host.LastSeenAt != nil && s.now().Sub(*host.LastSeenAt) < hostOnline,
+		}
+	}), nil
 }
 
 // NewBuildHostToken returns a host's token and the hash that is stored.
@@ -218,61 +223,75 @@ func NewBuildHostToken() (token, hash string, err error) {
 }
 
 func (s *Server) handleCreateBuildHost(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	if !plans.ForWorkspace(workspace.Workspace).SelfHosted {
-		s.fail(w, r, http.StatusPaymentRequired, "Your own build hosts need the Enterprise plan.")
-		return
-	}
-	name, system := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("os")
-	if !workspaceNamePattern.MatchString(name) || (system != store.OSLinux && system != store.OSMacOS) {
-		s.fail(w, r, http.StatusBadRequest, "Enter a name and choose a system.")
-		return
-	}
-	hosts, err := s.store.BuildHosts(r.Context(), workspace.ID)
+	token, err := s.addBuildHost(r.Context(), user, workspace, strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("os"))
 	if err != nil {
-		s.buildFailure(w, r, "Could not load the build hosts.", err)
+		s.refuseOnWorkspace(w, r, user, workspace, "hosts", "host", "Could not add the build host.", err)
 		return
+	}
+	s.renderWorkspace(w, r, user, workspace, formState{}, token)
+}
+
+// addBuildHost returns the token of a new host, which is stored nowhere.
+func (s *Server) addBuildHost(ctx context.Context, user store.User, workspace store.Membership, name, system string) (string, error) {
+	if err := requireRole(workspace.Role, store.RoleAdmin); err != nil {
+		return "", err
+	}
+	if !plans.ForWorkspace(workspace.Workspace).SelfHosted {
+		return "", refuse(cloudapi.CodePlanRequired, "Your own build hosts need the Enterprise plan.")
+	}
+	if !workspaceNamePattern.MatchString(name) || (system != store.OSLinux && system != store.OSMacOS) {
+		return "", refuseField(cloudapi.CodeInvalidField, "name", "Enter a name and choose a system.")
+	}
+	hosts, err := s.store.BuildHosts(ctx, workspace.ID)
+	if err != nil {
+		return "", err
 	}
 	if len(hosts) >= maxWorkspaceHosts {
-		s.fail(w, r, http.StatusConflict, "This workspace has the most build hosts allowed.")
-		return
+		return "", refuse(cloudapi.CodeLimitReached, "This workspace has the most build hosts allowed.")
 	}
 	token, hash, err := NewBuildHostToken()
-	if err == nil {
-		_, err = s.store.CreateBuildHost(r.Context(), store.BuildHost{WorkspaceID: workspace.ID, Name: name, OS: system}, hash, s.now())
-	}
 	if err != nil {
-		s.buildFailure(w, r, "Could not add the build host.", err)
-		return
+		return "", err
 	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_host_added", name)
-	s.renderWorkspace(w, r, user, workspace, token)
+	if _, err := s.store.CreateBuildHost(ctx, store.BuildHost{WorkspaceID: workspace.ID, Name: name, OS: system}, hash, s.now()); err != nil {
+		return "", err
+	}
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_host_added", name)
+	return token, nil
 }
 
 func (s *Server) handleRevokeBuildHost(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	host, err := s.store.RevokeBuildHost(r.Context(), workspace.ID, id, s.now())
-	if errors.Is(err, store.ErrNotFound) {
-		s.fail(w, r, http.StatusNotFound, "That build host does not exist.")
+	if err := s.revokeBuildHost(r.Context(), user, workspace, r.PathValue("id")); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "hosts", "revoke", "Could not revoke the build host.", err)
 		return
+	}
+	http.Redirect(w, r, "/workspace#hosts", http.StatusSeeOther)
+}
+
+func (s *Server) revokeBuildHost(ctx context.Context, user store.User, workspace store.Membership, id string) error {
+	if err := requireRole(workspace.Role, store.RoleAdmin); err != nil {
+		return err
+	}
+	host, err := s.store.RevokeBuildHost(ctx, workspace.ID, idOf(id), s.now())
+	if errors.Is(err, store.ErrNotFound) {
+		return refuse(cloudapi.CodeNotFound, "That build host does not exist.")
 	}
 	if err != nil {
-		s.buildFailure(w, r, "Could not revoke the build host.", err)
-		return
+		return err
 	}
-	if err := s.endRevokedHostBuilds(r.Context()); err != nil {
-		s.buildFailure(w, r, "Could not end the builds of the host.", err)
-		return
+	if err := s.endRevokedHostBuilds(ctx); err != nil {
+		return err
 	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_host_revoked", host.Name)
-	http.Redirect(w, r, "/workspace#hosts", http.StatusSeeOther)
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_host_revoked", host.Name)
+	return nil
 }
 
 // endRevokedHostBuilds closes the builds of hosts that can no longer report.

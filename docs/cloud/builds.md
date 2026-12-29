@@ -27,6 +27,10 @@ A build uses the NSGo version that your `go.mod` requires, and the log names it.
 
 If `go.mod` replaces `github.com/nsgo-dev/nsgo`, declare its tool, so that the build runs the version you replaced it with: `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo@<version>`, with the version that `go.mod` requires.
 
+## Find and repeat a build
+
+**Builds** lists the newest builds first, and filters them by repository, target and state. A build's page shows when it started, how long it ran and, for each package, its size and SHA-256 checksum. **Build again** starts a new build of the same commit with the same options. It signs if the branch or tag of the earlier build [may sign](signing.md#decide-what-may-sign) now.
+
 ## Build on push
 
 Under **Builds → Build on push**, choose a repository, a branch or tag, and a
@@ -60,6 +64,8 @@ Packages and logs are deleted when your plan's retention ends. Keep a copy of
 every package that you release.
 
 ## When a build fails
+
+A build does not start when its commit has no `nsgo.yaml` in the app directory. The form names the file it looked for: correct the directory, or commit the file.
 
 - **A module is missing**: run `go mod tidy` and commit `go.sum`.
 - **A private module cannot be fetched**: private Go modules are not supported yet.

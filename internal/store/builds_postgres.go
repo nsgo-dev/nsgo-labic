@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"time"
 
@@ -310,8 +311,25 @@ func (p *Postgres) BuildForMember(ctx context.Context, userID, id int64) (Build,
 	return build, role, err
 }
 
-func (p *Postgres) BuildsByWorkspace(ctx context.Context, workspaceID int64, limit int) ([]Build, error) {
-	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where workspace_id = $1 order by id desc limit $2`, workspaceID, limit)
+func (p *Postgres) BuildsByWorkspace(ctx context.Context, workspaceID int64, f BuildFilter) ([]Build, error) {
+	statuses := []string{}
+	for _, status := range f.Statuses {
+		statuses = append(statuses, string(status))
+	}
+	query, args := `select `+buildColumns+` from builds where workspace_id = $1`, []any{workspaceID}
+	add := func(applies bool, clause string, value any) {
+		if applies {
+			args = append(args, value)
+			query += fmt.Sprintf(clause, len(args))
+		}
+	}
+	add(f.RepositoryGitHubID != 0, ` and repository_github_id = $%d`, f.RepositoryGitHubID)
+	add(f.Target != "", ` and target = $%d`, f.Target)
+	add(len(statuses) > 0, ` and status = any($%d::text[])`, statuses)
+	add(f.UserID != 0, ` and user_id = $%d`, f.UserID)
+	add(f.Before != 0, ` and id < $%d`, f.Before)
+	add(true, ` order by id desc limit $%d`, f.Limit)
+	return p.queryBuilds(ctx, query, args...)
 }
 
 func (p *Postgres) OpenBuilds(ctx context.Context) ([]Build, error) {

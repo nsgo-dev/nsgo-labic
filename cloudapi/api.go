@@ -226,6 +226,8 @@ type Repository struct {
 	ID       string `json:"id"`
 	FullName string `json:"full_name"`
 	Private  bool   `json:"private"`
+	// DefaultBranch is what a new build proposes. Empty means that the server does not know it.
+	DefaultBranch string `json:"default_branch"`
 }
 
 // Target is a system a build can make packages for.

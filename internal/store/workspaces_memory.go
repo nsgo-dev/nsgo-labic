@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
 type memoryMember struct {
@@ -212,19 +214,19 @@ func (m *Memory) RemoveMember(_ context.Context, id, userID int64) error {
 	return ErrNotFound
 }
 
-func (m *Memory) Invite(_ context.Context, invitation Invitation) error {
+func (m *Memory) Invite(_ context.Context, invitation Invitation) (Invitation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, other := range m.workspaces.invitations {
 		if other.WorkspaceID == invitation.WorkspaceID && other.GitHubID == invitation.GitHubID {
 			invitation.ID = other.ID
 			m.workspaces.invitations[i] = invitation
-			return nil
+			return invitation, nil
 		}
 	}
 	invitation.ID = m.id()
 	m.workspaces.invitations = append(m.workspaces.invitations, invitation)
-	return nil
+	return invitation, nil
 }
 
 func (m *Memory) selectInvitations(now time.Time, match func(Invitation) bool) []Invitation {
@@ -275,7 +277,7 @@ func (m *Memory) AcceptInvitation(_ context.Context, invitationID int64, user Us
 				}
 			}
 			if maxMembers >= 0 && members >= maxMembers {
-				return Membership{}, &QuotaError{Reason: "The workspace has as many members as its plan allows."}
+				return Membership{}, &QuotaError{Code: cloudapi.CodePlanRequired, Reason: "The workspace has as many members as its plan allows."}
 			}
 			member = &memoryMember{WorkspaceID: i.WorkspaceID, UserID: user.ID, Role: i.Role}
 			m.workspaces.members = append(m.workspaces.members, member)

@@ -26,9 +26,10 @@ type User struct {
 }
 
 type Repo struct {
-	ID            int64  `json:"id"`
-	FullName      string `json:"full_name"`
-	Private       bool   `json:"private"`
+	ID       int64  `json:"id"`
+	FullName string `json:"full_name"`
+	Private  bool   `json:"private"`
+	// DefaultBranch is the branch that GitHub shows first.
 	DefaultBranch string `json:"default_branch"`
 }
 
@@ -77,6 +78,8 @@ type Client interface {
 	SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error)
 	// ResolveRef finds the commit of the branch or tag with that name. An empty kind looks for both, returns ErrAmbiguousRef when both exist, and takes the name as a commit when neither does.
 	ResolveRef(ctx context.Context, installationID, repositoryID int64, fullName, kind, name string) (Ref, error)
+	// HasFile reports whether a commit holds a file, by its path from the top of the repository.
+	HasFile(ctx context.Context, installationID, repositoryID int64, fullName, commit, file string) (bool, error)
 	CanRead(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (bool, error)
 	SetCommitStatus(ctx context.Context, installationID, repositoryID int64, fullName, sha string, status CommitStatus) error
 }

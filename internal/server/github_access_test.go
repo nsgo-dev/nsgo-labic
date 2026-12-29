@@ -85,7 +85,7 @@ func TestGitHubTokenIsRefreshed(t *testing.T) {
 	if !slices.Equal(statuses, []int{http.StatusSeeOther, http.StatusSeeOther}) || h.github.refreshed != 1 {
 		t.Fatalf("builds = %v after %d refreshes", statuses, h.github.refreshed)
 	}
-	if builds, _ := h.store.BuildsByWorkspace(context.Background(), h.workspaceID, 10); len(builds) != 3 {
+	if builds, _ := h.store.BuildsByWorkspace(context.Background(), h.workspaceID, store.BuildFilter{Limit: 10}); len(builds) != 3 {
 		t.Fatalf("%d builds started", len(builds))
 	}
 	ciphertext, err := h.store.GitHubToken(context.Background(), 1)

@@ -4,6 +4,7 @@
     return;
   }
   const empty = document.getElementById("job-log-empty");
+  const badge = document.getElementById(log.dataset.badge || "");
   const url = log.dataset.url || "/jobs/" + encodeURIComponent(log.dataset.job) + "/logs";
   let after = Number(log.dataset.after) || 0;
   let state = log.dataset.state || "";
@@ -44,6 +45,10 @@
         const data = await response.json();
         appendLines(data.lines);
         state = data.state || state;
+        if (badge) {
+          badge.textContent = state;
+          badge.className = "state state-" + state;
+        }
         if (data.done) {
           stopped = true;
           if (log.dataset.reload !== undefined) {

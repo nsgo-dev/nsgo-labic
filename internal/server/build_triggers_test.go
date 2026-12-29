@@ -53,7 +53,7 @@ func TestBuildOnPush(t *testing.T) {
 
 	delivery := 0
 	count := func() int {
-		builds, err := h.store.BuildsByWorkspace(ctx, h.workspaceID, 50)
+		builds, err := h.store.BuildsByWorkspace(ctx, h.workspaceID, store.BuildFilter{Limit: 50})
 		if err != nil {
 			t.Fatal(err)
 		}

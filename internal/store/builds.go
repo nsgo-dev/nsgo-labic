@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
 // BuildStatus is the state of one hosted build.
@@ -173,8 +175,11 @@ type BuildUsage struct {
 	Balance int64
 }
 
-// QuotaError reports that a plan limit refused a build.
-type QuotaError struct{ Reason string }
+// QuotaError reports that a plan limit refused a build or a member.
+type QuotaError struct {
+	Code   cloudapi.Code
+	Reason string
+}
 
 func (e *QuotaError) Error() string { return "store: quota: " + e.Reason }
 
@@ -182,7 +187,7 @@ func (e *QuotaError) Error() string { return "store: quota: " + e.Reason }
 // minutes the build may run.
 func admitBuild(limits BuildLimits, usage BuildUsage, rate int64) (int64, error) {
 	if limits.Builds >= 0 && usage.Builds >= limits.Builds && usage.Balance <= 0 {
-		return 0, &QuotaError{Reason: fmt.Sprintf("Your plan includes %d builds per month and all are used.", limits.Builds)}
+		return 0, &QuotaError{Code: cloudapi.CodeBuildsExhausted, Reason: fmt.Sprintf("Your plan includes %d builds per month and all are used.", limits.Builds)}
 	}
 	minutes := limits.MaxMinutes
 	if limits.Credits >= 0 && rate > 0 {
@@ -190,9 +195,22 @@ func admitBuild(limits BuildLimits, usage BuildUsage, rate int64) (int64, error)
 		minutes = min(minutes, (included+max(usage.Balance, 0)-usage.Reserved)/rate)
 	}
 	if minutes < 1 {
-		return 0, &QuotaError{Reason: "The build credits of your plan for this month and your prepaid credits are used or reserved by builds in progress."}
+		return 0, &QuotaError{Code: cloudapi.CodeCreditsExhausted, Reason: "The build credits of your plan for this month and your prepaid credits are used or reserved by builds in progress."}
 	}
 	return minutes, nil
+}
+
+// BuildFilter chooses builds of a workspace. Zero fields choose all.
+type BuildFilter struct {
+	RepositoryGitHubID int64
+	Target             string
+	// Statuses matches any of them.
+	Statuses []BuildStatus
+	// UserID chooses the builds that this member started, also by a push.
+	UserID int64
+	// Before leaves the builds with a lower id.
+	Before int64
+	Limit  int
 }
 
 // LostAfter is how long a runner may stay silent before it counts as lost.
@@ -257,7 +275,8 @@ type BuildStore interface {
 	// BuildForMember returns a build of any workspace the user belongs to, with
 	// the user's role there.
 	BuildForMember(ctx context.Context, userID, id int64) (Build, Role, error)
-	BuildsByWorkspace(ctx context.Context, workspaceID int64, limit int) ([]Build, error)
+	// BuildsByWorkspace returns the builds that match the filter, newest first.
+	BuildsByWorkspace(ctx context.Context, workspaceID int64, filter BuildFilter) ([]Build, error)
 	// OpenBuilds returns every build that has not ended, oldest first.
 	OpenBuilds(ctx context.Context) ([]Build, error)
 	// MarkBuildReleased records that a host's machine is gone.

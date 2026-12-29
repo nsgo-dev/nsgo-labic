@@ -497,6 +497,8 @@ body:not(.shell) { display: flex; flex-direction: column; }
 .list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 8px; border-top: 1px solid var(--aui-border); }
 .list li:first-child { border-top: 0; }
 .list li form { margin: 0; }
+.packages li { align-items: flex-start; }
+.packages li > :last-child { flex-shrink: 0; }
 
 .pill, .badge, .state {
   display: inline-flex;
@@ -649,6 +651,8 @@ table.agents col.col-actions { width: 11%; }
 .card h2:focus { outline: none; }
 
 .error-text { color: var(--aui-danger); }
+.refusal { margin: 0 0 14px; padding: 10px 12px; border-radius: var(--aui-radius); background: var(--aui-danger-soft); color: var(--aui-danger); font-size: 13px; overflow-wrap: anywhere; }
+.refusal a { color: inherit; font-weight: 600; }
 
 .tick { animation: value-tick 180ms ease-out; }
 @keyframes value-tick { from { opacity: 0.55; transform: translateY(3px); } to { opacity: 1; transform: none; } }

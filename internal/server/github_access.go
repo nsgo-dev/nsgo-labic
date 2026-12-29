@@ -103,7 +103,7 @@ func (s *Server) userGitHubToken(ctx context.Context, userID int64) (string, err
 // failGitHub answers for a request to GitHub that failed. When the user's
 // authorization has ended, it asks for a new one instead of showing an error.
 func (s *Server) failGitHub(w http.ResponseWriter, r *http.Request, message string, err error) {
-	if errors.Is(err, errReauthorize) || errors.Is(err, githubclient.ErrUnauthorized) {
+	if needsSignIn(err) {
 		slog.Info("github authorization has ended", "error", err)
 		http.Redirect(w, r, "/auth/start", http.StatusSeeOther)
 		return
@@ -134,7 +134,7 @@ func (s *Server) syncInstallation(ctx context.Context, userID, ownerID int64, to
 	}
 	rows := make([]store.Repository, 0, len(repos))
 	for _, repo := range repos {
-		rows = append(rows, store.Repository{GitHubID: repo.ID, FullName: repo.FullName, Private: repo.Private})
+		rows = append(rows, store.Repository{GitHubID: repo.ID, FullName: repo.FullName, Private: repo.Private, DefaultBranch: repo.DefaultBranch})
 	}
 	return s.store.ReplaceRepositories(ctx, userID, row.ID, rows)
 }

@@ -97,7 +97,7 @@ func TestTeamWorkspace(t *testing.T) {
 	if got := h.send(t, "/builds", build()); got != http.StatusSeeOther {
 		t.Fatalf("build = %d", got)
 	}
-	builds, _ := h.store.BuildsByWorkspace(ctx, team.ID, 1)
+	builds, _ := h.store.BuildsByWorkspace(ctx, team.ID, store.BuildFilter{Limit: 1})
 	page := "/builds/" + strconv.FormatInt(builds[0].ID, 10)
 	if resp, body := bob.get(t, page); resp.StatusCode != http.StatusOK || strings.Contains(body, "Cancel build") {
 		t.Fatalf("a viewer's page = %d", resp.StatusCode)
@@ -107,7 +107,7 @@ func TestTeamWorkspace(t *testing.T) {
 			t.Errorf("mallory read %s: %d", path, resp.StatusCode)
 		}
 	}
-	if personal, _ := h.store.BuildsByWorkspace(ctx, h.workspaceID, 5); len(personal) != 0 {
+	if personal, _ := h.store.BuildsByWorkspace(ctx, h.workspaceID, store.BuildFilter{Limit: 5}); len(personal) != 0 {
 		t.Fatalf("the build is in the personal workspace: %+v", personal)
 	}
 

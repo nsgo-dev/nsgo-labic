@@ -3,12 +3,77 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
 
 func TestMemoryBuilds(t *testing.T)   { testBuilds(t, NewMemory()) }
 func TestPostgresBuilds(t *testing.T) { testBuilds(t, testStore(t)) }
+
+func TestMemoryBuildFilters(t *testing.T)   { testBuildFilters(t, NewMemory()) }
+func TestPostgresBuildFilters(t *testing.T) { testBuildFilters(t, testStore(t)) }
+
+func testBuildFilters(t *testing.T, st Store) {
+	ctx := context.Background()
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	alice, err := st.UpsertUser(ctx, 951, "filter-alice", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := st.UpsertUser(ctx, 952, "filter-bob", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine, err := st.PersonalWorkspace(ctx, alice.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []int64{}
+	add := func(repository int64, target string, user int64, ended BuildStatus) {
+		t.Helper()
+		b, err := st.CreateBuild(ctx, Build{WorkspaceID: mine.ID, UserID: user, RepositoryGitHubID: repository, Repository: "acme/app", Ref: "main", CommitSHA: "abc",
+			AppDir: ".", Target: target, HostOS: OSLinux, Pool: PoolPlatform}, BuildLimits{Credits: -1, Builds: -1, MaxMinutes: 1}, now, now)
+		if err == nil && ended != "" {
+			_, _, err = st.FinishBuild(ctx, b.ID, ended, "", now)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, b.ID)
+	}
+	add(7, "web", alice.ID, BuildFailed)
+	add(8, "web", alice.ID, BuildCancelled)
+	add(7, "linux_x64", bob.ID, BuildFailed)
+	add(7, "web", bob.ID, BuildCancelled)
+	add(7, "web", alice.ID, BuildFailed)
+	add(7, "web", alice.ID, "")
+	for name, tc := range map[string]struct {
+		filter BuildFilter
+		want   []int
+	}{
+		"all":        {BuildFilter{Limit: 10}, []int{5, 4, 3, 2, 1, 0}},
+		"limit":      {BuildFilter{Limit: 2}, []int{5, 4}},
+		"cursor":     {BuildFilter{Before: ids[4], Limit: 2}, []int{3, 2}},
+		"repository": {BuildFilter{RepositoryGitHubID: 8, Limit: 10}, []int{1}},
+		"target":     {BuildFilter{Target: "linux_x64", Limit: 10}, []int{2}},
+		"statuses":   {BuildFilter{Statuses: []BuildStatus{BuildCancelled, BuildQueued}, Limit: 10}, []int{5, 3, 1}},
+		"user":       {BuildFilter{UserID: bob.ID, Limit: 10}, []int{3, 2}},
+		"together":   {BuildFilter{RepositoryGitHubID: 7, Target: "web", Statuses: []BuildStatus{BuildFailed}, UserID: alice.ID, Before: ids[4], Limit: 1}, []int{0}},
+	} {
+		list, err := st.BuildsByWorkspace(ctx, mine.ID, tc.filter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := []int{}
+		for _, b := range list {
+			got = append(got, slices.Index(ids, b.ID))
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s = %v, want %v", name, got, tc.want)
+		}
+	}
+}
 
 // testBuilds runs the same contract against both stores.
 func testBuilds(t *testing.T, st Store) {
@@ -150,10 +215,10 @@ func testBuilds(t *testing.T, st Store) {
 	if got, role, err := st.BuildForMember(ctx, alice.ID, first.ID); err != nil || got.ID != first.ID || got.CreatedBy != "build-alice" || role != RoleOwner {
 		t.Fatalf("member build = %+v, %s, %v", got, role, err)
 	}
-	if list, _ := st.BuildsByWorkspace(ctx, other.ID, 10); len(list) != 0 {
+	if list, _ := st.BuildsByWorkspace(ctx, other.ID, BuildFilter{Limit: 10}); len(list) != 0 {
 		t.Fatalf("bob lists %+v", list)
 	}
-	list, err := st.BuildsByWorkspace(ctx, mine.ID, 10)
+	list, err := st.BuildsByWorkspace(ctx, mine.ID, BuildFilter{Limit: 10})
 	must(err)
 	if len(list) != 2 || list[0].ID != second.ID {
 		t.Fatalf("list = %+v", list)

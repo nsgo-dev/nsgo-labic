@@ -3,6 +3,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,10 +12,10 @@ import (
 	"path"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
@@ -30,50 +31,79 @@ const (
 
 var signingRefPattern = regexp.MustCompile(`^[A-Za-z0-9*?][A-Za-z0-9._/+*?-]{0,199}$`)
 
-// signingRepository checks that the workspace may hold signing credentials and
-// returns the repository the form names.
-func (s *Server) signingRepository(w http.ResponseWriter, r *http.Request) (store.User, store.Membership, store.WorkspaceRepository, bool) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
-	if !ok {
-		return user, workspace, store.WorkspaceRepository{}, false
+// signingRepository returns the repository of a request to change signing. It checks the member's role and the plan.
+func (s *Server) signingRepository(ctx context.Context, user store.User, workspace store.Membership, id string) (store.WorkspaceRepository, error) {
+	if err := requireRole(workspace.Role, store.RoleAdmin); err != nil {
+		return store.WorkspaceRepository{}, err
 	}
 	if !plans.ForWorkspace(workspace.Workspace).Signing {
-		s.fail(w, r, http.StatusPaymentRequired, "Signing needs a paid plan.")
-		return user, workspace, store.WorkspaceRepository{}, false
+		return store.WorkspaceRepository{}, refuse(cloudapi.CodePlanRequired, "Signing needs a paid plan.")
 	}
-	id, _ := strconv.ParseInt(r.PostFormValue("repository"), 10, 64)
-	repo, err := s.buildRepository(r.Context(), user.ID, workspace.ID, id)
-	if err != nil {
-		s.failRepository(w, r, err)
-		return user, workspace, repo, false
-	}
-	return user, workspace, repo, true
+	return s.buildRepository(ctx, user.ID, workspace.ID, idOf(id))
 }
 
-// saveSecret encrypts and stores a value, records it and returns to the page.
-func (s *Server) saveSecret(w http.ResponseWriter, r *http.Request, user store.User, repo store.WorkspaceRepository, secret store.BuildSecret, value []byte) {
-	ctx := r.Context()
+// saveSecret encrypts and stores a value and records it.
+func (s *Server) saveSecret(ctx context.Context, user store.User, repo store.WorkspaceRepository, secret store.BuildSecret, value []byte) error {
 	existing, err := s.store.BuildSecrets(ctx, repo.WorkspaceID, repo.GitHubID)
 	if err != nil {
-		s.buildFailure(w, r, "Could not load your signing credentials.", err)
-		return
+		return err
 	}
 	replaces := slices.ContainsFunc(existing, func(e store.BuildSecret) bool { return e.Kind == secret.Kind && e.Name == secret.Name })
 	if !replaces && len(existing) >= maxSecretsPerRepo {
-		s.fail(w, r, http.StatusBadRequest, "This repository has the most signing credentials allowed.")
-		return
+		return refuse(cloudapi.CodeLimitReached, "This repository has the most signing credentials allowed.")
 	}
 	secret.WorkspaceID, secret.RepositoryGitHubID, secret.UpdatedAt = repo.WorkspaceID, repo.GitHubID, s.now()
 	if secret, err = sealSecret(ctx, s.buildVault, secret, value); err != nil {
-		s.buildFailure(w, r, "Could not encrypt the value.", err)
-		return
+		return err
 	}
 	if err := s.store.SetBuildSecret(ctx, secret); err != nil {
-		s.buildFailure(w, r, "Could not save the value.", err)
-		return
+		return err
 	}
 	s.auditWorkspace(ctx, repo.WorkspaceID, user.Login, "build_secret_saved", repo.FullName+" "+secretLabel(secret))
-	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+	return nil
+}
+
+// setBuildSecret saves a variable or a file for the builds of a repository.
+func (s *Server) setBuildSecret(ctx context.Context, user store.User, workspace store.Membership, repositoryID string, secret store.BuildSecret, text string) error {
+	repo, err := s.signingRepository(ctx, user, workspace, repositoryID)
+	if err != nil {
+		return err
+	}
+	value := []byte(text)
+	switch secret.Kind {
+	case buildrunner.SecretEnv:
+		if !secretEnvPattern.MatchString(secret.Name) {
+			return refuseField(cloudapi.CodeInvalidField, "name", "A variable name starts with NSGO_ and uses capital letters, digits and underscores.")
+		}
+	case buildrunner.SecretFile:
+		if !validRepoPath(secret.Name) {
+			return refuseField(cloudapi.CodeInvalidField, "name", "Enter a file path inside the repository, such as assets/codesign.pfx.")
+		}
+		if value, err = base64.StdEncoding.DecodeString(strings.Join(strings.Fields(text), "")); err != nil {
+			return refuseField(cloudapi.CodeInvalidField, "value", "File contents must be base64.")
+		}
+	default:
+		return refuseField(cloudapi.CodeInvalidField, "kind", "Choose a variable or a file.")
+	}
+	if len(value) == 0 || len(value) > maxSecretBytes || strings.Contains(string(value), "\x00") && secret.Kind == buildrunner.SecretEnv {
+		return refuseField(cloudapi.CodeInvalidField, "value", "The value must be between 1 byte and 64 KiB.")
+	}
+	return s.saveSecret(ctx, user, repo, secret, value)
+}
+
+func (s *Server) deleteBuildSecret(ctx context.Context, user store.User, workspace store.Membership, id string) error {
+	if err := requireRole(workspace.Role, store.RoleAdmin); err != nil {
+		return err
+	}
+	secret, err := s.store.DeleteBuildSecret(ctx, workspace.ID, idOf(id))
+	if errors.Is(err, store.ErrNotFound) {
+		return refuse(cloudapi.CodeNotFound, "That secret does not exist.")
+	}
+	if err != nil {
+		return err
+	}
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_secret_deleted", secretLabel(secret))
+	return nil
 }
 
 // sealSecret returns the secret with an encrypted value.
@@ -98,71 +128,92 @@ func secretLabel(secret store.BuildSecret) string {
 }
 
 func (s *Server) handleSetCredential(w http.ResponseWriter, r *http.Request) {
-	user, _, repo, ok := s.signingRepository(w, r)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
-	file, _, err := r.FormFile("file")
-	if err != nil {
-		s.fail(w, r, http.StatusBadRequest, "Choose a file.")
-		return
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, maxSecretBytes+1))
-	if err != nil || len(data) > maxSecretBytes {
-		s.fail(w, r, http.StatusBadRequest, "The file must be at most 64 KiB.")
-		return
-	}
 	credential := signing.Credential{
-		Kind: r.PostFormValue("kind"), Name: r.PostFormValue("role"), File: data,
+		Kind: r.PostFormValue("kind"), Name: r.PostFormValue("role"),
 		Password: r.PostFormValue("password"), KeyPassword: r.PostFormValue("key_password"), Alias: strings.TrimSpace(r.PostFormValue("alias")),
 		KeyID: strings.TrimSpace(r.PostFormValue("key_id")), Issuer: strings.TrimSpace(r.PostFormValue("issuer")),
 	}
+	if file, _, err := r.FormFile("file"); err == nil {
+		defer file.Close()
+		if credential.File, err = io.ReadAll(io.LimitReader(file, maxSecretBytes+1)); err != nil {
+			credential.File = nil
+		}
+	}
+	if err := s.setCredential(r.Context(), user, workspace, r.PostFormValue("repository"), credential); err != nil {
+		s.refuseSigning(w, r, user, workspace, credential.Kind, err)
+		return
+	}
+	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+}
+
+// setCredential checks a certificate, profile, key or keystore and saves it.
+func (s *Server) setCredential(ctx context.Context, user store.User, workspace store.Membership, repositoryID string, credential signing.Credential) error {
+	repo, err := s.signingRepository(ctx, user, workspace, repositoryID)
+	if err != nil {
+		return err
+	}
+	if len(credential.File) == 0 {
+		return refuseField(cloudapi.CodeInvalidField, "file", "Choose a file.")
+	}
+	if len(credential.File) > maxSecretBytes {
+		return refuseField(cloudapi.CodeInvalidField, "file", "The file must be at most 64 KiB.")
+	}
 	info, err := signing.Inspect(&credential, s.now())
 	if err != nil {
-		s.fail(w, r, http.StatusBadRequest, err.Error())
-		return
+		return refuseField(cloudapi.CodeInvalidField, "file", err.Error())
 	}
 	value, err := json.Marshal(credential)
 	if err != nil {
-		s.buildFailure(w, r, "Could not save the credential.", err)
-		return
+		return err
 	}
 	secret := store.BuildSecret{Kind: credential.Kind, Name: credential.Name, Detail: info.Detail}
 	if !info.Expires.IsZero() {
 		secret.ExpiresAt = &info.Expires
 	}
-	s.saveSecret(w, r, user, repo, secret, value)
+	return s.saveSecret(ctx, user, repo, secret, value)
 }
 
-// handleSetSigningRules replaces the branches and tags of a repository that may sign.
 func (s *Server) handleSetSigningRules(w http.ResponseWriter, r *http.Request) {
-	user, workspace, repo, ok := s.signingRepository(w, r)
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
+	if err := s.setSigningRules(r.Context(), user, workspace, r.PostFormValue("repository"), r.PostFormValue("branches"), r.PostFormValue("tags")); err != nil {
+		s.refuseSigning(w, r, user, workspace, "signing-refs", err)
+		return
+	}
+	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+}
+
+// setSigningRules replaces the branches and tags of a repository that may sign. Commas or spaces separate the names.
+func (s *Server) setSigningRules(ctx context.Context, user store.User, workspace store.Membership, repositoryID, branches, tags string) error {
+	repo, err := s.signingRepository(ctx, user, workspace, repositoryID)
+	if err != nil {
+		return err
+	}
 	rules, names := []store.SigningRule{}, []string{}
-	for _, field := range [][2]string{{"branches", store.RefBranch}, {"tags", store.RefTag}} {
-		patterns := strings.Fields(strings.ReplaceAll(r.PostFormValue(field[0]), ",", " "))
+	for _, field := range []struct{ name, kind, text string }{{"branches", store.RefBranch, branches}, {"tags", store.RefTag, tags}} {
+		patterns := strings.Fields(strings.ReplaceAll(field.text, ",", " "))
 		slices.Sort(patterns)
 		for _, pattern := range slices.Compact(patterns) {
 			if _, err := path.Match(pattern, ""); err != nil || !signingRefPattern.MatchString(pattern) {
-				s.fail(w, r, http.StatusBadRequest, "Enter names of branches and tags, such as main and v*.")
-				return
+				return refuseField(cloudapi.CodeInvalidField, field.name, "Enter names of branches and tags, such as main and v*.")
 			}
-			rules, names = append(rules, store.SigningRule{RefKind: field[1], Pattern: pattern}), append(names, field[1]+" "+pattern)
+			rules, names = append(rules, store.SigningRule{RefKind: field.kind, Pattern: pattern}), append(names, field.kind+" "+pattern)
+		}
+		if len(rules) > maxSigningRules {
+			return refuseField(cloudapi.CodeInvalidField, field.name, "Enter at most 20 names of branches and tags.")
 		}
 	}
-	if len(rules) > maxSigningRules {
-		s.fail(w, r, http.StatusBadRequest, "Enter at most 20 names of branches and tags.")
-		return
+	if err := s.store.SetSigningRules(ctx, workspace.ID, repo.GitHubID, rules); err != nil {
+		return err
 	}
-	if err := s.store.SetSigningRules(r.Context(), workspace.ID, repo.GitHubID, rules); err != nil {
-		s.buildFailure(w, r, "Could not save the branches and tags.", err)
-		return
-	}
-	s.auditWorkspace(r.Context(), workspace.ID, user.Login, "build_signing_refs_changed", repo.FullName+" "+cmp.Or(strings.Join(names, ", "), "none"))
-	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_signing_refs_changed", repo.FullName+" "+cmp.Or(strings.Join(names, ", "), "none"))
+	return nil
 }
 
 func repositoryRules(rules []store.SigningRule, repositoryGitHubID int64) []store.SigningRule {

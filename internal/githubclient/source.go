@@ -195,15 +195,11 @@ func (c *HTTPClient) lookupRef(ctx context.Context, token, fullName, kind, name 
 		Type string `json:"type"`
 		SHA  string `json:"sha"`
 	}
-	parts := strings.Split(name, "/")
-	for i, part := range parts {
-		parts[i] = url.PathEscape(part)
-	}
 	var payload struct {
 		Ref    string `json:"ref"`
 		Object object `json:"object"`
 	}
-	if err := c.gitObject(ctx, token, repoPath(fullName)+"/git/ref/"+namespace+strings.Join(parts, "/"), &payload); err != nil {
+	if err := c.gitObject(ctx, token, repoPath(fullName)+"/git/ref/"+namespace+escapeSegments(name), &payload); err != nil {
 		return "", err
 	}
 	if payload.Ref != "refs/"+namespace+name {
@@ -273,6 +269,32 @@ func (c *HTTPClient) resolveCommit(ctx context.Context, token, fullName, ref str
 		return "", errors.New("github resolve commit: unexpected response")
 	}
 	return sha, nil
+}
+
+// escapeSegments keeps the slashes of a path and escapes the rest.
+func escapeSegments(path string) string {
+	parts := strings.Split(path, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
+}
+
+func (c *HTTPClient) HasFile(ctx context.Context, installationID, repositoryID int64, fullName, commit, file string) (bool, error) {
+	found := false
+	err := c.withToken(ctx, installationID, repositoryID, "contents", "read", func(token string) error {
+		resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/contents/"+escapeSegments(file)+"?ref="+url.QueryEscape(commit), token, "application/vnd.github.raw+json", nil)
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
+			return fmt.Errorf("github look up file: %s", resp.Status)
+		}
+		found = resp.StatusCode == http.StatusOK
+		return nil
+	})
+	return found, err
 }
 
 func (c *HTTPClient) send(ctx context.Context, method, path, token, accept string, body []byte) (*http.Response, error) {

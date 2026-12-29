@@ -68,8 +68,8 @@ func TestRequests(t *testing.T) {
 		`PUT /me/devices/d {"platform":"ios","environment":"production","push_token":"p","language":"en","events":["ended"]}`: func() error {
 			return c.PutDevice(ctx, "d", Device{Platform: "ios", Environment: "production", PushToken: "p", Language: "en", Events: []string{"ended"}})
 		},
-		`GET /workspaces/1/builds?before=7&limit=5&mine=true&repository=3&status=queued&status=running`: func() error {
-			return drop(c.Builds(ctx, "1", BuildFilter{Status: []BuildStatus{BuildQueued, BuildRunning}, RepositoryID: "3", Mine: true, Before: "7", Limit: 5}))
+		`GET /workspaces/1/builds?before=7&limit=5&mine=true&repository=3&status=queued&status=running&target=web`: func() error {
+			return drop(c.Builds(ctx, "1", BuildFilter{Status: []BuildStatus{BuildQueued, BuildRunning}, RepositoryID: "3", Target: "web", Mine: true, Before: "7", Limit: 5}))
 		},
 		`POST /workspaces/1/builds {"repository_id":"3","ref":"main","target":"ios"} key`: func() error {
 			return drop(c.StartBuild(ctx, "1", StartBuild{RepositoryID: "3", Ref: "main", Target: "ios"}, "key"))

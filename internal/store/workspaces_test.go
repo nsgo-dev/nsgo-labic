@@ -58,9 +58,12 @@ func testWorkspaces(t *testing.T, st Store) {
 	}
 
 	invite := Invitation{WorkspaceID: team.ID, GitHubID: 912, Login: "ws-bob", Role: RoleViewer, InvitedBy: "ws-alice", ExpiresAt: now.Add(time.Hour)}
-	must(st.Invite(ctx, invite))
+	sent, err := st.Invite(ctx, invite)
+	must(err)
 	invite.Role = RoleDeveloper
-	must(st.Invite(ctx, invite))
+	if again, err := st.Invite(ctx, invite); err != nil || again.ID == 0 || again.ID != sent.ID || again.Role != RoleDeveloper {
+		t.Fatalf("second invitation = %+v after %+v, %v", again, sent, err)
+	}
 	open, err := st.InvitationsFor(ctx, 912, now)
 	must(err)
 	if len(open) != 1 || open[0].Role != RoleDeveloper || open[0].Workspace != "Acme Inc" {
@@ -107,7 +110,8 @@ func testWorkspaces(t *testing.T, st Store) {
 		t.Fatalf("removed twice: %v", err)
 	}
 
-	must(st.Invite(ctx, invite))
+	_, err = st.Invite(ctx, invite)
+	must(err)
 	open, _ = st.WorkspaceInvitations(ctx, team.ID, now)
 	if err := st.DeleteInvitation(ctx, personal.ID, open[0].ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another workspace deleted the invitation: %v", err)
@@ -117,7 +121,7 @@ func testWorkspaces(t *testing.T, st Store) {
 	}
 	must(st.DeleteInvitation(ctx, team.ID, open[0].ID))
 
-	repo := WorkspaceRepository{WorkspaceID: team.ID, GitHubID: 7, InstallationGitHubID: 10, FullName: "acme/app", Private: true, DefaultBranch: "main"}
+	repo := WorkspaceRepository{WorkspaceID: team.ID, GitHubID: 7, InstallationGitHubID: 10, FullName: "acme/app", Private: true, DefaultBranch: "trunk"}
 	must(st.SaveWorkspaceRepository(ctx, repo))
 	if rules, err := st.SigningRules(ctx, team.ID); err != nil || len(rules) != 0 {
 		t.Fatalf("rules of a new repository = %+v, %v", rules, err)
@@ -136,6 +140,9 @@ func testWorkspaces(t *testing.T, st Store) {
 	must(st.SaveWorkspaceRepository(ctx, repo))
 	if kept, err := st.SigningRules(ctx, team.ID); err != nil || !slices.Equal(kept, rules) {
 		t.Fatalf("rules = %+v, %v", kept, err)
+	}
+	if saved, err := st.WorkspaceRepositories(ctx, team.ID); err != nil || len(saved) != 1 || saved[0].DefaultBranch != "trunk" {
+		t.Fatalf("saved repositories = %+v, %v", saved, err)
 	}
 	must(st.SetBuildSecret(ctx, BuildSecret{WorkspaceID: team.ID, RepositoryGitHubID: 7, Kind: "env", Name: "NSGO_X", Ciphertext: []byte("x"), UpdatedAt: now}))
 	trigger := BuildTrigger{WorkspaceID: team.ID, RepositoryGitHubID: 7, UserID: bob.ID, CreatedBy: "ws-bob", RefKind: RefTag, Pattern: "v*", AppDir: ".", Target: "ios", Channel: "store", Pool: PoolPlatform, CreatedAt: now}
@@ -158,7 +165,7 @@ func testWorkspaces(t *testing.T, st Store) {
 	}
 	repos, err := st.WorkspaceRepositories(ctx, team.ID)
 	must(err)
-	repo.DefaultBranch = "main"
+	repo.DefaultBranch = "trunk"
 	if len(repos) != 1 || repos[0] != repo {
 		t.Fatalf("repositories = %+v", repos)
 	}

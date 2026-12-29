@@ -1,12 +1,12 @@
 {{define "content"}}
-{{$build := .Build}}
+{{$build := .Build}}{{$machine := $build.Machine}}{{$rights := $build.Detail.Rights}}
 <section class="head" id="build">
   <div>
-    <p class="eyebrow">Build #{{$build.ID}}</p>
+    <p class="eyebrow">Build #{{$build.Number}}</p>
     <h1>{{$build.Repository}}</h1>
-    <p class="lede">{{$build.Target}}{{if $build.Channel}} for the app {{$build.Channel}}{{end}} from {{with $build.RefKind}}{{.}} {{end}}{{$build.Ref}}</p>
+    <p class="lede">{{$build.Target}}{{if $build.Channel}} for the app {{$build.Channel}}{{end}} from {{with $machine.RefKind}}{{.}} {{end}}{{$build.Ref}}</p>
   </div>
-  <span class="state state-{{$build.Status}}">{{$build.Status}}</span>
+  <span class="state state-{{$build.Status}}" id="build-state">{{$build.Status}}</span>
 </section>
 
 {{template "paused" .}}
@@ -14,21 +14,30 @@
   <div class="tray">
     <section class="card">
       <h2>Details</h2>
-      {{if $build.Reason}}<p class="card-desc">{{$build.Reason}}</p>{{end}}
+      {{if $build.Form.Refused}}{{template "refusal" $build.Form}}{{end}}
+      {{if $build.Detail.Reason}}<p class="card-desc">{{$build.Detail.Reason}}{{if $build.HelpURL}}<br><a href="{{$build.HelpURL}}">Why builds fail</a>{{end}}</p>{{end}}
       <ul class="list">
         <li><span class="muted">Commit</span><span class="mono">{{printf "%.12s" $build.CommitSHA}}</span></li>
-        <li><span class="muted">App directory</span><span class="mono">{{$build.AppDir}}</span></li>
-        <li><span class="muted">Time limit</span><span class="mono">{{$build.MaxMinutes}} min</span></li>
-        <li><span class="muted">Charged</span><span class="mono">{{$build.BilledMinutes}} min, {{$build.BilledCredits}} credits</span></li>
+        <li><span class="muted">App directory</span><span class="mono">{{$machine.AppDir}}</span></li>
         <li><span class="muted">Started by</span><span>{{$build.CreatedBy}}{{if $build.OnPush}}, by a push{{end}}</span></li>
-        <li><span class="muted">Created (UTC)</span><span class="mono">{{$build.CreatedAt.UTC.Format "2006-01-02 15:04"}}</span></li>
-        <li><span class="muted">Runs on</span><span>{{if eq $build.Pool "self"}}your build host{{else}}NSGo Cloud{{end}}, {{$build.HostOS}}</span></li>
-        <li><span class="muted">Build machine</span><span class="mono">{{if not $build.RunnerID}}not started{{else if $build.RunnerReleased}}destroyed{{else if $build.Status.Terminal}}being destroyed{{else}}active{{end}}</span></li>
+        <li><span class="muted">Created (UTC)</span><span class="mono">{{$build.CreatedAt.Format "2006-01-02 15:04"}}</span></li>
+        <li><span class="muted">Started (UTC)</span><span class="mono">{{if $build.StartedAt}}{{$build.StartedAt.Format "2006-01-02 15:04"}}{{else}}not started{{end}}</span></li>
+        <li><span class="muted">Duration</span><span class="mono">{{or $build.Duration "-"}}</span></li>
+        <li><span class="muted">Time limit</span><span class="mono">{{$build.MaxMinutes}} min</span></li>
+        <li><span class="muted">Charged</span><span class="mono">{{$machine.BilledMinutes}} min, {{$build.BilledCredits}} credits</span></li>
+        <li><span class="muted">Runs on</span><span>{{if eq $machine.Pool "self"}}your build host{{else}}NSGo Cloud{{end}}, {{$machine.HostOS}}</span></li>
+        <li><span class="muted">Build machine</span><span class="mono">{{if not $machine.RunnerID}}not started{{else if $machine.RunnerReleased}}destroyed{{else if $build.Status.Ended}}being destroyed{{else}}active{{end}}</span></li>
       </ul>
-      {{if $build.CanCancel}}
+      {{if $rights.Cancel}}
       <form method="post" action="/builds/{{$build.ID}}/cancel">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         <button class="ghost small" type="submit">Cancel build</button>
+      </form>
+      {{end}}
+      {{if $rights.Retry}}
+      <form method="post" action="/builds/{{$build.ID}}/retry">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="ghost small" type="submit" title="Builds the same commit with a new machine">Build again</button>
       </form>
       {{end}}
     </section>
@@ -36,17 +45,17 @@
   <div class="tray">
     <section class="card" id="packages">
       <h2>Packages</h2>
-      {{if $build.Artifacts}}
-      <ul class="list">
-        {{range $build.Artifacts}}
+      {{if $build.Packages}}
+      <ul class="list packages">
+        {{range $build.Packages}}
         <li>
-          <span><a class="mono" href="/builds/{{$build.ID}}/packages/{{.ID}}">{{.Name}}</a><br><span class="muted mono" title="{{.SHA256}}">sha256 {{printf "%.16s" .SHA256}}</span></span>
-          <span class="muted">{{.Size}} bytes, until {{.ExpiresAt.UTC.Format "2006-01-02"}}</span>
+          <span><a class="mono" href="/builds/{{$build.ID}}/packages/{{.ID}}">{{.Name}}</a><br><span class="muted">SHA-256 <span class="mono">{{.SHA256}}</span></span></span>
+          <span class="muted">{{.SizeText}}, until {{.ExpiresAt.Format "2006-01-02"}}</span>
         </li>
         {{end}}
       </ul>
       {{else}}
-      <p class="muted">{{if $build.Status.Terminal}}No packages, or they have expired.{{else}}Packages appear here when the build ends.{{end}}</p>
+      <p class="muted">{{if $build.Status.Ended}}No packages, or they have expired.{{else}}Packages appear here when the build ends.{{end}}</p>
       {{end}}
     </section>
   </div>
@@ -55,9 +64,9 @@
 <div class="tray">
   <section class="card" id="logs">
     <h2>Log</h2>
-    <pre class="logs" id="job-log" data-url="/builds/{{$build.ID}}/logs" data-after="{{$build.LogsAfter}}" data-state="{{$build.Status}}"{{if not $build.Status.Terminal}} data-reload{{end}}>{{range $build.Logs}}{{.Text}}
+    <pre class="logs" id="job-log" data-url="/builds/{{$build.ID}}/logs" data-after="{{$build.Log.Next}}" data-state="{{$build.Status}}" data-badge="build-state"{{if not $build.Status.Ended}} data-reload{{end}}>{{range $build.Log.Lines}}{{.Text}}
 {{end}}</pre>
-    <p class="muted" id="job-log-empty"{{if $build.Logs}} hidden{{end}}>{{if $build.Status.Terminal}}No log.{{else}}Waiting for the build machine.{{end}}</p>
+    <p class="muted" id="job-log-empty"{{if $build.Log.Lines}} hidden{{end}}>{{if $build.Status.Ended}}No log.{{else}}Waiting for the build machine.{{end}}</p>
   </section>
 </div>
 <script src="/static/job-log.js" defer></script>

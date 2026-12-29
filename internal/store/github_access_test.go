@@ -42,7 +42,7 @@ func testGitHubAccess(t *testing.T, st Store) {
 			t.Fatalf("%s sees %v, want %v", user.Login, names, want)
 		}
 	}
-	one, two := Repository{GitHubID: 101, FullName: "acme/one", Private: true}, Repository{GitHubID: 102, FullName: "acme/two", Private: true}
+	one, two := Repository{GitHubID: 101, FullName: "acme/one", Private: true, DefaultBranch: "trunk"}, Repository{GitHubID: 102, FullName: "acme/two", Private: true}
 
 	// Nobody owns an installation that people only see.
 	acme, err := st.UpsertInstallation(ctx, 0, 10, "acme")
@@ -53,6 +53,9 @@ func testGitHubAccess(t *testing.T, st Store) {
 	must(st.ReplaceRepositories(ctx, bob.ID, acme.ID, []Repository{two}))
 	sees(alice, "acme/one", "acme/two")
 	sees(bob, "acme/two")
+	if repo, err := st.RepositoryByGitHubID(ctx, alice.ID, 101); err != nil || repo.DefaultBranch != "trunk" {
+		t.Fatalf("repository = %+v, %v", repo, err)
+	}
 	if _, err := st.RepositoryByGitHubID(ctx, bob.ID, 101); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("bob reads a hidden repository: %v", err)
 	}
