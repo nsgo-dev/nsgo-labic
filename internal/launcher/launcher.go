@@ -90,7 +90,7 @@ func (g GCP) Launch(ctx context.Context, req Request) error {
 		return errors.New("launcher: invalid character in the runner settings")
 	}
 	script := strings.NewReplacer("@LABIC_URL@", req.URL, "@LABIC_LAUNCH_TOKEN@", req.LaunchToken).Replace(gcpStartup)
-	operation, err := g.Client.CreateInstance(ctx, g.Credentials, gcp.Spec{
+	return create(ctx, g.Client, g.Credentials, gcp.Spec{
 		Project: g.Project, Zone: g.Zone, MachineType: g.MachineType, Image: g.Image,
 		Network: g.Network, Subnet: g.Subnet, DiskGB: g.DiskGB, DiskType: g.DiskType, Name: req.RunnerID,
 		Metadata: map[string]string{"startup-script": script, "block-project-ssh-keys": "true"},
@@ -98,15 +98,6 @@ func (g GCP) Launch(ctx context.Context, req Request) error {
 		// Boot and teardown get fifteen minutes on top of the build itself.
 		MaxRunSeconds: (req.MaxMinutes + 15) * 60,
 	})
-	if err != nil {
-		return err
-	}
-	err = g.Client.WaitOperation(ctx, g.Credentials, g.Project, g.Zone, operation)
-	if ctx.Err() != nil {
-		// Slow is not failed: the machine may still start and claim its build, and the control plane ends a build that no machine claims.
-		return nil
-	}
-	return err
 }
 
 func (g GCP) Destroy(ctx context.Context, runnerID string) error {
