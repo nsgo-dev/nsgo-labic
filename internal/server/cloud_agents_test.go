@@ -65,6 +65,9 @@ func TestCloudHostProvisionEnrollAndRevoke(t *testing.T) {
 		spec.Metadata["labic-max-jobs"] != "2" {
 		t.Fatalf("spec metadata = %+v", spec.Metadata)
 	}
+	if !spec.PublicAddress {
+		t.Fatal("a host on the user's own network lost its public address")
+	}
 	script := spec.Metadata["startup-script"]
 	if !strings.Contains(script, "/install.sh") || !strings.Contains(script, "--token") ||
 		!strings.Contains(script, "--runner-dir /opt/actions-runner") || !strings.Contains(script, "--max-jobs 2") {

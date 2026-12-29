@@ -1,15 +1,12 @@
 #!/bin/bash
-# Turns a new Debian 12 machine into the disk of the build runner image, with the
-# same contents as build-runner.Dockerfile. docs/builds.md explains how to use it
-# as a startup script. It powers the machine off when it is done, and prints
-# IMAGE-BUILD-OK or IMAGE-BUILD-FAILED on the serial console.
+# Turns a new Debian 12 machine into the disk of the build runner image, with the same contents as build-runner.Dockerfile, and iptables for the startup script of the launcher. docs/builds.md explains how to use it as a startup script. It powers the machine off when it is done, and prints IMAGE-BUILD-OK or IMAGE-BUILD-FAILED on the serial console.
 exec > >(tee /dev/ttyS0) 2>&1
 set -euxo pipefail
 trap 'echo IMAGE-BUILD-FAILED' ERR
 export DEBIAN_FRONTEND=noninteractive HOME=/root
 GO=1.27.5 NSGO=0.7.0
 apt-get update
-apt-get install -y --no-install-recommends nsis git curl ca-certificates gcc g++ libc6-dev make pkg-config unzip xz-utils
+apt-get install -y --no-install-recommends nsis iptables git curl ca-certificates gcc g++ libc6-dev make pkg-config unzip xz-utils
 curl -fsSL -o /tmp/go.tgz https://go.dev/dl/go$GO.linux-amd64.tar.gz
 want=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' | python3 -c "import json,sys;print([f['sha256'] for r in json.load(sys.stdin) if r['version']=='go$GO' for f in r['files'] if f['filename']=='go$GO.linux-amd64.tar.gz'][0])")
 echo "$want  /tmp/go.tgz" | sha256sum -c -

@@ -3,6 +3,7 @@ package launcher
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"os"
@@ -60,9 +61,15 @@ func (d Docker) Destroy(ctx context.Context, runnerID string) error {
 	return nil
 }
 
+// gcpStartup is the startup script of a machine, with places for the URL and the launch token.
+//
+//go:embed gcp-startup.sh
+var gcpStartup string
+
 // GCP creates one Compute Engine instance per build. The image must hold the
-// runner at /usr/local/bin/labic-build-runner and a "builder" user. Instances
-// get no service account.
+// runner at /usr/local/bin/labic-build-runner, iptables and a "builder" user.
+// Instances get no service account and no public address, so the network needs
+// Cloud NAT.
 type GCP struct {
 	Client      gcp.Client
 	Credentials []byte
@@ -72,25 +79,33 @@ type GCP struct {
 	Image       string
 	Network     string
 	Subnet      string
+	DiskGB      int64
+	DiskType    string
+	// Deployment labels the machines of this control plane.
+	Deployment string
 }
 
 func (g GCP) Launch(ctx context.Context, req Request) error {
 	if strings.ContainsAny(req.URL+req.LaunchToken, "'\n") {
 		return errors.New("launcher: invalid character in the runner settings")
 	}
-	script := fmt.Sprintf(`#!/bin/sh
-export LABIC_URL='%s' LABIC_LAUNCH_TOKEN='%s'
-runuser -u builder --preserve-environment -- /usr/local/bin/labic-build-runner
-shutdown -h now
-`, req.URL, req.LaunchToken)
-	_, err := g.Client.CreateInstance(ctx, g.Credentials, gcp.Spec{
+	script := strings.NewReplacer("@LABIC_URL@", req.URL, "@LABIC_LAUNCH_TOKEN@", req.LaunchToken).Replace(gcpStartup)
+	operation, err := g.Client.CreateInstance(ctx, g.Credentials, gcp.Spec{
 		Project: g.Project, Zone: g.Zone, MachineType: g.MachineType, Image: g.Image,
-		Network: g.Network, Subnet: g.Subnet, Name: req.RunnerID,
+		Network: g.Network, Subnet: g.Subnet, DiskGB: g.DiskGB, DiskType: g.DiskType, Name: req.RunnerID,
 		Metadata: map[string]string{"startup-script": script, "block-project-ssh-keys": "true"},
-		Labels:   map[string]string{"managed-by": "labic-builds"},
+		Labels:   map[string]string{"managed-by": "labic-builds", "labic-deployment": g.Deployment},
 		// Boot and teardown get fifteen minutes on top of the build itself.
 		MaxRunSeconds: (req.MaxMinutes + 15) * 60,
 	})
+	if err != nil {
+		return err
+	}
+	err = g.Client.WaitOperation(ctx, g.Credentials, g.Project, g.Zone, operation)
+	if ctx.Err() != nil {
+		// Slow is not failed: the machine may still start and claim its build, and the control plane ends a build that no machine claims.
+		return nil
+	}
 	return err
 }
 

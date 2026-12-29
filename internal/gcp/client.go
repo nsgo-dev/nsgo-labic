@@ -2,6 +2,7 @@
 package gcp
 
 import (
+	"bytes"
 	"context"
 	"crypto/rsa"
 	"encoding/json"
@@ -28,16 +29,35 @@ type Spec struct {
 	Name        string
 	Metadata    map[string]string
 	Labels      map[string]string
-	Network     string
-	Subnet      string
+	// Network is the project's default network when it is empty.
+	Network string
+	Subnet  string
+	// PublicAddress gives the instance an external address. Without one, the network needs Cloud NAT to reach the internet.
+	PublicAddress bool
+	// DiskGB and DiskType describe the boot disk. Zero values take the size of the image and Compute Engine's standard disk.
+	DiskGB   int64
+	DiskType string
 	// MaxRunSeconds deletes the instance after this time even when nothing
 	// else does. Zero keeps it until it is deleted.
 	MaxRunSeconds int64
 }
 
+// Instance is one machine of ListInstances.
+type Instance struct {
+	Name      string            `json:"name"`
+	Status    string            `json:"status"`
+	CreatedAt time.Time         `json:"creationTimestamp"`
+	Labels    map[string]string `json:"labels"`
+}
+
 type Client interface {
 	Validate(ctx context.Context, credentials []byte, project, zone, machineType, image string) error
+	// CreateInstance returns the operation that creates the instance. Compute Engine reports a full zone or a used up quota there, not in the answer.
 	CreateInstance(ctx context.Context, credentials []byte, spec Spec) (string, error)
+	// WaitOperation returns when a zone operation is done, with its error, or when ctx ends.
+	WaitOperation(ctx context.Context, credentials []byte, project, zone, operation string) error
+	// ListInstances returns the zone's instances that have all the labels, whatever their status.
+	ListInstances(ctx context.Context, credentials []byte, project, zone string, labels map[string]string) ([]Instance, error)
 	DeleteInstance(ctx context.Context, credentials []byte, project, zone, name string) error
 	StopInstance(ctx context.Context, credentials []byte, project, zone, name string) error
 	StartInstance(ctx context.Context, credentials []byte, project, zone, name string) error
@@ -48,6 +68,7 @@ type HTTPClient struct {
 	computeBase string
 	tokenBase   string
 	http        *http.Client
+	poll        time.Duration
 }
 
 func New(computeBase, tokenBase string, hc *http.Client) *HTTPClient {
@@ -64,6 +85,7 @@ func New(computeBase, tokenBase string, hc *http.Client) *HTTPClient {
 		computeBase: strings.TrimRight(computeBase, "/"),
 		tokenBase:   tokenBase,
 		http:        hc,
+		poll:        2 * time.Second,
 	}
 }
 
@@ -91,7 +113,7 @@ func parseServiceAccount(credentials []byte) (serviceAccount, *rsa.PrivateKey, e
 func (c *HTTPClient) accessToken(ctx context.Context, credentials []byte) (string, string, error) {
 	sa, key, err := parseServiceAccount(credentials)
 	if err != nil {
-		return "", "", err
+		return "", "", fmt.Errorf("%w: %w", ErrConfiguration, err)
 	}
 	tokenURL := c.tokenBase
 	if sa.TokenURI != "" {
@@ -123,7 +145,7 @@ func (c *HTTPClient) accessToken(ctx context.Context, credentials []byte) (strin
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("gcp token exchange: %s", resp.Status)
+		return "", "", failure("token exchange", resp.Status, resp.StatusCode, nil)
 	}
 	var payload struct {
 		AccessToken string `json:"access_token"`
@@ -199,12 +221,14 @@ type instanceDisk struct {
 
 type instanceDiskInit struct {
 	SourceImage string `json:"sourceImage"`
+	DiskSizeGB  int64  `json:"diskSizeGb,omitempty,string"`
+	DiskType    string `json:"diskType,omitempty"`
 }
 
 type instanceNetwork struct {
 	Network       string           `json:"network"`
 	Subnetwork    string           `json:"subnetwork,omitempty"`
-	AccessConfigs []instanceAccess `json:"accessConfigs"`
+	AccessConfigs []instanceAccess `json:"accessConfigs,omitempty"`
 }
 
 type instanceAccess struct {
@@ -250,10 +274,13 @@ func (c *HTTPClient) CreateInstance(ctx context.Context, credentials []byte, spe
 			subnet = "regions/" + spec.Zone[:index] + "/subnetworks/" + subnet
 		}
 	}
-	networkInterface := instanceNetwork{
-		Network:       network,
-		Subnetwork:    subnet,
-		AccessConfigs: []instanceAccess{{Name: "External NAT", Type: "ONE_TO_ONE_NAT"}},
+	networkInterface := instanceNetwork{Network: network, Subnetwork: subnet}
+	if spec.PublicAddress {
+		networkInterface.AccessConfigs = []instanceAccess{{Name: "External NAT", Type: "ONE_TO_ONE_NAT"}}
+	}
+	disk := instanceDiskInit{SourceImage: spec.Image, DiskSizeGB: spec.DiskGB}
+	if spec.DiskType != "" {
+		disk.DiskType = "zones/" + spec.Zone + "/diskTypes/" + spec.DiskType
 	}
 	body := instanceRequest{
 		Name:        spec.Name,
@@ -261,7 +288,7 @@ func (c *HTTPClient) CreateInstance(ctx context.Context, credentials []byte, spe
 		Disks: []instanceDisk{{
 			Boot:             true,
 			AutoDelete:       true,
-			InitializeParams: instanceDiskInit{SourceImage: spec.Image},
+			InitializeParams: disk,
 		}},
 		NetworkInterfaces: []instanceNetwork{networkInterface},
 		Metadata:          instanceMetadata{Items: items},
@@ -273,36 +300,138 @@ func (c *HTTPClient) CreateInstance(ctx context.Context, credentials []byte, spe
 			InstanceTerminationAction: "DELETE",
 		}
 	}
-	payload, err := json.Marshal(body)
-	if err != nil {
-		return "", err
-	}
-	endpoint := c.computeBase + "/projects/" + url.PathEscape(spec.Project) + "/zones/" + url.PathEscape(spec.Zone) + "/instances"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(string(payload)))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		message, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return "", fmt.Errorf("gcp create instance: %s: %s", resp.Status, strings.TrimSpace(string(message)))
-	}
-	var created struct {
+	var operation struct {
 		Name string `json:"name"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&created); err != nil {
+	if err := c.call(ctx, token, http.MethodPost, zonePath(spec.Project, spec.Zone)+"/instances", "create instance", body, &operation); err != nil {
 		return "", err
 	}
-	if created.Name == "" {
-		return spec.Name, nil
+	if operation.Name == "" {
+		return "", errors.New("gcp create instance: the answer names no operation")
 	}
-	return created.Name, nil
+	return operation.Name, nil
+}
+
+func zonePath(project, zone string) string {
+	return "/projects/" + url.PathEscape(project) + "/zones/" + url.PathEscape(zone)
+}
+
+// call sends one Compute Engine request and decodes its answer. A failure has a class of this package when Google Cloud gives a reason.
+func (c *HTTPClient) call(ctx context.Context, token, method, path, action string, body, into any) error {
+	var payload io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		payload = bytes.NewReader(encoded)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.computeBase+path, payload)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return answerFailure(action, resp)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(into)
+}
+
+func (c *HTTPClient) WaitOperation(ctx context.Context, credentials []byte, project, zone, operation string) error {
+	token := ""
+	for {
+		var state struct {
+			Status     string `json:"status"`
+			HTTPStatus int    `json:"httpErrorStatusCode"`
+			Error      struct {
+				Errors []struct {
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				} `json:"errors"`
+			} `json:"error"`
+		}
+		var err error
+		if token == "" {
+			token, _, err = c.accessToken(ctx, credentials)
+		}
+		if err == nil {
+			err = c.call(ctx, token, http.MethodGet, zonePath(project, zone)+"/operations/"+url.PathEscape(operation), "read operation", nil, &state)
+		}
+		if errors.Is(err, ErrConfiguration) {
+			return err
+		}
+		if err == nil && state.Status == "DONE" {
+			if len(state.Error.Errors) == 0 {
+				return nil
+			}
+			var codes, messages []string
+			for _, item := range state.Error.Errors {
+				codes = append(codes, item.Code)
+				messages = append(messages, item.Code+": "+item.Message)
+			}
+			return failure("operation", strings.Join(messages, "; "), state.HTTPStatus, codes)
+		}
+		// The operation goes on when one request for its state fails.
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("gcp wait for operation %s: %w", operation, errors.Join(ctx.Err(), err))
+		case <-time.After(c.poll):
+		}
+	}
+}
+
+func (c *HTTPClient) ListInstances(ctx context.Context, credentials []byte, project, zone string, labels map[string]string) ([]Instance, error) {
+	token, _, err := c.accessToken(ctx, credentials)
+	if err != nil {
+		return nil, err
+	}
+	filters := make([]string, 0, len(labels))
+	for key, value := range labels {
+		filters = append(filters, fmt.Sprintf("(labels.%s = %q)", key, value))
+	}
+	sort.Strings(filters)
+	// Without the fields, the answer would carry the startup script of every machine.
+	query := url.Values{"fields": {"nextPageToken,items(name,status,creationTimestamp,labels)"}}
+	if len(filters) > 0 {
+		query.Set("filter", strings.Join(filters, " "))
+	}
+	instances := []Instance{}
+	for {
+		var page struct {
+			Items         []Instance `json:"items"`
+			NextPageToken string     `json:"nextPageToken"`
+		}
+		if err := c.call(ctx, token, http.MethodGet, zonePath(project, zone)+"/instances?"+query.Encode(), "list instances", nil, &page); err != nil {
+			return nil, err
+		}
+		for _, instance := range page.Items {
+			// Callers delete what this returns, so the filter alone is not trusted.
+			if hasLabels(instance.Labels, labels) {
+				instances = append(instances, instance)
+			}
+		}
+		if page.NextPageToken == "" {
+			return instances, nil
+		}
+		query.Set("pageToken", page.NextPageToken)
+	}
+}
+
+func hasLabels(have, want map[string]string) bool {
+	for key, value := range want {
+		if have[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *HTTPClient) DeleteInstance(ctx context.Context, credentials []byte, project, zone, name string) error {

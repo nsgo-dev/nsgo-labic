@@ -62,6 +62,7 @@ every package that you release.
   committed files.
 - **It ran out of time**: the limit depends on the plan, and gets shorter when few
   credits are left.
+- **A download is refused**: Linux machines reach the internet on ports 80 and 443 only.
 - **It waits for a long time**: your plan's number of builds at one time is in
   use, or all machines are busy. A build that finds no machine within 6 hours ends
   without a charge.

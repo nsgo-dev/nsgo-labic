@@ -107,7 +107,7 @@ func (s *Server) handleProvisionCloudHost(w http.ResponseWriter, r *http.Request
 		"labic-max-jobs":     strconv.Itoa(maxJobs),
 		"startup-script":     s.cloudHostStartupScript(rawToken, labels, maxJobs),
 	}
-	created, err := s.gcp.CreateInstance(r.Context(), credentials, gcp.Spec{
+	_, err = s.gcp.CreateInstance(r.Context(), credentials, gcp.Spec{
 		Project:     account.Project,
 		Zone:        account.Zone,
 		MachineType: account.MachineType,
@@ -117,6 +117,8 @@ func (s *Server) handleProvisionCloudHost(w http.ResponseWriter, r *http.Request
 		Labels:      map[string]string{"managed-by": "labic"},
 		Network:     account.Network,
 		Subnet:      account.Subnet,
+		// The user's network may have no NAT.
+		PublicAddress: true,
 	})
 	if err != nil {
 		slog.Warn("gcp create cloud host failed", "error", err, "agent", placeholder.ID)
@@ -124,9 +126,6 @@ func (s *Server) handleProvisionCloudHost(w http.ResponseWriter, r *http.Request
 		_ = s.store.AddAudit(r.Context(), user.ID, "cloud_host_failed", fmt.Sprintf("agent:%d", placeholder.ID))
 		s.fail(w, r, http.StatusBadGateway, "GCP did not create the instance. The host was revoked.")
 		return
-	}
-	if created != "" {
-		_ = created
 	}
 	if err := s.store.AddAudit(r.Context(), user.ID, "cloud_host_created", fmt.Sprintf("agent:%d", placeholder.ID)); err != nil {
 		slog.Warn("audit cloud host failed", "error", err)

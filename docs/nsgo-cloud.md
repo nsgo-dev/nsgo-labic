@@ -125,6 +125,7 @@ members. Team workspaces have members with one role each:
 |--------|---------|
 | One customer's build reads another's source or secrets | One disposable machine per build; it is never reused |
 | A build script steals platform credentials | The machine holds none: no cloud service account, database access or platform key |
+| A build attacks another machine, or sends mail | GCP machines have no public address, and firewall rules leave them only the web ports of the internet; see [`builds.md`](builds.md#network) |
 | A stolen runner token starts or reads another build | The launch token is single use and bound to one build; its replacement stops working when the build ends |
 | A repository token leaks | It is limited to one repository and `contents: read`, expires within an hour, and is revoked before customer code runs |
 | A database leak exposes certificates | AES-256-GCM encryption with a key kept outside the database |
@@ -302,8 +303,7 @@ The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`]
 
 1. Publish a GitHub App with `contents: read` and test it on real private
    repositories.
-2. Publish the GCP runner image, test the GCP launcher against a dedicated
-   project, and restrict runner network access.
+2. Publish the GCP runner image, make the network with `deploy/gcp-network.sh`, and run `scripts/gcp-probe.sh` in the dedicated project.
 3. Move the secrets key to a KMS, and create the package bucket with encryption
    and lifecycle rules.
 4. Replace assumed costs with measured ones.

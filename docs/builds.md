@@ -62,7 +62,9 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_GCP_PROJECT`, `LABIC_BUILD_GCP_ZONE` | - | Where instances run |
 | `LABIC_BUILD_GCP_IMAGE` | - | `projects/<project>/global/images/<name>` |
 | `LABIC_BUILD_GCP_MACHINE_TYPE` | `e2-standard-4` | Machine type |
-| `LABIC_BUILD_GCP_NETWORK`, `LABIC_BUILD_GCP_SUBNET` | default network | Network |
+| `LABIC_BUILD_GCP_NETWORK`, `LABIC_BUILD_GCP_SUBNET` | - | The network that [`deploy/gcp-network.sh`](#network) made. The default network is refused |
+| `LABIC_BUILD_GCP_DISK_GB`, `LABIC_BUILD_GCP_DISK_TYPE` | `60`, `pd-balanced` | Disk of each machine; source, module and build caches and packages share it |
+| `LABIC_BUILD_DEPLOYMENT` | - | Required for `gcp`. A name of this control plane that no other one in the project has, such as `cloud-nsgo-dev`; it labels the machines |
 
 `LABIC_CREDITS_PER_MINUTE_LINUX` and `LABIC_CREDITS_PER_MINUTE_MACOS` set the
 rates of a build minute. With `LABIC_BUILD_SITE`, the Linux rate must be 1, because
@@ -112,16 +114,37 @@ stand-in bucket, not against a real one yet.
 
 ## GCP launcher
 
-Each build gets an instance with no service account, deleted when the build ends
-and by Compute Engine itself 15 minutes after the build's limit. The image needs
-what `deploy/build-runner.Dockerfile` installs, with the runner at
-`/usr/local/bin/labic-build-runner` and a `builder` user.
+Each build gets an instance with no service account and no public address. The control plane deletes it when the build ends, and Compute Engine itself 15 minutes after the build's limit. A machine never shuts itself down, because Compute Engine drops that time limit when an instance stops. The image needs what `deploy/build-runner.Dockerfile` installs, `iptables`, the runner at `/usr/local/bin/labic-build-runner` and a `builder` user.
 
-Use a dedicated project, and a network that blocks inbound traffic, mail ports
-and access to other internal hosts. Make the image there:
+The control plane waits up to a minute for the operation that creates the machine, so a full zone, a used up quota or a wrong setting ends the build at once, with the reason in the control plane's log.
+
+### Network
+
+Use a dedicated project, and make its network before the image:
+
+```bash
+deploy/gcp-network.sh <project> <region>
+```
+
+The script makes a network with one subnet, both named `nsgo-builds`, and prints the settings for the control plane. Run it again to put changed rules back. Delete the project's `default` network.
+
+| Traffic | Rule |
+|---------|------|
+| From anywhere to a machine | Blocked |
+| To other machines and private addresses | Blocked |
+| To the internet, TCP ports 80 and 443 | Open, through Cloud NAT |
+| To any other port, mail included | Blocked |
+| To the metadata server of Compute Engine | Name resolution only, for every user but root |
+
+Firewall rules of a network never apply to the metadata server. The machine's startup script closes it before the build starts, and starts no build when that fails. Flow logs keep a sample of the connections, with machine names. Cloud NAT and flow logs cost extra, by traffic.
+
+Runners must reach the control plane at a public address on port 443.
+
+### Image
 
 ```bash
 gcloud compute instances create image-builder --zone=<zone> \
+  --network=nsgo-builds --subnet=nsgo-builds --no-address \
   --machine-type=e2-standard-4 --image-family=debian-12 --image-project=debian-cloud \
   --boot-disk-size=20GB --no-boot-disk-auto-delete --no-service-account --no-scopes \
   --metadata-from-file=startup-script=deploy/gcp-runner-image.sh
@@ -133,11 +156,19 @@ gcloud compute instances delete image-builder --zone=<zone> --delete-disks=all
 The launcher's service account needs `roles/compute.instanceAdmin.v1` and nothing
 else.
 
-It was tested in a real project in December 2026 with a stand-in for GitHub: Linux,
-Windows and Android builds of a small app, up to three at once. A machine
-took about 50 seconds from creation until it claimed its build. It had no service
-account token, and could not reach the control plane's internal address or a mail
-port.
+### Check the isolation
+
+```bash
+scripts/gcp-probe.sh <project> <zone> projects/<project>/global/images/<name>
+```
+
+It starts two machines as the launcher does, and tries from one of them to reach the metadata server, the other machine and mail ports. It exits with an error when one of them answers, or when name resolution, the module proxy or the larger disk is missing. It deletes both machines. Run it after every change of the image or the network, and before the first customer.
+
+### What was tested
+
+The launcher was tested in a real project in December 2026 with a stand-in for GitHub: Linux, Windows and Android builds of a small app, up to three at once. A machine took about 50 seconds from creation until it claimed its build. It had no service account token, and could not reach the control plane's internal address or a mail port.
+
+That test came before the present network, disk and startup script. `deploy/gcp-network.sh` and `scripts/gcp-probe.sh` are checked with a stand-in for `gcloud` only and have not run against a real project yet.
 
 ## Payments through Stripe
 
@@ -226,9 +257,7 @@ labic-server suspend --workspace <id> --lift
 ```
 
 Look at `build-activity` daily while the free plan is open. Many failed builds
-that use all their minutes are typical of mining. On the network of the build
-machines, also block mail ports, other internal hosts and the cloud metadata
-address; the control plane cannot do that.
+that use all their minutes are typical of mining. On GCP, the [network](#network) blocks mail ports and other internal hosts.
 
 ## Product site
 
