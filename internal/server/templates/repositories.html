@@ -10,9 +10,14 @@
   <section class="card" id="connect">
     <p class="eyebrow">Step 1</p>
     <h2>Connect GitHub</h2>
-    <p class="card-desc">Install the {{.Brand}} GitHub App on the repositories you want to build. GitHub returns here after installation.</p>
+    <p class="card-desc">Install the {{.Brand}} GitHub App on the repositories you want to build. GitHub returns here after installation. If a repository is missing, refresh the list.</p>
+    {{if .InstallRequested}}<p role="status">An owner of the organization must approve the installation on GitHub. Then refresh the list.</p>{{end}}
     <div class="actions">
       <a class="primary" href="/install">Install App on GitHub</a>
+      <form method="post" action="/repositories/refresh">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button class="ghost" type="submit">Refresh repositories</button>
+      </form>
     </div>
   </section>
 </div>

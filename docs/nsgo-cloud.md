@@ -130,6 +130,7 @@ members. Team workspaces have members with one role each:
 | A database leak exposes certificates | AES-256-GCM encryption with a key kept outside the database |
 | A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine. A runner that goes silent is charged until its last contact, so stopping it does not make a build free |
 | A former collaborator builds a repository they lost | Access is checked again with GitHub under the user's own authorization on each build |
+| A member learns the names of private repositories they cannot read | Each person's list comes from GitHub under their own authorization. Webhooks cover the whole installation, so they only remove and rename |
 | Someone mines or collects free credits | Account age, half of the capacity kept for paid plans, suspension; see [`builds.md`](builds.md#prevent-abuse) |
 | Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
 

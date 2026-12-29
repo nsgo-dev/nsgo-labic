@@ -149,13 +149,13 @@ func checkDatabase(ctx context.Context, r *report, cfg config.Config) {
 func appNeeds(cfg config.Config) (permissions [][2]string, events []string) {
 	permissions = [][2]string{{"metadata", "read"}}
 	if !cfg.Builds.Enabled {
-		return append(permissions, [2]string{"administration", "write"}, [2]string{"actions", "read"}), []string{"workflow_job"}
+		return append(permissions, [2]string{"administration", "write"}, [2]string{"actions", "read"}), []string{"workflow_job", "repository"}
 	}
 	permissions = append(permissions, [2]string{"contents", "read"})
 	if cfg.Builds.CommitStatus {
 		permissions = append(permissions, [2]string{"statuses", "write"})
 	}
-	return permissions, []string{"push"}
+	return permissions, []string{"push", "repository"}
 }
 
 func checkApp(ctx context.Context, r *report, cfg config.Config, client *githubclient.HTTPClient) {

@@ -51,13 +51,13 @@ func TestPostgresTenantIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceRepositories(ctx, aliceInstall.ID, []Repository{
+	if err := st.ReplaceRepositories(ctx, alice.ID, aliceInstall.ID, []Repository{
 		{GitHubID: 1001, FullName: "alice/one"},
 		{GitHubID: 1002, FullName: "alice/two"},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceRepositories(ctx, aliceInstall.ID, []Repository{
+	if err := st.ReplaceRepositories(ctx, alice.ID, aliceInstall.ID, []Repository{
 		{GitHubID: 1001, FullName: "alice/one"},
 	}); err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestPostgresDumpRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{
+	if err := st.ReplaceRepositories(ctx, user.ID, installation.ID, []Repository{
 		{GitHubID: 5001, FullName: "erin/one", Private: true},
 		{GitHubID: 5002, FullName: "erin/two"},
 	}); err != nil {
@@ -326,7 +326,7 @@ func TestPostgresJobs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{{GitHubID: 8001, FullName: "iris/one"}}); err != nil {
+	if err := st.ReplaceRepositories(ctx, user.ID, installation.ID, []Repository{{GitHubID: 8001, FullName: "iris/one"}}); err != nil {
 		t.Fatal(err)
 	}
 	repos, _ := st.RepositoriesByUser(ctx, user.ID)

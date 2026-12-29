@@ -26,13 +26,23 @@ import (
 )
 
 type fakeGitHub struct {
-	codes     map[string]string
-	users     map[string]githubclient.User
-	insts     map[string][]githubclient.Installation
-	repos     map[string]map[int64][]githubclient.Repo
-	removeErr error
-	removed   []string
-	statuses  []string
+	mu    sync.Mutex
+	codes map[string]string
+	// grants are the tokens of codes that expire, and refreshes what each
+	// refresh token returns once.
+	grants    map[string]githubclient.Token
+	refreshes map[string]githubclient.Token
+	refreshed int
+	// refreshErr is an outage. ended holds tokens that GitHub refuses.
+	refreshErr error
+	ended      map[string]bool
+	repoErrs   map[int64]error
+	users      map[string]githubclient.User
+	insts      map[string][]githubclient.Installation
+	repos      map[string]map[int64][]githubclient.Repo
+	removeErr  error
+	removed    []string
+	statuses   []string
 }
 
 func (f *fakeGitHub) AuthorizeURL(state string) string {
@@ -43,11 +53,29 @@ func (f *fakeGitHub) InstallURL(state string) string {
 	return "https://github.test/install?state=" + url.QueryEscape(state)
 }
 
-func (f *fakeGitHub) ExchangeCode(_ context.Context, code string) (string, error) {
+func (f *fakeGitHub) ExchangeCode(_ context.Context, code string) (githubclient.Token, error) {
+	if token, ok := f.grants[code]; ok {
+		return token, nil
+	}
 	token, ok := f.codes[code]
 	if !ok {
-		return "", errors.New("bad code")
+		return githubclient.Token{}, errors.New("bad code")
 	}
+	return githubclient.Token{Access: token}, nil
+}
+
+func (f *fakeGitHub) RefreshToken(_ context.Context, refresh string) (githubclient.Token, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refreshErr != nil {
+		return githubclient.Token{}, f.refreshErr
+	}
+	token, ok := f.refreshes[refresh]
+	if !ok {
+		return githubclient.Token{}, githubclient.ErrUnauthorized
+	}
+	delete(f.refreshes, refresh)
+	f.refreshed++
 	return token, nil
 }
 
@@ -59,7 +87,10 @@ func (f *fakeGitHub) User(_ context.Context, token string) (githubclient.User, e
 	return user, nil
 }
 
-func (f *fakeGitHub) LookupUser(_ context.Context, _, login string) (githubclient.User, error) {
+func (f *fakeGitHub) LookupUser(_ context.Context, token, login string) (githubclient.User, error) {
+	if f.ended[token] {
+		return githubclient.User{}, githubclient.ErrUnauthorized
+	}
 	for _, user := range f.users {
 		if strings.EqualFold(user.Login, login) {
 			return user, nil
@@ -69,10 +100,19 @@ func (f *fakeGitHub) LookupUser(_ context.Context, _, login string) (githubclien
 }
 
 func (f *fakeGitHub) Installations(_ context.Context, token string) ([]githubclient.Installation, error) {
+	if f.ended[token] {
+		return nil, githubclient.ErrUnauthorized
+	}
 	return f.insts[token], nil
 }
 
 func (f *fakeGitHub) InstallationRepositories(_ context.Context, token string, id int64) ([]githubclient.Repo, error) {
+	if f.ended[token] {
+		return nil, githubclient.ErrUnauthorized
+	}
+	if err := f.repoErrs[id]; err != nil {
+		return nil, err
+	}
 	return f.repos[token][id], nil
 }
 

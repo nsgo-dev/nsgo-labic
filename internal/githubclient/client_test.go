@@ -2,10 +2,13 @@ package githubclient
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestClientAgainstStub(t *testing.T) {
@@ -51,10 +54,11 @@ func TestClientAgainstStub(t *testing.T) {
 		t.Fatalf("install url = %q", got)
 	}
 
-	token, err := client.ExchangeCode(ctx, "good")
-	if err != nil || token != "ghu_test" {
-		t.Fatalf("exchange = %q %v", token, err)
+	granted, err := client.ExchangeCode(ctx, "good")
+	if err != nil || granted != (Token{Access: "ghu_test"}) {
+		t.Fatalf("exchange = %+v %v", granted, err)
 	}
+	token := granted.Access
 	if _, err := client.ExchangeCode(ctx, "bad"); err == nil {
 		t.Fatal("bad code must fail")
 	}
@@ -84,5 +88,69 @@ func TestClientRejectsErrors(t *testing.T) {
 	client := New(0, "id", "secret", "labic", server.URL, server.URL, nil, server.Client())
 	if _, err := client.User(context.Background(), "token"); err == nil {
 		t.Fatal("403 must fail")
+	}
+}
+
+func TestRefreshToken(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /access_token", func(w http.ResponseWriter, r *http.Request) {
+		if r.PostFormValue("client_id") != "id" || r.PostFormValue("client_secret") != "secret" {
+			t.Errorf("form = %v", r.PostForm)
+		}
+		switch {
+		case r.PostFormValue("code") == "good":
+			w.Write([]byte(`{"access_token":"ghu_1","expires_in":28800,"refresh_token":"ghr_1","refresh_token_expires_in":15897600}`))
+		case r.PostFormValue("grant_type") == "refresh_token" && r.PostFormValue("refresh_token") == "ghr_1":
+			w.Write([]byte(`{"access_token":"ghu_2","expires_in":28800,"refresh_token":"ghr_2"}`))
+		case r.PostFormValue("refresh_token") == "ghr_down":
+			w.WriteHeader(http.StatusBadGateway)
+		default:
+			w.Write([]byte(`{"error":"bad_refresh_token"}`))
+		}
+	})
+	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := New(0, "id", "secret", "labic", server.URL, server.URL, nil, server.Client())
+	ctx := context.Background()
+
+	token, err := client.ExchangeCode(ctx, "good")
+	if err != nil || token.Access != "ghu_1" || token.Refresh != "ghr_1" {
+		t.Fatalf("exchange = %+v %v", token, err)
+	}
+	if left := time.Until(token.ExpiresAt); left < 7*time.Hour || left > 8*time.Hour {
+		t.Fatalf("the token ends in %v", left)
+	}
+	if token, err = client.RefreshToken(ctx, token.Refresh); err != nil || token.Access != "ghu_2" || token.Refresh != "ghr_2" {
+		t.Fatalf("refresh = %+v %v", token, err)
+	}
+	if _, err := client.RefreshToken(ctx, "ghr_revoked"); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("revoked refresh token = %v", err)
+	}
+	if _, err := client.RefreshToken(ctx, "ghr_down"); err == nil || errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("an outage of GitHub = %v", err)
+	}
+	if _, err := client.User(ctx, token.Access); !errors.Is(err, ErrUnauthorized) {
+		t.Fatalf("revoked access token = %v", err)
+	}
+}
+
+func TestInstallationsReadsAllPages(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		first, count := 1, 100
+		if r.URL.Query().Get("page") == "2" {
+			first, count = 101, 1
+		}
+		items := make([]string, count)
+		for i := range items {
+			items[i] = fmt.Sprintf(`{"id":%d}`, first+i)
+		}
+		fmt.Fprintf(w, `{"installations":[%s]}`, strings.Join(items, ","))
+	}))
+	defer server.Close()
+	client := New(0, "id", "secret", "labic", server.URL, server.URL, nil, server.Client())
+	installations, err := client.Installations(context.Background(), "token")
+	if err != nil || len(installations) != 101 || installations[100].ID != 101 {
+		t.Fatalf("installations = %d %v", len(installations), err)
 	}
 }

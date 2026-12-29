@@ -46,7 +46,7 @@ func TestPostgresPlatformAgentsAndJobBilling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ReplaceRepositories(ctx, installation.ID, []Repository{
+	if err := st.ReplaceRepositories(ctx, alice.ID, installation.ID, []Repository{
 		{GitHubID: 101, FullName: "acme/one"},
 	}); err != nil {
 		t.Fatal(err)

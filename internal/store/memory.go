@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 )
@@ -15,6 +16,7 @@ type Memory struct {
 	sessions          map[string]*Session
 	installations     map[int64]*Installation
 	repos             map[int64]*Repository
+	userRepos         map[int64]map[int64]bool // user id to repository id to active
 	tokens            map[int64][]byte
 	audit             []AuditEvent
 	cloudAccounts     map[int64]*CloudAccount
@@ -47,6 +49,7 @@ func NewMemory() *Memory {
 		sessions:          map[string]*Session{},
 		installations:     map[int64]*Installation{},
 		repos:             map[int64]*Repository{},
+		userRepos:         map[int64]map[int64]bool{},
 		tokens:            map[int64][]byte{},
 		cloudAccounts:     map[int64]*CloudAccount{},
 		cloudSecrets:      map[int64][]byte{},
@@ -143,53 +146,147 @@ func (m *Memory) DeleteExpiredSessions(_ context.Context, now time.Time) error {
 func (m *Memory) UpsertInstallation(_ context.Context, userID, githubID int64, accountLogin string) (Installation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, inst := range m.installations {
-		if inst.GitHubID == githubID {
-			inst.UserID, inst.AccountLogin = userID, accountLogin
-			return *inst, nil
+	if inst := m.installationLocked(githubID); inst != nil {
+		if inst.UserID == 0 {
+			inst.UserID = userID
 		}
+		inst.AccountLogin = accountLogin
+		return *inst, nil
 	}
 	inst := &Installation{ID: m.id(), UserID: userID, GitHubID: githubID, AccountLogin: accountLogin, CreatedAt: time.Now()}
 	m.installations[inst.ID] = inst
 	return *inst, nil
 }
 
+func (m *Memory) installationLocked(githubID int64) *Installation {
+	for _, inst := range m.installations {
+		if inst.GitHubID == githubID {
+			return inst
+		}
+	}
+	return nil
+}
+
 func (m *Memory) InstallationsByUser(_ context.Context, userID int64) ([]Installation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	visible := map[int64]bool{}
+	for id := range m.userRepos[userID] {
+		visible[m.repos[id].InstallationID] = true
+	}
 	out := []Installation{}
 	for _, inst := range m.installations {
-		if inst.UserID == userID {
+		if inst.UserID == userID || visible[inst.ID] {
 			out = append(out, *inst)
 		}
 	}
 	return out, nil
 }
 
-func (m *Memory) ReplaceRepositories(_ context.Context, installationID int64, repos []Repository) error {
+func (m *Memory) ReplaceRepositories(_ context.Context, userID, installationID int64, repos []Repository) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.installations[installationID] == nil {
+		return ErrNotFound
+	}
+	if m.userRepos[userID] == nil {
+		m.userRepos[userID] = map[int64]bool{}
+	}
 	keep := map[int64]bool{}
 	for _, repo := range repos {
-		keep[repo.GitHubID] = true
-		var existing *Repository
-		for _, candidate := range m.repos {
-			if candidate.GitHubID == repo.GitHubID {
-				existing = candidate
-			}
+		existing := m.repoLocked(repo.GitHubID)
+		if existing == nil {
+			existing = &Repository{ID: m.id(), GitHubID: repo.GitHubID}
+			m.repos[existing.ID] = existing
 		}
-		if existing != nil {
-			existing.InstallationID = installationID
-			existing.FullName = repo.FullName
-			existing.Private = repo.Private
-			continue
+		existing.InstallationID, existing.FullName, existing.Private = installationID, repo.FullName, repo.Private
+		if _, ok := m.userRepos[userID][existing.ID]; !ok {
+			m.userRepos[userID][existing.ID] = true
 		}
-		created := &Repository{ID: m.id(), InstallationID: installationID, GitHubID: repo.GitHubID, FullName: repo.FullName, Private: repo.Private, Active: true}
-		m.repos[created.ID] = created
+		keep[existing.ID] = true
 	}
-	for id, repo := range m.repos {
-		if repo.InstallationID == installationID && !keep[repo.GitHubID] {
-			delete(m.repos, id)
+	for id := range m.userRepos[userID] {
+		if m.repos[id].InstallationID == installationID && !keep[id] {
+			delete(m.userRepos[userID], id)
+		}
+	}
+	return nil
+}
+
+func (m *Memory) repoLocked(githubID int64) *Repository {
+	for _, repo := range m.repos {
+		if repo.GitHubID == githubID {
+			return repo
+		}
+	}
+	return nil
+}
+
+// seenLocked returns the repository as the user sees it, or false when the user
+// does not.
+func (m *Memory) seenLocked(userID int64, repo *Repository) (Repository, bool) {
+	seen := *repo
+	active, ok := m.userRepos[userID][repo.ID]
+	seen.Active = active
+	return seen, ok
+}
+
+func (m *Memory) KeepInstallations(_ context.Context, userID int64, installationGitHubIDs []int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id := range m.userRepos[userID] {
+		if inst := m.installations[m.repos[id].InstallationID]; !slices.Contains(installationGitHubIDs, inst.GitHubID) {
+			delete(m.userRepos[userID], id)
+		}
+	}
+	return nil
+}
+
+func (m *Memory) RemoveInstallation(_ context.Context, installationGitHubID int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inst := m.installationLocked(installationGitHubID)
+	if inst == nil {
+		return nil
+	}
+	for _, repo := range m.repos {
+		if repo.InstallationID == inst.ID {
+			m.detachLocked(repo)
+		}
+	}
+	delete(m.installations, inst.ID)
+	return nil
+}
+
+func (m *Memory) RemoveRepositories(_ context.Context, installationGitHubID int64, githubIDs []int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inst := m.installationLocked(installationGitHubID)
+	for _, repo := range m.repos {
+		if inst != nil && repo.InstallationID == inst.ID && slices.Contains(githubIDs, repo.GitHubID) {
+			m.detachLocked(repo)
+		}
+	}
+	return nil
+}
+
+// detachLocked hides a repository from everyone and keeps it for its jobs.
+func (m *Memory) detachLocked(repo *Repository) {
+	repo.InstallationID = 0
+	for _, visible := range m.userRepos {
+		delete(visible, repo.ID)
+	}
+}
+
+func (m *Memory) UpdateRepository(_ context.Context, githubID int64, fullName string, private bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if repo := m.repoLocked(githubID); repo != nil {
+		repo.FullName, repo.Private = fullName, private
+	}
+	for i := range m.workspaces.repos {
+		if repo := &m.workspaces.repos[i]; repo.GitHubID == githubID {
+			repo.FullName, repo.Private = fullName, private
 		}
 	}
 	return nil
@@ -199,10 +296,9 @@ func (m *Memory) RepositoriesByUser(_ context.Context, userID int64) ([]Reposito
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []Repository{}
-	for _, repo := range m.repos {
-		if inst, ok := m.installations[repo.InstallationID]; ok && inst.UserID == userID {
-			out = append(out, *repo)
-		}
+	for id := range m.userRepos[userID] {
+		repo, _ := m.seenLocked(userID, m.repos[id])
+		out = append(out, repo)
 	}
 	return out, nil
 }
@@ -210,12 +306,9 @@ func (m *Memory) RepositoriesByUser(_ context.Context, userID int64) ([]Reposito
 func (m *Memory) RepositoryByGitHubID(_ context.Context, userID, githubID int64) (Repository, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, repo := range m.repos {
-		if repo.GitHubID != githubID {
-			continue
-		}
-		if inst, ok := m.installations[repo.InstallationID]; ok && inst.UserID == userID {
-			return *repo, nil
+	if repo := m.repoLocked(githubID); repo != nil {
+		if seen, ok := m.seenLocked(userID, repo); ok {
+			return seen, nil
 		}
 	}
 	return Repository{}, ErrNotFound
@@ -224,13 +317,11 @@ func (m *Memory) RepositoryByGitHubID(_ context.Context, userID, githubID int64)
 func (m *Memory) SetRepositoryActive(_ context.Context, userID, githubID int64, active bool) (Repository, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, repo := range m.repos {
-		if repo.GitHubID != githubID {
-			continue
-		}
-		if inst, ok := m.installations[repo.InstallationID]; ok && inst.UserID == userID {
-			repo.Active = active
-			return *repo, nil
+	if repo := m.repoLocked(githubID); repo != nil {
+		if _, ok := m.seenLocked(userID, repo); ok {
+			m.userRepos[userID][repo.ID] = active
+			seen, _ := m.seenLocked(userID, repo)
+			return seen, nil
 		}
 	}
 	return Repository{}, ErrNotFound
@@ -251,6 +342,20 @@ func (m *Memory) GitHubToken(_ context.Context, userID int64) ([]byte, error) {
 		return nil, ErrNotFound
 	}
 	return append([]byte(nil), token...), nil
+}
+
+func (m *Memory) UpdateGitHubToken(_ context.Context, userID int64, update func(ciphertext []byte) ([]byte, error)) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	token, ok := m.tokens[userID]
+	if !ok {
+		return ErrNotFound
+	}
+	updated, err := update(token)
+	if err == nil {
+		m.tokens[userID] = updated
+	}
+	return err
 }
 
 func (m *Memory) AddAudit(_ context.Context, userID int64, action, subject string) error {

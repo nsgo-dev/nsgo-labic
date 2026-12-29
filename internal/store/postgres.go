@@ -108,10 +108,10 @@ func (p *Postgres) UpsertInstallation(ctx context.Context, userID, githubID int6
 	var i Installation
 	err := p.pool.QueryRow(ctx, `
 		insert into installations (user_id, github_id, account_login)
-		values ($1, $2, $3)
+		values (nullif($1::bigint, 0), $2, $3)
 		on conflict (github_id) do update
-		set user_id = excluded.user_id, account_login = excluded.account_login
-		returning id, user_id, github_id, account_login, created_at`,
+		set user_id = coalesce(installations.user_id, excluded.user_id), account_login = excluded.account_login
+		returning id, coalesce(user_id, 0), github_id, account_login, created_at`,
 		userID, githubID, accountLogin).
 		Scan(&i.ID, &i.UserID, &i.GitHubID, &i.AccountLogin, &i.CreatedAt)
 	return i, err
@@ -119,8 +119,13 @@ func (p *Postgres) UpsertInstallation(ctx context.Context, userID, githubID int6
 
 func (p *Postgres) InstallationsByUser(ctx context.Context, userID int64) ([]Installation, error) {
 	rows, err := p.pool.Query(ctx, `
-		select id, user_id, github_id, account_login, created_at
-		from installations where user_id = $1 order by id`, userID)
+		select i.id, coalesce(i.user_id, 0), i.github_id, i.account_login, i.created_at
+		from installations i
+		where i.user_id = $1 or exists (
+			select 1 from repositories r
+			join user_repositories u on u.repository_id = r.id
+			where r.installation_id = i.id and u.user_id = $1)
+		order by i.id`, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -136,62 +141,121 @@ func (p *Postgres) InstallationsByUser(ctx context.Context, userID int64) ([]Ins
 	return out, rows.Err()
 }
 
-func (p *Postgres) ReplaceRepositories(ctx context.Context, installationID int64, repos []Repository) error {
+func (p *Postgres) ReplaceRepositories(ctx context.Context, userID, installationID int64, repos []Repository) error {
+	githubIDs, names, private := make([]int64, len(repos)), make([]string, len(repos)), make([]bool, len(repos))
+	for i, repo := range repos {
+		githubIDs[i], names[i], private[i] = repo.GitHubID, repo.FullName, repo.Private
+	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-
-	active := map[int64]bool{}
-	rows, err := tx.Query(ctx, `select github_id, active from repositories where installation_id = $1`, installationID)
+	// Members of one organization can sync at the same time, and it can be
+	// uninstalled meanwhile.
+	err = tx.QueryRow(ctx, `select id from installations where id = $1 for no key update`, installationID).Scan(&installationID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
 	if err != nil {
 		return err
 	}
-	for rows.Next() {
-		var id int64
-		var on bool
-		if err := rows.Scan(&id, &on); err != nil {
-			rows.Close()
-			return err
-		}
-		active[id] = on
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+	if _, err := tx.Exec(ctx, `
+		insert into repositories (installation_id, github_id, full_name, private)
+		select distinct on (r.github_id) $1::bigint, r.github_id, r.full_name, r.private
+		from unnest($2::bigint[], $3::text[], $4::boolean[]) as r (github_id, full_name, private)
+		on conflict (github_id) do update
+		set installation_id = excluded.installation_id, full_name = excluded.full_name, private = excluded.private`,
+		installationID, githubIDs, names, private); err != nil {
 		return err
 	}
-	rows.Close()
-
-	if _, err := tx.Exec(ctx, `delete from repositories where installation_id = $1`, installationID); err != nil {
+	if _, err := tx.Exec(ctx, `
+		delete from user_repositories u using repositories r
+		where u.repository_id = r.id and u.user_id = $1 and r.installation_id = $2 and r.github_id <> all($3::bigint[])`,
+		userID, installationID, githubIDs); err != nil {
 		return err
 	}
-	for _, repo := range repos {
-		on, known := active[repo.GitHubID]
-		if !known {
-			on = true
-		}
-		if _, err := tx.Exec(ctx, `
-			insert into repositories (installation_id, github_id, full_name, private, active)
-			values ($1, $2, $3, $4, $5)
-			on conflict (github_id) do update
-			set installation_id = excluded.installation_id,
-			    full_name = excluded.full_name,
-			    private = excluded.private,
-			    active = excluded.active`,
-			installationID, repo.GitHubID, repo.FullName, repo.Private, on); err != nil {
-			return err
-		}
+	if _, err := tx.Exec(ctx, `
+		insert into user_repositories (user_id, repository_id)
+		select $1, id from repositories where github_id = any($2::bigint[])
+		on conflict do nothing`, userID, githubIDs); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }
 
+func (p *Postgres) KeepInstallations(ctx context.Context, userID int64, installationGitHubIDs []int64) error {
+	_, err := p.pool.Exec(ctx, `
+		delete from user_repositories u using repositories r, installations i
+		where u.repository_id = r.id and i.id = r.installation_id and u.user_id = $1 and i.github_id <> all(coalesce($2::bigint[], '{}'))`,
+		userID, installationGitHubIDs)
+	return err
+}
+
+func (p *Postgres) RemoveInstallation(ctx context.Context, installationGitHubID int64) error {
+	return p.removeFromInstallation(ctx, installationGitHubID, func(tx pgx.Tx, id int64) error {
+		if _, err := tx.Exec(ctx, `
+			delete from user_repositories u using repositories r
+			where u.repository_id = r.id and r.installation_id = $1`, id); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `delete from installations where id = $1`, id)
+		return err
+	})
+}
+
+func (p *Postgres) RemoveRepositories(ctx context.Context, installationGitHubID int64, githubIDs []int64) error {
+	return p.removeFromInstallation(ctx, installationGitHubID, func(tx pgx.Tx, id int64) error {
+		if _, err := tx.Exec(ctx, `
+			delete from user_repositories u using repositories r
+			where u.repository_id = r.id and r.installation_id = $1 and r.github_id = any($2::bigint[])`, id, githubIDs); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			update repositories set installation_id = null
+			where installation_id = $1 and github_id = any($2::bigint[])`, id, githubIDs)
+		return err
+	})
+}
+
+// removeFromInstallation runs work while no sync can change the installation.
+// It does nothing for an installation that is not known.
+func (p *Postgres) removeFromInstallation(ctx context.Context, githubID int64, work func(tx pgx.Tx, id int64) error) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var id int64
+	err = tx.QueryRow(ctx, `select id from installations where github_id = $1 for update`, githubID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := work(tx, id); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func (p *Postgres) UpdateRepository(ctx context.Context, githubID int64, fullName string, private bool) error {
+	if _, err := p.pool.Exec(ctx, `
+		update repositories set full_name = $2, private = $3 where github_id = $1`, githubID, fullName, private); err != nil {
+		return err
+	}
+	_, err := p.pool.Exec(ctx, `
+		update workspace_repositories set full_name = $2, private = $3 where repository_github_id = $1`, githubID, fullName, private)
+	return err
+}
+
 func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repository, error) {
 	rows, err := p.pool.Query(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, u.active
 		from repositories r
-		join installations i on i.id = r.installation_id
-		where i.user_id = $1
+		join user_repositories u on u.repository_id = r.id
+		where u.user_id = $1 and r.installation_id is not null
 		order by r.full_name`, userID)
 	if err != nil {
 		return nil, err
@@ -211,10 +275,10 @@ func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repo
 func (p *Postgres) RepositoryByGitHubID(ctx context.Context, userID, githubID int64) (Repository, error) {
 	var r Repository
 	err := p.pool.QueryRow(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, u.active
 		from repositories r
-		join installations i on i.id = r.installation_id
-		where i.user_id = $1 and r.github_id = $2`, userID, githubID).
+		join user_repositories u on u.repository_id = r.id
+		where u.user_id = $1 and r.github_id = $2 and r.installation_id is not null`, userID, githubID).
 		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, ErrNotFound
@@ -225,10 +289,10 @@ func (p *Postgres) RepositoryByGitHubID(ctx context.Context, userID, githubID in
 func (p *Postgres) SetRepositoryActive(ctx context.Context, userID, githubID int64, active bool) (Repository, error) {
 	var r Repository
 	err := p.pool.QueryRow(ctx, `
-		update repositories r set active = $3
-		from installations i
-		where i.id = r.installation_id and i.user_id = $1 and r.github_id = $2
-		returning r.id, r.installation_id, r.github_id, r.full_name, r.private, r.active`,
+		update user_repositories u set active = $3
+		from repositories r
+		where u.repository_id = r.id and u.user_id = $1 and r.github_id = $2 and r.installation_id is not null
+		returning r.id, r.installation_id, r.github_id, r.full_name, r.private, u.active`,
 		userID, githubID, active).
 		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -255,6 +319,29 @@ func (p *Postgres) GitHubToken(ctx context.Context, userID int64) ([]byte, error
 		return nil, ErrNotFound
 	}
 	return ciphertext, nil
+}
+
+func (p *Postgres) UpdateGitHubToken(ctx context.Context, userID int64, update func(ciphertext []byte) ([]byte, error)) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var ciphertext []byte
+	err = tx.QueryRow(ctx, `select github_token_ciphertext from users where id = $1 for no key update`, userID).Scan(&ciphertext)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(ciphertext) == 0 {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if ciphertext, err = update(ciphertext); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `update users set github_token_ciphertext = $2 where id = $1`, userID, ciphertext); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 func (p *Postgres) AddAudit(ctx context.Context, userID int64, action, subject string) error {

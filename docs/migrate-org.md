@@ -12,14 +12,14 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
 |------|-------|-------|
 | Users | yes | Keyed by GitHub user id |
 | Installations | yes | Keyed by installation id |
-| Repositories | yes | Keyed by repository id; refreshed on the next Setup |
+| Repositories | yes | Keyed by repository id; who sees them is read again at each sign-in |
 | Agent inventory | yes, as revoked history | Agents enroll again on their hosts |
 | Agent groups | yes | Recreated by name when missing |
 | Audit events | yes | Deduplicated on import |
 | Sessions | no | Everyone signs in again |
 | Agent and enrollment tokens | no | Stored as hashes only |
 | Jobs and ledger history | no | Execution history stays with the old deployment |
-| GitHub access tokens | no | Encrypted per deployment; never exported |
+| GitHub access and refresh tokens | no | Encrypted per deployment; never exported |
 | GitHub App private key | no | Belongs to the App, not the data |
 
 ## Steps
@@ -27,7 +27,7 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
 1. **Create a GitHub App in the target organization.** Use the new deployment
    hostname for the callback URL (`/auth/callback`), the setup URL
    (`/setup`, with "Redirect on update"), and the webhook URL
-   (`/api/v1/github/webhook`). Subscribe to `workflow_job`. Repository
+   (`/api/v1/github/webhook`). Subscribe to `workflow_job` and `repository`. Repository
    permissions: Metadata read, Administration read and write, and Actions read.
    Save the private key and set the webhook secret.
 2. **Export the old deployment.**

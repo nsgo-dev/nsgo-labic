@@ -164,7 +164,7 @@ secret. Repository permissions:
 - Contents: read (only for private app builds)
 - Commit statuses: read and write (only to show build results on commits)
 
-Builds on push also need the `push` event.
+Builds on push also need the `push` event. Subscribe to `repository` too, so that renamed and deleted repositories change here. GitHub always sends the events about installations.
 
 The webhook endpoint verifies `X-Hub-Signature-256` and rejects unsigned
 requests. Without `LABIC_GITHUB_WEBHOOK_SECRET` the endpoint returns 503 and job
@@ -231,8 +231,8 @@ LABIC_AGENT_BOOTSTRAP_SHA256=<64 hex characters>
 ### Security model
 
 - Sessions use random 256-bit tokens; only the SHA-256 hash is stored.
-- The GitHub access token is encrypted with AES-256-GCM before it reaches the
-  database and is never returned by an API.
+- GitHub access and refresh tokens are encrypted with AES-256-GCM before they reach the database and are never returned by an API. An access token that ends within five minutes is refreshed first. When GitHub refuses, the person authorizes the App again, and the answer must come from the same GitHub account.
+- A person sees the repositories that GitHub lists for their own token, read at sign-in, after an installation and on **Refresh repositories**. Webhooks only remove and rename them.
 - Every store query is scoped by user id, so installations, repositories and
   audit events cannot cross accounts.
 - Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is

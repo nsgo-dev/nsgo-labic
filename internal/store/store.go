@@ -41,7 +41,9 @@ type Session struct {
 }
 
 type Installation struct {
-	ID           int64
+	ID int64
+	// UserID is the person who runs the installation's self-hosted jobs. It is
+	// zero until someone connects the installation.
 	UserID       int64
 	GitHubID     int64
 	AccountLogin string
@@ -54,7 +56,8 @@ type Repository struct {
 	GitHubID       int64
 	FullName       string
 	Private        bool
-	Active         bool
+	// Active is false after the person whose list this comes from paused it.
+	Active bool
 }
 
 type AuditEvent struct {
@@ -75,15 +78,32 @@ type Store interface {
 	DeleteSession(ctx context.Context, tokenHash string) error
 	DeleteExpiredSessions(ctx context.Context, now time.Time) error
 
+	// UpsertInstallation makes the user the owner only when the installation has
+	// none. A zero userID leaves it without one.
 	UpsertInstallation(ctx context.Context, userID, githubID int64, accountLogin string) (Installation, error)
+	// InstallationsByUser returns the installations that the user owns or sees a
+	// repository of.
 	InstallationsByUser(ctx context.Context, userID int64) ([]Installation, error)
-	ReplaceRepositories(ctx context.Context, installationID int64, repos []Repository) error
+	// ReplaceRepositories sets which repositories of an installation the user
+	// sees. The list must come from GitHub under the user's own authorization.
+	ReplaceRepositories(ctx context.Context, userID, installationID int64, repos []Repository) error
+	// KeepInstallations hides the repositories of all other installations from
+	// the user.
+	KeepInstallations(ctx context.Context, userID int64, installationGitHubIDs []int64) error
+	// RemoveInstallation, RemoveRepositories and UpdateRepository follow changes
+	// on GitHub. They never make a repository visible to anyone.
+	RemoveInstallation(ctx context.Context, installationGitHubID int64) error
+	RemoveRepositories(ctx context.Context, installationGitHubID int64, githubIDs []int64) error
+	UpdateRepository(ctx context.Context, githubID int64, fullName string, private bool) error
 	RepositoriesByUser(ctx context.Context, userID int64) ([]Repository, error)
 	RepositoryByGitHubID(ctx context.Context, userID, githubID int64) (Repository, error)
 	SetRepositoryActive(ctx context.Context, userID, githubID int64, active bool) (Repository, error)
 
 	SaveGitHubToken(ctx context.Context, userID int64, ciphertext []byte) error
 	GitHubToken(ctx context.Context, userID int64) ([]byte, error)
+	// UpdateGitHubToken replaces the token with what update returns. Updates of
+	// one user run one after another, and update must not use the store.
+	UpdateGitHubToken(ctx context.Context, userID int64, update func(ciphertext []byte) ([]byte, error)) error
 
 	AddAudit(ctx context.Context, userID int64, action, subject string) error
 	AuditByUser(ctx context.Context, userID int64, limit int) ([]AuditEvent, error)
@@ -142,6 +162,9 @@ type Store interface {
 
 	RepositoryOwner(ctx context.Context, fullName string, installationGitHubID int64) (Repository, int64, error)
 	RepositoryForUser(ctx context.Context, userID int64, fullName string) (Repository, int64, error)
+	// RepositoryDispatch returns a repository for the shared agents. Its Active
+	// is that of the installation's owner, and false when there is none or the
+	// owner does not see the repository.
 	RepositoryDispatch(ctx context.Context, fullName string) (Repository, int64, int64, error)
 	PendingJobUserIDs(ctx context.Context) ([]int64, error)
 	JobRecord(ctx context.Context, id int64) (Job, error)

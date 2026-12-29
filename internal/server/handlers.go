@@ -6,9 +6,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -47,11 +49,9 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "login", pageData{Status: http.StatusOK, CSRF: s.ensureCSRF(w, r)})
 }
 
+// handleAuthStart asks GitHub for an authorization. A signed-in user comes here
+// when the stored one no longer works.
 func (s *Server) handleAuthStart(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.currentUser(r); ok {
-		http.Redirect(w, r, "/dashboard", http.StatusFound)
-		return
-	}
 	state, err := s.newState()
 	if err != nil {
 		s.fail(w, r, http.StatusInternalServerError, "Could not start the sign-in flow.")
@@ -62,10 +62,7 @@ func (s *Server) handleAuthStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.currentUser(r); ok {
-		http.Redirect(w, r, "/dashboard", http.StatusFound)
-		return
-	}
+	current, signedIn := s.currentUser(r)
 	if !s.stateMatches(r, loginStateCookie) {
 		s.fail(w, r, http.StatusBadRequest, "The sign-in request expired. Start again.")
 		return
@@ -77,16 +74,20 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusBadRequest, "GitHub did not return an authorization code.")
 		return
 	}
-	accessToken, err := s.github.ExchangeCode(r.Context(), code)
+	token, err := s.github.ExchangeCode(r.Context(), code)
 	if err != nil {
 		slog.Warn("github token exchange failed", "error", err)
 		s.fail(w, r, http.StatusBadGateway, "GitHub sign-in failed. Try again.")
 		return
 	}
-	githubUser, err := s.github.User(r.Context(), accessToken)
+	githubUser, err := s.github.User(r.Context(), token.Access)
 	if err != nil {
 		slog.Warn("github user lookup failed", "error", err)
 		s.fail(w, r, http.StatusBadGateway, "Could not read your GitHub account. Try again.")
+		return
+	}
+	if signedIn && githubUser.ID != current.GitHubID {
+		s.fail(w, r, http.StatusForbidden, "GitHub answered for "+githubUser.Login+", but you are signed in as "+current.Login+". Sign out to use the other account.")
 		return
 	}
 	if !s.cfg.AllowSignup(githubUser.Login) {
@@ -105,7 +106,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 			slog.Error("save github account age failed", "error", err)
 		}
 	}
-	ciphertext, err := s.box.Seal([]byte(accessToken))
+	ciphertext, err := s.sealGitHubToken(token)
 	if err != nil {
 		slog.Error("encrypt github token failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not save your account.")
@@ -114,6 +115,19 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.SaveGitHubToken(r.Context(), user.ID, ciphertext); err != nil {
 		slog.Error("save github token failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not save your account.")
+		return
+	}
+	s.syncAtSignIn(r.Context(), user.ID, token.Access)
+	if signedIn {
+		if err := s.store.AddAudit(r.Context(), user.ID, "github_reauthorized", githubUser.Login); err != nil {
+			slog.Warn("audit authorization failed", "error", err)
+		}
+		// Most forms that need the authorization are on the builds page.
+		page := "/dashboard"
+		if s.cfg.Builds.Enabled {
+			page = "/builds"
+		}
+		http.Redirect(w, r, page, http.StatusFound)
 		return
 	}
 	if err := s.createSession(w, r, user.ID); err != nil {
@@ -289,76 +303,46 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
-	if !s.stateMatches(r, installStateCookie) {
-		s.fail(w, r, http.StatusBadRequest, "The installation request expired. Start again from the dashboard.")
-		return
-	}
-	s.clearCookie(w, installStateCookie)
-
 	installationID, err := strconv.ParseInt(r.URL.Query().Get("installation_id"), 10, 64)
 	if err != nil || installationID <= 0 {
+		if r.URL.Query().Get("setup_action") == "request" {
+			http.Redirect(w, r, "/repositories?requested=1", http.StatusFound)
+			return
+		}
 		s.fail(w, r, http.StatusBadRequest, "GitHub did not return a valid installation.")
 		return
 	}
+	// GitHub also comes here after a change in its settings, without our state.
+	// That only syncs, because a link could bring a person here who did not
+	// choose to run the installation's jobs.
+	ownerID := int64(0)
+	if s.stateMatches(r, installStateCookie) {
+		ownerID = user.ID
+	}
+	s.clearCookie(w, installStateCookie)
 
-	ciphertext, err := s.store.GitHubToken(r.Context(), user.ID)
+	ctx, cancel := contextWithTimeout(r, githubSyncTime)
+	defer cancel()
+	token, err := s.userGitHubToken(ctx, user.ID)
 	if err != nil {
-		s.fail(w, r, http.StatusBadRequest, "Sign in again to connect repositories.")
+		s.failGitHub(w, r, "Could not read your GitHub authorization. Try again.", err)
 		return
 	}
-	accessToken, err := s.box.Open(ciphertext)
+	installations, err := s.github.Installations(ctx, token)
 	if err != nil {
-		slog.Error("decrypt github token failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not read your GitHub authorization.")
+		s.failGitHub(w, r, "Could not verify the installation with GitHub.", err)
 		return
 	}
-
-	installations, err := s.github.Installations(r.Context(), string(accessToken))
-	if err != nil {
-		slog.Warn("github installations failed", "error", err)
-		s.fail(w, r, http.StatusBadGateway, "Could not verify the installation with GitHub.")
-		return
-	}
-	var account string
-	for _, installation := range installations {
-		if installation.ID == installationID {
-			account = installation.AccountLogin
-			break
-		}
-	}
-	if account == "" {
+	at := slices.IndexFunc(installations, func(i githubclient.Installation) bool { return i.ID == installationID })
+	if at < 0 {
 		s.fail(w, r, http.StatusForbidden, "This installation does not belong to your GitHub account.")
 		return
 	}
-
-	repos, err := s.github.InstallationRepositories(r.Context(), string(accessToken), installationID)
-	if err != nil {
-		slog.Warn("github repositories failed", "error", err)
-		s.fail(w, r, http.StatusBadGateway, "Could not read the repositories in this installation.")
+	if err := s.syncInstallation(ctx, user.ID, ownerID, token, installations[at]); err != nil {
+		s.failGitHub(w, r, "Could not read the repositories in this installation. Try again.", err)
 		return
 	}
-
-	installation, err := s.store.UpsertInstallation(r.Context(), user.ID, installationID, account)
-	if err != nil {
-		slog.Error("save installation failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not save the installation.")
-		return
-	}
-	rows := make([]store.Repository, 0, len(repos))
-	for _, repo := range repos {
-		rows = append(rows, store.Repository{
-			InstallationID: installation.ID,
-			GitHubID:       repo.ID,
-			FullName:       repo.FullName,
-			Private:        repo.Private,
-		})
-	}
-	if err := s.store.ReplaceRepositories(r.Context(), installation.ID, rows); err != nil {
-		slog.Error("save repositories failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not save the repositories.")
-		return
-	}
-	if err := s.store.AddAudit(r.Context(), user.ID, "installation_synced", account); err != nil {
+	if err := s.store.AddAudit(ctx, user.ID, "installation_synced", installations[at].AccountLogin); err != nil {
 		slog.Warn("audit installation failed", "error", err)
 	}
 	http.Redirect(w, r, "/dashboard", http.StatusFound)

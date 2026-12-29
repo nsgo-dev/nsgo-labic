@@ -76,7 +76,7 @@ func (m *Memory) UserIDByInstallationGitHubID(_ context.Context, githubID int64)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, installation := range m.installations {
-		if installation.GitHubID == githubID {
+		if installation.GitHubID == githubID && installation.UserID != 0 {
 			return installation.UserID, nil
 		}
 	}

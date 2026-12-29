@@ -167,6 +167,7 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.allowGitHubRedirect(w)
 	s.render(w, "builds", pageData{
 		Status: http.StatusOK, User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), BuildsPage: view,
 	})
@@ -196,6 +197,9 @@ func (s *Server) buildRepositories(ctx context.Context, userID, workspaceID int6
 		switch {
 		case at >= 0 && !repo.Active:
 			repos = slices.Delete(repos, at, at+1)
+		case at >= 0:
+			// Installing the App again gives a new id.
+			repos[at].InstallationGitHubID = githubIDs[repo.InstallationID]
 		case at < 0 && repo.Active:
 			repos = append(repos, store.WorkspaceRepository{
 				WorkspaceID: workspaceID, GitHubID: repo.GitHubID, InstallationGitHubID: githubIDs[repo.InstallationID],
@@ -227,7 +231,7 @@ func (s *Server) buildRepository(ctx context.Context, userID, workspaceID, githu
 	}
 	visible, err := s.github.InstallationRepositories(ctx, token, repo.InstallationGitHubID)
 	if err != nil {
-		return repo, errGitHubAccess
+		return repo, fmt.Errorf("%w: %w", errGitHubAccess, err)
 	}
 	for _, candidate := range visible {
 		if candidate.ID == githubID {
@@ -238,28 +242,17 @@ func (s *Server) buildRepository(ctx context.Context, userID, workspaceID, githu
 	return repo, store.ErrNotFound
 }
 
-func (s *Server) userGitHubToken(ctx context.Context, userID int64) (string, error) {
-	ciphertext, err := s.store.GitHubToken(ctx, userID)
-	if err != nil {
-		return "", err
-	}
-	token, err := s.box.Open(ciphertext)
-	return string(token), err
-}
-
 // failRepository answers for an error of buildRepository.
 func (s *Server) failRepository(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		s.fail(w, r, http.StatusNotFound, "Repository not found, paused, or you no longer have access to it.")
-	case errors.Is(err, errGitHubAccess):
-		s.fail(w, r, http.StatusBadGateway, "GitHub did not confirm your access. Sign out, sign in and try again.")
+	case errors.Is(err, errGitHubAccess), errors.Is(err, errReauthorize):
+		s.failGitHub(w, r, "GitHub did not confirm your access. Try again.", err)
 	default:
 		s.buildFailure(w, r, "Could not load the repository.", err)
 	}
 }
-
-var errGitHubAccess = errors.New("server: github did not confirm access")
 
 // buildRequest reads what to build from a form. It leaves out the ref, which a
 // trigger replaces with a pattern.

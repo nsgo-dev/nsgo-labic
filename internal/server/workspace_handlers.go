@@ -225,13 +225,15 @@ func (s *Server) handleRepositories(w http.ResponseWriter, r *http.Request) {
 			inactive++
 		}
 	}
+	s.allowGitHubRedirect(w)
 	s.render(w, "repositories", pageData{
-		Status:        http.StatusOK,
-		User:          &user,
-		ActiveNav:     "repositories",
-		Repos:         repos,
-		InactiveRepos: inactive,
-		CSRF:          s.ensureCSRF(w, r),
+		Status:           http.StatusOK,
+		User:             &user,
+		ActiveNav:        "repositories",
+		Repos:            repos,
+		InactiveRepos:    inactive,
+		InstallRequested: r.URL.Query().Get("requested") != "",
+		CSRF:             s.ensureCSRF(w, r),
 	})
 }
 

@@ -59,7 +59,7 @@ func (p *Postgres) PruneIgnoredJobs(ctx context.Context, before time.Time) (int6
 
 func (p *Postgres) UserIDByInstallationGitHubID(ctx context.Context, githubID int64) (int64, error) {
 	var userID int64
-	err := p.pool.QueryRow(ctx, `select user_id from installations where github_id = $1`, githubID).Scan(&userID)
+	err := p.pool.QueryRow(ctx, `select user_id from installations where github_id = $1 and user_id is not null`, githubID).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrNotFound
 	}
