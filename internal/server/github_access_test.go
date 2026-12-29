@@ -45,6 +45,19 @@ func (b *buildHarness) endToken() {
 	b.github.ended["alice-token"] = true
 }
 
+// overlapStore returns the token only when all expected requests have read it.
+type overlapStore struct {
+	store.Store
+	reads sync.WaitGroup
+}
+
+func (o *overlapStore) GitHubToken(ctx context.Context, userID int64) ([]byte, error) {
+	token, err := o.Store.GitHubToken(ctx, userID)
+	o.reads.Done()
+	o.reads.Wait()
+	return token, err
+}
+
 func TestGitHubTokenIsRefreshed(t *testing.T) {
 	h := expiringHarness(t)
 	h.start(t)
@@ -52,8 +65,11 @@ func TestGitHubTokenIsRefreshed(t *testing.T) {
 		t.Fatal("a token with hours left was refreshed")
 	}
 	h.endToken()
+	overlap := &overlapStore{Store: h.app.store}
+	h.app.store = overlap
 	var wait sync.WaitGroup
 	statuses := make([]int, 2)
+	overlap.reads.Add(len(statuses))
 	for i := range statuses {
 		wait.Go(func() {
 			resp, err := h.client.PostForm(h.server.URL+"/builds", h.form(t, nil))
