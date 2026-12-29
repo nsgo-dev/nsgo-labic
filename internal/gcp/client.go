@@ -40,6 +40,10 @@ type Spec struct {
 	// MaxRunSeconds deletes the instance after this time even when nothing
 	// else does. Zero keeps it until it is deleted.
 	MaxRunSeconds int64
+	// Spot makes the instance cheaper. Compute Engine may delete it at any time.
+	Spot bool
+	// NestedVirtualization lets the instance run virtual machines of its own.
+	NestedVirtualization bool
 }
 
 // Instance is one machine of ListInstances.
@@ -62,6 +66,8 @@ type Client interface {
 	StopInstance(ctx context.Context, credentials []byte, project, zone, name string) error
 	StartInstance(ctx context.Context, credentials []byte, project, zone, name string) error
 	GetInstanceStatus(ctx context.Context, credentials []byte, project, zone, name string) (string, error)
+	// Preempted reports whether Compute Engine took a Spot instance back. It still knows that when the instance is gone.
+	Preempted(ctx context.Context, credentials []byte, project, zone, name string) (bool, error)
 }
 
 type HTTPClient struct {
@@ -202,11 +208,19 @@ type instanceRequest struct {
 	Metadata          instanceMetadata  `json:"metadata"`
 	Labels            map[string]string `json:"labels,omitempty"`
 	Scheduling        *instanceSchedule `json:"scheduling,omitempty"`
+	Features          *instanceFeatures `json:"advancedMachineFeatures,omitempty"`
 }
 
 type instanceSchedule struct {
-	MaxRunDuration            instanceDuration `json:"maxRunDuration"`
-	InstanceTerminationAction string           `json:"instanceTerminationAction"`
+	MaxRunDuration            *instanceDuration `json:"maxRunDuration,omitempty"`
+	InstanceTerminationAction string            `json:"instanceTerminationAction"`
+	ProvisioningModel         string            `json:"provisioningModel,omitempty"`
+	OnHostMaintenance         string            `json:"onHostMaintenance,omitempty"`
+	AutomaticRestart          *bool             `json:"automaticRestart,omitempty"`
+}
+
+type instanceFeatures struct {
+	EnableNestedVirtualization bool `json:"enableNestedVirtualization"`
 }
 
 type instanceDuration struct {
@@ -294,11 +308,17 @@ func (c *HTTPClient) CreateInstance(ctx context.Context, credentials []byte, spe
 		Metadata:          instanceMetadata{Items: items},
 		Labels:            spec.Labels,
 	}
+	if spec.MaxRunSeconds > 0 || spec.Spot {
+		body.Scheduling = &instanceSchedule{InstanceTerminationAction: "DELETE"}
+	}
 	if spec.MaxRunSeconds > 0 {
-		body.Scheduling = &instanceSchedule{
-			MaxRunDuration:            instanceDuration{Seconds: spec.MaxRunSeconds},
-			InstanceTerminationAction: "DELETE",
-		}
+		body.Scheduling.MaxRunDuration = &instanceDuration{Seconds: spec.MaxRunSeconds}
+	}
+	if spec.Spot {
+		body.Scheduling.ProvisioningModel, body.Scheduling.OnHostMaintenance, body.Scheduling.AutomaticRestart = "SPOT", "TERMINATE", new(bool)
+	}
+	if spec.NestedVirtualization {
+		body.Features = &instanceFeatures{EnableNestedVirtualization: true}
 	}
 	var operation struct {
 		Name string `json:"name"`
@@ -527,4 +547,31 @@ func (c *HTTPClient) GetInstanceStatus(ctx context.Context, credentials []byte, 
 		return "UNKNOWN", nil
 	}
 	return payload.Status, nil
+}
+
+func (c *HTTPClient) Preempted(ctx context.Context, credentials []byte, project, zone, name string) (bool, error) {
+	token, _, err := c.accessToken(ctx, credentials)
+	if err != nil {
+		return false, err
+	}
+	query := url.Values{
+		"filter": {`targetLink eq ".*/instances/` + name + `"`},
+		"fields": {"items(operationType)"},
+		// The most that one page can have. A machine has only a few operations.
+		"maxResults": {"500"},
+	}
+	var page struct {
+		Items []struct {
+			OperationType string `json:"operationType"`
+		} `json:"items"`
+	}
+	if err := c.call(ctx, token, http.MethodGet, zonePath(project, zone)+"/operations?"+query.Encode(), "list operations", nil, &page); err != nil {
+		return false, err
+	}
+	for _, operation := range page.Items {
+		if operation.OperationType == "compute.instances.preempted" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
