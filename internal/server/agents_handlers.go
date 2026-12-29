@@ -11,7 +11,9 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -133,12 +135,28 @@ func writeAgentDecodeError(w http.ResponseWriter, err error) {
 	}
 }
 
-func clientIP(r *http.Request) string {
+// clientIP returns the address of the client. Behind trusted proxies it is the last address in X-Forwarded-For that is not a proxy: clients can send the header too, but only write entries before it.
+func (s *Server) clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil && host != "" {
-		return host
+	if err != nil || host == "" {
+		return r.RemoteAddr
 	}
-	return r.RemoteAddr
+	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
+	for i := len(hops) - 1; i >= 0 && s.trustedProxy(host); i-- {
+		hop, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
+		if err != nil {
+			break
+		}
+		host = hop.Unmap().String()
+	}
+	return host
+}
+
+func (s *Server) trustedProxy(host string) bool {
+	address, err := netip.ParseAddr(host)
+	return err == nil && slices.ContainsFunc(s.cfg.TrustedProxies, func(network netip.Prefix) bool {
+		return network.Contains(address.Unmap())
+	})
 }
 
 func setRetryAfter(w http.ResponseWriter, retry time.Duration) {
@@ -232,7 +250,7 @@ func (s *Server) handleCreateAgentToken(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) {
-	if ok, retry := s.enrollLimiter.allow(clientIP(r)); !ok {
+	if ok, retry := s.enrollLimiter.allow(s.clientIP(r)); !ok {
 		setRetryAfter(w, retry)
 		writeJSONError(w, http.StatusTooManyRequests, "too many enrollment attempts")
 		return

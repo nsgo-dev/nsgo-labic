@@ -35,17 +35,28 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(map[string]string{"LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BUILD_DOCKER_IMAGE": ""}); err != nil || cfg.Builds.Launcher != "hosts" {
 		t.Fatalf("hosts only = %+v, %v", cfg.Builds, err)
 	}
+	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_DEMO": "true"}); err != nil {
+		t.Fatalf("a demonstration = %v", err)
+	}
+	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "public", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test"}); err != nil {
+		t.Fatalf("a public site = %v", err)
+	}
 	for name, changes := range map[string]map[string]string{
-		"short key":             {"LABIC_BUILD_SECRETS_KEY": "short"},
-		"shared key":            {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("a", 32)},
-		"no directory":          {"LABIC_BUILD_ARTIFACT_DIR": ""},
-		"no launcher":           {"LABIC_BUILD_LAUNCHER": ""},
-		"no image":              {"LABIC_BUILD_DOCKER_IMAGE": ""},
-		"live stripe key":       {"LABIC_STRIPE_KEY": "rk_live_x", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
-		"full live key":         {"LABIC_STRIPE_KEY": "sk_live_x", "LABIC_STRIPE_LIVE": "true", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
-		"test key in live mode": {"LABIC_STRIPE_KEY": "rk_test_x", "LABIC_STRIPE_LIVE": "true", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
-		"stripe without prices": {"LABIC_STRIPE_KEY": "rk_test_x"},
-		"incomplete bucket":     {"LABIC_BUILD_S3_BUCKET_URL": "https://s3.test/b"},
+		"docker with a site":       {"LABIC_BUILD_SITE": "preview", "LABIC_BASE_URL": "https://cloud.test"},
+		"http with a site":         {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts"},
+		"http pages with a site":   {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "http://cloud.test", "LABIC_BUILD_RUNNER_URL": "https://cloud.test"},
+		"http runners with a site": {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_BUILD_RUNNER_URL": "http://cloud.test"},
+		"public demonstration":     {"LABIC_BUILD_SITE": "public", "LABIC_BUILD_DEMO": "true"},
+		"short key":                {"LABIC_BUILD_SECRETS_KEY": "short"},
+		"shared key":               {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("a", 32)},
+		"no directory":             {"LABIC_BUILD_ARTIFACT_DIR": ""},
+		"no launcher":              {"LABIC_BUILD_LAUNCHER": ""},
+		"no image":                 {"LABIC_BUILD_DOCKER_IMAGE": ""},
+		"live stripe key":          {"LABIC_STRIPE_KEY": "rk_live_x", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
+		"full live key":            {"LABIC_STRIPE_KEY": "sk_live_x", "LABIC_STRIPE_LIVE": "true", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
+		"test key in live mode":    {"LABIC_STRIPE_KEY": "rk_test_x", "LABIC_STRIPE_LIVE": "true", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
+		"stripe without prices":    {"LABIC_STRIPE_KEY": "rk_test_x"},
+		"incomplete bucket":        {"LABIC_BUILD_S3_BUCKET_URL": "https://s3.test/b"},
 		"plain http bucket": {"LABIC_BUILD_S3_BUCKET_URL": "http://s3.test/b", "LABIC_BUILD_S3_REGION": "auto",
 			"LABIC_BUILD_S3_ACCESS_KEY_ID": "id", "LABIC_BUILD_S3_SECRET_ACCESS_KEY": "secret"},
 		"negative account age": {"LABIC_BUILD_FREE_ACCOUNT_DAYS": "-1"},

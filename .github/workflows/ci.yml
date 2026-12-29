@@ -38,6 +38,8 @@ jobs:
         run: npm test
       - name: Store tests with temporary PostgreSQL
         run: ./scripts/ci-test-db.sh
+      - name: Kubernetes manifests and server image
+        run: ./scripts/ci-deploy.sh
 
   build-e2e:
     # Builds a new NSGo app from a private repository stand-in in disposable containers.

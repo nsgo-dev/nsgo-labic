@@ -1,0 +1,55 @@
+# Needs the CloudNativePG operator and its Barman Cloud plugin.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: labic-db
+spec:
+  instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:18
+  storage:
+    size: 20Gi
+  bootstrap:
+    initdb:
+      database: labic
+      owner: labic
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: labic-db
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: labic-db
+spec:
+  retentionPolicy: 14d
+  configuration:
+    # A bucket of its own, with credentials that the control plane does not have.
+    destinationPath: s3://example-database-backups/
+    endpointURL: https://storage.example.com
+    s3Credentials:
+      accessKeyId:
+        name: labic-db-backup
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: labic-db-backup
+        key: SECRET_ACCESS_KEY
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: labic-db
+spec:
+  # Seconds come first: every day at 03:00 UTC.
+  schedule: "0 0 3 * * *"
+  backupOwnerReference: self
+  cluster:
+    name: labic-db
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

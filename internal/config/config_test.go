@@ -247,3 +247,15 @@ func TestCloudHostTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestTrustedProxies(t *testing.T) {
+	cfg, err := Load(env(valid(map[string]string{"LABIC_TRUSTED_PROXIES": "10.42.3.0/16, fd00::/8"})))
+	if err != nil || len(cfg.TrustedProxies) != 2 || cfg.TrustedProxies[0].String() != "10.42.0.0/16" {
+		t.Fatalf("proxies = %v, %v", cfg.TrustedProxies, err)
+	}
+	for _, value := range []string{"10.42.0.1", "proxy", "0.0.0.0/0", "::/0"} {
+		if _, err := Load(env(valid(map[string]string{"LABIC_TRUSTED_PROXIES": value}))); err == nil {
+			t.Errorf("%q was accepted", value)
+		}
+	}
+}

@@ -5,13 +5,13 @@ test:
 	go test ./...
 
 build:
-	go build -o bin/labic ./cmd/server
+	go build -o bin/labic-server ./cmd/server
 
 run:
 	go run ./cmd/server
 
 test-db:
-	LABIC_TEST_DATABASE_URL=$${LABIC_TEST_DATABASE_URL:-postgres://labic:labic@localhost:5432/labic?sslmode=disable} go test ./internal/store -run TestPostgres -count=1
+	LABIC_TEST_DATABASE_URL=$${LABIC_TEST_DATABASE_URL:-postgres://labic:labic@localhost:5432/labic?sslmode=disable} go test -p 1 ./internal/store ./cmd/server -run TestPostgres -count=1
 
 agent-dist:
 	@mkdir -p bin/dist/linux-amd64 bin/dist/linux-arm64 bin/dist/darwin-amd64 bin/dist/darwin-arm64 bin/dist/windows-amd64 bin/dist/windows-arm64

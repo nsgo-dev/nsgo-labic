@@ -1,0 +1,179 @@
+# Deploy NSGo Cloud
+
+Operator guide for a production control plane on Kubernetes. The manifests in `deploy/k8s/base` are the same for everyone. Everything that belongs to one deployment (accounts, addresses, credentials, invited people) stays in a private overlay, which starts as a copy of `deploy/k8s/example`.
+
+| Part | Provided by |
+|------|-------------|
+| Control plane | `ghcr.io/nsgo-dev/nsgo-labic`, one pod |
+| Database | PostgreSQL, for example from CloudNativePG |
+| Packages | A private bucket with the S3 API |
+| Build machines | A dedicated GCP project, see [`builds.md`](builds.md#gcp-launcher) |
+| HTTPS | A tunnel or ingress controller in the cluster |
+
+## One process
+
+One control plane process owns a database. It holds a PostgreSQL session lock for as long as it runs. A second process waits for the lock and serves nothing, and a process that loses the lock ends at once.
+
+- `LABIC_DATABASE_URL` must be a direct connection, such as the `-rw` service of CloudNativePG. A pooler in transaction mode breaks the lock.
+- The Deployment uses `Recreate`, so every update is a short pause. A runner that uploads a package or reports its result retries for about 15 seconds, and a longer pause at that moment fails the build. A machine that asks for its build during the pause does not retry, and that build fails too. Update while no build runs:
+
+  ```sql
+  select count(*) from builds where status in ('launching', 'running');
+  ```
+
+## Register the GitHub App
+
+Register an App for builds only, in the organization that runs the service. Do not reuse an App that serves Labic runners, because that one can administer repositories.
+
+| Setting | Value |
+|---------|-------|
+| Callback URL | `<base-url>/auth/callback` |
+| Setup URL | `<base-url>/setup`, with **Redirect on update** |
+| Webhook URL | `<base-url>/api/v1/github/webhook`, with SSL verification |
+| Webhook secret | `openssl rand -hex 32` |
+| Repository permissions | **Metadata: read**, **Contents: read**, **Commit statuses: read and write** |
+| Events | **Push** |
+| Installable by | Any account |
+
+Commit statuses are the only thing the App writes. Leave the permission out if `LABIC_BUILD_COMMIT_STATUS` is off.
+
+## Prepare the overlay
+
+1. Copy `deploy/k8s/example` to a private repository. Point it at the base of a release, and pin the image by the digest that the **Image** workflow prints for the same tag:
+
+   ```yaml
+   resources:
+     - https://github.com/nsgo-dev/nsgo-labic//deploy/k8s/base?ref=v0.1.0
+     - database.yaml
+   images:
+     - name: ghcr.io/nsgo-dev/nsgo-labic
+       digest: sha256:<digest>
+   ```
+
+   GitHub creates the package as private. Make it public once in the package settings, or give the cluster a pull secret.
+2. Set your values in `settings.env`. Every setting is described in [`builds.md`](builds.md#settings) and the [README](../README.md#configuration).
+3. Create the Secrets. Keep them out of Git, or encrypt them with a tool such as Sealed Secrets or SOPS.
+
+   | Secret | Keys |
+   |--------|------|
+   | `labic` | The names in `deploy/k8s/example/secret.env`, and the [Stripe settings](builds.md#payments-through-stripe) if plans are sold |
+   | `labic-files` | `github-app.pem`, the App's private key, and `gcp.json`, the launcher's service account key |
+   | `labic-db-app` | `uri`. CloudNativePG creates it; for any other database, create it yourself |
+   | `labic-db-backup` | `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` of the backup bucket |
+
+   ```bash
+   kubectl -n nsgo-cloud create secret generic labic --from-env-file=secret.env
+   kubectl -n nsgo-cloud create secret generic labic-files --from-file=github-app.pem --from-file=gcp.json
+   ```
+
+   A changed Secret does not restart the pod: run `kubectl -n nsgo-cloud rollout restart deployment/labic`. A changed setting does.
+4. Store `LABIC_SECRET_KEY` and `LABIC_BUILD_SECRETS_KEY` in a place of their own as well, apart from the database backups. A backup without the second key has lost every signing credential, and both together expose them all.
+5. Label the namespace of the tunnel or ingress controller. The NetworkPolicy lets nothing else reach the server:
+
+   ```bash
+   kubectl label namespace <proxy-namespace> labic.nsgo.dev/proxy=true
+   ```
+
+6. Apply the overlay, for example as an Argo CD `Application` with the option `CreateNamespace=true`.
+
+A database outside the cluster needs one more egress rule, because the policy only opens port 443 to public addresses and port 5432 to the pods of `labic-db`.
+
+## Connect the public address
+
+Point the public host name at the Service `labic`, port 80. For a Cloudflare tunnel, the service of the host name is `http://labic.nsgo-cloud.svc.cluster.local:80`.
+
+- **Client addresses.** `LABIC_TRUSTED_PROXIES` names the network of the proxies, usually the pod network of the cluster. From these peers, the server takes the last address in `X-Forwarded-For` that is not a proxy. It ignores the header from everyone else. An ingress controller between the tunnel and the server must keep the header that it receives from the tunnel.
+- **Size of packages.** A runner sends each package, of up to 1 GiB, through the public address. Proxies limit the size of a request: Cloudflare allows 100 MB on its Free and Pro plans. A larger package fails unless `LABIC_BUILD_RUNNER_URL` names an https address without that limit.
+- **No challenges.** GitHub, Stripe and the runners cannot pass a login page or a browser check. Exempt `/api/`.
+
+The server sends `Strict-Transport-Security` when `LABIC_BASE_URL` is https.
+
+## Check the deployment
+
+```bash
+kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
+```
+
+The command uses the settings of the pod and prints one line for each result. `FAIL` makes it exit with an error, and `warn` is for you to judge. It never prints a secret.
+
+| Line | What it tries |
+|------|---------------|
+| `public address` | `<base-url>/healthz` answers |
+| `database` | TLS, and a schema that this version knows |
+| `signing credentials` | `LABIC_BUILD_SECRETS_KEY` opens every stored credential |
+| `GitHub App`, `GitHub webhook` | Names each missing permission and event, and compares the App and the webhook address with the settings |
+| `package directory`, `package store` | Writes, links and deletes a small file, and that the bucket refuses a file with a wrong SHA-256 |
+| `build machines` | The service account works, and the machine type and the image exist. It does not create a machine |
+| `Stripe prices`, `Stripe webhook` | The prices are active and of the right type, and each needed event reaches the endpoint |
+
+Then start a build of a small app on every target.
+
+If the server does not start, its log names the wrong setting. With `LABIC_BUILD_SITE` it refuses the docker launcher and addresses without https.
+
+## Back up
+
+The example archives the write-ahead log all the time and takes a full backup every day, kept for 14 days, in a bucket that the control plane has no key for. `labic-server export` is not a backup: it has no workspaces, plans, builds, credits or signing credentials.
+
+Run a restore drill before the first customer, and after each PostgreSQL upgrade:
+
+1. Create a second Cluster `labic-db-drill` from the backup, as in [the runbook](runbook.md#restore-the-database), without a WAL archive of its own.
+2. Run the check against it. The Job gets the pod's settings and the restored database:
+
+   ```yaml
+   apiVersion: batch/v1
+   kind: Job
+   metadata:
+     name: labic-restore-drill
+   spec:
+     backoffLimit: 0
+     template:
+       spec:
+         restartPolicy: Never
+         enableServiceLinks: false
+         securityContext: {runAsNonRoot: true, runAsUser: 65532, fsGroup: 65532}
+         containers:
+           - name: check
+             image: ghcr.io/nsgo-dev/nsgo-labic@sha256:<digest>
+             args: [check]
+             envFrom:
+               - configMapRef: {name: labic-<hash>}
+               - secretRef: {name: labic}
+             env:
+               - name: LABIC_DATABASE_URL
+                 valueFrom: {secretKeyRef: {name: labic-db-drill-app, key: uri}}
+             volumeMounts:
+               - {name: packages, mountPath: /var/lib/labic/packages}
+               - {name: files, mountPath: /run/secrets/labic, readOnly: true}
+         volumes:
+           - {name: packages, emptyDir: {}}
+           - {name: files, secret: {secretName: labic-files}}
+   ```
+
+3. `database` and `signing credentials` must be `ok`. Compare the newest rows of `builds` with production, write down how long the restore took, and delete the Job and the second Cluster.
+
+## Watch
+
+- Let a service outside the cluster request `<base-url>/healthz` every minute. It answers `ok` only while the database works. This is the only alert that still arrives when the cluster is down.
+- `deploy/k8s/base/alerts.yaml` holds alert rules for Loki, on log messages of the container `labic-server`. They are in the ConfigMap `labic-alerts` with the label `loki_rule`, which the rule sidecar of Loki's Helm chart looks for. By default it looks only in its own namespace: set `sidecar.rules.searchNamespace: ALL`, and `sidecar.rules.folder` to the folder of the tenant, `/rules/fake` when Loki has no tenants. For another log system, copy the messages.
+- Each alert links to its section of [the runbook](runbook.md).
+
+## Upgrade
+
+1. Compare `internal/store/migrations` of both tags to see which migrations the new version brings.
+2. If there are any, take a backup first: `kubectl cnpg backup labic-db --method plugin --plugin-name barman-cloud.cloudnative-pg.io`.
+3. Change the tag of the base and the digest of the image in the overlay.
+4. Run `labic-server check` again.
+
+The new version migrates when it starts. The old version then refuses the database, so going back means [restoring the backup](runbook.md#restore-the-database); fix forward when you can.
+
+For contributors: a migration first adds what the new version needs. A later release removes what no version uses any more.
+
+## Publish an image
+
+Push a version tag on a commit of `main`:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+`.github/workflows/image.yml` builds the image for amd64 and arm64, pushes it to GHCR, and prints the digest in the summary of the run. Deploy the digest, because a tag can be moved.

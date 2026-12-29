@@ -1,0 +1,16 @@
+# Copy this directory to a private repository and change every value. docs/deploy.md explains the steps.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: nsgo-cloud
+resources:
+  # Outside this repository: https://github.com/nsgo-dev/nsgo-labic//deploy/k8s/base?ref=<tag>
+  - ../base
+  - database.yaml
+images:
+  # The image workflow prints the digest of each release.
+  - name: ghcr.io/nsgo-dev/nsgo-labic
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+configMapGenerator:
+  - name: labic
+    behavior: merge
+    envs: [settings.env]

@@ -269,6 +269,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		"LABIC_BUILD_ARTIFACT_DIR":   t.TempDir(),
 		"LABIC_BUILD_LAUNCHER":       "hosts",
 		"LABIC_BUILD_SITE":           "preview",
+		"LABIC_BUILD_DEMO":           "true",
 		"LABIC_BUILD_DOCKER_NETWORK": "host",
 	}
 	if runner == "" {
