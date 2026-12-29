@@ -1,0 +1,58 @@
+name: Phone app
+
+on:
+  push:
+    branches: [main]
+    paths: [app/**, cloudapi/**, .github/workflows/app.yml]
+  pull_request:
+    # As in ci.yml, a draft starts no job.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths: [app/**, cloudapi/**, .github/workflows/app.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - name: Check
+        run: go tool nsgo check
+      - name: Check for Android
+        run: go tool nsgo check -target android
+      - name: Test
+        run: go tool nsgo test -race
+
+  ios:
+    # Compiling for iOS needs Xcode.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: app/go.mod
+          cache-dependency-path: app/go.sum
+      - name: Check for iOS
+        run: go tool nsgo check -target ios

@@ -1,0 +1,186 @@
+appName: NSGo Cloud
+NSCameraUsageDescription: 扫描用于登录的二维码。
+NSLocalNetworkUsageDescription: 连接本地网络中的 NSGo Cloud 服务器。
+
+# Common
+back: 返回
+cancel: 取消
+continue: 继续
+save: 保存
+retry: 重试
+loading: 正在加载
+more: 更多
+find: 搜索
+sections: 分区
+loadFailed: 无法加载
+offline: 当前没有网络连接。
+offlineBody: 恢复连接后会重新显示构建。
+updated: 更新于{when}。
+openWeb: 在浏览器中打开
+nothingFound: 没有找到
+
+# Signing in
+signInGitHub: 使用 GitHub 登录
+signIn: 登录
+pairWithCode: 使用配对码
+tryDemo: 试用演示
+signingIn: 正在登录…
+finishInBrowser: 请在浏览器中完成登录。
+signInTimeout: 登录超时，请重试。
+signInDenied: 登录请求被拒绝。
+signInFailed: 登录未成功，请重试。
+server: 服务器
+serverNamed: "服务器：{name}"
+address: 地址
+serverInvalid: 请输入服务器地址，例如 cloud.nsgo.dev。
+serverNeedsHTTPS: 此服务器的地址必须以 https 开头。
+localNetworkDenied: 请在系统设置中允许访问本地网络，才能使用此服务器。
+useDefault: 使用 {name}
+pairHow: 在另一台设备上登录 {server}，选择连接手机。页面会显示一个 5 分钟内有效的配对码。
+scan: 扫描二维码
+scanFailed: 无法使用相机，请手动输入配对码。
+code: 配对码
+codeExpired: 配对码已过期或已使用，请重新生成。
+notAPairingCode: 这不是 NSGo Cloud 的配对码。
+otherServerTitle: 登录到 {server}？
+otherServerBody: 这个配对码来自另一台服务器，与您选择的不同。请仅在信任它时继续。
+notStoredTitle: 关闭应用后需要重新登录
+notStoredBody: 此设备无法安全保存登录信息。
+updateTitle: 请更新 NSGo Cloud
+updateBody: 服务器需要更新版本的应用。
+savedBuilds: 已保存的构建，{when}
+
+# Builds
+builds: 构建
+build: 构建
+buildNumber: "构建 {number, number, ::group-off}"
+buildLabel: "{name}，{target}，{status}，{when}"
+workspace: 工作区
+workspaceNamed: "工作区：{name}"
+noWorkspace: 您还没有加入工作区。
+filter: 显示
+filterAll: 全部
+filterMine: 我的
+filterRunning: 进行中
+filterFailed: 失败
+allRepositories: 全部仓库
+loadMore: 加载更多
+nothingFiltered: 没有符合条件的构建
+showAll: 显示全部构建
+noBuilds: 还没有构建
+startFirst: 开始构建
+noRepository: 尚未连接仓库
+noRepositoryBody: 请在网页上连接仓库。
+statusAwaitingApproval: 等待批准
+statusQueued: 排队中
+statusLaunching: 启动中
+statusRunning: 运行中
+statusSucceeded: 成功
+statusFailed: 失败
+statusCancelled: 已取消
+statusError: 平台故障
+repository: 仓库
+ref: 分支或标签
+commit: 提交
+target: 目标平台
+targetForStore: "{target}，应用商店"
+startedBy: 发起人
+onPush: "{name}，推送触发"
+credits: 额度
+openLogAtError: 打开日志
+shareLink: 分享链接
+cancelBuild: 取消构建
+cancelTitle: 取消此构建？
+cancelBody: 构建会立即停止，之后如需要必须重新开始。
+keepBuilding: 继续构建
+buildAgain: 重新构建
+sameCommit: 同一提交 {commit}
+latestOf: "{ref} 的最新提交"
+mayHaveHappened: 操作可能已经生效。
+packages: 安装包
+packageExpires: "{when}过期"
+packageExpired: 已过期
+packageGone: 安装包已不再保留。
+
+# Installing
+install: 安装
+installAsk: 请允许 NSGo Cloud 安装应用。
+installAllow: 设置
+downloading: 正在下载
+installOpened: 请在系统提示中确认安装。
+installChecksum: 下载内容与校验值不符，已删除。
+installFailed: 无法下载或打开安装包。
+
+# Log
+log: 日志
+findInLog: 在日志中查找
+jumpToError: 转到最后一个错误
+jumpToEnd: 转到末尾
+wrapLines: 自动换行
+copyLines: 复制日志
+copied: 已复制
+loadEarlier: 更早的日志
+following: 实时更新中
+reconnecting: 正在重新连接…
+waitingForMachine: 正在等待构建机
+noLog: 没有日志。
+
+# Starting
+start: 新构建
+startBuild: 开始构建
+appFolder: 应用目录
+appFolderRoot: 仓库根目录
+packagesFor: 安装包用途
+forDevices: 直接安装
+forStore: 应用商店
+safeToRepeat: 可以重试，不会重复开始构建。
+
+# Usage
+usage: 用量
+plan: 方案
+creditsReserved: 进行中的构建预留
+creditsExtra: 额外额度
+resetsOn: 重置日期
+day: "{day, date, medium}"
+left: 剩余 {amount}
+
+# Settings
+settings: 设置
+demo: 演示
+leaveDemo: 退出演示
+language: 语言
+appearance: 外观
+followSystem: 跟随系统
+light: 浅色
+dark: 深色
+version: 版本 {version}
+signOut: 退出登录
+signOutTitle: 退出登录？
+signOutBody: 应用在此设备上保存的内容会被清除。
+devices: 已登录的设备
+thisDevice: 本机
+lastUsed: 上次使用：{when}
+endSessionTitle: 退出 {name} 的登录？
+
+# What went wrong
+errorUnreachable: 无法连接服务器。
+errorTimeout: 服务器响应超时。
+errorNotAServer: 此地址没有 NSGo Cloud 服务器响应。
+errorServer: 服务器出现问题。
+errorServerRequest: 服务器出现问题（{request}）。
+errorSignedOut: 登录已失效，请重新登录。
+errorForbidden: 您在此工作区的角色不能执行此操作。
+errorNotFound: 内容已不存在，或您无权查看。
+errorInvalid: 服务器不接受此内容。
+errorSuspended: 此工作区已暂停，无法开始构建。
+errorNotIncluded: 此工作区无法构建这项内容。
+errorNoCredits: 工作区的额度已用完。
+errorNoBuilds: 工作区本月的构建次数已用完。
+errorTooNew: 您的 GitHub 账号注册时间太短，暂时无法开始构建。
+errorTarget: 目前没有构建机可用于此目标平台。
+errorRef: 此分支或标签不存在。
+errorGitHub: GitHub 未确认您对此仓库的访问权限。
+errorAlreadyEnded: 此构建已经结束。
+errorChanged: 内容已发生变化，请查看后重试。
+errorRateLimited: "请求过于频繁，请在 {minutes, plural, other {# 分钟}}后重试。"
+errorOutdated: 服务器需要更新版本的应用。

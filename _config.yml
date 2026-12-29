@@ -6,3 +6,4 @@ exclude:
   - docs/build-hosts.md
   - docs/cloud
   - docs/cloud-api.md
+  - docs/phone-app.md

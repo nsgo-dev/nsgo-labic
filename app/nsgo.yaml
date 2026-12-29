@@ -1,0 +1,23 @@
+name: NSGo Cloud
+id: dev.nsgo.cloud
+version: 0.1.0
+
+# The browser hands a sign-in back through this scheme.
+url_schemes: [dev.nsgo.cloud]
+
+dev:
+  target: ios_simulator
+
+build:
+  output: dist
+  targets: [ios, ios_simulator, android_arm64]
+
+apple:
+  info:
+    NSCameraUsageDescription: Scans the code that signs you in.
+    NSLocalNetworkUsageDescription: Connects to an NSGo Cloud server on your network.
+
+android:
+  permissions: [CAMERA, REQUEST_INSTALL_PACKAGES]
+  # What the app keeps belongs to a sign-in on this device.
+  allow_backup: false
