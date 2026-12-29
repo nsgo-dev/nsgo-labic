@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -71,6 +72,7 @@ type Config struct {
 	SessionTTL       time.Duration
 	RunnerMaxActive  int
 	SignupAllowlist  map[string]bool
+	TrustedProxies   []netip.Prefix // peers whose X-Forwarded-For names the client
 	GitHub           GitHub
 	GCP              GCP
 	Billing          Billing
@@ -129,6 +131,19 @@ func Load(getenv func(string) string) (Config, error) {
 	parsed, err := url.Parse(cfg.BaseURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 		return Config{}, fmt.Errorf("LABIC_BASE_URL must be an absolute http or https URL")
+	}
+
+	for _, value := range strings.Split(getenv("LABIC_TRUSTED_PROXIES"), ",") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		network, err := netip.ParsePrefix(value)
+		// Trusting everyone would let clients choose their address.
+		if err != nil || network.Bits() == 0 {
+			return Config{}, fmt.Errorf("LABIC_TRUSTED_PROXIES must be networks such as 10.42.0.0/16, separated by commas")
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, network.Masked())
 	}
 
 	cfg.DatabaseURL = getenv("LABIC_DATABASE_URL")

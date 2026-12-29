@@ -1,0 +1,340 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/blob"
+	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
+	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
+	"github.com/nsgo-dev/nsgo-labic/internal/server"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
+	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
+)
+
+// report collects the results of the check command. It never holds a secret.
+type report struct {
+	out    io.Writer
+	failed int
+}
+
+func (r *report) ok(subject, text string)   { fmt.Fprintf(r.out, "ok    %s: %s\n", subject, text) }
+func (r *report) warn(subject, text string) { fmt.Fprintf(r.out, "warn  %s: %s\n", subject, text) }
+func (r *report) fail(subject, text string) {
+	r.failed++
+	fmt.Fprintf(r.out, "FAIL  %s: %s\n", subject, text)
+}
+
+// result reports problems one by one, or success when there are none.
+func (r *report) result(subject, success string, problems []string) {
+	for _, problem := range problems {
+		r.fail(subject, problem)
+	}
+	if len(problems) == 0 {
+		r.ok(subject, success)
+	}
+}
+
+// runCheck tries every service that the settings name. It changes nothing except for a small file that it stores with the packages and deletes again.
+func runCheck() error {
+	cfg, key, err := loadSettings()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	r := &report{out: os.Stdout}
+	r.ok("settings", "complete")
+	checkAddress(ctx, r, cfg)
+	checkDatabase(ctx, r, cfg)
+	checkApp(ctx, r, cfg, newGitHub(cfg.GitHub, key))
+	if cfg.Builds.Enabled {
+		checkPackages(ctx, r, cfg.Builds)
+		checkMachines(ctx, r, cfg.Builds, gcp.New(cfg.GCP.ComputeBaseURL, cfg.GCP.TokenBaseURL, &http.Client{Timeout: 30 * time.Second}))
+		if cfg.Builds.StripeKey == "" {
+			r.warn("Stripe", "not configured, so only an operator sets plans")
+		} else if client, err := newStripe(cfg.Builds); err != nil {
+			r.fail("Stripe", err.Error())
+		} else {
+			checkStripe(ctx, r, cfg, client)
+		}
+	}
+	if r.failed > 0 {
+		return fmt.Errorf("%d checks failed", r.failed)
+	}
+	return nil
+}
+
+// checkAddress only warns, because the check also runs before the first start.
+func checkAddress(ctx context.Context, r *report, cfg config.Config) {
+	const subject = "public address"
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cfg.BaseURL+"/healthz", nil)
+	if err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		r.warn(subject, err.Error())
+		return
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		r.warn(subject, "/healthz answers "+resp.Status)
+		return
+	}
+	r.ok(subject, "answers")
+}
+
+func checkDatabase(ctx context.Context, r *report, cfg config.Config) {
+	const subject = "database"
+	db, err := store.OpenPostgres(ctx, cfg.DatabaseURL)
+	if err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
+	defer db.Close()
+	if encrypted, err := db.Encrypted(ctx); err != nil {
+		r.fail(subject, err.Error())
+		return
+	} else if !encrypted {
+		r.warn(subject, "the connection does not use TLS")
+	}
+	schema, err := db.Schema(ctx)
+	if err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
+	if len(schema.Pending) > 0 && len(schema.Unknown) == 0 {
+		r.warn(subject, fmt.Sprintf("%d migrations pending; the control plane applies them when it starts", len(schema.Pending)))
+		return
+	}
+	if err := schema.Current(); err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
+	r.ok(subject, "the schema is current")
+	if !cfg.Builds.Enabled {
+		return
+	}
+	const secrets = "signing credentials"
+	box, err := secretbox.New(cfg.Builds.SecretsKey, cfg.Builds.OldSecretsKeys...)
+	if err != nil {
+		r.fail(secrets, err.Error())
+		return
+	}
+	count, err := server.CheckBuildSecrets(ctx, db, box)
+	if err != nil {
+		r.fail(secrets, "LABIC_BUILD_SECRETS_KEY does not open "+err.Error())
+		return
+	}
+	r.ok(secrets, fmt.Sprintf("the key opens all %d", count))
+}
+
+// appNeeds returns the permissions and events that the settings need.
+func appNeeds(cfg config.Config) (permissions [][2]string, events []string) {
+	permissions = [][2]string{{"metadata", "read"}}
+	if !cfg.Builds.Enabled {
+		return append(permissions, [2]string{"administration", "write"}, [2]string{"actions", "read"}), []string{"workflow_job"}
+	}
+	permissions = append(permissions, [2]string{"contents", "read"})
+	if cfg.Builds.CommitStatus {
+		permissions = append(permissions, [2]string{"statuses", "write"})
+	}
+	return permissions, []string{"push"}
+}
+
+func checkApp(ctx context.Context, r *report, cfg config.Config, client *githubclient.HTTPClient) {
+	const subject, webhook = "GitHub App", "GitHub webhook"
+	app, err := client.App(ctx)
+	if err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
+	levels := []string{"", "read", "write", "admin"}
+	permissions, events := appNeeds(cfg)
+	problems := []string{}
+	for _, need := range permissions {
+		if slices.Index(levels, app.Permissions[need[0]]) < slices.Index(levels, need[1]) {
+			problems = append(problems, "missing permission "+need[0]+": "+need[1])
+		}
+	}
+	if app.Slug != cfg.GitHub.AppSlug {
+		problems = append(problems, "LABIC_GITHUB_APP_SLUG is not the App of the private key")
+	}
+	if app.ClientID != cfg.GitHub.ClientID {
+		problems = append(problems, "LABIC_GITHUB_CLIENT_ID is not the App of the private key")
+	}
+	r.result(subject, "has the permissions it needs", problems)
+
+	if cfg.GitHub.WebhookSecret == "" {
+		r.warn(webhook, "LABIC_GITHUB_WEBHOOK_SECRET is not set, so GitHub events start nothing")
+		return
+	}
+	hook, err := client.AppWebhook(ctx)
+	if err != nil {
+		r.fail(webhook, err.Error())
+		return
+	}
+	problems = nil
+	for _, event := range events {
+		if !slices.Contains(app.Events, event) {
+			problems = append(problems, "missing event "+event)
+		}
+	}
+	if want := cfg.BaseURL + "/api/v1/github/webhook"; hook.URL != want {
+		problems = append(problems, "the App sends events to another address than "+want)
+	}
+	if hook.InsecureSSL == "1" {
+		problems = append(problems, "SSL verification is off")
+	}
+	r.result(webhook, "sends the events it needs", problems)
+}
+
+func checkPackages(ctx context.Context, r *report, cfg config.Builds) {
+	const directory, subject = "package directory", "package store"
+	if err := preparePackages(cfg); err != nil {
+		r.fail(directory, err.Error())
+		return
+	}
+	r.ok(directory, "writable")
+	if cfg.S3.BucketURL == "" {
+		r.warn(subject, "LABIC_BUILD_S3_BUCKET_URL is not set, so packages are kept on this computer only")
+		return
+	}
+	packages, err := newBucket(cfg.S3)
+	if err == nil {
+		err = tryBucket(ctx, packages, cfg.ArtifactDir)
+	}
+	if err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
+	r.ok(subject, "stores, links and deletes files")
+}
+
+// tryBucket stores a file, downloads it the way customers do and deletes it.
+func tryBucket(ctx context.Context, packages blob.Store, dir string) (err error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	content := rand.Text()
+	digest := func(text string) string {
+		sum := sha256.Sum256([]byte(text))
+		return hex.EncodeToString(sum[:])
+	}
+	key := "check/" + content
+	put := func(digest string) error {
+		file, err := os.CreateTemp(dir, "probe-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(file.Name())
+		_, err = file.WriteString(content)
+		if err := errors.Join(err, file.Close()); err != nil {
+			return err
+		}
+		return packages.Put(ctx, key, file.Name(), int64(len(content)), digest)
+	}
+	defer func() {
+		if deleteErr := packages.Delete(ctx, key); deleteErr != nil && err == nil {
+			err = fmt.Errorf("delete: %w", deleteErr)
+		}
+	}()
+	if put(digest("something else")) == nil {
+		return errors.New("the bucket accepts a file that does not match its SHA-256")
+	}
+	if err := put(digest(content)); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, packages.Link(key, "check.txt", time.Now()), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		// The error of the client quotes the signed address.
+		return errors.New("read: the bucket did not answer")
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("read: %s", resp.Status)
+	}
+	if err != nil || string(body) != content {
+		return errors.New("read: the bucket did not return the stored file")
+	}
+	return nil
+}
+
+func checkMachines(ctx context.Context, r *report, cfg config.Builds, client gcp.Client) {
+	const subject = "build machines"
+	switch cfg.Launcher {
+	case "docker":
+		r.warn(subject, "the docker launcher is for demonstrations only")
+		return
+	case "hosts":
+		r.ok(subject, "build hosts ask for work")
+		return
+	}
+	credentials, err := os.ReadFile(cfg.GCP.CredentialsFile)
+	if err == nil {
+		err = client.Validate(ctx, credentials, cfg.GCP.Project, cfg.GCP.Zone, cfg.GCP.MachineType, cfg.GCP.Image)
+	}
+	if err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
+	r.ok(subject, "the machine type and the image exist")
+}
+
+func checkStripe(ctx context.Context, r *report, cfg config.Config, client *stripe.Client) {
+	const prices, webhook = "Stripe prices", "Stripe webhook"
+	problems := []string{}
+	for _, want := range [][2]string{{"starter", "recurring"}, {"team", "recurring"}, {"credits", "one_time"}} {
+		name := "LABIC_STRIPE_PRICE_" + strings.ToUpper(want[0])
+		price, err := client.Price(ctx, cfg.Builds.StripePrices[want[0]])
+		switch {
+		case err != nil:
+			problems = append(problems, name+": "+err.Error())
+		case !price.Active:
+			problems = append(problems, name+" is archived")
+		case price.Type != want[1]:
+			problems = append(problems, name+" must be a "+want[1]+" price")
+		}
+	}
+	r.result(prices, "on sale", problems)
+
+	endpoints, err := client.WebhookEndpoints(ctx)
+	if err != nil {
+		r.fail(webhook, err.Error())
+		return
+	}
+	want := cfg.BaseURL + "/api/v1/stripe/webhook"
+	index := slices.IndexFunc(endpoints, func(e stripe.WebhookEndpoint) bool { return e.URL == want && e.Status == "enabled" })
+	if index < 0 {
+		r.fail(webhook, "no enabled endpoint sends events to "+want)
+		return
+	}
+	problems = nil
+	enabled := endpoints[index].EnabledEvents
+	for _, event := range stripe.WebhookEvents {
+		if !slices.Contains(enabled, "*") && !slices.Contains(enabled, event) {
+			problems = append(problems, "missing event "+event)
+		}
+	}
+	r.result(webhook, "sends the events it needs", problems)
+}

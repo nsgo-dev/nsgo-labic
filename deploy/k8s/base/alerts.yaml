@@ -1,0 +1,53 @@
+# Alerts on log messages of the control plane. A test checks that the messages and the runbook sections exist.
+groups:
+  - name: labic
+    rules:
+      - alert: LabicStopped
+        expr: sum(count_over_time({container="labic-server"} |~ "control plane stopped|lost the database lock of the control plane" [10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: The control plane stopped with an error.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-control-plane-is-down
+      - alert: LabicSecondProcess
+        expr: sum(count_over_time({container="labic-server"} |= "waiting for another control plane to stop" [5m])) > 5
+        labels:
+          severity: warning
+        annotations:
+          summary: A second control plane waits for the database lock.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-control-plane-is-down
+      - alert: LabicBuildsNotStarting
+        expr: sum(count_over_time({container="labic-server"} |~ "launch build runner failed|start queued build failed|prepare build failed" [10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Builds fail before they start.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicMachineNotDestroyed
+        expr: sum(count_over_time({container="labic-server"} |= "destroy build runner failed" [15m])) > 3
+        labels:
+          severity: critical
+        annotations:
+          summary: A build machine is still there after several attempts, and costs money.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#a-machine-is-not-destroyed
+      - alert: LabicMaintenanceFailing
+        expr: sum(count_over_time({container="labic-server"} |= "maintenance builds failed" [10m])) > 2
+        labels:
+          severity: critical
+        annotations:
+          summary: Queued builds, cleanup and retention stand still.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicPackagesNotStored
+        expr: sum(count_over_time({container="labic-server"} |~ "store package failed|record package failed|delete expired package failed" [15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: The package store refuses files.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#packages-cannot-be-stored
+      - alert: LabicPaymentsNeedAttention
+        expr: sum(count_over_time({container="labic-server"} |~ "apply stripe event failed|a paid checkout has no known price|credits were paid by an unknown customer|a subscription has no known price|a customer has several subscriptions|stripe reports a possibly fraudulent payment" [15m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: A payment did not reach a workspace, or Stripe warns of fraud.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#a-charge-is-wrong

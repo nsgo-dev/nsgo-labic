@@ -1,0 +1,18 @@
+# The control plane of NSGo Cloud. docs/deploy.md describes the overlay that completes it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - deployment.yaml
+  - service.yaml
+  - network-policy.yaml
+configMapGenerator:
+  # A changed setting changes the name, which starts a new pod.
+  - name: labic
+    envs: [labic.env]
+  # Rules for Loki. Its rule sidecar finds the ConfigMap by this label.
+  - name: labic-alerts
+    files: [alerts.yaml]
+    options:
+      disableNameSuffixHash: true
+      labels:
+        loki_rule: "true"

@@ -36,7 +36,7 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
    LABIC_DATABASE_URL=... labic-server export --out dump.json
    ```
 
-   The file contains user logins, ids and audit history. Move it over a secure
+   The file contains user logins, ids and audit history. It is not a backup: it holds no workspaces, plans, builds, credits or signing credentials. Move it over a secure
    channel and delete it after the import.
 3. **Deploy the new control plane** with the new App settings:
 
@@ -51,7 +51,8 @@ Example: a pilot runs under `fdaio` and later moves to `nsgo-dev`.
    LABIC_DATABASE_URL       = <new database>
    ```
 
-   The server applies migrations on start.
+   The server applies migrations on start. The import needs that schema, so let
+   the server start once, or run `labic-server migrate` before it.
 4. **Import the data.**
 
    ```bash
