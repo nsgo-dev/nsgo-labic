@@ -272,7 +272,7 @@ func screenshots(t *testing.T, chrome, base, out string) {
 	for name, path := range map[string]string{"home": "/", "pricing": "/pricing", "docs": "/docs/builds"} {
 		for size, window := range map[string]string{"wide": "1280,2000", "narrow": "500,2600"} {
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
-			output, err := exec.CommandContext(ctx, chrome, "--headless", "--hide-scrollbars", "--window-size="+window,
+			output, err := exec.CommandContext(ctx, chrome, "--headless", "--password-store=basic", "--hide-scrollbars", "--window-size="+window,
 				"--screenshot="+filepath.Join(out, "site-"+name+"-"+size+".png"), base+path).CombinedOutput()
 			cancel()
 			if err != nil {
