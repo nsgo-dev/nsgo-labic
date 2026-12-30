@@ -31,6 +31,21 @@ type Repo struct {
 	Private  bool   `json:"private"`
 	// DefaultBranch is the branch that GitHub shows first.
 	DefaultBranch string `json:"default_branch"`
+	// Permissions is what the user of the token may do. GitHub lists only repositories that they can read.
+	Permissions struct {
+		Admin bool `json:"admin"`
+		Push  bool `json:"push"`
+	} `json:"permissions"`
+}
+
+func (r Repo) Access() Access {
+	switch {
+	case r.Permissions.Admin:
+		return Admin
+	case r.Permissions.Push:
+		return Write
+	}
+	return Read
 }
 
 type Installation struct {
@@ -80,7 +95,8 @@ type Client interface {
 	ResolveRef(ctx context.Context, installationID, repositoryID int64, fullName, kind, name string) (Ref, error)
 	// HasFile reports whether a commit holds a file, by its path from the top of the repository.
 	HasFile(ctx context.Context, installationID, repositoryID int64, fullName, commit, file string) (bool, error)
-	CanRead(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (bool, error)
+	// Access and SetCommitStatus return ErrRefused when another try is useless.
+	Access(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (Access, error)
 	SetCommitStatus(ctx context.Context, installationID, repositoryID int64, fullName, sha string, status CommitStatus) error
 }
 

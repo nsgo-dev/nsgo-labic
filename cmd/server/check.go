@@ -78,6 +78,7 @@ func runCheck() error {
 		} else {
 			checkStripe(ctx, r, cfg, client)
 		}
+		checkMail(ctx, r, cfg.Builds.Mail)
 	}
 	if r.failed > 0 {
 		return fmt.Errorf("%d checks failed", r.failed)
@@ -357,6 +358,24 @@ func checkRunners(ctx context.Context, r *report, cfg config.Runners, client gcp
 		}
 		r.result("runners "+class.Label, "the machine types and the image exist", problems)
 	}
+}
+
+// checkMail signs in to the mail server and sends nothing.
+func checkMail(ctx context.Context, r *report, cfg config.BuildsMail) {
+	const subject = "mail"
+	if cfg == (config.BuildsMail{}) {
+		r.warn(subject, "LABIC_SMTP_ADDRESS is not set, so nobody gets notifications")
+		return
+	}
+	client, err := newMail(cfg)
+	if err == nil {
+		err = client.Check(ctx)
+	}
+	if err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
+	r.ok(subject, "the mail server accepts the sign-in")
 }
 
 func checkStripe(ctx context.Context, r *report, cfg config.Config, client *stripe.Client) {

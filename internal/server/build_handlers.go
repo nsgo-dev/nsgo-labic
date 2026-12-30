@@ -50,10 +50,12 @@ type buildsView struct {
 	Builds     []buildRow
 	List       buildList
 	Triggers   []triggerView
-	Signing    []signingRepo
-	Secrets    []repoSecret
-	Profiles   []signing.ProfileRole
-	Form       formState
+	// Refused are the latest pushes that started no build.
+	Refused  []store.RefusedPush
+	Signing  []signingRepo
+	Secrets  []repoSecret
+	Profiles []signing.ProfileRole
+	Form     formState
 	// First leads to the first package. It is nil once the workspace has one.
 	First *firstSteps
 }
@@ -236,6 +238,10 @@ func (s *Server) renderBuilds(w http.ResponseWriter, r *http.Request, user store
 			name = repos[at].FullName
 		}
 		view.Triggers = append(view.Triggers, triggerView{BuildTrigger: trigger, Repository: name})
+	}
+	if view.Refused, err = s.store.RefusedPushes(ctx, workspace.ID, maxRefusedPushes); err != nil {
+		s.buildFailure(w, r, "Could not load your triggers.", err)
+		return
 	}
 	if view.Workspace.Rights.Manage {
 		rules, err := s.store.SigningRules(ctx, workspace.ID)

@@ -318,6 +318,17 @@ func TestEveryRefusalHasACode(t *testing.T) {
 			refused := apiRefusal(errors.New("database unavailable"))
 			return &refused
 		}},
+		{"many email codes", "", cloudapi.CodeRateLimited, "", func(t *testing.T, c *refusalCase) error {
+			c.app.UseMail(&fakeMailer{})
+			for range emailCodesAtOnce {
+				c.must(t, c.app.setEmail(c.ctx, c.user, "a@example.com"))
+			}
+			return c.app.setEmail(c.ctx, c.user, "a@example.com")
+		}},
+		{"mail server is down", "", cloudapi.CodeMailUnsent, "", func(_ *testing.T, c *refusalCase) error {
+			c.app.UseMail(&fakeMailer{err: errors.New("no connection")})
+			return c.app.setEmail(c.ctx, c.user, "a@example.com")
+		}},
 	}
 	// Only the runner API answers with this. Its own tests check it.
 	covered := map[cloudapi.Code]bool{cloudapi.CodeClientOutdated: true}
@@ -399,6 +410,7 @@ func TestOperationsCheckTheRole(t *testing.T) {
 		}},
 		"revoke a host":        {store.RoleDeveloper, func(in store.Membership) error { return c.app.revokeBuildHost(c.ctx, bob, in, "9") }},
 		"rename":               {store.RoleAdmin, func(in store.Membership) error { return c.app.renameWorkspace(c.ctx, bob, in, "Other") }},
+		"show commit statuses": {store.RoleDeveloper, func(in store.Membership) error { return c.app.allowCommitStatuses(c.ctx, bob, in, "101", true) }},
 		"remove a repository":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.removeRepository(c.ctx, bob, in, "9") }},
 		"see invitations":      {store.RoleDeveloper, func(in store.Membership) error { _, err := c.app.sentInvitations(c.ctx, in); return err }},
 		"withdraw invitations": {store.RoleDeveloper, func(in store.Membership) error { return c.app.withdrawInvitation(c.ctx, bob, in, "9") }},

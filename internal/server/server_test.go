@@ -55,6 +55,11 @@ type fakeGitHub struct {
 	removeErr error
 	removed   []string
 	statuses  []string
+	// access is what a user may do with the repositories that they see, by the user's id. Others may write. accessErr is an outage.
+	access    map[int64]githubclient.Access
+	accessErr error
+	// onStatus runs before a status is stored, and can refuse it.
+	onStatus func(githubclient.CommitStatus) error
 }
 
 func (f *fakeGitHub) AuthorizeURL(state string) string {
@@ -179,21 +184,31 @@ func (f *fakeGitHub) ResolveRef(_ context.Context, _, _ int64, _, kind, name str
 	return ref, nil
 }
 
-func (f *fakeGitHub) CanRead(_ context.Context, installationID, repositoryID int64, _ string, user githubclient.User) (bool, error) {
+func (f *fakeGitHub) Access(_ context.Context, installationID, repositoryID int64, _ string, user githubclient.User) (githubclient.Access, error) {
+	if f.accessErr != nil {
+		return githubclient.NoAccess, f.accessErr
+	}
 	for token, known := range f.users {
 		if known.ID != user.ID {
 			continue
 		}
 		for _, repo := range f.repos[token][installationID] {
 			if repo.ID == repositoryID {
-				return true, nil
+				return cmp.Or(f.access[user.ID], githubclient.Write), nil
 			}
 		}
 	}
-	return false, nil
+	return githubclient.NoAccess, nil
 }
 
 func (f *fakeGitHub) SetCommitStatus(_ context.Context, _, _ int64, fullName, sha string, status githubclient.CommitStatus) error {
+	if f.onStatus != nil {
+		if err := f.onStatus(status); err != nil {
+			return err
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.statuses = append(f.statuses, fmt.Sprintf("%s@%.1s %s %s", fullName, sha, status.Context, status.State))
 	return nil
 }

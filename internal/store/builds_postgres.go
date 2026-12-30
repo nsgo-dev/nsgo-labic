@@ -109,6 +109,9 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 		}
 		return Build{}, err
 	}
+	if err := runTrigger(ctx, tx, b, now); err != nil {
+		return Build{}, err
+	}
 	usage, err := buildUsage(ctx, tx, b.WorkspaceID, periodStart)
 	if err != nil {
 		return Build{}, err
@@ -125,6 +128,9 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
 		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits, b.RefKind))
 	if err != nil {
+		return Build{}, err
+	}
+	if err := linkBuild(ctx, tx, created.ID, b, now); err != nil {
 		return Build{}, err
 	}
 	return created, tx.Commit(ctx)
@@ -293,6 +299,9 @@ func (p *Postgres) FinishBuild(ctx context.Context, id int64, status BuildStatus
 			billed_credits = $5 * credits_per_minute, prepaid_credits = $6, launch_token_hash = null, session_token_hash = null
 		where id = $1 returning `+buildColumns, id, string(status), reason, now, minutes, prepaid))
 	if err != nil {
+		return Build{}, false, err
+	}
+	if err := endStatus(ctx, tx, id, status, now); err != nil {
 		return Build{}, false, err
 	}
 	return b, true, tx.Commit(ctx)
@@ -530,6 +539,10 @@ func (p *Postgres) BuildSecrets(ctx context.Context, workspaceID, repositoryGitH
 
 func (p *Postgres) AllBuildSecrets(ctx context.Context) ([]BuildSecret, error) {
 	return p.querySecrets(ctx, `select `+secretColumns+` from build_secrets order by id`)
+}
+
+func (p *Postgres) ExpiringBuildSecrets(ctx context.Context, now, before time.Time) ([]BuildSecret, error) {
+	return p.querySecrets(ctx, `select `+secretColumns+` from build_secrets where expires_at > $1 and expires_at <= $2 order by id`, now, before)
 }
 
 func (p *Postgres) ReplaceBuildSecretCiphertext(ctx context.Context, old []byte, s BuildSecret) error {

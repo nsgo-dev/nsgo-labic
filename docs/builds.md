@@ -55,6 +55,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_APPLE` | `waitlist` | Whether you build for Apple systems: `off`, `waitlist` or `on`, see [Apple targets](#apple-targets) |
 | `LABIC_BUILD_DEMO` | `false` | `true` lets a `preview` site run with the docker launcher, over http, or without support address, terms and privacy policy |
 | `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
+| `LABIC_SMTP_ADDRESS`, `LABIC_SMTP_USERNAME`, `LABIC_SMTP_PASSWORD`, `LABIC_MAIL_FROM` | - | The mail server and the sender of [notifications](#notifications). All four or none |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts. A machine counts until it is gone |
@@ -82,15 +83,38 @@ tag pattern, and a target. To use them:
 
 1. Subscribe the GitHub App to the **Push** event and set
    `LABIC_GITHUB_WEBHOOK_SECRET`.
-2. To show results next to commits, also give the App **Commit statuses: read
-   and write** and set `LABIC_BUILD_COMMIT_STATUS=true`. The status names the
-   target and links to the build; it never contains log text.
+2. To show results next to commits, also give the App **Commit statuses: read and write** and set `LABIC_BUILD_COMMIT_STATUS=true`. The status names the target and links to the build; it never contains log text.
 
-For every push, the control plane checks that the member who made the trigger is
-still a developer in the workspace and can still read the repository on GitHub.
-Plan limits apply as for other builds. The audit log says why a push did not
-start a build. A push event that arrives while the control plane is down is not
-built; start that build by hand or redeliver the event in the App's settings.
+For every push, the control plane checks that the member who made the trigger is still a developer in the workspace and can still read the repository on GitHub. Plan limits apply as for other builds. **Builds** lists the pushes of the last 90 days that started no build with the reason, and the audit log records them.
+
+| What happens | Result |
+|--------------|--------|
+| The control plane stops after it accepted a push | The build starts after the restart. GitHub can send a delivery again: the database lets each trigger run once for it |
+| The control plane is down | GitHub does not send the push again. Start that build by hand, or redeliver the event in the App's settings |
+| GitHub does not answer, answers with 5xx or limits the App | The push is tried again for 6 hours, after one minute, then two, four and five |
+| GitHub refuses, for example because the App was removed | The push starts no build and is not tried again |
+
+### Commit statuses
+
+- A status appears for builds of people who can push to the repository on GitHub. For everyone else's builds, an admin of the workspace who is also an admin of the repository on GitHub allows it under **Workspace → Repositories**. Otherwise anyone who can read a public repository could mark its commits.
+- Each target of a commit has one status, with the state of its newest build. A push that is refused gets the state `error` with the text "No build was started. Open NSGo Cloud for the reason.", because everyone who sees the repository can read it. A push that was given up after 6 hours gets none.
+- A status that GitHub does not take is sent again for 24 hours. What is sent is the state at that moment, and one status is never on its way twice, so an older state cannot replace a newer one.
+
+## Notifications
+
+With a mail server, the control plane sends plain text messages:
+
+| Message | To | Once for |
+|---------|----|----------|
+| A build failed or could not run | The member who started it or made its trigger | Each build |
+| 80% and 100% of the plan's credits are used | Owners and admins | Each month and plan |
+| A payment failed | Owners and admins | Each time the subscription becomes past due |
+| A signing credential expires in 30 and in 7 days | Owners and admins | Each date |
+
+- The GitHub App gives the control plane no email addresses. A member enters one under **Workspace → Your email** and confirms it with a code; nothing else goes to it before. Members choose what they get, and can remove the address. To use the addresses that GitHub has verified instead, the App would need the account permission **Email addresses: read**, which it does not have.
+- Use a provider for transactional mail, and a sender whose domain has its SPF and DKIM records. Port 465 begins with TLS; any other port must offer STARTTLS. The server never sends without TLS or without a sign-in.
+- Messages hold names of repositories, branches and workspaces, and links to pages that need a sign-in. They hold no log text and no secrets.
+- Every message is recorded once for each person and event before it is sent, and tried again for 24 hours. If the process stops after the mail server took a message and before that is recorded, the message is sent a second time with the same `Message-ID`.
 
 ## Package storage
 

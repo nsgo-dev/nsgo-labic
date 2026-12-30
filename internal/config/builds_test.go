@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -58,6 +59,17 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(map[string]string{"LABIC_BUILD_DRAIN_TIMEOUT": "0"}); err != nil || cfg.Builds.DrainTimeout != 0 {
 		t.Fatalf("no drain = %s, %v", cfg.Builds.DrainTimeout, err)
 	}
+	smtp := func(changes map[string]string) map[string]string {
+		all := map[string]string{"LABIC_SMTP_ADDRESS": "smtp.example.com:587", "LABIC_SMTP_USERNAME": "user", "LABIC_SMTP_PASSWORD": "pass", "LABIC_MAIL_FROM": "NSGo Cloud <cloud@example.com>"}
+		maps.Copy(all, changes)
+		return all
+	}
+	if cfg, err := load(smtp(nil)); err != nil || cfg.Builds.Mail != (BuildsMail{Address: "smtp.example.com:587", Username: "user", Password: "pass", From: "NSGo Cloud <cloud@example.com>"}) {
+		t.Fatalf("mail = %+v, %v", cfg.Builds.Mail, err)
+	}
+	if cfg, err := load(smtp(map[string]string{"LABIC_BUILDS_ENABLED": "", "LABIC_SMTP_PASSWORD": ""})); err != nil || cfg.Builds.Mail != (BuildsMail{}) {
+		t.Fatalf("mail without builds = %+v, %v", cfg.Builds.Mail, err)
+	}
 	const key = "projects/p/locations/global/keyRings/r/cryptoKeys/k"
 	if cfg, err := load(map[string]string{"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_KMS_OLD_KEYS": key + "1 " + key + "2"}); err != nil || cfg.Builds.KMSKey != key || len(cfg.Builds.OldKMSKeys) != 2 || len(cfg.Builds.SecretsKey) == 0 {
 		t.Fatalf("a KMS key next to the local one = %+v, %v", cfg.Builds, err)
@@ -75,6 +87,10 @@ func TestBuildsConfig(t *testing.T) {
 		"version of a KMS key":     {"LABIC_BUILD_KMS_KEY": key + "/cryptoKeyVersions/1"},
 		"short name of a KMS key":  {"LABIC_BUILD_KMS_KEY": "k"},
 		"bad old KMS key":          {"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_KMS_OLD_KEYS": "k"},
+		"mail without a password":  smtp(map[string]string{"LABIC_SMTP_PASSWORD": ""}),
+		"mail without a sender":    smtp(map[string]string{"LABIC_MAIL_FROM": ""}),
+		"mail server without port": smtp(map[string]string{"LABIC_SMTP_ADDRESS": "smtp.example.com"}),
+		"sender is no address":     smtp(map[string]string{"LABIC_MAIL_FROM": "NSGo Cloud"}),
 		"docker with a site":       {"LABIC_BUILD_SITE": "preview", "LABIC_BASE_URL": "https://cloud.test"},
 		"http with a site":         {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts"},
 		"http pages with a site":   {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "http://cloud.test", "LABIC_BUILD_RUNNER_URL": "https://cloud.test"},

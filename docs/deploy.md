@@ -86,7 +86,7 @@ With the gcp launcher, the server refuses to start without the key unless `LABIC
 
    | Secret | Keys |
    |--------|------|
-   | `labic` | The names in `deploy/k8s/example/secret.env`, and the [Stripe settings](builds.md#payments-through-stripe) if plans are sold |
+   | `labic` | The names in `deploy/k8s/example/secret.env`, the [Stripe settings](builds.md#payments-through-stripe) if plans are sold, and the [mail settings](builds.md#notifications) if members get notifications |
    | `labic-files` | `github-app.pem`, the App's private key, `gcp.json`, the launcher's service account key, and `kms.json`, the credential for the [signing key](#create-the-signing-key) |
    | `labic-db-app` | `uri`. CloudNativePG creates it; for any other database, create it yourself |
    | `labic-db-backup` | `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` of the backup bucket |
@@ -106,7 +106,25 @@ With the gcp launcher, the server refuses to start without the key unless `LABIC
 
 6. Apply the overlay, for example as an Argo CD `Application` with the option `CreateNamespace=true`.
 
-A database outside the cluster needs one more egress rule, because the policy only opens port 443 to public addresses and port 5432 to the pods of `labic-db`.
+The policy only opens port 443 to public addresses and port 5432 to the pods of `labic-db`. A database outside the cluster needs one more egress rule, and so does a mail server. Policies add up, so the overlay gets one of its own:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: labic-mail
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: labic}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 100.64.0.0/10, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - port: 587
+```
 
 To run [on-demand runners](on-demand-runners.md), add `runners.json` and the keys that it names to the Secret `labic-files`, and set `LABIC_RUNNERS_FILE=/run/secrets/labic/runners.json`. They need an App with other permissions than builds, so give them an overlay of their own with another namespace, database and address, and `LABIC_BUILDS_ENABLED=false`. Remove `LABIC_JOBS_ENABLED=false` from that copy. It needs no support address, terms or privacy policy.
 
@@ -139,6 +157,7 @@ The command uses the settings of the pod and prints one line for each result. `F
 | `build machines` | The service account works, and the machine type and the image exist. It does not create a machine |
 | `runners <label>` | For each class of on-demand machines: the service account works, and every machine type and the image exist |
 | `Stripe prices`, `Stripe webhook` | The prices are active and of the right type, and each needed event reaches the endpoint |
+| `mail` | The mail server offers TLS and accepts the sign-in. It sends nothing. Warns when no server is set |
 
 Then start a build of a small app on every target that you offer.
 

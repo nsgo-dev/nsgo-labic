@@ -233,36 +233,36 @@ func (s *Server) buildRepositories(ctx context.Context, userID, workspaceID int6
 // the workspace. It asks GitHub with the user's own authorization, because the
 // stored list may be stale and the App could read a repository the user has
 // lost.
-func (s *Server) buildRepository(ctx context.Context, userID, workspaceID, githubID int64) (store.WorkspaceRepository, error) {
+func (s *Server) buildRepository(ctx context.Context, userID, workspaceID, githubID int64) (store.WorkspaceRepository, githubclient.Access, error) {
 	const message = "GitHub did not confirm your access. Try again."
 	missing := refuseField(cloudapi.CodeNotFound, fieldRepository, "Repository not found, paused, or you no longer have access to it.")
 	repos, err := s.buildRepositories(ctx, userID, workspaceID)
 	if err != nil {
-		return store.WorkspaceRepository{}, err
+		return store.WorkspaceRepository{}, 0, err
 	}
 	at := slices.IndexFunc(repos, func(r store.WorkspaceRepository) bool { return r.GitHubID == githubID })
 	if at < 0 {
-		return store.WorkspaceRepository{}, missing
+		return store.WorkspaceRepository{}, 0, missing
 	}
 	repo := repos[at]
 	token, err := s.userGitHubToken(ctx, userID)
 	if errors.Is(err, errGitHubAccess) || errors.Is(err, errReauthorize) {
-		return repo, unconfirmed(message, err)
+		return repo, 0, unconfirmed(message, err)
 	}
 	if err != nil {
-		return repo, err
+		return repo, 0, err
 	}
 	visible, err := s.github.InstallationRepositories(ctx, token, repo.InstallationGitHubID)
 	if err != nil {
-		return repo, unconfirmed(message, err)
+		return repo, 0, unconfirmed(message, err)
 	}
 	for _, candidate := range visible {
 		if candidate.ID == githubID {
 			repo.FullName, repo.Private, repo.DefaultBranch = candidate.FullName, candidate.Private, candidate.DefaultBranch
-			return repo, s.store.SaveWorkspaceRepository(ctx, repo)
+			return repo, candidate.Access(), s.store.SaveWorkspaceRepository(ctx, repo)
 		}
 	}
-	return repo, missing
+	return repo, 0, missing
 }
 
 // buildTargets lists what the workspace can build, and whose machines can do it.
@@ -356,11 +356,11 @@ func (s *Server) retryBuild(ctx context.Context, user store.User, id string, in 
 
 // startMemberBuild starts a build for a member who can read the repository now.
 func (s *Server) startMemberBuild(ctx context.Context, user store.User, workspace store.Membership, repositoryID int64, build store.Build) (cloudapi.BuildDetail, error) {
-	repo, err := s.buildRepository(ctx, user.ID, workspace.ID, repositoryID)
+	repo, access, err := s.buildRepository(ctx, user.ID, workspace.ID, repositoryID)
 	if err != nil {
 		return cloudapi.BuildDetail{}, err
 	}
-	build.UserID, build.CreatedBy = user.ID, user.Login
+	build.UserID, build.CreatedBy, build.CommitStatus = user.ID, user.Login, s.commitStatus(repo, access, build)
 	created, err := s.startBuild(ctx, workspace.Workspace, repo, build, user.Login)
 	if err != nil {
 		return cloudapi.BuildDetail{}, err
@@ -386,7 +386,10 @@ func (s *Server) oldEnoughForFree(ctx context.Context, userID int64) (bool, erro
 // build, never from a request, because it decides about signing.
 func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo store.WorkspaceRepository, build store.Build, actor string) (store.Build, error) {
 	refused := func(err *cloudapi.Error) (store.Build, error) {
-		s.auditWorkspace(ctx, workspace.ID, actor, "build_refused", repo.FullName+" "+build.Target+": "+err.Message)
+		// The refusal of a push is recorded for its trigger.
+		if !build.OnPush {
+			s.auditWorkspace(ctx, workspace.ID, actor, "build_refused", repo.FullName+" "+build.Target+": "+err.Message)
+		}
 		return store.Build{}, err
 	}
 	if workspace.Suspended != "" {
@@ -466,11 +469,8 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 	}
 	s.auditWorkspace(ctx, workspace.ID, actor, "build_created", buildSubject(created.ID))
 	background := context.WithoutCancel(ctx)
-	s.background(func() {
-		// The first status comes before the launch, so it cannot replace a result.
-		s.reportStatus(background, created)
-		s.dispatchBuilds(background, workspace.ID)
-	})
+	s.background(func() { s.dispatchBuilds(background, workspace.ID) })
+	s.inBackground(ctx, s.sendStatuses)
 	return created, nil
 }
 

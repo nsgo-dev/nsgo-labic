@@ -28,6 +28,10 @@ need access to that repository on GitHub, and NSGo Cloud checks this for every
 build. All members can read the logs and download the packages of every build in
 the workspace, so invite only people who may see them.
 
+## Email
+
+Enter your email address under **Workspace → Your email** and confirm it with the code that you receive. You then get a message when a build that you started fails. Owners and admins also hear when 80% and 100% of the plan's credits are used, when a payment fails, and 30 and 7 days before a signing credential expires. Turn off what you do not want, or remove the address, in the same place.
+
 ## Audit log
 
 The log records builds, downloads, and changes to members, credentials and the

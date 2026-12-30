@@ -213,8 +213,7 @@ func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatu
 func (s *Server) afterBuild(ctx context.Context, build store.Build) {
 	s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_"+string(build.Status), buildSubject(build.ID))
 	s.releaseMachine(ctx, build.RunnerID, false)
-	background := context.WithoutCancel(ctx)
-	s.background(func() { s.reportStatus(background, build) })
+	s.inBackground(ctx, s.sendStatuses)
 }
 
 // releaseMachine destroys a machine of the launcher that no build uses any more. The record stays open until the machine is seen to be gone, and maintenance tries again. Hosts destroy their own machines, which have no record. refused says that the launcher surely made no machine.

@@ -63,12 +63,18 @@ func (m *Memory) CreateBuild(_ context.Context, b Build, limits BuildLimits, per
 	if _, ok := m.workspaces.byID[b.WorkspaceID]; !ok {
 		return Build{}, ErrNotFound
 	}
+	if b.DeliveryID != "" && m.events.ran(b.DeliveryID, b.TriggerID) {
+		return Build{}, ErrConflict
+	}
 	minutes, err := admitBuild(limits, m.buildUsageLocked(b.WorkspaceID, periodStart), b.CreditsPerMinute)
 	if err != nil {
 		return Build{}, err
 	}
+	asked := b
+	b.DeliveryID, b.TriggerID, b.CommitStatus = "", 0, ""
 	b.ID, b.Status, b.MaxMinutes, b.CreatedAt, b.IncludedCredits = m.id(), BuildQueued, minutes, now, limits.Credits
 	m.builds.builds = append(m.builds.builds, &buildRow{Build: b})
+	m.linkBuildLocked(b.ID, asked, now)
 	return b, nil
 }
 
@@ -274,6 +280,7 @@ func (m *Memory) FinishBuild(_ context.Context, id int64, status BuildStatus, re
 		b.BilledMinutes, b.BilledCredits, b.PrepaidCredits = minutes, minutes*b.CreditsPerMinute, prepaid
 		b.Status, b.Reason, b.FinishedAt = status, reason, &now
 		b.launchHash, b.sessionHash = "", ""
+		m.endStatusLocked(id, status, now)
 		return b.Build, true, nil
 	}
 	return Build{}, false, ErrNotFound

@@ -20,8 +20,7 @@ are not carried over.
 
 ## When credits run out
 
-New builds are refused. There is no automatic extra charge. You can wait for the
-next month, choose a larger plan, or buy prepaid credits.
+New builds are refused. There is no automatic extra charge. You can wait for the next month, choose a larger plan, or buy prepaid credits. Owners and admins with a [confirmed email address](workspaces.md#email) get a message at 80% and at 100%.
 
 **Prepaid credits** are for Starter and Team. They are used after the plan's
 credits and stay until you use them. While some are left, the plan's monthly number

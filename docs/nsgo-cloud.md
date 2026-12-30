@@ -171,6 +171,7 @@ Every request of the runner can be repeated. The runner does so for 5 minutes wh
 | Packages and logs | Until the plan's retention ends |
 | Signing secrets | Encrypted until the customer deletes them; values are never shown again |
 | Audit events | With the account |
+| Email addresses | Only those that members enter and confirm, until they remove them |
 
 Logs can quote source, for example in compiler errors, so they are private to
 the account and follow the same retention as packages.
@@ -286,6 +287,7 @@ Included:
 - Encrypted signing credentials per repository, notarization, and refs that may
   sign
 - Builds on push of a branch or tag, and commit statuses
+- Email about failed builds, used credits, failed payments and expiring signing credentials
 - Metering, plan limits, concurrency, retention, cancellation and audit
 - Plans, prepaid credits, invoices, tax, refunds and disputes through Stripe. Live
   payments need a separate switch, which is off

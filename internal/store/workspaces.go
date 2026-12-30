@@ -93,6 +93,8 @@ type WorkspaceRepository struct {
 	Private              bool
 	// DefaultBranch is empty until GitHub has named it.
 	DefaultBranch string
+	// CommitStatuses is set when an admin of the repository allows results on commits from members who cannot push to it.
+	CommitStatuses bool
 }
 
 // SigningRule names refs of a repository whose builds may use its signing credentials. A repository without rules signs nothing.
@@ -148,7 +150,7 @@ type WorkspaceStore interface {
 	DeclineInvitation(ctx context.Context, invitationID, githubID int64) error
 	DeleteInvitation(ctx context.Context, workspaceID, invitationID int64) error
 
-	// SaveWorkspaceRepository keeps the stored default branch when repo has none.
+	// SaveWorkspaceRepository keeps the stored default branch when repo has none, and never changes CommitStatuses.
 	SaveWorkspaceRepository(ctx context.Context, repo WorkspaceRepository) error
 	// SetSigningRules replaces the rules of one repository, which must differ from each other.
 	SetSigningRules(ctx context.Context, workspaceID, githubID int64, rules []SigningRule) error

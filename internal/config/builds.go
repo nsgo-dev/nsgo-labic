@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"net"
+	"net/mail"
 	"net/url"
 	"path"
 	"regexp"
@@ -61,6 +63,17 @@ type Builds struct {
 	StripeLive bool
 	// StripeTax lets Stripe Tax calculate tax in Checkout.
 	StripeTax bool
+	// Mail is empty when no notifications are sent.
+	Mail BuildsMail
+}
+
+// BuildsMail is the server that sends notifications.
+type BuildsMail struct {
+	// Address is host:port.
+	Address  string
+	Username string
+	Password string
+	From     string
 }
 
 // BuildsS3 is the bucket for packages.
@@ -141,6 +154,12 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			DiskGB:          60,
 			DiskType:        getenv("LABIC_BUILD_GCP_DISK_TYPE"),
 		},
+		Mail: BuildsMail{
+			Address:  strings.TrimSpace(getenv("LABIC_SMTP_ADDRESS")),
+			Username: getenv("LABIC_SMTP_USERNAME"),
+			Password: getenv("LABIC_SMTP_PASSWORD"),
+			From:     strings.TrimSpace(getenv("LABIC_MAIL_FROM")),
+		},
 	}
 	if !b.Enabled {
 		return Builds{}, nil
@@ -174,6 +193,17 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		}
 		if !strings.HasPrefix(b.S3.BucketURL, "https://") {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_S3_BUCKET_URL must use https")
+		}
+	}
+	if m := b.Mail; m != (BuildsMail{}) {
+		if m.Address == "" || m.Username == "" || m.Password == "" || m.From == "" {
+			return Builds{}, fmt.Errorf("LABIC_SMTP_ADDRESS, LABIC_SMTP_USERNAME, LABIC_SMTP_PASSWORD and LABIC_MAIL_FROM are required together")
+		}
+		if host, port, err := net.SplitHostPort(m.Address); err != nil || host == "" || port == "" {
+			return Builds{}, fmt.Errorf("LABIC_SMTP_ADDRESS must be host:port, such as smtp.example.com:587")
+		}
+		if _, err := mail.ParseAddress(m.From); err != nil {
+			return Builds{}, fmt.Errorf("LABIC_MAIL_FROM must be an email address, such as NSGo Cloud <cloud@example.com>")
 		}
 	}
 	if b.Site != "" && b.Site != SitePreview && b.Site != SitePublic {

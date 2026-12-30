@@ -213,6 +213,25 @@
     {{else}}
     <p class="muted">No triggers yet.</p>
     {{end}}
+    {{if $page.Refused}}
+    <h3>Pushes without a build</h3>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Time (UTC)</th><th>Repository</th><th>Push of</th><th>Target</th><th>Reason</th></tr></thead>
+        <tbody>
+          {{range $page.Refused}}
+          <tr>
+            <td class="mono" data-label="Time (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
+            <td data-label="Repository">{{.Repository}}</td>
+            <td data-label="Push of">{{.RefKind}} <span class="mono">{{.Ref}} {{printf "%.7s" .CommitSHA}}</span></td>
+            <td class="mono" data-label="Target">{{.Target}}{{if .Channel}} ({{.Channel}}){{end}}{{if ne .AppDir "."}} {{.AppDir}}{{end}}</td>
+            <td data-label="Reason">{{.Reason}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{end}}
   </section>
 </div>
 

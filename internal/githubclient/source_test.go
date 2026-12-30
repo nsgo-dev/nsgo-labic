@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -132,6 +133,8 @@ func TestAccessAndStatusUseNarrowTokens(t *testing.T) {
 			w.Write([]byte(`{"permission":"read","user":{"id":1}}`))
 		case "bob":
 			w.Write([]byte(`{"permission":"none","user":{"id":2}}`))
+		case "carol", "dave":
+			w.Write([]byte(map[string]string{"carol": `{"permission":"write","user":{"id":5}}`, "dave": `{"permission":"admin","user":{"id":6}}`}[r.PathValue("login")]))
 		case "broken":
 			w.WriteHeader(http.StatusInternalServerError)
 		default:
@@ -148,16 +151,18 @@ func TestAccessAndStatusUseNarrowTokens(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
 		user User
-		want bool
+		want Access
 		fail bool
 	}{
-		{User{ID: 1, Login: "alice"}, true, false},
-		{User{ID: 9, Login: "alice"}, false, false}, // another person took the login
-		{User{ID: 2, Login: "bob"}, false, false},
-		{User{ID: 3, Login: "gone"}, false, false},
-		{User{ID: 4, Login: "broken"}, false, true},
+		{User{ID: 1, Login: "alice"}, Read, false},
+		{User{ID: 5, Login: "carol"}, Write, false},
+		{User{ID: 6, Login: "dave"}, Admin, false},
+		{User{ID: 9, Login: "dave"}, NoAccess, false}, // another person took the login
+		{User{ID: 2, Login: "bob"}, NoAccess, false},
+		{User{ID: 3, Login: "gone"}, NoAccess, false},
+		{User{ID: 4, Login: "broken"}, NoAccess, true},
 	} {
-		if got, err := client.CanRead(ctx, 10, 101, "acme/one", tc.user); got != tc.want || (err != nil) != tc.fail {
+		if got, err := client.Access(ctx, 10, 101, "acme/one", tc.user); got != tc.want || (err != nil) != tc.fail {
 			t.Errorf("%+v = %v, %v", tc.user, got, err)
 		}
 	}
@@ -165,8 +170,8 @@ func TestAccessAndStatusUseNarrowTokens(t *testing.T) {
 	if err := client.SetCommitStatus(ctx, 10, 101, "acme/one", "abc", want); err != nil || status != want {
 		t.Fatalf("status = %+v, %v", status, err)
 	}
-	if err := client.SetCommitStatus(ctx, 10, 101, "acme/one", "missing", want); err == nil {
-		t.Fatal("a refused status passed")
+	if err := client.SetCommitStatus(ctx, 10, 101, "acme/one", "missing", want); !errors.Is(err, ErrRefused) {
+		t.Fatalf("a refused status = %v", err)
 	}
 	if asked[0] != "metadata:read" || asked[len(asked)-1] != "statuses:write" || live != 0 {
 		t.Fatalf("tokens = %v, live = %d", asked, live)
@@ -186,5 +191,72 @@ func TestSourceTokenOfALostRepository(t *testing.T) {
 			t.Errorf("%d = %q, %v", code, token, err)
 		}
 		server.Close()
+	}
+}
+
+// TestRefusalsDifferFromOutages decides which requests are worth another try.
+func TestRefusalsDifferFromOutages(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		code    int
+		header  string
+		refused bool
+	}{
+		"bad gateway":                           {http.StatusBadGateway, "", false},
+		"rate limit":                            {http.StatusTooManyRequests, "", false},
+		"secondary rate limit":                  {http.StatusForbidden, "Retry-After: 60", false},
+		"secondary rate limit without a header": {http.StatusForbidden, "", false},
+		"hourly rate limit":                     {http.StatusForbidden, "X-RateLimit-Remaining: 0", false},
+		"rate limit not used":                   {http.StatusForbidden, "X-RateLimit-Remaining: 12", true},
+		"wrong signature":                       {http.StatusUnauthorized, "", false},
+		"no permission":                         {http.StatusForbidden, "", true},
+		"App removed":                           {http.StatusNotFound, "", true},
+		"not in installation":                   {http.StatusUnprocessableEntity, "", true},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if field, value, ok := strings.Cut(tc.header, ": "); ok {
+				w.Header().Set(field, value)
+			}
+			w.WriteHeader(tc.code)
+			if name == "secondary rate limit without a header" {
+				w.Write([]byte(`{"message":"You have exceeded a secondary rate limit. Please wait a few minutes before you try again."}`))
+			}
+		}))
+		client := New(1, "id", "secret", "app", server.URL, server.URL, key, nil)
+		_, accessErr := client.Access(context.Background(), 10, 101, "acme/one", User{ID: 1, Login: "alice"})
+		statusErr := client.SetCommitStatus(context.Background(), 10, 101, "acme/one", "abc", CommitStatus{})
+		server.Close()
+		for _, err := range []error{accessErr, statusErr} {
+			if err == nil || errors.Is(err, ErrRefused) != tc.refused {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+	server := httptest.NewServer(http.NotFoundHandler())
+	server.Close()
+	client := New(1, "id", "secret", "app", server.URL, server.URL, key, nil)
+	if err := client.SetCommitStatus(context.Background(), 10, 101, "acme/one", "abc", CommitStatus{}); err == nil || errors.Is(err, ErrRefused) {
+		t.Errorf("no answer = %v", err)
+	}
+}
+
+func TestInstallationRepositoriesHavePermissions(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"repositories":[{"id":1,"permissions":{"admin":true,"push":true,"pull":true}},{"id":2,"permissions":{"push":true}},{"id":3,"permissions":{"pull":true}},{"id":4}]}`))
+	}))
+	defer server.Close()
+	repos, err := New(1, "id", "secret", "app", server.URL, server.URL, nil, nil).InstallationRepositories(context.Background(), "token", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := []Access{}
+	for _, repo := range repos {
+		got = append(got, repo.Access())
+	}
+	if want := []Access{Admin, Write, Read, Read}; !slices.Equal(got, want) {
+		t.Fatalf("access = %v", got)
 	}
 }

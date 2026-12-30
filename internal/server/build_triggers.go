@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -20,8 +19,12 @@ import (
 
 const (
 	maxTriggers = 50
+	// maxRefusedPushes is how many the page of builds shows.
+	maxRefusedPushes = 20
 	// githubActor marks audit events that a push caused.
 	githubActor = "github"
+	// pushWindow is how long a push may wait for GitHub to answer again.
+	pushWindow = 6 * time.Hour
 )
 
 type pushEvent struct {
@@ -52,52 +55,117 @@ func refName(full string) (kind, name string) {
 	return "", ""
 }
 
-// handlePush starts the builds of all triggers that match a push.
-func (s *Server) handlePush(ctx context.Context, body []byte) {
+// parsePush reads a push that can start builds. It is false for one that cannot, such as the end of a branch.
+func parsePush(body []byte) (store.PushEvent, bool) {
 	var push pushEvent
 	if err := json.Unmarshal(body, &push); err != nil {
 		slog.Warn("ignored malformed push webhook", "error", err)
-		return
+		return store.PushEvent{}, false
 	}
 	kind, name := refName(push.Ref)
 	// The head commit is used because the id after a push of an annotated tag
 	// names the tag and not a commit.
 	if push.Deleted || push.HeadCommit == nil || kind == "" || !validRef(name) {
-		return
+		return store.PushEvent{}, false
 	}
-	triggers, err := s.store.RepositoryTriggers(ctx, push.Repository.ID)
-	if err != nil {
-		slog.Error("load build triggers failed", "error", err)
-		return
-	}
-	triggers = slices.DeleteFunc(triggers, func(t store.BuildTrigger) bool {
-		matches, err := path.Match(t.Pattern, name)
-		return t.RefKind != kind || !matches || err != nil
-	})
-	if len(triggers) == 0 {
-		return
-	}
-	// GitHub waits ten seconds for an answer, so the builds start after it.
-	background := context.WithoutCancel(ctx)
-	s.background(func() {
-		ctx, cancel := context.WithTimeout(background, 5*time.Minute)
-		defer cancel()
-		for _, trigger := range triggers {
-			if err := s.runTrigger(ctx, trigger, push, name); err != nil {
-				slog.Error("build on push failed", "trigger", trigger.ID, "error", err)
-			}
-		}
-	})
+	return store.PushEvent{
+		RepositoryGitHubID: push.Repository.ID, InstallationGitHubID: push.Installation.ID, Repository: push.Repository.FullName,
+		Private: push.Repository.Private, DefaultBranch: push.Repository.DefaultBranch, RefKind: kind, Ref: name, CommitSHA: push.HeadCommit.ID,
+	}, true
 }
 
-func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, push pushEvent, ref string) error {
-	refuse := func(reason string) error {
-		s.auditWorkspace(ctx, trigger.WorkspaceID, githubActor, "build_refused", fmt.Sprintf("%s %s: %s", push.Repository.FullName, trigger.Target, reason))
-		return nil
+// matchingTriggers returns the triggers that a push runs.
+func (s *Server) matchingTriggers(ctx context.Context, push store.PushEvent) ([]store.BuildTrigger, error) {
+	triggers, err := s.store.RepositoryTriggers(ctx, push.RepositoryGitHubID)
+	return slices.DeleteFunc(triggers, func(t store.BuildTrigger) bool {
+		matches, err := path.Match(t.Pattern, push.Ref)
+		return t.RefKind != push.RefKind || !matches || err != nil || t.CreatedAt.After(push.ReceivedAt)
+	}), err
+}
+
+// recordPush stores a delivery, and with it the push when a trigger waits for it. GitHub waits ten seconds for an answer, so the builds start after it.
+func (s *Server) recordPush(ctx context.Context, delivery string, body []byte) error {
+	push, ok := parsePush(body)
+	push.DeliveryID, push.ReceivedAt = delivery, s.now()
+	if ok {
+		triggers, err := s.matchingTriggers(ctx, push)
+		if err != nil {
+			return err
+		}
+		ok = len(triggers) > 0
+	}
+	if !ok {
+		_, err := s.store.InsertWebhookDelivery(ctx, delivery, "push", push.ReceivedAt)
+		return err
+	}
+	inserted, err := s.store.InsertPush(ctx, push)
+	if err != nil || !inserted {
+		return err
+	}
+	s.inBackground(ctx, s.runPushes)
+	return nil
+}
+
+// startTriggers runs the triggers of a push that did not run yet. An error leaves the others alone.
+func (s *Server) startTriggers(ctx context.Context, push store.PushEvent) error {
+	triggers, err := s.matchingTriggers(ctx, push)
+	if err != nil {
+		return err
+	}
+	ran, err := s.store.TriggersRun(ctx, push.DeliveryID)
+	if err != nil {
+		return err
+	}
+	var failed error
+	for _, trigger := range triggers {
+		if slices.Contains(ran, trigger.ID) {
+			continue
+		}
+		err := s.runTrigger(ctx, trigger, push)
+		if err != nil && s.now().Sub(push.ReceivedAt) > pushWindow {
+			slog.Error("gave up a build on push", "trigger", trigger.ID, "error", err)
+			refusal := &cloudapi.Error{Code: cloudapi.CodeInternal, Message: "The build could not be started because of a fault of the server."}
+			errors.As(err, &refusal)
+			err = s.refusePush(ctx, trigger, push, refusal, "")
+		}
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("trigger %d: %w", trigger.ID, err))
+		}
+	}
+	return failed
+}
+
+// refusePush records why a trigger starts no build, for the page of builds and the audit log.
+func (s *Server) refusePush(ctx context.Context, trigger store.BuildTrigger, push store.PushEvent, refusal *cloudapi.Error, commitStatus string) error {
+	recorded, err := s.store.RefusePush(ctx, push, trigger, store.Refusal{Code: refusal.Code, Reason: refusal.Message, CommitStatus: commitStatus}, s.now())
+	if recorded {
+		s.auditWorkspace(ctx, trigger.WorkspaceID, githubActor, "build_refused", fmt.Sprintf("%s %s: %s", push.Repository, trigger.Target, refusal.Message))
+	}
+	return err
+}
+
+// runTrigger starts the build of a trigger or records why there is none. After an error it can run again.
+func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, push store.PushEvent) error {
+	build := store.Build{
+		OnPush: true, DeliveryID: push.DeliveryID, TriggerID: trigger.ID, Ref: push.Ref, RefKind: push.RefKind, CommitSHA: push.CommitSHA,
+		AppDir: trigger.AppDir, Target: trigger.Target, Channel: trigger.Channel, Pool: trigger.Pool,
+	}
+	repo := store.WorkspaceRepository{
+		WorkspaceID: trigger.WorkspaceID, GitHubID: push.RepositoryGitHubID, InstallationGitHubID: push.InstallationGitHubID,
+		FullName: push.Repository, Private: push.Private, DefaultBranch: push.DefaultBranch,
+	}
+	joined, err := s.store.WorkspaceRepositories(ctx, trigger.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	repo.CommitStatuses = slices.ContainsFunc(joined, func(r store.WorkspaceRepository) bool { return r.GitHubID == repo.GitHubID && r.CommitStatuses })
+	access := githubclient.NoAccess
+	refused := func(refusal *cloudapi.Error) error {
+		return s.refusePush(ctx, trigger, push, refusal, s.commitStatus(repo, access, build))
 	}
 	member, err := s.store.WorkspaceMember(ctx, trigger.WorkspaceID, trigger.UserID)
 	if errors.Is(err, store.ErrNotFound) || err == nil && !member.Role.AtLeast(store.RoleDeveloper) {
-		return refuse("The member who made this trigger may no longer build here.")
+		return refused(refuse(cloudapi.CodeForbiddenRole, "The member who made this trigger may no longer build here."))
 	}
 	if err != nil {
 		return err
@@ -106,34 +174,36 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(mirror, func(r store.Repository) bool { return r.GitHubID == push.Repository.ID && !r.Active }) {
-		return refuse("The repository is paused.")
+	if slices.ContainsFunc(mirror, func(r store.Repository) bool { return r.GitHubID == repo.GitHubID && !r.Active }) {
+		return refused(refuseField(cloudapi.CodeNotFound, fieldRepository, "The repository is paused."))
 	}
 	user, err := s.store.UserByID(ctx, trigger.UserID)
 	if err != nil {
 		return err
 	}
-	repo := store.WorkspaceRepository{
-		WorkspaceID: trigger.WorkspaceID, GitHubID: push.Repository.ID, InstallationGitHubID: push.Installation.ID,
-		FullName: push.Repository.FullName, Private: push.Repository.Private, DefaultBranch: push.Repository.DefaultBranch,
-	}
-	allowed, err := s.github.CanRead(ctx, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, githubclient.User{ID: user.GitHubID, Login: user.Login})
+	access, err = s.github.Access(ctx, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, githubclient.User{ID: user.GitHubID, Login: user.Login})
 	if err != nil {
-		slog.Warn("check trigger access failed", "trigger", trigger.ID, "error", err)
-		return refuse("GitHub did not confirm access to the repository.")
+		const message = "GitHub did not confirm access to the repository."
+		if errors.Is(err, githubclient.ErrRefused) {
+			slog.Warn("github refused to check the access for a trigger", "trigger", trigger.ID, "error", err)
+			return refused(refuse(cloudapi.CodeGitHubUnconfirmed, message))
+		}
+		return unconfirmed(message, err)
 	}
-	if !allowed {
-		return refuse("The member who made this trigger cannot read the repository any more.")
+	if access < githubclient.Read {
+		return refused(refuseField(cloudapi.CodeNotFound, fieldRepository, "The member who made this trigger cannot read the repository any more."))
 	}
 	if err := s.store.SaveWorkspaceRepository(ctx, repo); err != nil {
 		return err
 	}
-	_, err = s.startBuild(ctx, member.Workspace, repo, store.Build{
-		UserID: user.ID, CreatedBy: user.Login, OnPush: true, Ref: ref, RefKind: trigger.RefKind, CommitSHA: push.HeadCommit.ID,
-		AppDir: trigger.AppDir, Target: trigger.Target, Channel: trigger.Channel, Pool: trigger.Pool,
-	}, githubActor)
-	if cloudapi.CodeOf(err) != "" {
-		return nil // The audit log has the reason.
+	build.UserID, build.CreatedBy, build.CommitStatus = user.ID, user.Login, s.commitStatus(repo, access, build)
+	_, err = s.startBuild(ctx, member.Workspace, repo, build, githubActor)
+	var refusal *cloudapi.Error
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		return nil // Another worker started it.
+	case errors.As(err, &refusal):
+		return refused(refusal)
 	}
 	return err
 }
@@ -170,7 +240,7 @@ func (s *Server) addTrigger(ctx context.Context, user store.User, workspace stor
 	if len(existing) >= maxTriggers {
 		return refuse(cloudapi.CodeLimitReached, "This workspace has the most triggers allowed.")
 	}
-	repo, err := s.buildRepository(ctx, user.ID, workspace.ID, idOf(in.RepositoryID))
+	repo, _, err := s.buildRepository(ctx, user.ID, workspace.ID, idOf(in.RepositoryID))
 	if err != nil {
 		return err
 	}
@@ -213,38 +283,4 @@ func (s *Server) deleteTrigger(ctx context.Context, user store.User, workspace s
 	}
 	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_trigger_deleted", fmt.Sprintf("%s %s %s", trigger.RefKind, trigger.Pattern, trigger.Target))
 	return nil
-}
-
-// reportStatus shows the state of a build next to its commit on GitHub. The
-// text is fixed, because everyone who sees the repository can read it.
-func (s *Server) reportStatus(ctx context.Context, build store.Build) {
-	if !s.cfg.Builds.CommitStatus {
-		return
-	}
-	state, description := "pending", "The build is queued or running."
-	switch build.Status {
-	case store.BuildSucceeded:
-		state, description = "success", "The packages are ready."
-	case store.BuildFailed:
-		state, description = "failure", "The build failed."
-	case store.BuildCancelled:
-		state, description = "error", "The build was cancelled."
-	case store.BuildError:
-		state, description = "error", "The build could not run and was not charged."
-	}
-	name := "nsgo-cloud/" + build.Target
-	if build.Channel != "" {
-		name += "-" + build.Channel
-	}
-	if build.AppDir != "." {
-		name += " (" + build.AppDir + ")"
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	err := s.github.SetCommitStatus(ctx, build.InstallationGitHubID, build.RepositoryGitHubID, build.Repository, build.CommitSHA, githubclient.CommitStatus{
-		State: state, Description: description, Context: name, TargetURL: s.cfg.BaseURL + "/builds/" + strconv.FormatInt(build.ID, 10),
-	})
-	if err != nil {
-		slog.Warn("set commit status failed", "build", build.ID, "error", err)
-	}
 }

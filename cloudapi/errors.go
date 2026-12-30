@@ -37,6 +37,7 @@ const (
 	CodeLimitReached        Code = "limit_reached"
 	CodeLastOwner           Code = "last_owner"
 	CodePersonalWorkspace   Code = "personal_workspace"
+	CodeMailUnsent          Code = "mail_unsent"
 	CodeRateLimited         Code = "rate_limited"
 	CodeClientOutdated      Code = "client_outdated"
 	CodeInternal            Code = "internal"

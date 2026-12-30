@@ -1,0 +1,120 @@
+package server
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"log/slog"
+	"net/http"
+	netmail "net/mail"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/mail"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
+)
+
+const (
+	emailCodeTTL     = 30 * time.Minute
+	maxCodeAttempts  = 5
+	emailCodesAtOnce = 5
+)
+
+// newCodeLimiter allows a few codes and then one each hour, so nobody can fill a stranger's mailbox with them.
+func newCodeLimiter() *rateLimiter {
+	limiter := newRateLimiter(1, emailCodesAtOnce, 16384)
+	limiter.rate = 1.0 / 3600
+	return limiter
+}
+
+// setEmail sends a code to an address. The address gets nothing else before the user enters the code.
+func (s *Server) setEmail(ctx context.Context, user store.User, address string) error {
+	if s.mailer == nil {
+		return refuse(cloudapi.CodeNotFound, "This deployment sends no email.")
+	}
+	parsed, err := netmail.ParseAddress(address)
+	if err != nil || parsed.Address != address || len(address) > 254 || strings.ContainsFunc(address, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return refuseField(cloudapi.CodeInvalidField, "address", "Enter an email address.")
+	}
+	for _, key := range []string{"user:" + apiID(user.ID), "address:" + strings.ToLower(address)} {
+		if ok, _ := s.codeLimiter.allow(key); !ok {
+			return refuse(cloudapi.CodeRateLimited, "Too many codes were sent. Try again in an hour.")
+		}
+	}
+	code, brand := rand.Text()[:8], oneLine(s.cfg.Brand)
+	err = s.mailer.Send(ctx, mail.Message{
+		ID: "code-" + rand.Text(), To: address, Subject: "Confirm your email address for " + brand,
+		Body: "The GitHub account " + user.Login + " wants messages from " + brand + " at this address. Enter this code on the workspace page within 30 minutes to confirm it:\n\n" +
+			code + "\n\nIf this was not you, ignore this message. No other message follows.\n",
+	})
+	if err != nil {
+		slog.Warn("send email code failed", "user", user.ID, "error", err)
+		return refuse(cloudapi.CodeMailUnsent, "The code could not be sent. Check the address and try again.")
+	}
+	// After the message, so the page never asks for a code that was not sent.
+	return s.store.SetPendingEmail(ctx, user.ID, address, hashToken(code), s.now().Add(emailCodeTTL))
+}
+
+func (s *Server) confirmEmail(ctx context.Context, user store.User, code string) error {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	confirmed, err := s.store.ConfirmEmail(ctx, user.ID, hashToken(code), maxCodeAttempts, s.now())
+	if err == nil && !confirmed {
+		return refuseField(cloudapi.CodeInvalidField, "code", "That code is wrong or too old. Send a new one if it does not work.")
+	}
+	return err
+}
+
+func (s *Server) handleSetEmail(w http.ResponseWriter, r *http.Request) {
+	s.changeEmail(w, r, "email", func(ctx context.Context, user store.User) error {
+		return s.setEmail(ctx, user, strings.TrimSpace(r.PostFormValue("address")))
+	})
+}
+
+func (s *Server) handleConfirmEmail(w http.ResponseWriter, r *http.Request) {
+	s.changeEmail(w, r, "code", func(ctx context.Context, user store.User) error {
+		return s.confirmEmail(ctx, user, r.PostFormValue("code"))
+	})
+}
+
+func (s *Server) handleMailChoices(w http.ResponseWriter, r *http.Request) {
+	s.changeEmail(w, r, "choices", func(ctx context.Context, user store.User) error {
+		err := s.store.SetMailChoices(ctx, user.ID, r.PostFormValue("builds") != "", r.PostFormValue("workspace_mail") != "")
+		if errors.Is(err, store.ErrNotFound) {
+			return refuse(cloudapi.CodeNotFound, "You have no email address here.")
+		}
+		return err
+	})
+}
+
+func (s *Server) handleDeleteEmail(w http.ResponseWriter, r *http.Request) {
+	s.changeEmail(w, r, "delete", func(ctx context.Context, user store.User) error {
+		return s.store.DeleteUserEmail(ctx, user.ID)
+	})
+}
+
+// changeEmail runs a form of the email card. The address belongs to the user, whatever their role in the workspace is.
+func (s *Server) changeEmail(w http.ResponseWriter, r *http.Request, form string, change func(context.Context, store.User) error) {
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
+	if !ok {
+		return
+	}
+	if err := change(r.Context(), user); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "email", form, "Could not save your email address.", err)
+		return
+	}
+	http.Redirect(w, r, "/workspace#email", http.StatusSeeOther)
+}
+
+func (s *Server) handleCommitStatuses(w http.ResponseWriter, r *http.Request) {
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
+	if !ok {
+		return
+	}
+	if err := s.allowCommitStatuses(r.Context(), user, workspace, r.PathValue("id"), r.PostFormValue("allowed") == "true"); err != nil {
+		s.refuseOnWorkspace(w, r, user, workspace, "repositories", "statuses", "Could not change the repository.", err)
+		return
+	}
+	http.Redirect(w, r, "/workspace#repositories", http.StatusSeeOther)
+}

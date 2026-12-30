@@ -30,6 +30,33 @@ type Ref struct {
 	CommitSHA string
 }
 
+// ErrRefused reports an answer that the same request would get again. Other errors can pass: GitHub did not answer, had a fault of its own or a rate limit, or did not accept the App's signature, which the operator can repair.
+var ErrRefused = errors.New("github: refused")
+
+// answerError is an answer of GitHub to the App that is not the expected one.
+type answerError struct {
+	what   string
+	status string
+	passes bool
+}
+
+func (e *answerError) Error() string { return "github " + e.what + ": " + e.status }
+
+func (e *answerError) Is(target error) bool { return target == ErrRefused && !e.passes }
+
+func unexpected(what string, resp *http.Response) error {
+	passes := resp.StatusCode >= http.StatusInternalServerError
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusRequestTimeout, http.StatusTooManyRequests:
+		passes = true
+	case http.StatusForbidden:
+		// A secondary rate limit can come without either header. Then only the message names it.
+		message, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		passes = resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0" || strings.Contains(strings.ToLower(string(message)), "rate limit")
+	}
+	return &answerError{what: what, status: resp.Status, passes: passes}
+}
+
 // SourceToken mints a token that can only read the contents of one repository. ErrGone means that the installation has no such repository.
 func (c *HTTPClient) SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error) {
 	return c.repositoryToken(ctx, installationID, repositoryID, "contents", "read")
@@ -54,7 +81,7 @@ func (c *HTTPClient) repositoryToken(ctx context.Context, installationID, reposi
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		err := fmt.Errorf("github %s token: %s", permission, resp.Status)
+		err := unexpected(permission+" token", resp)
 		// The installation is gone, or it has no access to the repository any more.
 		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity {
 			err = fmt.Errorf("%w: %w", ErrGone, err)
@@ -94,10 +121,20 @@ func repoPath(fullName string) string {
 	return "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(repo)
 }
 
-// CanRead reports whether a user can read the repository now. It uses the
+// Access is what a person may do with a repository, from the weakest to the strongest.
+type Access int
+
+const (
+	NoAccess Access = iota
+	Read
+	Write
+	Admin
+)
+
+// Access tells what a user may do with the repository now. It uses the
 // installation's authorization, so it works while the user is away.
-func (c *HTTPClient) CanRead(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (bool, error) {
-	allowed := false
+func (c *HTTPClient) Access(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (Access, error) {
+	access := NoAccess
 	err := c.withToken(ctx, installationID, repositoryID, "metadata", "read", func(token string) error {
 		resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/collaborators/"+url.PathEscape(user.Login)+"/permission", token, "application/vnd.github+json", nil)
 		if err != nil {
@@ -108,7 +145,7 @@ func (c *HTTPClient) CanRead(ctx context.Context, installationID, repositoryID i
 			return nil
 		}
 		if resp.StatusCode != http.StatusOK {
-			return fmt.Errorf("github permission: %s", resp.Status)
+			return unexpected("permission", resp)
 		}
 		var payload struct {
 			Permission string `json:"permission"`
@@ -120,10 +157,21 @@ func (c *HTTPClient) CanRead(ctx context.Context, installationID, repositoryID i
 			return err
 		}
 		// Another person can take a login that was given up.
-		allowed = payload.User.ID == user.ID && payload.Permission != "" && payload.Permission != "none"
+		if payload.User.ID != user.ID {
+			return nil
+		}
+		switch payload.Permission {
+		case "", "none":
+		case "admin":
+			access = Admin
+		case "write":
+			access = Write
+		default:
+			access = Read
+		}
 		return nil
 	})
-	return allowed, err
+	return access, err
 }
 
 // CommitStatus is a check result shown next to a commit.
@@ -148,7 +196,7 @@ func (c *HTTPClient) SetCommitStatus(ctx context.Context, installationID, reposi
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusCreated {
-			return fmt.Errorf("github commit status: %s", resp.Status)
+			return unexpected("commit status", resp)
 		}
 		return nil
 	})

@@ -34,10 +34,12 @@ type workspaceView struct {
 	Members      []cloudapi.Member
 	Invitations  []cloudapi.Invitation
 	Invited      []cloudapi.Invitation
-	Repositories []cloudapi.Repository
+	Repositories []workspaceRepository
 	Events       cloudapi.Page[cloudapi.Event]
 	Roles        []store.Role
 	Hosts        []cloudapi.Host
+	// Email is nil when the deployment sends no mail.
+	Email *store.UserEmail
 	// NewHostToken is shown once, right after a host was added.
 	NewHostToken string
 	BaseURL      string
@@ -46,6 +48,11 @@ type workspaceView struct {
 	CanManage bool
 	IsOwner   bool
 	Form      formState
+}
+
+type workspaceRepository struct {
+	cloudapi.Repository
+	CommitStatuses bool
 }
 
 // currentWorkspace returns the workspace a request is about. A form names its
@@ -132,9 +139,21 @@ func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user st
 	load(func() (e error) { view.Members, e = s.workspaceMembers(ctx, workspace); return })
 	load(func() error {
 		joined, e := s.store.WorkspaceRepositories(ctx, workspace.ID)
-		view.Repositories = apiAll(joined, apiRepository)
+		view.Repositories = apiAll(joined, func(r store.WorkspaceRepository) workspaceRepository {
+			return workspaceRepository{apiRepository(r), r.CommitStatuses}
+		})
 		return e
 	})
+	if s.mailer != nil {
+		load(func() error {
+			email, e := s.store.UserEmail(ctx, user.ID)
+			view.Email = &email
+			if errors.Is(e, store.ErrNotFound) {
+				return nil
+			}
+			return e
+		})
+	}
 	load(func() (e error) { view.Hosts, e = s.workspaceHosts(ctx, workspace); return })
 	if view.CanManage {
 		load(func() (e error) { view.Invitations, e = s.sentInvitations(ctx, workspace); return })

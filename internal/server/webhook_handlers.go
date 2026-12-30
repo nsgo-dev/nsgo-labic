@@ -141,6 +141,16 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
+	if event == "push" && s.cfg.Builds.Enabled {
+		if err := s.recordPush(r.Context(), delivery, body); err != nil {
+			slog.Error("record push webhook failed", "delivery", delivery, "error", err)
+			http.Error(w, "could not record webhook", http.StatusInternalServerError)
+			return
+		}
+		s.pruneWebhookDeliveries(r.Context())
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
 	inserted, err := s.store.InsertWebhookDelivery(r.Context(), delivery, event, s.now())
 	if err != nil {
 		slog.Error("record webhook delivery failed", "error", err)
@@ -153,10 +163,6 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	s.pruneWebhookDeliveries(r.Context())
 	switch event {
-	case "push":
-		if s.cfg.Builds.Enabled {
-			s.handlePush(r.Context(), body)
-		}
 	case "installation", "installation_repositories", "repository":
 		s.handleAccessChange(r.Context(), event, body)
 	}
@@ -431,9 +437,9 @@ func (s *Server) mayNotice(ctx context.Context, ownerID int64, payload workflowJ
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	allowed, err := s.github.CanRead(ctx, payload.Installation.ID, repo.ID, repo.FullName, githubclient.User{ID: user.GitHubID, Login: user.Login})
+	access, err := s.github.Access(ctx, payload.Installation.ID, repo.ID, repo.FullName, githubclient.User{ID: user.GitHubID, Login: user.Login})
 	if err != nil {
 		slog.Warn("check ignored job access failed", "job", payload.WorkflowJob.ID, "error", err)
 	}
-	return allowed
+	return access >= githubclient.Read
 }

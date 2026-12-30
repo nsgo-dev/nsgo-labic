@@ -307,11 +307,12 @@ func (m *Memory) SaveWorkspaceRepository(_ context.Context, repo WorkspaceReposi
 	defer m.mu.Unlock()
 	for i, other := range m.workspaces.repos {
 		if other.WorkspaceID == repo.WorkspaceID && other.GitHubID == repo.GitHubID {
-			repo.DefaultBranch = cmp.Or(repo.DefaultBranch, other.DefaultBranch)
+			repo.DefaultBranch, repo.CommitStatuses = cmp.Or(repo.DefaultBranch, other.DefaultBranch), other.CommitStatuses
 			m.workspaces.repos[i] = repo
 			return nil
 		}
 	}
+	repo.CommitStatuses = false
 	m.workspaces.repos = append(m.workspaces.repos, repo)
 	return nil
 }
