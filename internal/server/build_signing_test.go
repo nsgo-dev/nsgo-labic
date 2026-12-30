@@ -81,7 +81,7 @@ func TestSigningCredentials(t *testing.T) {
 	signed := func(target, kind, ref string) ([]signing.Credential, []string) {
 		t.Helper()
 		build := store.Build{WorkspaceID: h.workspaceID, RepositoryGitHubID: 101, InstallationGitHubID: 10, Target: target, RefKind: kind, Ref: ref}
-		spec, err := h.app.buildSpec(ctx, build)
+		spec, _, err := h.app.buildSpec(ctx, build)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -281,7 +281,7 @@ func TestCredentialsMoveToKMS(t *testing.T) {
 	readable := func(when string, wrapped int) {
 		t.Helper()
 		kms.left = forever
-		spec, err := h.app.buildSpec(ctx, store.Build{WorkspaceID: h.workspaceID, RepositoryGitHubID: 101, InstallationGitHubID: 10, Target: "linux_x64", RefKind: store.RefBranch, Ref: "main"})
+		spec, _, err := h.app.buildSpec(ctx, store.Build{WorkspaceID: h.workspaceID, RepositoryGitHubID: 101, InstallationGitHubID: 10, Target: "linux_x64", RefKind: store.RefBranch, Ref: "main"})
 		if err != nil || len(spec.Secrets) != len(names) {
 			t.Fatalf("%s: %d credentials, %v", when, len(spec.Secrets), err)
 		}
@@ -339,10 +339,28 @@ func TestCredentialsMoveToKMS(t *testing.T) {
 	readable("after a failed upload", len(names))
 	h.start(t)
 	kms.left = 1
-	if status := h.runnerPost(t, buildrunner.ClaimPath, h.machines.last(t).LaunchToken, "{}"); status != http.StatusBadGateway {
+	if status := h.runnerPost(t, buildrunner.ClaimPath, h.machines.last(t).LaunchToken, claimBody("a")); status != http.StatusServiceUnavailable {
 		t.Fatalf("claim without the service = %d", status)
 	}
-	if build := h.latest(t); build.Status != store.BuildError || build.BilledCredits != 0 {
+	if build := h.latest(t); build.Status != store.BuildLaunching || build.ClaimedAt != nil {
 		t.Fatalf("build = %+v", build)
+	}
+	// The machine asks again, and only what it got is in the audit trail.
+	used := func() (count int) {
+		events, _ := h.store.WorkspaceEvents(ctx, h.workspaceID, 0, 200)
+		for _, event := range events {
+			if event.Action == "build_secret_used" {
+				count++
+			}
+		}
+		return count
+	}
+	before := used()
+	kms.left = 100
+	if status := h.runnerPost(t, buildrunner.ClaimPath, h.machines.last(t).LaunchToken, claimBody("a")); status != http.StatusOK {
+		t.Fatalf("claim with the service again = %d", status)
+	}
+	if got := used() - before; before != 0 || got != len(names) {
+		t.Fatalf("%d credentials used before, %d after", before, got)
 	}
 }

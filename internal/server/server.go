@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/blob"
@@ -77,8 +78,14 @@ type Server struct {
 	stripeMu   sync.Mutex
 	// started is when this process began to listen to build runners.
 	started time.Time
-	// storeFaults holds the ids of builds whose last package could not be stored.
-	storeFaults sync.Map
+	// uploads holds the ids of builds whose package is being stored or checked.
+	uploads sync.Map
+	// working counts the work that a shutdown waits for, and stopping ends the launches before it.
+	working  atomic.Int64
+	stopping atomic.Bool
+	// outage belongs to the maintenance loop of builds. It is set while the database does not answer, and recovered is when it answered again.
+	outage    bool
+	recovered time.Time
 	// redeliveries belongs to the maintenance loop.
 	redeliveries redeliveries
 	// background runs work that outlives a request. Tests run it inline.
@@ -119,7 +126,13 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		capacityDeclined: map[int64]map[string]time.Time{},
 		capacityRetry:    30 * time.Second,
 		machines:         newMachinePool(),
-		background:       func(work func()) { go work() },
+	}
+	s.background = func(work func()) {
+		s.working.Add(1)
+		go func() {
+			defer s.working.Add(-1)
+			work()
+		}()
 	}
 	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/support.html", "templates/"+name+".html")
@@ -225,6 +238,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		}
 		mux.HandleFunc("POST "+buildrunner.ClaimPath, s.handleBuildClaim)
 		mux.HandleFunc("POST "+buildrunner.LogsPath, s.handleBuildLogs)
+		mux.HandleFunc("POST "+buildrunner.StartPath, s.handleBuildStart)
+		mux.HandleFunc("POST "+buildrunner.UploadPath, s.handleBuildUpload)
+		mux.HandleFunc("POST "+buildrunner.CommitPath, s.handleBuildCommit)
 		mux.HandleFunc("PUT "+buildrunner.ArtifactPath, s.handleBuildArtifact)
 		mux.HandleFunc("POST "+buildrunner.FinishPath, s.handleBuildFinish)
 	}

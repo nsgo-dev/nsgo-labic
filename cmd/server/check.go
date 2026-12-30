@@ -247,67 +247,74 @@ func checkPackages(ctx context.Context, r *report, cfg config.Builds) {
 		return
 	}
 	packages, err := newBucket(cfg.S3)
-	if err == nil {
-		err = tryBucket(ctx, packages, cfg.ArtifactDir)
-	}
 	if err != nil {
 		r.fail(subject, err.Error())
 		return
 	}
-	r.ok(subject, "stores, links and deletes files")
+	checksDigests, err := tryBucket(ctx, packages)
+	switch {
+	case err != nil:
+		r.fail(subject, err.Error())
+	case !checksDigests:
+		r.warn(subject, "stores, links and deletes files, but takes files that do not have their signed SHA-256, so the control plane reads every package after its upload")
+	default:
+		r.ok(subject, "stores, links and deletes files, and refuses files that do not have their signed SHA-256")
+	}
 }
 
-// tryBucket stores a file, downloads it the way customers do and deletes it.
-func tryBucket(ctx context.Context, packages blob.Store, dir string) (err error) {
+// tryBucket stores a file the way build machines do, downloads it the way customers do and deletes it. It reports whether the bucket refuses files that do not have their signed SHA-256.
+func tryBucket(ctx context.Context, packages *blob.S3) (checksDigests bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	content := rand.Text()
-	digest := func(text string) string {
-		sum := sha256.Sum256([]byte(text))
-		return hex.EncodeToString(sum[:])
-	}
-	key := "check/" + content
-	put := func(digest string) error {
-		file, err := os.CreateTemp(dir, "probe-*")
+	sum := sha256.Sum256([]byte(content))
+	key, size, digest := "check/"+content, int64(len(content)), hex.EncodeToString(sum[:])
+	send := func(method, address string, header map[string]string, body io.Reader) (string, error) {
+		req, err := http.NewRequestWithContext(ctx, method, address, body)
 		if err != nil {
-			return err
+			return "", err
 		}
-		defer os.Remove(file.Name())
-		_, err = file.WriteString(content)
-		if err := errors.Join(err, file.Close()); err != nil {
-			return err
+		for name, value := range header {
+			req.Header.Set(name, value)
 		}
-		return packages.Put(ctx, key, file.Name(), int64(len(content)), digest)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			// The error of the client quotes the signed address.
+			return "", errors.New("the bucket did not answer")
+		}
+		defer resp.Body.Close()
+		answer, err := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
+		if resp.StatusCode != http.StatusOK {
+			return "", errors.New(resp.Status)
+		}
+		return string(answer), err
+	}
+	if err := packages.Verify(ctx, key, size, digest); !errors.Is(err, blob.ErrMissing) {
+		return false, fmt.Errorf("look for a missing file: %w: the key needs to write, read, delete and list", err)
 	}
 	defer func() {
 		if deleteErr := packages.Delete(ctx, key); deleteErr != nil && err == nil {
 			err = fmt.Errorf("delete: %w", deleteErr)
 		}
 	}()
-	if put(digest("something else")) == nil {
-		return errors.New("the bucket accepts a file that does not match its SHA-256")
+	address, header := packages.Grant(key, size, digest, time.Now())
+	if _, err := send(http.MethodPut, address, header, strings.NewReader(content)); err != nil {
+		return false, fmt.Errorf("write: %w", err)
 	}
-	if err := put(digest(content)); err != nil {
-		return fmt.Errorf("write: %w", err)
+	if err := packages.Verify(ctx, key, size, digest); err != nil {
+		return false, fmt.Errorf("look at the file: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, packages.Link(key, "check.txt", time.Now()), nil)
+	if checksDigests, err = packages.ChecksDigests(ctx); err != nil {
+		return false, err
+	}
+	body, err := send(http.MethodGet, packages.Link(key, "check.txt", time.Now()), nil, nil)
 	if err != nil {
-		return err
+		return false, fmt.Errorf("read: %w", err)
 	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		// The error of the client quotes the signed address.
-		return errors.New("read: the bucket did not answer")
+	if body != content {
+		return false, errors.New("read: the bucket did not return the stored file")
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<10))
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("read: %s", resp.Status)
-	}
-	if err != nil || string(body) != content {
-		return errors.New("read: the bucket did not return the stored file")
-	}
-	return nil
+	return checksDigests, nil
 }
 
 func checkMachines(ctx context.Context, r *report, cfg config.Builds, client gcp.Client) {

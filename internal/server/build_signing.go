@@ -230,20 +230,20 @@ func signingAllowed(rules []store.SigningRule, kind, ref string) bool {
 }
 
 // addSigning puts the credentials that the build needs into its specification.
-func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildrunner.Spec) error {
+func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildrunner.Spec) (used []string, err error) {
 	secrets, err := s.store.BuildSecrets(ctx, build.WorkspaceID, build.RepositoryGitHubID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	secrets = slices.DeleteFunc(secrets, func(secret store.BuildSecret) bool {
 		return !signing.Needed(secret.Kind, secret.Name, build.Target, build.Channel)
 	})
 	if len(secrets) == 0 {
-		return nil
+		return nil, nil
 	}
 	rules, err := s.store.SigningRules(ctx, build.WorkspaceID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	rules = repositoryRules(rules, build.RepositoryGitHubID)
 	reason := ""
@@ -257,30 +257,30 @@ func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildr
 	}
 	if reason != "" {
 		spec.Notes = append(spec.Notes, "Signing credentials are not used: "+reason)
-		return nil
+		return nil, nil
 	}
 	opening, cancel := context.WithTimeout(ctx, signingTimeout)
 	defer cancel()
 	for _, secret := range secrets {
 		value, err := openSecret(opening, s.buildVault, secret)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if secret.Kind == buildrunner.SecretEnv || secret.Kind == buildrunner.SecretFile {
 			spec.Secrets = append(spec.Secrets, buildrunner.Secret{Kind: secret.Kind, Name: secret.Name, Value: value})
 		} else {
 			var credential signing.Credential
 			if err := json.Unmarshal(value, &credential); err != nil {
-				return errors.New("a stored credential is not readable")
+				return nil, errors.New("a stored credential is not readable")
 			}
 			spec.Signing = append(spec.Signing, credential)
 		}
 		if secret.ExpiresAt != nil && s.now().After(*secret.ExpiresAt) {
 			spec.Notes = append(spec.Notes, fmt.Sprintf("Warning: %s expired on %s.", secretLabel(secret), secret.ExpiresAt.UTC().Format("2006-01-02")))
 		}
-		s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_secret_used", buildSubject(build.ID)+" "+secretLabel(secret))
+		used = append(used, secretLabel(secret))
 	}
-	return nil
+	return used, nil
 }
 
 // CheckBuildSecrets opens every secret. It returns how many there are, and how many of them the key of the configuration sealed.

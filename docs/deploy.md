@@ -15,7 +15,7 @@ Operator guide for a production control plane on Kubernetes. The manifests in `d
 One control plane process owns a database. It holds a PostgreSQL session lock for as long as it runs. A second process waits for the lock and serves nothing, and a process that loses the lock ends at once.
 
 - `LABIC_DATABASE_URL` must be a direct connection, such as the `-rw` service of CloudNativePG. A pooler in transaction mode breaks the lock.
-- The Deployment uses `Recreate`, so every update is a short pause. A runner that uploads a package or reports its result retries for about 15 seconds, and a longer pause at that moment fails the build. A machine that asks for its build during the pause does not retry, and the build gets another one ten minutes later. To update without either, run `labic-server pause --reason "<text>"`, wait until this is 0, and run `labic-server resume` afterwards:
+- The Deployment uses `Recreate`, so every update is a short pause. Builds go on: a machine that asks for its build tries again for 5 minutes, and one that sends logs, packages or its result for 10 minutes. Before it stops, the server also waits up to `LABIC_BUILD_DRAIN_TIMEOUT` for packages that it is receiving or checking. For a longer pause, or before a release that changes the [runner protocol](#upgrade), run `labic-server pause --reason "<text>"`, wait until this is 0, and run `labic-server resume` afterwards:
 
   ```sql
   select count(*) from builds where status in ('launching', 'running');
@@ -63,7 +63,7 @@ gcloud iam service-accounts keys create kms.json \
 - The role on this one key is all that the account needs. Never give it to the launcher's account.
 - Turn on Data Access audit logs of Cloud KMS in the project, for reads and writes. They are off by default, and without them nothing records who opened a credential.
 - Never destroy a version of the key while a credential or a backup that you keep needs it.
-- While KMS does not answer, uploads of credentials fail, and builds that sign end without a charge. Everything else works, and the control plane starts.
+- While KMS does not answer, uploads of credentials fail, and builds that sign do not start: their machines ask again, and the build ends without a charge after the third one. Everything else works, and the control plane starts.
 
 With the gcp launcher, the server refuses to start without the key unless `LABIC_BUILD_ALLOW_LOCAL_KEY=true`, which leaves `LABIC_BUILD_SECRETS_KEY` as the only protection. A control plane without builds, such as one for on-demand runners, needs neither. An existing deployment [moves to KMS](builds.md#move-to-kms) without losing credentials.
 
@@ -115,7 +115,7 @@ To run [on-demand runners](on-demand-runners.md), add `runners.json` and the key
 Point the public host name at the Service `labic`, port 80. For a Cloudflare tunnel, the service of the host name is `http://labic.nsgo-cloud.svc.cluster.local:80`.
 
 - **Client addresses.** `LABIC_TRUSTED_PROXIES` names the network of the proxies, usually the pod network of the cluster. From these peers, the server takes the last address in `X-Forwarded-For` that is not a proxy. It ignores the header from everyone else. An ingress controller between the tunnel and the server must keep the header that it receives from the tunnel.
-- **Size of packages.** A runner sends each package, of up to 1 GiB, through the public address. Proxies limit the size of a request: Cloudflare allows 100 MB on its Free and Pro plans. A larger package fails unless `LABIC_BUILD_RUNNER_URL` names an https address without that limit.
+- **Size of packages.** With a bucket, build machines send packages straight to it, and only small requests pass the proxy. Without one, each package of up to 1 GiB passes the public address, where Cloudflare allows 100 MB on its Free and Pro plans. A larger package then fails unless `LABIC_BUILD_RUNNER_URL` names an https address without that limit.
 - **No challenges.** GitHub, Stripe and the runners cannot pass a login page or a browser check. Exempt `/api/`.
 
 The server sends `Strict-Transport-Security` when `LABIC_BASE_URL` is https.
@@ -135,7 +135,7 @@ The command uses the settings of the pod and prints one line for each result. `F
 | `signing key` | KMS encrypts a value and decrypts it again |
 | `signing credentials` | The keys open every stored credential. Warns while `LABIC_BUILD_SECRETS_KEY` still protects some next to KMS |
 | `GitHub App`, `GitHub webhook` | Names each missing permission and event, and compares the App and the webhook address with the settings |
-| `package directory`, `package store` | Writes, links and deletes a small file, and that the bucket refuses a file with a wrong SHA-256 |
+| `package directory`, `package store` | Stores a small file the way a build machine does, links and deletes it. Warns when the bucket takes a file with a wrong SHA-256, because the control plane then [reads every package](builds.md#package-storage) |
 | `build machines` | The service account works, and the machine type and the image exist. It does not create a machine |
 | `runners <label>` | For each class of on-demand machines: the service account works, and every machine type and the image exist |
 | `Stripe prices`, `Stripe webhook` | The prices are active and of the right type, and each needed event reaches the endpoint |
@@ -206,7 +206,8 @@ Run a restore drill before the first customer, and after each PostgreSQL upgrade
 1. Compare `internal/store/migrations` of both tags to see which migrations the new version brings.
 2. If there are any, take a backup first: `kubectl cnpg backup labic-db --method plugin --plugin-name barman-cloud.cloudnative-pg.io`.
 3. Change the tag of the base and the digest of the image in the overlay.
-4. Run `labic-server check` again.
+4. If the release changes the runner protocol, `Protocol` in `internal/buildrunner/protocol.go`, build the [machine image](builds.md#image) and the images of [build hosts](build-hosts.md#mac-image) from the same tag first. Pause builds and wait until none runs, as [above](#one-process), change the images together with the server, and resume. A machine of another version is refused, and its build ends without a charge after the third one.
+5. Run `labic-server check` again.
 
 The new version migrates when it starts. The old version then refuses the database, so going back means [restoring the backup](runbook.md#restore-the-database); fix forward when you can.
 

@@ -41,6 +41,22 @@ func (s *Server) UseBuilds(l launcher.Launcher, vault *secretbox.Vault) {
 	if s.packages == nil {
 		s.packages = blob.Dir(s.cfg.Builds.ArtifactDir)
 	}
+	s.removeUploads()
+}
+
+// StopLaunches keeps queued builds waiting for the next process. A launch of this one could end halfway.
+func (s *Server) StopLaunches() { s.stopping.Store(true) }
+
+// WaitIdle waits until every package that has arrived is stored, and the work after requests is done. It returns false when ctx ends before.
+func (s *Server) WaitIdle(ctx context.Context) bool {
+	for s.working.Load() > 0 {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return true
 }
 
 // UsePackageStore replaces the package directory.
@@ -92,7 +108,7 @@ func secretContext(secret store.BuildSecret) string {
 
 // dispatchBuilds starts queued builds of one workspace while slots are free. After a failed launch, no build starts for a while, because the next one would fail too.
 func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
-	if s.launcher == nil {
+	if s.launcher == nil || s.stopping.Load() {
 		return
 	}
 	plan, err := s.workspacePlan(ctx, workspaceID)
@@ -100,7 +116,7 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 		slog.Error("load plan failed", "workspace", workspaceID, "error", err)
 		return
 	}
-	for !s.machines.waiting(buildLaunches, s.now()) {
+	for !s.stopping.Load() && !s.machines.waiting(buildLaunches, s.now()) {
 		token, err := randomToken()
 		if err != nil {
 			slog.Error("create launch token failed", "error", err)
@@ -195,7 +211,6 @@ func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatu
 // afterBuild records the end of a build, destroys its machine and reports the
 // result to GitHub.
 func (s *Server) afterBuild(ctx context.Context, build store.Build) {
-	s.storeFaults.Delete(build.ID)
 	s.auditWorkspace(ctx, build.WorkspaceID, platformActor, "build_"+string(build.Status), buildSubject(build.ID))
 	s.releaseMachine(ctx, build.RunnerID, false)
 	background := context.WithoutCancel(ctx)
@@ -277,15 +292,15 @@ func (s *Server) checkLaunch(ctx context.Context, build store.Build, now time.Ti
 }
 
 // overdueBuild decides whether an open build must end, and how. started is when
-// the control plane began to listen, because its own downtime is not a runner's
-// silence. A lost runner is charged: the build's code can stop it on purpose, and
+// the control plane began to listen or its database came back, because its own downtime is not a runner's
+// silence, and a build that ended in that time still has to report. A lost runner is charged: the build's code can stop it on purpose, and
 // an operator can give credits back after a real fault. The time in the queue
 // starts again after a pause.
 func overdueBuild(b store.Build, pause store.BuildPause, started, now time.Time) (store.BuildStatus, string, bool) {
 	switch {
 	case b.Status == store.BuildQueued && pause.Reason == "" && now.Sub(b.CreatedAt) > buildQueueTimeout && now.Sub(pause.ChangedAt) > buildQueueTimeout:
 		return store.BuildError, "No build machine became free in time. This build was not charged.", true
-	case b.Status == store.BuildRunning && b.ClaimedAt != nil && now.Sub(*b.ClaimedAt) > time.Duration(b.MaxMinutes)*time.Minute+buildGrace:
+	case b.Status == store.BuildRunning && b.ClaimedAt != nil && now.Sub(*b.ClaimedAt) > time.Duration(b.MaxMinutes)*time.Minute+buildGrace && now.Sub(started) > store.LostAfter+buildGrace:
 		return store.BuildFailed, fmt.Sprintf("The build reached its limit of %d minutes.", b.MaxMinutes), true
 	case b.Status == store.BuildRunning && b.LastSeenAt != nil && now.Sub(*b.LastSeenAt) > store.LostAfter && now.Sub(started) > store.LostAfter:
 		return store.BuildFailed, "The build machine stopped responding. A build that uses all memory or stops its own runner can cause this. The time until its last contact was charged.", true
@@ -297,10 +312,20 @@ func overdueBuild(b store.Build, pause store.BuildPause, started, now time.Time)
 // retries machine cleanup, starts queued builds and deletes packages and logs
 // past their retention.
 func (s *Server) MaintainBuilds(ctx context.Context) error {
+	s.working.Add(1)
+	defer s.working.Add(-1)
 	now := s.now()
 	open, err := s.store.OpenBuilds(ctx)
 	if err != nil {
+		s.outage = true
 		return err
+	}
+	if s.outage {
+		s.outage, s.recovered = false, now
+	}
+	started := s.started
+	if s.recovered.After(started) {
+		started = s.recovered
 	}
 	pause, err := s.store.BuildPause(ctx)
 	if err != nil {
@@ -320,7 +345,7 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 			s.endBuild(ctx, build.ID, store.BuildCancelled, "Builds of this workspace were stopped.")
 			continue
 		}
-		if status, reason, overdue := overdueBuild(build, pause, s.started, now); overdue {
+		if status, reason, overdue := overdueBuild(build, pause, started, now); overdue {
 			s.endBuild(ctx, build.ID, status, reason)
 		} else if build.Status == store.BuildLaunching {
 			s.checkLaunch(ctx, build, now)

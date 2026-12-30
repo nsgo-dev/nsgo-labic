@@ -27,7 +27,7 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
    ```
 
    A process that is gone loses the lock after 25 seconds. `select pg_terminate_backend(<pid>)` takes it away at once, which ends that process if it still runs.
-2. Builds on machines go on without the control plane for a while. A build that reports its end during the outage is lost; give its credits back with `labic-server build-credits`.
+2. Builds on machines go on without the control plane, and their machines repeat each request for 10 minutes. A build whose machine gave up in a longer outage counts as failed; give its credits back with `labic-server build-credits`.
 3. A push during the outage started nothing. Redeliver the events under **Advanced** in the GitHub App. Events of GitHub Actions jobs [come again](jobs.md#lost-events) by themselves for six hours. Stripe sends its events again by itself.
 
 ## Builds do not start
@@ -41,14 +41,14 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
    ```
 
 3. macOS builds wait for a [build host](build-hosts.md). `labic-server build-host` lists when each was last seen.
-4. `a build machine did not claim its build` means that machines start but do not reach the control plane: a broken image, a closed network or a wrong `LABIC_BUILD_RUNNER_URL`. Read `gcloud compute instances get-serial-port-output <name> --zone=<zone>` while the next one boots. After three such machines, a build ends without a charge, and its owner has to start it again.
+4. `a build machine did not claim its build` means that machines start but do not reach the control plane: a broken image, a closed network or a wrong `LABIC_BUILD_RUNNER_URL`. Read `gcloud compute instances get-serial-port-output <name> --zone=<zone>` while the next one boots. After three such machines, a build ends without a charge, and its owner has to start it again. `a build machine speaks another protocol` means that the machine image and the control plane are of different releases: [update both](deploy.md#upgrade). `prepare build failed` names what the control plane could not get for a build, such as a repository token or a signing credential.
 5. `maintenance builds failed` means that queued builds, timeouts and cleanup stand still. The error is almost always from the database.
 
 Builds wait through an outage and start by themselves afterwards. A queued build ends without a charge after 6 hours. For a longer repair, or to stop all new machines at once, use `labic-server pause --reason "<text>"`: the wait then has no end until `labic-server resume`. Builds that have a machine go on.
 
 ## A machine is not destroyed
 
-Compute Engine deletes every running machine 15 minutes after the limit of its build or job, so a leak is bounded. Until then it costs money and can run a customer's code.
+Compute Engine deletes every running machine by itself, 30 minutes after the limit of its build or 15 minutes after that of its job, so a leak is bounded. Until then it costs money and can run a customer's code.
 
 1. Find the machines and compare them with the open builds. The name holds the build's id: `labic-build-<id>-<suffix>`.
 
@@ -77,11 +77,11 @@ To stop all on-demand machines, remove the accounts from the runners file and re
 
 ## Packages cannot be stored
 
-A build whose package cannot be stored ends as a platform fault and costs nothing, but its owner has to start it again.
+A machine tries to store its package for 10 minutes. After that the build ends as a platform fault and costs nothing, but its owner has to start it again. The log has the cause after `store package failed`.
 
-1. `labic-server check` writes a file to the bucket and names the answer: `403` for a wrong key, `404` for a wrong address.
-2. `no space left on device`, or a pod that was evicted, means that uploads in progress filled the volume `packages`. Delete the pod to empty it, and raise its `sizeLimit` in the overlay if it happens again.
-3. If only large packages fail, the proxy in front refuses their size; see [`deploy.md`](deploy.md#connect-the-public-address).
+1. `labic-server check` stores a file in the bucket the way a machine does and names the answer: `403` for a wrong key or one that may not write, read, delete and list, `404` for a wrong address.
+2. If the check passes and packages still do not arrive, the machines do not reach the bucket. They need its address on port 443.
+3. Without a bucket, packages pass the control plane. `no space left on device`, or a pod that was evicted, means that the volume `packages` is full. If only large packages fail, the proxy in front refuses their size; see [`deploy.md`](deploy.md#connect-the-public-address).
 
 ## A charge is wrong
 

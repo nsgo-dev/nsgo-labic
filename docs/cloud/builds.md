@@ -59,10 +59,12 @@ plan.
 | `succeeded` | Packages are ready | yes |
 | `failed` | `nsgo build` failed, ran out of time, or stopped the machine from responding | yes |
 | `cancelled` | Someone cancelled it | for the time it ran |
-| `error` | A fault of NSGo Cloud | no |
+| `error` | A fault of NSGo Cloud, or GitHub no longer gives it access to the repository | no |
 
 Packages and logs are deleted when your plan's retention ends. Keep a copy of
 every package that you release.
+
+A build can upload 50 files of up to 1 GiB each, and 1 GiB in total on the free plan or 5 GiB on a paid one.
 
 ## When a build fails
 
@@ -76,6 +78,7 @@ A build does not start when its commit has no `nsgo.yaml` in the app directory. 
 - **The machine ran out of disk space or memory**: the reason says so, and the log shows what was free at the start and at the end.
 - **It works on your computer**: build from a new clone. The machine sees only
   committed files.
+- **The packages are too large**: the reason names the limit. Leave out what users do not need.
 - **It ran out of time**: the limit depends on the plan, and gets shorter when few
   credits are left.
 - **A download is refused**: Linux machines reach the internet on ports 80 and 443 only.

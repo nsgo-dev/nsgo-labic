@@ -21,7 +21,7 @@ spec:
       automountServiceAccountToken: false
       # A Service named labic would otherwise add LABIC_ variables.
       enableServiceLinks: false
-      # An upper limit: the server ends open requests and stops much earlier.
+      # An upper limit: the server gives open requests 10 seconds and packages on their way LABIC_BUILD_DRAIN_TIMEOUT, 60 seconds by default. It stops earlier without them.
       terminationGracePeriodSeconds: 90
       securityContext:
         runAsNonRoot: true
@@ -89,7 +89,7 @@ spec:
               mountPath: /run/secrets/labic
               readOnly: true
       volumes:
-        # Only uploads in progress, one of up to 1 GiB for each running build. Finished packages are in the bucket.
+        # Packages pass through here only without a bucket. The server needs the directory in any case.
         - name: packages
           emptyDir:
             sizeLimit: 20Gi

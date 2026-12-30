@@ -302,7 +302,8 @@ func TestEveryRefusalHasACode(t *testing.T) {
 		}},
 		{"another host", "enterprise", cloudapi.CodeNotFound, "", func(_ *testing.T, c *refusalCase) error { return c.app.revokeBuildHost(c.ctx, c.user, c.in, "9") }},
 	}
-	covered := map[cloudapi.Code]bool{}
+	// Only the runner API answers with these. Its own tests check them.
+	covered := map[cloudapi.Code]bool{cloudapi.CodeUnauthenticated: true, cloudapi.CodeClientOutdated: true, cloudapi.CodeInternal: true}
 	for _, tc := range cases {
 		covered[tc.code] = true
 		t.Run(tc.name, func(t *testing.T) {

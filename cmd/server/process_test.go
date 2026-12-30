@@ -5,8 +5,13 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -20,6 +25,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
 // TestMain lets the tests start this program as separate processes.
@@ -118,6 +126,11 @@ func eventually(t *testing.T, what string, p *process, done func() bool) {
 
 func start(t *testing.T, dsn, keyFile string, args ...string) *process {
 	t.Helper()
+	return startWith(t, dsn, keyFile, nil, args...)
+}
+
+func startWith(t *testing.T, dsn, keyFile string, env []string, args ...string) *process {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -130,6 +143,7 @@ func start(t *testing.T, dsn, keyFile string, args ...string) *process {
 		"LABIC_SECRET_KEY=" + strings.Repeat("k", 32), "LABIC_GITHUB_APP_ID=1", "LABIC_GITHUB_PRIVATE_KEY_FILE=" + keyFile,
 		"LABIC_GITHUB_CLIENT_ID=id", "LABIC_GITHUB_CLIENT_SECRET=secret", "LABIC_GITHUB_APP_SLUG=app",
 	}
+	p.cmd.Env = append(p.cmd.Env, env...)
 	p.cmd.Stdout, p.cmd.Stderr = p, p
 	if err := p.cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -194,6 +208,101 @@ func TestPostgresOneControlPlane(t *testing.T) {
 	eventually(t, "the second process stops", second, second.ended)
 	if code := second.cmd.ProcessState.ExitCode(); code != 0 {
 		t.Fatalf("exit code %d:\n%s", code, second.output())
+	}
+}
+
+// A package that is on its way when the control plane stops arrives, also after the time that other requests get.
+func TestPostgresStopWaitsForPackages(t *testing.T) {
+	dsn, _ := newDatabase(t)
+	packages := t.TempDir()
+	p := startWith(t, dsn, writeKey(t), []string{
+		"LABIC_BUILDS_ENABLED=true", "LABIC_BUILD_LAUNCHER=hosts", "LABIC_BUILD_SECRETS_KEY=" + strings.Repeat("b", 32), "LABIC_BUILD_ARTIFACT_DIR=" + packages,
+	})
+	eventually(t, "the process serves", p, p.healthy)
+
+	ctx := t.Context()
+	db, err := store.OpenPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	user, err := db.UpsertUser(ctx, 1, "alice", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := db.PersonalWorkspace(ctx, user.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	build, err := db.CreateBuild(ctx, store.Build{WorkspaceID: workspace.ID, UserID: user.ID, Repository: "acme/app", Ref: "main", CommitSHA: "abc", AppDir: ".", Target: "linux_x64",
+		HostOS: store.OSLinux, Pool: store.PoolPlatform, CreditsPerMinute: 1, RetentionDays: 7}, store.BuildLimits{Credits: -1, Builds: -1, MaxMinutes: 30}, store.MonthStart(now), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := func(text string) string { sum := sha256.Sum256([]byte(text)); return hex.EncodeToString(sum[:]) }
+	if _, err := db.LaunchNextBuild(ctx, workspace.ID, store.Launch{WorkspaceMax: 1, PlatformMax: 1, TokenHash: "launch", RunnerSuffix: "a"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ClaimBuild(ctx, "launch", digest("session"), now); err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, path string, body io.Reader, size int64) (int, error) {
+		req, err := http.NewRequestWithContext(ctx, method, p.url+path, body)
+		if err != nil {
+			return 0, err
+		}
+		req.ContentLength = size
+		req.Header.Set("Authorization", "Bearer session")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		return resp.StatusCode, resp.Body.Close()
+	}
+	announcement, err := json.Marshal(buildrunner.Upload{Name: "app.deb", Size: 7, SHA256: digest("package")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, err := send(http.MethodPost, buildrunner.UploadPath, bytes.NewReader(announcement), int64(len(announcement))); err != nil || status != http.StatusOK {
+		t.Fatalf("announce = %d, %v", status, err)
+	}
+	content, writer := io.Pipe()
+	sent := make(chan error, 1)
+	go func() {
+		status, err := send(http.MethodPut, buildrunner.ArtifactPath+"?name=app.deb", content, 7)
+		if err == nil && status != http.StatusNoContent {
+			err = fmt.Errorf("status %d", status)
+		}
+		sent <- err
+	}()
+	if _, err := writer.Write([]byte("pack")); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the package is on its way", p, func() bool {
+		files, _ := filepath.Glob(filepath.Join(packages, "upload-*"))
+		return len(files) == 1
+	})
+	if err := p.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(12 * time.Second)
+	if p.ended() || p.healthy() {
+		t.Fatalf("the process did not wait for the package without new requests:\n%s", p.output())
+	}
+	if _, err := writer.Write([]byte("age")); err != nil {
+		t.Fatal(err)
+	}
+	writer.Close()
+	if err := <-sent; err != nil {
+		t.Fatalf("%v\n%s", err, p.output())
+	}
+	eventually(t, "the process stops", p, p.ended)
+	if code := p.cmd.ProcessState.ExitCode(); code != 0 {
+		t.Fatalf("exit code %d:\n%s", code, p.output())
+	}
+	if stored, err := db.BuildArtifacts(ctx, build.ID); err != nil || len(stored) != 1 {
+		t.Fatalf("stored = %+v, %v", stored, err)
 	}
 }
 

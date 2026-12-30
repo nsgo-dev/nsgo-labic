@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -16,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/blob"
+	"github.com/nsgo-dev/nsgo-labic/internal/blob/blobtest"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
@@ -194,49 +193,40 @@ func TestCheckStripe(t *testing.T) {
 }
 
 func TestCheckBucket(t *testing.T) {
-	files := map[string]string{}
-	digests, readable := true, true
-	bucket := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodPut:
-			body, _ := io.ReadAll(r.Body)
-			if sum := sha256.Sum256(body); digests && hex.EncodeToString(sum[:]) != r.Header.Get("X-Amz-Content-Sha256") {
-				w.WriteHeader(http.StatusBadRequest)
-				return
-			}
-			files[r.URL.Path] = string(body)
-		case http.MethodGet:
-			if !readable || r.URL.Query().Get("X-Amz-Signature") == "" {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-			io.WriteString(w, files[r.URL.Path])
-		case http.MethodDelete:
-			delete(files, r.URL.Path)
-			w.WriteHeader(http.StatusNoContent)
+	remote := blobtest.New(t.TempDir())
+	readable := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !readable && r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusForbidden)
+			return
 		}
+		remote.ServeHTTP(w, r)
 	}))
-	defer bucket.Close()
-	packages, err := blob.NewS3(bucket.URL, "auto", "id", "secret", bucket.Client())
-	if err != nil {
-		t.Fatal(err)
+	defer server.Close()
+	try := func() (bool, error) {
+		packages, err := blob.NewS3(server.URL, blobtest.Region, blobtest.KeyID, blobtest.SecretKey, server.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tryBucket(context.Background(), packages)
 	}
-	dir := t.TempDir()
-	try := func() error { return tryBucket(context.Background(), packages, dir) }
-	if err := try(); err != nil {
-		t.Fatal(err)
+	if checks, err := try(); err != nil || !checks {
+		t.Fatalf("a good bucket = %v, %v", checks, err)
 	}
-	digests = false
-	if err := try(); err == nil || !strings.Contains(err.Error(), "SHA-256") {
-		t.Fatalf("a bucket that ignores digests = %v", err)
+	remote.IgnoreDigests()
+	if checks, err := try(); err != nil || checks {
+		t.Fatalf("a bucket that ignores digests = %v, %v", checks, err)
 	}
-	digests, readable = true, false
-	if err := try(); err == nil || !strings.HasPrefix(err.Error(), "read: 403") {
+	readable = false
+	if _, err := try(); err == nil || !strings.Contains(err.Error(), "403") {
 		t.Fatalf("a bucket that cannot be read = %v", err)
 	}
-	left, _ := filepath.Glob(filepath.Join(dir, "*"))
-	if len(files) != 0 || len(left) != 0 {
-		t.Fatalf("files remain: %v, %v", files, left)
+	remote.Fill()
+	if _, err := try(); err == nil || !strings.Contains(err.Error(), "takes no files") {
+		t.Fatalf("a bucket that takes no files = %v", err)
+	}
+	if files := remote.Paths(); len(files) != 0 {
+		t.Fatalf("files remain: %v", files)
 	}
 }
 

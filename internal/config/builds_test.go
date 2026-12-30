@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildsConfig(t *testing.T) {
@@ -51,6 +52,12 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(map[string]string{"LABIC_BUILD_APPLE": "on", "LABIC_JOBS_ENABLED": "false"}); err != nil || cfg.Builds.Apple != AppleOn || cfg.JobsEnabled {
 		t.Fatalf("packages only = %+v, %v", cfg.Builds, err)
 	}
+	if cfg.Builds.DrainTimeout != time.Minute {
+		t.Fatalf("drain timeout = %s", cfg.Builds.DrainTimeout)
+	}
+	if cfg, err := load(map[string]string{"LABIC_BUILD_DRAIN_TIMEOUT": "0"}); err != nil || cfg.Builds.DrainTimeout != 0 {
+		t.Fatalf("no drain = %s, %v", cfg.Builds.DrainTimeout, err)
+	}
 	const key = "projects/p/locations/global/keyRings/r/cryptoKeys/k"
 	if cfg, err := load(map[string]string{"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_KMS_OLD_KEYS": key + "1 " + key + "2"}); err != nil || cfg.Builds.KMSKey != key || len(cfg.Builds.OldKMSKeys) != 2 || len(cfg.Builds.SecretsKey) == 0 {
 		t.Fatalf("a KMS key next to the local one = %+v, %v", cfg.Builds, err)
@@ -59,6 +66,8 @@ func TestBuildsConfig(t *testing.T) {
 		t.Fatalf("a KMS key alone = %+v, %v", cfg.Builds, err)
 	}
 	for name, changes := range map[string]map[string]string{
+		"drain without a unit":     {"LABIC_BUILD_DRAIN_TIMEOUT": "60"},
+		"negative drain":           {"LABIC_BUILD_DRAIN_TIMEOUT": "-1s"},
 		"no key":                   {"LABIC_BUILD_SECRETS_KEY": ""},
 		"short key next to KMS":    {"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_SECRETS_KEY": "short"},
 		"old keys alone":           {"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_SECRETS_KEY": "", "LABIC_BUILD_SECRETS_OLD_KEYS": "one"},

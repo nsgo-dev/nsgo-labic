@@ -64,7 +64,7 @@ func TestGCPLaunch(t *testing.T) {
 	if err := l.Launch(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	if client.spec.Name != req.RunnerID || client.spec.MaxRunSeconds != 45*60 {
+	if client.spec.Name != req.RunnerID || client.spec.MaxRunSeconds != 60*60 {
 		t.Fatalf("spec = %+v", client.spec)
 	}
 	if client.waited != "p/z/operation-1" {

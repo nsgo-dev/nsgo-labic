@@ -278,7 +278,7 @@ func TestBuildAgainKeepsWhatMaySign(t *testing.T) {
 			if build.Ref != tc.name || build.RefKind != tc.kind || build.CommitSHA != sha {
 				t.Errorf("%s, %s: build = %+v", tc.ref, when, build)
 			}
-			if spec, err := h.app.buildSpec(ctx, build); err != nil || (len(spec.Secrets) == 1) != tc.signs || (len(spec.Notes) == 0) != tc.signs {
+			if spec, _, err := h.app.buildSpec(ctx, build); err != nil || (len(spec.Secrets) == 1) != tc.signs || (len(spec.Notes) == 0) != tc.signs {
 				t.Errorf("%s, %s: %d credentials, notes %q, %v", tc.ref, when, len(spec.Secrets), spec.Notes, err)
 			}
 			h.app.endBuild(ctx, build.ID, store.BuildFailed, "")
@@ -374,7 +374,11 @@ func TestBuildPageDescribesTheResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	digest := strings.Repeat("9b1c04de", 8)
-	if _, err := h.store.AddBuildArtifact(ctx, store.BuildArtifact{BuildID: build.ID, Name: "notes.deb", Size: 18_734_112, SHA256: digest, StorageKey: "k", ExpiresAt: h.clock.AddDate(0, 0, 30)}); err != nil {
+	artifact, err := h.store.ReserveBuildArtifact(ctx, store.BuildArtifact{BuildID: build.ID, Name: "notes.deb", Size: 18_734_112, SHA256: digest, StorageKey: "k", ExpiresAt: h.clock}, store.ArtifactLimits{Bytes: 1 << 30, Files: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.CommitBuildArtifact(ctx, artifact.ID, h.clock.AddDate(0, 0, 30)); err != nil {
 		t.Fatal(err)
 	}
 	h.clock = h.clock.Add(2*time.Minute + 5*time.Second)

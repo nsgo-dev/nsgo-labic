@@ -3,9 +3,9 @@ package buildrunner
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,93 +36,27 @@ type Runner struct {
 	HTTP     *http.Client
 }
 
-type statusError struct {
-	code int
-	text string
-}
-
-func (e *statusError) Error() string { return "control plane answered " + e.text }
-
-func isGone(err error) bool {
-	var status *statusError
-	return errors.As(err, &status) && status.code == http.StatusUnauthorized
-}
-
-// temporary reports whether the same request may work later: the network failed,
-// or the control plane had a fault.
-func temporary(err error) bool {
-	var status *statusError
-	if errors.As(err, &status) {
-		return status.code >= 500 || status.code == http.StatusTooManyRequests
-	}
-	return err != nil
-}
-
-// retry repeats a request after temporary errors, for about fifteen seconds.
-func retry(ctx context.Context, request func() error) error {
-	for wait := time.Second; ; wait *= 2 {
-		err := request()
-		if !temporary(err) || wait > 8*time.Second {
-			return err
-		}
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(wait):
-		}
-	}
-}
-
-func (r *Runner) request(ctx context.Context, method, path, token string, body io.Reader, size int64, header http.Header, into any) error {
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(r.URL, "/")+path, body)
-	if err != nil {
-		return err
-	}
-	req.ContentLength = size
-	for key, values := range header {
-		req.Header[key] = values
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := r.HTTP.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		message, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
-		return &statusError{code: resp.StatusCode, text: resp.Status + ": " + strings.TrimSpace(string(message))}
-	}
-	if into == nil {
-		return nil
-	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(into)
-}
-
-func (r *Runner) post(ctx context.Context, path, token string, payload, into any) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	return r.request(ctx, http.MethodPost, path, token, bytes.NewReader(body), int64(len(body)), nil, into)
-}
-
 // Run claims the build, runs it and reports the result. The error covers the
 // runner itself; a failed build is reported and returns nil.
 func (r *Runner) Run(ctx context.Context) error {
 	if r.HTTP == nil {
-		r.HTTP = &http.Client{}
+		r.HTTP = newHTTPClient()
 	}
-	var spec Spec
-	if err := r.post(ctx, ClaimPath, r.LaunchToken, struct{}{}, &spec); err != nil {
+	session := rand.Text() + rand.Text()
+	spec, err := r.claim(ctx, session)
+	if err != nil {
 		return fmt.Errorf("claim the build: %w", err)
 	}
 	defer removeAll(r.WorkDir)
 
-	buildCtx, cancel := context.WithTimeout(ctx, time.Duration(spec.MaxMinutes)*time.Minute)
+	// The packages may need longer than the build when the control plane or the storage is away at its end.
+	runCtx, lost := context.WithCancel(ctx)
+	defer lost()
+	buildCtx, cancel := context.WithTimeout(runCtx, time.Duration(spec.MaxMinutes)*time.Minute)
 	defer cancel()
 	logs := newLogWriter(spec.Secrets, spec.Signing)
 	send := func(ctx context.Context, lines []string) error {
-		return r.post(ctx, LogsPath, spec.SessionToken, Logs{Lines: lines}, nil)
+		return r.post(ctx, LogsPath, session, Logs{Lines: lines}, nil)
 	}
 	streamCtx, stopStream := context.WithCancel(ctx)
 	defer stopStream()
@@ -134,12 +68,21 @@ func (r *Runner) Run(ctx context.Context) error {
 			ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 			defer cancel()
 			return send(ctx, lines)
-		}, cancel)
+		}, lost)
 	}()
 
 	machine, kills := filepath.Dir(r.WorkDir), memoryKills()
 	fmt.Fprintln(logs, "Build machine:", machineState(machine))
-	buildErr := r.build(buildCtx, spec, logs)
+	releases, buildErr := r.build(buildCtx, spec, logs)
+	if buildErr == nil {
+		end := time.Now().Add(callTime)
+		if deadline, _ := buildCtx.Deadline(); deadline.After(end) {
+			end = deadline
+		}
+		uploadCtx, cancel := context.WithDeadline(runCtx, end)
+		buildErr = r.upload(uploadCtx, session, releases, logs)
+		cancel()
+	}
 	fmt.Fprintln(logs, "Build machine at the end:", machineState(machine))
 	if buildCtx.Err() == nil {
 		buildErr = nameShortage(buildErr, logs.sawDiskFull(), memoryKills() > kills)
@@ -151,27 +94,45 @@ func (r *Runner) Run(ctx context.Context) error {
 		result.Reason = logs.mask.Replace(buildErr.Error())
 		fmt.Fprintln(logs, "error:", result.Reason)
 	}
-	finishCtx, cancelFinish := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancelFinish()
+	// The result matters more than the rest of the log, so the log cannot use up its time.
+	logCtx, cancelLogs := context.WithTimeout(ctx, callTime/2)
+	defer cancelLogs()
 	for batch := logs.take(true); len(batch) > 0; batch = logs.take(true) {
-		if err := retry(finishCtx, func() error { return send(finishCtx, batch) }); err != nil {
+		if err := retry(logCtx, callTime, func() error { return send(logCtx, batch) }); err != nil {
 			break
 		}
 	}
 	// A repeated report of a build that has ended answers 401.
-	report := func() error { return r.post(finishCtx, FinishPath, spec.SessionToken, result, nil) }
-	if err := retry(finishCtx, report); err != nil && !isGone(err) {
+	report := func() error { return r.post(ctx, FinishPath, session, result, nil) }
+	if err := retry(ctx, callTime, report); err != nil && !isGone(err) {
 		return fmt.Errorf("report the result: %w", err)
 	}
 	return nil
 }
 
-func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
+// claim gets the build and then starts it. Until the start is confirmed, nobody but this runner can use the launch token, and nothing of the customer runs.
+func (r *Runner) claim(ctx context.Context, session string) (Spec, error) {
+	claim := Claim{Protocol: Protocol, SessionToken: session}
+	var spec Spec
+	if err := retry(ctx, claimTime, func() error {
+		spec = Spec{}
+		return r.post(ctx, ClaimPath, r.LaunchToken, claim, &spec)
+	}); err != nil {
+		return Spec{}, err
+	}
+	if spec.Protocol != Protocol {
+		return Spec{}, fmt.Errorf("the control plane speaks protocol %d of the runner API and this machine %d: use a build machine image of the same release", spec.Protocol, Protocol)
+	}
+	return spec, retry(ctx, claimTime, func() error { return r.post(ctx, StartPath, r.LaunchToken, claim, nil) })
+}
+
+// build returns the directory of the packages.
+func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) (string, error) {
 	source, output := filepath.Join(r.WorkDir, "source"), filepath.Join(r.WorkDir, "output")
 	home := filepath.Join(r.WorkDir, "home")
 	for _, dir := range []string{source, output, home} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return err
+			return "", err
 		}
 	}
 	for _, note := range spec.Notes {
@@ -179,14 +140,14 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 	}
 	fmt.Fprintf(logs, "Fetching %s at %s\n", spec.Repository, spec.CommitSHA)
 	if err := fetchSource(ctx, r.HTTP, spec, source); err != nil {
-		return err
+		return "", err
 	}
 	if err := checkSource(source); err != nil {
-		return err
+		return "", err
 	}
 	env, err := applySecrets(spec.Secrets, source)
 	if err != nil {
-		return err
+		return "", err
 	}
 	// The build gets a clean environment: nothing of the runner's own leaks in.
 	env = append(env, "HOME="+home, "TMPDIR="+os.TempDir(), "PATH="+os.Getenv("PATH"), "LANG=C.UTF-8", "CI=true")
@@ -197,18 +158,18 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 	}
 
 	if err := initRepository(ctx, spec.Repository, source, env); err != nil {
-		return err
+		return "", err
 	}
 	appDir := filepath.Join(source, filepath.FromSlash(spec.AppDir))
 	command, err := r.appNSGo(ctx, appDir, env, logs)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	sign, err := r.prepareSigning(ctx, spec, env, logs)
 	defer sign.close()
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	args := []string{"build", "-target", spec.Target, "-output", output}
@@ -218,15 +179,15 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) error {
 	if sign.fetchProfiles {
 		fmt.Fprintln(logs, "Running nsgo sign to get provisioning profiles from App Store Connect")
 		if err := r.nsgo(ctx, command, appDir, append(slices.Clone(env), sign.fetchEnv...), logs, "sign", "-target", signing.AppleTarget(spec.Target), "."); err != nil {
-			return err
+			return "", err
 		}
 	}
 	fmt.Fprintf(logs, "Running nsgo %s\n", strings.Join(append(args[:3:3], args[5:]...), " "))
 	args = append(append(args, sign.args...), ".")
 	if err := r.nsgo(ctx, command, appDir, append(slices.Clone(env), sign.env...), logs, args...); err != nil {
-		return err
+		return "", err
 	}
-	return r.upload(ctx, spec, filepath.Join(output, "releases"), logs)
+	return filepath.Join(output, "releases"), nil
 }
 
 // nsgo runs the command that appNSGo returned in the app's directory.
@@ -292,7 +253,7 @@ func applySecrets(secrets []Secret, source string) ([]string, error) {
 // upload sends every file of the release folder except nsgo's own hidden files,
 // such as .version. Files in subfolders get their path as a name, with
 // underscores.
-func (r *Runner) upload(ctx context.Context, spec Spec, dir string, logs io.Writer) error {
+func (r *Runner) upload(ctx context.Context, session, dir string, logs io.Writer) error {
 	files := []string{}
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 		if err == nil && entry.Type().IsRegular() && !strings.HasPrefix(entry.Name(), ".") {
@@ -315,7 +276,7 @@ func (r *Runner) upload(ctx context.Context, spec Spec, dir string, logs io.Writ
 			return err
 		}
 		name = strings.ReplaceAll(filepath.ToSlash(name), "/", "_")
-		if err := r.uploadFile(ctx, spec, path, name); err != nil {
+		if err := r.uploadFile(ctx, session, path, name); err != nil {
 			return fmt.Errorf("upload %s: %w", name, err)
 		}
 		fmt.Fprintln(logs, "Uploaded", name)
@@ -323,7 +284,8 @@ func (r *Runner) upload(ctx context.Context, spec Spec, dir string, logs io.Writ
 	return nil
 }
 
-func (r *Runner) uploadFile(ctx context.Context, spec Spec, path, name string) error {
+// uploadFile announces the package, sends it to where the control plane says and has it checked. The steps are repeated together, because the control plane or the bucket can lose any of them.
+func (r *Runner) uploadFile(ctx context.Context, session, path, name string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -337,18 +299,24 @@ func (r *Runner) uploadFile(ctx context.Context, spec Spec, path, name string) e
 	if size > MaxArtifactBytes {
 		return errors.New("the file is over the size limit")
 	}
-	header := http.Header{SHA256Header: {hex.EncodeToString(hash.Sum(nil))}, "Content-Type": {"application/octet-stream"}}
-	attempts := 0
-	return retry(ctx, func() error {
-		attempts++
-		if _, err := file.Seek(0, io.SeekStart); err != nil {
+	upload := Upload{Name: name, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil))}
+	return retry(ctx, callTime, func() error {
+		var grant Grant
+		if err := r.post(ctx, UploadPath, session, upload, &grant); err != nil || grant.Stored {
 			return err
 		}
-		err := r.request(ctx, http.MethodPut, ArtifactPath+"?name="+url.QueryEscape(name), spec.SessionToken, io.NopCloser(file), size, header, nil)
-		var status *statusError
-		if attempts > 1 && errors.As(err, &status) && status.code == http.StatusConflict {
-			// An earlier attempt was stored, but its answer was lost.
-			return nil
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			return permanentError{err}
+		}
+		service, address, header := "the package storage", grant.URL, grant.Headers
+		if address == "" {
+			service, address, header = controlPlane, r.address(ArtifactPath+"?name="+url.QueryEscape(name)), map[string]string{"Authorization": "Bearer " + session}
+		}
+		sendErr := r.put(ctx, service, address, header, file, size)
+		// Only the answer may be missing. And after a fault of the storage, the control plane has to see it, because such a build is not charged.
+		err := r.post(ctx, CommitPath, session, Commit{Name: name}, nil)
+		if sendErr != nil && err != nil && !temporary(err) && !isGone(err) {
+			return sendErr
 		}
 		return err
 	})

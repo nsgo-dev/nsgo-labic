@@ -14,7 +14,7 @@ import (
 var (
 	// ErrRunnerBusy reports a runner that GitHub does not remove because it runs a job.
 	ErrRunnerBusy = errors.New("the runner is running a job")
-	// ErrGone reports a runner or a job that GitHub does not have.
+	// ErrGone reports a runner, a job or a repository that GitHub does not have.
 	ErrGone = errors.New("github: not found")
 )
 

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // launchLock serialises launches so the platform-wide cap holds. It differs from serverLock, which the control plane holds all the time.
@@ -17,14 +16,14 @@ const launchLock = 727003
 const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, ref_kind, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
-	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at`
+	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.RefKind, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
-		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt)
+		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
 	}
@@ -52,12 +51,11 @@ type rowQuerier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-// buildUsage counts builds created in the month from periodStart. A platform fault before the
-// runner started does not use up a build.
+// buildUsage counts builds created in the month from periodStart. A platform fault does not use up a build.
 func buildUsage(ctx context.Context, q rowQuerier, workspaceID int64, periodStart time.Time) (BuildUsage, error) {
 	var u BuildUsage
 	err := q.QueryRow(ctx, `
-		select count(*) filter (where created_at >= $2 and created_at < $3 and not (status = 'error' and claimed_at is null)),
+		select count(*) filter (where created_at >= $2 and created_at < $3 and status <> 'error'),
 		       coalesce(sum(billed_credits) filter (where created_at >= $2 and created_at < $3), 0)::bigint,
 		       coalesce(sum(prepaid_credits) filter (where created_at >= $2 and created_at < $3), 0)::bigint,
 		       coalesce(sum(max_minutes * credits_per_minute) filter (where status in ('queued', 'launching', 'running')), 0)::bigint,
@@ -231,17 +229,24 @@ func (p *Postgres) RevokeBuildHost(ctx context.Context, workspaceID, id int64, n
 
 func (p *Postgres) RequeueBuild(ctx context.Context, id int64, runnerID string, notBefore time.Time, counted bool) (Build, error) {
 	return scanBuild(p.pool.QueryRow(ctx, `
-		update builds set status = 'queued', launch_token_hash = null, launched_at = null, host_id = null, runner_id = '',
+		update builds set status = 'queued', launch_token_hash = null, session_token_hash = null, launched_at = null, host_id = null, runner_id = '',
 			not_before = $3, launch_attempts = launch_attempts + case when $4 then 1 else 0 end
 		where id = $1 and runner_id = $2 and status = 'launching'
 		returning `+buildColumns, id, runnerID, notBefore, counted))
+}
+
+func (p *Postgres) OfferBuild(ctx context.Context, launchTokenHash, sessionTokenHash string) (Build, error) {
+	return scanBuild(p.pool.QueryRow(ctx, `
+		update builds set session_token_hash = $2
+		where launch_token_hash = $1 and status = 'launching' and coalesce(session_token_hash, $2) = $2
+		returning `+buildColumns, launchTokenHash, sessionTokenHash))
 }
 
 func (p *Postgres) ClaimBuild(ctx context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error) {
 	return scanBuild(p.pool.QueryRow(ctx, `
 		update builds set status = 'running', launch_token_hash = null, session_token_hash = $2,
 			claimed_at = $3, last_seen_at = $3
-		where launch_token_hash = $1 and status = 'launching'
+		where launch_token_hash = $1 and status = 'launching' and coalesce(session_token_hash, $2) = $2
 		returning `+buildColumns, launchTokenHash, sessionTokenHash, now))
 }
 
@@ -264,6 +269,9 @@ func (p *Postgres) FinishBuild(ctx context.Context, id int64, status BuildStatus
 	}
 	if b.Status.Terminal() {
 		return b, false, nil
+	}
+	if status == BuildFailed && b.PlatformFault {
+		status, reason = BuildError, faultReason
 	}
 	minutes := buildCharge(b, status, now)
 	var locked int64
@@ -378,43 +386,100 @@ func (p *Postgres) PruneBuildLogs(ctx context.Context, now time.Time) error {
 	return err
 }
 
-const artifactColumns = `id, build_id, name, size, sha256, storage_key, expires_at`
+const artifactColumns = `id, build_id, name, size, sha256, storage_key, expires_at, pending`
 
-func (p *Postgres) AddBuildArtifact(ctx context.Context, a BuildArtifact) (BuildArtifact, error) {
-	err := p.pool.QueryRow(ctx, `
-		insert into build_artifacts (build_id, name, size, sha256, storage_key, expires_at)
-		values ($1, $2, $3, $4, $5, $6) returning id`,
-		a.BuildID, a.Name, a.Size, a.SHA256, a.StorageKey, a.ExpiresAt).Scan(&a.ID)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
-		return BuildArtifact{}, ErrConflict
-	}
-	return a, err
+func scanArtifact(row pgx.Row) (BuildArtifact, error) {
+	var a BuildArtifact
+	err := row.Scan(&a.ID, &a.BuildID, &a.Name, &a.Size, &a.SHA256, &a.StorageKey, &a.ExpiresAt, &a.Pending)
+	return a, notFound(err)
 }
 
-func (p *Postgres) queryArtifacts(ctx context.Context, query string, arg any) ([]BuildArtifact, error) {
-	rows, err := p.pool.Query(ctx, query, arg)
+type rowsQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func queryArtifacts(ctx context.Context, q rowsQuerier, query string, args ...any) ([]BuildArtifact, error) {
+	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []BuildArtifact{}
-	for rows.Next() {
-		var a BuildArtifact
-		if err := rows.Scan(&a.ID, &a.BuildID, &a.Name, &a.Size, &a.SHA256, &a.StorageKey, &a.ExpiresAt); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BuildArtifact, error) { return scanArtifact(row) })
+}
+
+func (p *Postgres) ReserveBuildArtifact(ctx context.Context, a BuildArtifact, limits ArtifactLimits) (BuildArtifact, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return BuildArtifact{}, err
 	}
-	return out, rows.Err()
+	defer tx.Rollback(ctx)
+	// The row lock makes the packages of one build take turns.
+	var locked int64
+	if err := tx.QueryRow(ctx, `select id from builds where id = $1 and status = 'running' for update`, a.BuildID).Scan(&locked); err != nil {
+		return BuildArtifact{}, notFound(err)
+	}
+	packages, err := queryArtifacts(ctx, tx, `select `+artifactColumns+` from build_artifacts where build_id = $1`, a.BuildID)
+	if err != nil {
+		return BuildArtifact{}, err
+	}
+	existing, err := limits.reserve(a, packages)
+	if err != nil {
+		return BuildArtifact{}, err
+	}
+	if existing == nil {
+		a, err = scanArtifact(tx.QueryRow(ctx, `
+			insert into build_artifacts (build_id, name, size, sha256, storage_key, expires_at, pending)
+			values ($1, $2, $3, $4, $5, $6, true) returning `+artifactColumns,
+			a.BuildID, a.Name, a.Size, a.SHA256, a.StorageKey, a.ExpiresAt))
+	} else if existing.Pending {
+		a, err = scanArtifact(tx.QueryRow(ctx, `update build_artifacts set expires_at = $2 where id = $1 returning `+artifactColumns, existing.ID, a.ExpiresAt))
+	} else {
+		a = *existing
+	}
+	if err != nil {
+		return BuildArtifact{}, err
+	}
+	return a, tx.Commit(ctx)
+}
+
+func (p *Postgres) BuildArtifact(ctx context.Context, buildID int64, name string) (BuildArtifact, error) {
+	return scanArtifact(p.pool.QueryRow(ctx, `select `+artifactColumns+` from build_artifacts where build_id = $1 and name = $2`, buildID, name))
+}
+
+func (p *Postgres) CommitBuildArtifact(ctx context.Context, id int64, expiresAt time.Time) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	for _, update := range []struct {
+		query string
+		args  []any
+	}{
+		{`update builds set platform_fault = false where status = 'running' and id = (select build_id from build_artifacts where id = $1)`, []any{id}},
+		{`update build_artifacts set pending = false, expires_at = $2 where id = $1`, []any{id, expiresAt}},
+	} {
+		tag, err := tx.Exec(ctx, update.query, update.args...)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func (p *Postgres) SetBuildFault(ctx context.Context, buildID int64) error {
+	_, err := p.pool.Exec(ctx, `update builds set platform_fault = true where id = $1 and status = 'running'`, buildID)
+	return err
 }
 
 func (p *Postgres) BuildArtifacts(ctx context.Context, buildID int64) ([]BuildArtifact, error) {
-	return p.queryArtifacts(ctx, `select `+artifactColumns+` from build_artifacts where build_id = $1 order by name`, buildID)
+	return queryArtifacts(ctx, p.pool, `select `+artifactColumns+` from build_artifacts where build_id = $1 and not pending order by name`, buildID)
 }
 
 func (p *Postgres) ExpiredBuildArtifacts(ctx context.Context, now time.Time) ([]BuildArtifact, error) {
-	return p.queryArtifacts(ctx, `select `+artifactColumns+` from build_artifacts where expires_at <= $1 order by id limit 500`, now)
+	return queryArtifacts(ctx, p.pool, `select `+artifactColumns+` from build_artifacts where expires_at <= $1 order by id limit 500`, now)
 }
 
 func (p *Postgres) DeleteBuildArtifact(ctx context.Context, id int64) error {

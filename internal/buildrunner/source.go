@@ -22,8 +22,15 @@ const maxSourceBytes = 4 << 30
 // fetchSource unpacks the commit into dir and then revokes the token, so code
 // from the repository never runs while the token is valid.
 func fetchSource(ctx context.Context, hc *http.Client, spec Spec, dir string) error {
-	err := download(ctx, hc, spec, dir)
-	if revokeErr := revoke(ctx, hc, spec); err == nil {
+	err := retry(ctx, claimTime, func() error {
+		// A try that stopped leaves files.
+		removeAll(dir)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return permanentError{err}
+		}
+		return download(ctx, hc, spec, dir)
+	})
+	if revokeErr := retry(ctx, claimTime, func() error { return revoke(ctx, hc, spec) }); err == nil {
 		err = revokeErr
 	}
 	return err
@@ -41,22 +48,48 @@ func githubRequest(ctx context.Context, method, url, token string) (*http.Reques
 }
 
 func download(ctx context.Context, hc *http.Client, spec Spec, dir string) error {
+	ctx, through, stop := watch(ctx)
+	defer stop()
 	req, err := githubRequest(ctx, http.MethodGet, spec.GitHubAPI+"/repos/"+spec.Repository+"/tarball/"+spec.CommitSHA, spec.SourceToken)
 	if err != nil {
 		return err
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("download the source: %w", err)
+		return fmt.Errorf("download the source: %w", reason(ctx, err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download the source: GitHub answered %s", resp.Status)
+		return fmt.Errorf("download the source: %w", answered("GitHub", resp))
 	}
-	return unpack(resp.Body, dir)
+	body := &failing{Reader: through(resp.Body)}
+	err = unpack(body, dir)
+	if body.err != nil {
+		return fmt.Errorf("download the source: %w", reason(ctx, body.err))
+	}
+	if err != nil {
+		return permanentError{err}
+	}
+	return nil
+}
+
+// failing remembers why its reader failed, which tells a broken connection from a broken archive.
+type failing struct {
+	io.Reader
+	err error
+}
+
+func (f *failing) Read(p []byte) (int, error) {
+	n, err := f.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		f.err = err
+	}
+	return n, err
 }
 
 func revoke(ctx context.Context, hc *http.Client, spec Spec) error {
+	ctx, cancel := context.WithTimeout(ctx, answerTime)
+	defer cancel()
 	req, err := githubRequest(ctx, http.MethodDelete, spec.GitHubAPI+"/installation/token", spec.SourceToken)
 	if err != nil {
 		return err
@@ -65,9 +98,10 @@ func revoke(ctx context.Context, hc *http.Client, spec Spec) error {
 	if err != nil {
 		return fmt.Errorf("revoke the source token: %w", err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent {
-		return fmt.Errorf("revoke the source token: GitHub answered %s", resp.Status)
+	defer resp.Body.Close()
+	// GitHub does not know a token that an earlier try has revoked.
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusUnauthorized {
+		return fmt.Errorf("revoke the source token: %w", answered("GitHub", resp))
 	}
 	return nil
 }

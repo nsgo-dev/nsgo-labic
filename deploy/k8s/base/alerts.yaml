@@ -45,7 +45,7 @@ groups:
           summary: Queued builds, cleanup and retention stand still.
           runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
       - alert: LabicPackagesNotStored
-        expr: sum(count_over_time({container="labic-server"} |~ "store package failed|record package failed|delete expired package failed" [15m])) > 0
+        expr: sum(count_over_time({container="labic-server"} |~ "store package failed|delete expired package failed" [15m])) > 0
         labels:
           severity: critical
         annotations:

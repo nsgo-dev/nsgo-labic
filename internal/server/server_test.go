@@ -28,6 +28,8 @@ import (
 )
 
 type fakeGitHub struct {
+	// tokenErr fails SourceToken.
+	tokenErr error
 	fakeRunners
 	fakeHook
 	mu    sync.Mutex
@@ -139,7 +141,7 @@ func (f *fakeGitHub) RegistrationToken(_ context.Context, installationID int64, 
 }
 
 func (f *fakeGitHub) SourceToken(_ context.Context, installationID, repositoryID int64) (string, error) {
-	return fmt.Sprintf("source-%d-%d", installationID, repositoryID), nil
+	return fmt.Sprintf("source-%d-%d", installationID, repositoryID), f.tokenErr
 }
 
 // HasFile finds every file of a repository without a list of its own.

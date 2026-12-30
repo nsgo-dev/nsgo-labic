@@ -34,6 +34,9 @@ var refusalStatus = map[cloudapi.Code]int{
 	cloudapi.CodeLastOwner:           http.StatusConflict,
 	cloudapi.CodePersonalWorkspace:   http.StatusConflict,
 	cloudapi.CodeGitHubUnconfirmed:   http.StatusBadGateway,
+	cloudapi.CodeUnauthenticated:     http.StatusUnauthorized,
+	cloudapi.CodeClientOutdated:      http.StatusUpgradeRequired,
+	cloudapi.CodeInternal:            http.StatusInternalServerError,
 }
 
 // refuse says why the server does not do what was asked. Clients branch on the code, and pages show the message.

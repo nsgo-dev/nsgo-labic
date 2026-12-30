@@ -4,11 +4,20 @@ package buildrunner
 
 import "github.com/nsgo-dev/nsgo-labic/internal/signing"
 
-// Paths of the runner API. Claim takes the launch token and the others take the
-// session token that claim returns, all as bearer tokens.
+// Protocol is the version of the runner API. The control plane refuses a runner with another one, so an incompatible change needs a new number.
+const Protocol = 2
+
+// Paths of the runner API. Claim and start take the launch token, and the others the session token, all as bearer tokens. Every request can be repeated when its answer is lost.
 const (
-	ClaimPath    = "/api/v1/builds/claim"
-	LogsPath     = "/api/v1/builds/logs"
+	// ClaimPath takes a Claim and answers a Spec.
+	ClaimPath = "/api/v1/builds/claim"
+	// StartPath takes the same Claim after the runner has the Spec. It ends the use of the launch token and starts the clock, and the runner runs nothing of the customer before its answer.
+	StartPath = "/api/v1/builds/start"
+	LogsPath  = "/api/v1/builds/logs"
+	// UploadPath takes an Upload and answers a Grant, and CommitPath takes a Commit after the file was sent.
+	UploadPath = "/api/v1/builds/uploads"
+	CommitPath = "/api/v1/builds/uploads/commit"
+	// ArtifactPath takes the content of an announced package, whose name is in the query, when the Grant has no address.
 	ArtifactPath = "/api/v1/builds/artifacts"
 	FinishPath   = "/api/v1/builds/finish"
 )
@@ -20,23 +29,27 @@ const (
 	// MaxArtifactBytes and MaxArtifacts bound what one build may upload.
 	MaxArtifactBytes = 1 << 30
 	MaxArtifacts     = 50
-	// SHA256Header carries the hex digest of an uploaded package.
-	SHA256Header = "X-Content-Sha256"
 )
+
+// Claim asks for a build. The runner makes up the session token, so that it can ask again and nobody else can.
+type Claim struct {
+	Protocol     int    `json:"protocol"`
+	SessionToken string `json:"session_token"`
+}
 
 // Spec is everything the runner needs for its build.
 type Spec struct {
-	BuildID      int64    `json:"build_id"`
-	SessionToken string   `json:"session_token"`
-	GitHubAPI    string   `json:"github_api"`
-	Repository   string   `json:"repository"`
-	CommitSHA    string   `json:"commit_sha"`
-	SourceToken  string   `json:"source_token"`
-	AppDir       string   `json:"app_dir"`
-	Target       string   `json:"target"`
-	Channel      string   `json:"channel"`
-	MaxMinutes   int64    `json:"max_minutes"`
-	Secrets      []Secret `json:"secrets"`
+	Protocol    int      `json:"protocol"`
+	BuildID     int64    `json:"build_id"`
+	GitHubAPI   string   `json:"github_api"`
+	Repository  string   `json:"repository"`
+	CommitSHA   string   `json:"commit_sha"`
+	SourceToken string   `json:"source_token"`
+	AppDir      string   `json:"app_dir"`
+	Target      string   `json:"target"`
+	Channel     string   `json:"channel"`
+	MaxMinutes  int64    `json:"max_minutes"`
+	Secrets     []Secret `json:"secrets"`
 	// Signing holds the credentials that this target needs.
 	Signing []signing.Credential `json:"signing"`
 	// Notes are written to the start of the log.
@@ -58,6 +71,26 @@ type Secret struct {
 
 type Logs struct {
 	Lines []string `json:"lines"`
+}
+
+// Upload announces a package. SHA256 is in lowercase hex.
+type Upload struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// Grant says where the content of a package goes.
+type Grant struct {
+	// Stored is set when the control plane has the package already.
+	Stored bool `json:"stored"`
+	// URL takes the content in a PUT request with exactly these headers. Without a URL, the content goes to ArtifactPath.
+	URL     string            `json:"url,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+type Commit struct {
+	Name string `json:"name"`
 }
 
 type Finish struct {
