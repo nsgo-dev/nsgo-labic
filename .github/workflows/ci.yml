@@ -18,7 +18,8 @@ concurrency:
 jobs:
   hosted:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    # The repository variable LABIC_LINUX_RUNNER names this project's own on-demand runners. Delete it to go back to GitHub's machines.
+    runs-on: ${{ vars.LABIC_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +31,20 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Install what only GitHub's image has
+        env:
+          KUSTOMIZE: v5.8.3
+          KUSTOMIZE_SHA256: cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
+        run: |
+          if ! ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1; then
+            sudo apt-get update -q
+            sudo apt-get install -yq --no-install-recommends postgresql
+          fi
+          if ! command -v kustomize >/dev/null; then
+            curl -fsSL -o "$RUNNER_TEMP/kustomize.tar.gz" "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F$KUSTOMIZE/kustomize_${KUSTOMIZE}_linux_amd64.tar.gz"
+            echo "$KUSTOMIZE_SHA256  $RUNNER_TEMP/kustomize.tar.gz" | sha256sum --check
+            sudo tar -xzf "$RUNNER_TEMP/kustomize.tar.gz" -C /usr/local/bin kustomize
+          fi
       - name: Go checks
         run: make test
       - name: Site tests
@@ -44,7 +59,7 @@ jobs:
   build-e2e:
     # Builds a new NSGo app from a private repository stand-in in disposable containers.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.LABIC_LINUX_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4

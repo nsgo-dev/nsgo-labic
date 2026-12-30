@@ -99,6 +99,8 @@ export async function launch() {
     "--hide-scrollbars",
     "--no-first-run",
     "--no-default-browser-check",
+    // Without a keyring that answers, Chrome holds every request for the 25 seconds of a D-Bus timeout.
+    "--password-store=basic",
     "--remote-debugging-port=0",
     `--user-data-dir=${profile}`,
     "about:blank",

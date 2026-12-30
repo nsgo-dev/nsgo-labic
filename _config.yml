@@ -7,3 +7,5 @@ exclude:
   - docs/cloud
   - docs/cloud-api.md
   - docs/phone-app.md
+# The runbook is for operators.
+  - docs/runbook.md
