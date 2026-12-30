@@ -59,17 +59,16 @@ func (m *Memory) PersonalWorkspace(_ context.Context, userID int64) (Workspace, 
 			return *w, nil
 		}
 	}
-	user, ok := m.users[userID]
-	if !ok {
+	if !m.userLivesLocked(userID) {
 		return Workspace{}, ErrNotFound
 	}
-	return m.addWorkspaceLocked(Workspace{Name: user.Login, PersonalUserID: userID, CreatedAt: time.Now()}, userID), nil
+	return m.addWorkspaceLocked(Workspace{Name: m.users[userID].Login, PersonalUserID: userID, CreatedAt: time.Now()}, userID), nil
 }
 
 func (m *Memory) CreateWorkspace(_ context.Context, userID int64, name string, now time.Time) (Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.users[userID]; !ok {
+	if !m.userLivesLocked(userID) {
 		return Workspace{}, ErrNotFound
 	}
 	return m.addWorkspaceLocked(Workspace{Name: name, CreatedAt: now}, userID), nil
@@ -78,10 +77,18 @@ func (m *Memory) CreateWorkspace(_ context.Context, userID int64, name string, n
 func (m *Memory) WorkspaceByID(_ context.Context, id int64) (Workspace, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if w, ok := m.workspaces.byID[id]; ok {
+	if w := m.liveWorkspaceLocked(id); w != nil {
 		return *w, nil
 	}
 	return Workspace{}, ErrNotFound
+}
+
+// liveWorkspaceLocked returns nil for a workspace that is missing or deleted.
+func (m *Memory) liveWorkspaceLocked(id int64) *Workspace {
+	if w := m.workspaces.byID[id]; w != nil && w.DeletedAt == nil {
+		return w
+	}
+	return nil
 }
 
 func (m *Memory) WorkspaceByStripeCustomer(_ context.Context, customerID string) (Workspace, error) {
@@ -129,8 +136,8 @@ func (m *Memory) WorkspacesByUser(_ context.Context, userID int64) ([]Membership
 func (m *Memory) editWorkspace(id int64, edit func(*Workspace)) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	w, ok := m.workspaces.byID[id]
-	if !ok {
+	w := m.liveWorkspaceLocked(id)
+	if w == nil {
 		return ErrNotFound
 	}
 	edit(w)
@@ -229,6 +236,9 @@ func (m *Memory) RemoveMember(_ context.Context, id, userID int64) error {
 func (m *Memory) Invite(_ context.Context, invitation Invitation) (Invitation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.liveWorkspaceLocked(invitation.WorkspaceID) == nil {
+		return Invitation{}, ErrNotFound
+	}
 	for i, other := range m.workspaces.invitations {
 		if other.WorkspaceID == invitation.WorkspaceID && other.GitHubID == invitation.GitHubID {
 			invitation.ID = other.ID
@@ -276,6 +286,9 @@ func (m *Memory) takeInvitationLocked(match func(Invitation) bool) (Invitation, 
 func (m *Memory) AcceptInvitation(_ context.Context, invitationID int64, user User, maxMembers int, now time.Time) (Membership, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.userLivesLocked(user.ID) {
+		return Membership{}, ErrNotFound
+	}
 	for _, i := range m.workspaces.invitations {
 		if i.ID != invitationID || i.GitHubID != user.GitHubID || !i.ExpiresAt.After(now) {
 			continue
@@ -317,6 +330,9 @@ func (m *Memory) DeleteInvitation(_ context.Context, workspaceID, invitationID i
 func (m *Memory) SaveWorkspaceRepository(_ context.Context, repo WorkspaceRepository) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.liveWorkspaceLocked(repo.WorkspaceID) == nil {
+		return ErrNotFound
+	}
 	for i, other := range m.workspaces.repos {
 		if other.WorkspaceID == repo.WorkspaceID && other.GitHubID == repo.GitHubID {
 			repo.DefaultBranch, repo.CommitStatuses = cmp.Or(repo.DefaultBranch, other.DefaultBranch), other.CommitStatuses
@@ -407,6 +423,9 @@ func (m *Memory) DeleteWorkspaceRepository(_ context.Context, workspaceID, githu
 func (m *Memory) AddWorkspaceEvent(_ context.Context, event WorkspaceEvent) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.liveWorkspaceLocked(event.WorkspaceID) == nil {
+		return nil
+	}
 	event.ID = m.id()
 	m.workspaces.events = append(m.workspaces.events, event)
 	return nil

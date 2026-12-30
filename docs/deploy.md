@@ -81,7 +81,7 @@ With the gcp launcher, the server refuses to start without the key unless `LABIC
    ```
 
    GitHub creates the package as private. Make it public once in the package settings, or give the cluster a pull secret.
-2. Set your values in `settings.env`. Every setting is described in [`builds.md`](builds.md#settings) and the [README](../README.md#configuration). The site needs a support address and the addresses of your terms and privacy policy.
+2. Set your values in `settings.env`. Every setting is described in [`builds.md`](builds.md#settings) and the [README](../README.md#configuration). The site needs a support address, and the addresses and the version of your terms and privacy policy.
 3. Create the Secrets. Keep them out of Git, or encrypt them with a tool such as Sealed Secrets or SOPS.
 
    | Secret | Keys |
@@ -162,7 +162,7 @@ The command uses the settings of the pod and prints one line for each result. `F
 
 Then start a build of a small app on every target that you offer.
 
-If the server does not start, its log names the wrong setting. With `LABIC_BUILD_SITE` it refuses the docker launcher, addresses without https, and missing addresses for support, terms and privacy.
+If the server does not start, its log names the wrong setting. With `LABIC_BUILD_SITE` it refuses the docker launcher, addresses without https, and a missing support address, address of the terms or the privacy policy, or version of them.
 
 ## Invite people to the beta
 

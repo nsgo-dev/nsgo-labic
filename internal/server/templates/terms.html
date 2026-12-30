@@ -1,0 +1,16 @@
+{{define "content"}}
+{{$page := .TermsPage}}
+<div class="tray">
+  <section class="card center" id="terms">
+    <h1>{{if $page.Again}}The terms have changed{{else}}Terms of {{.Brand}}{{end}}</h1>
+    {{if $page.Form.Section}}{{template "refusal" $page.Form}}{{end}}
+    <form class="accept" method="post" action="/terms">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="version" value="{{$page.Version}}">
+      {{template "accept" .}}
+      <button class="primary" type="submit">Continue</button>
+    </form>
+    <p class="note">Version {{$page.Version}}. If you do not agree, you can sign out or <a href="/account">delete your account</a>.</p>
+  </section>
+</div>
+{{end}}

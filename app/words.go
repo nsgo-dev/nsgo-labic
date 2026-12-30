@@ -38,6 +38,8 @@ func describe(m locales.Messages, err error) string {
 			return m.ErrorNoCredits()
 		case cloudapi.CodeBuildsExhausted:
 			return m.ErrorNoBuilds()
+		case cloudapi.CodeTermsRequired:
+			return m.ErrorTerms()
 		case cloudapi.CodeAccountTooNew:
 			return m.ErrorTooNew()
 		case cloudapi.CodeTargetUnavailable, cloudapi.CodeFreeBuildsPaused:

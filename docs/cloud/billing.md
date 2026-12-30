@@ -2,6 +2,8 @@
 
 The Pricing page lists the plans and their limits.
 
+A plan belongs to one workspace. In your personal workspace it is for you alone, on every plan. To work with others, [make it a team](workspaces.md#make-a-team-of-your-personal-workspace), before or after you choose a plan.
+
 ## Credits
 
 A credit is one minute of a Linux build machine. Where Macs are offered, a minute on
@@ -45,3 +47,4 @@ download invoices, and cancel.
 - When a plan ends, a personal workspace returns to the free plan. A team
   workspace can no longer build. Members can still download packages until these
   expire.
+- You can [delete a workspace](workspaces.md#delete-a-workspace) when its plan has ended. Prepaid credits that are left are lost.

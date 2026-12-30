@@ -27,10 +27,14 @@ type fakeStripe struct {
 	refunded      int
 	dispute       string
 	checkouts     []url.Values
+	// sessions are the open Checkout sessions.
+	sessions  []string
+	expired   []string
+	cancelled []string
 }
 
 func subscription(status, price string, cancelAt int64) string {
-	return fmt.Sprintf(`{"status":%q,"cancel_at":%d,"items":{"data":[{"price":{"id":%q}}]}}`, status, cancelAt, price)
+	return fmt.Sprintf(`{"id":"sub_1","status":%q,"cancel_at":%d,"items":{"data":[{"price":{"id":%q}}]}}`, status, cancelAt, price)
 }
 
 func (f *fakeStripe) start(t *testing.T) *httptest.Server {
@@ -45,6 +49,24 @@ func (f *fakeStripe) start(t *testing.T) *httptest.Server {
 		r.ParseForm()
 		f.checkouts = append(f.checkouts, r.PostForm)
 		io.WriteString(w, `{"url":"https://checkout.stripe.com/c/1"}`)
+	})
+	mux.HandleFunc("GET /v1/checkout/sessions", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("customer") != "cus_1" || r.URL.Query().Get("status") != "open" {
+			t.Errorf("query = %v", r.URL.Query())
+		}
+		rows := []string{}
+		for _, id := range f.sessions {
+			rows = append(rows, fmt.Sprintf(`{"id":%q,"status":"open"}`, id))
+		}
+		fmt.Fprintf(w, `{"data":[%s]}`, strings.Join(rows, ","))
+	})
+	mux.HandleFunc("POST /v1/checkout/sessions/{id}/expire", func(w http.ResponseWriter, r *http.Request) {
+		f.expired, f.sessions = append(f.expired, r.PathValue("id")), nil
+		io.WriteString(w, `{}`)
+	})
+	mux.HandleFunc("DELETE /v1/subscriptions/{id}", func(w http.ResponseWriter, r *http.Request) {
+		f.cancelled, f.subscriptions = append(f.cancelled, r.PathValue("id")), ""
+		io.WriteString(w, `{}`)
 	})
 	mux.HandleFunc("GET /v1/checkout/sessions/{id}", func(w http.ResponseWriter, r *http.Request) {
 		mode := "payment"

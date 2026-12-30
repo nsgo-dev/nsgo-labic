@@ -193,6 +193,22 @@
 </div>
 {{end}}
 
+{{if and $page.IsOwner $workspace.Personal}}
+<div class="tray">
+  <section class="card" id="team">
+    <h2>Convert to a team</h2>
+    {{if eq $form.Section "team"}}{{template "refusal" $form}}{{end}}
+    <p class="card-desc">The team keeps this workspace's plan, credits, builds, repositories, triggers and signing credentials, and you can invite people. You get a new, empty personal workspace. If this workspace has builds this month, the new one gets free builds from next month on. This cannot be undone.{{if not $page.Plan.Paid}} A team needs a paid plan to build.{{end}}</p>
+    <form class="create" method="post" action="/workspace/convert#team">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      <label>Team name <input name="name" value="{{$form.Value "team" "name" ""}}" required maxlength="60" autocomplete="off"></label>
+      <button class="ghost" type="submit">Convert</button>
+    </form>
+  </section>
+</div>
+{{end}}
+
 {{if and $page.IsOwner (not $workspace.Personal)}}
 <div class="tray">
   <section class="card" id="name">
@@ -275,6 +291,18 @@
       <a class="ghost small" href="/workspace/audit.csv">Export CSV</a>
     </p>
     {{else}}<p class="muted">No events yet.</p>{{end}}
+  </section>
+</div>
+{{end}}
+
+{{if $page.IsOwner}}
+<div class="tray">
+  <section class="card" id="data">
+    <h2>Data</h2>
+    <p class="actions">
+      <a class="ghost small" href="/workspace/export">Export as JSON</a>
+      {{if not $workspace.Personal}}<a class="danger small" href="/workspace/delete">Delete workspace</a>{{end}}
+    </p>
   </section>
 </div>
 {{end}}

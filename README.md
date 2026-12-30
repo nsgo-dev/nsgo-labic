@@ -214,6 +214,7 @@ With `LABIC_RUNNERS_FILE`, each queued job that asks for a class of the file get
 | `LABIC_JOBS_ENABLED` | no | `true` | `false` leaves out GitHub Actions jobs: no pages for runners, jobs and agents, and no agent API. Needs `LABIC_BUILDS_ENABLED=true` |
 | `LABIC_SUPPORT_EMAIL` | with a [product site](docs/builds.md#product-site) | - | Address that pages name to people without access, with stopped builds or with a failed build |
 | `LABIC_TERMS_URL`, `LABIC_PRIVACY_URL` | with a [product site](docs/builds.md#product-site) | - | https addresses of your terms and privacy policy, shown in every footer |
+| `LABIC_TERMS_VERSION` | with a [product site](docs/builds.md#product-site) | - | Version of both that people [accept](docs/builds.md#acceptance-of-the-terms), such as `2027-01-15`. Has no effect without builds |
 | `LABIC_GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override for tests |
 | `LABIC_GITHUB_OAUTH_BASE_URL` | no | `https://github.com/login/oauth` | Override for tests |
 | `LABIC_RUNNER_MAX_ACTIVE` | no | `20` | Open runners per user |

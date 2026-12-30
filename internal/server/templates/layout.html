@@ -50,7 +50,7 @@
 </aside>
 <div class="main">
   <header class="topbar">
-    <span class="workspace-chip"><span class="avatar small" aria-hidden="true">{{printf "%.1s" .User.Login}}</span><span class="workspace-name">{{.User.Login}}</span></span>
+    {{if .BuildsEnabled}}<a class="workspace-chip" href="/account" aria-label="Account {{.User.Login}}"{{if eq .ActiveNav "account"}} aria-current="page"{{end}}><span class="avatar small" aria-hidden="true">{{printf "%.1s" .User.Login}}</span><span class="workspace-name">{{.User.Login}}</span></a>{{else}}<span class="workspace-chip"><span class="avatar small" aria-hidden="true">{{printf "%.1s" .User.Login}}</span><span class="workspace-name">{{.User.Login}}</span></span>{{end}}
     <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
   </header>
   <main class="content">

@@ -16,7 +16,7 @@ import (
 // launchLock serialises launches so the platform-wide cap holds. It differs from serverLock, which the control plane holds all the time.
 const launchLock = 727003
 
-const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
+const buildColumns = `id, workspace_id, coalesce(user_id, 0), created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, ref_kind, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
 	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with, sent_bytes, nsgo_version`
@@ -106,7 +106,7 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	defer tx.Rollback(ctx)
 	// The row lock makes concurrent requests of one workspace take turns.
 	var locked int64
-	if err := tx.QueryRow(ctx, `select id from workspaces where id = $1 for update`, b.WorkspaceID).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `select id from workspaces where id = $1 and deleted_at is null for update`, b.WorkspaceID).Scan(&locked); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Build{}, ErrNotFound
 		}
@@ -114,6 +114,11 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	}
 	if err := runTrigger(ctx, tx, b, now); err != nil {
 		return Build{}, err
+	}
+	if limits.Free != nil {
+		if err := checkFreeAllowance(ctx, tx, b.WorkspaceID, *limits.Free, now); err != nil {
+			return Build{}, err
+		}
 	}
 	usage, err := buildUsage(ctx, tx, b.WorkspaceID, periodStart)
 	if err != nil {
@@ -161,6 +166,7 @@ func (p *Postgres) launch(ctx context.Context, workspaceID int64, hostID *int64,
 		  and ($9 = 'self' or (select count(*) from builds where pool = 'platform' and host_id is not null and status in ('launching', 'running'))
 			+ (select count(*) from build_machines where deleted_at is null) < $3)
 		  and not exists (select 1 from build_pause where reason <> '')
+		  and exists (select 1 from workspaces where id = $1 and deleted_at is null)
 		returning `+buildColumns, workspaceID, l.WorkspaceMax, l.PlatformMax, l.TokenHash, l.RunnerSuffix, now, hostID, os, string(pool), l.Held))
 	if err != nil {
 		return Build{}, err
@@ -224,7 +230,8 @@ func scanHost(row pgx.Row) (BuildHost, error) {
 func (p *Postgres) CreateBuildHost(ctx context.Context, h BuildHost, tokenHash string, now time.Time) (BuildHost, error) {
 	return scanHost(p.pool.QueryRow(ctx, `
 		insert into build_hosts (workspace_id, name, os, token_hash, created_at)
-		values (nullif($1::bigint, 0), $2, $3, $4, $5) returning `+hostColumns, h.WorkspaceID, h.Name, h.OS, tokenHash, now))
+		select nullif($1::bigint, 0), $2, $3, $4, $5
+		where $1 = 0 or exists (select 1 from workspaces where id = $1 and deleted_at is null for share) returning `+hostColumns, h.WorkspaceID, h.Name, h.OS, tokenHash, now))
 }
 
 func (p *Postgres) TouchBuildHost(ctx context.Context, tokenHash string, slots int, version string, now time.Time) (BuildHost, error) {
@@ -534,14 +541,13 @@ func (p *Postgres) DeleteBuildArtifact(ctx context.Context, id int64) error {
 }
 
 func (p *Postgres) SetBuildSecret(ctx context.Context, s BuildSecret) error {
-	_, err := p.pool.Exec(ctx, `
+	return p.execOne(ctx, `
 		insert into build_secrets (workspace_id, repository_github_id, kind, name, ciphertext, detail, expires_at, updated_at, key_id, wrapped_key, systems, packages)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		select id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 from workspaces where id = $1 and deleted_at is null for share
 		on conflict (workspace_id, repository_github_id, kind, name) do update
 		set ciphertext = excluded.ciphertext, detail = excluded.detail, expires_at = excluded.expires_at, updated_at = excluded.updated_at,
 		    key_id = excluded.key_id, wrapped_key = excluded.wrapped_key, systems = excluded.systems, packages = excluded.packages`,
 		s.WorkspaceID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.Detail, s.ExpiresAt, s.UpdatedAt, s.KeyID, s.WrappedKey, s.Scope.Systems, s.Scope.Packages)
-	return err
 }
 
 func (p *Postgres) SetBuildSecretScope(ctx context.Context, workspaceID, id int64, scope signing.Scope) (BuildSecret, error) {

@@ -50,6 +50,9 @@ func (m *Memory) UserEmail(_ context.Context, userID int64) (UserEmail, error) {
 func (m *Memory) SetPendingEmail(_ context.Context, userID int64, address, codeHash string, expiresAt time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.userLivesLocked(userID) {
+		return ErrNotFound
+	}
 	if m.mail.addresses == nil {
 		m.mail.addresses = map[int64]*memoryEmail{}
 	}

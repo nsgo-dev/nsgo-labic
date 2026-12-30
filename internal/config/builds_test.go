@@ -19,6 +19,7 @@ func TestBuildsConfig(t *testing.T) {
 		"LABIC_SUPPORT_EMAIL":      "support@example.com",
 		"LABIC_TERMS_URL":          "https://example.com/terms",
 		"LABIC_PRIVACY_URL":        "https://example.com/privacy",
+		"LABIC_TERMS_VERSION":      "2027-01-15",
 	}
 	load := func(changes map[string]string) (Config, error) {
 		return Load(func(name string) string {
@@ -41,11 +42,18 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(map[string]string{"LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BUILD_DOCKER_IMAGE": ""}); err != nil || cfg.Builds.Launcher != "hosts" {
 		t.Fatalf("hosts only = %+v, %v", cfg.Builds, err)
 	}
-	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_DEMO": "true", "LABIC_SUPPORT_EMAIL": "", "LABIC_TERMS_URL": "", "LABIC_PRIVACY_URL": ""}); err != nil {
+	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_DEMO": "true", "LABIC_SUPPORT_EMAIL": "", "LABIC_TERMS_URL": "", "LABIC_PRIVACY_URL": "", "LABIC_TERMS_VERSION": ""}); err != nil {
 		t.Fatalf("a demonstration = %v", err)
 	}
 	if _, err := load(map[string]string{"LABIC_BUILD_SITE": "public", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test"}); err != nil {
 		t.Fatalf("a public site = %v", err)
+	}
+	if cfg.Builds.TermsVersion != "2027-01-15" {
+		t.Fatalf("terms version = %q", cfg.Builds.TermsVersion)
+	}
+	// The runner service asks nobody for terms, and any value there is harmless.
+	if cfg, err := load(map[string]string{"LABIC_BUILDS_ENABLED": "", "LABIC_TERMS_VERSION": "not a version"}); err != nil || cfg.Builds.TermsVersion != "" {
+		t.Fatalf("terms without builds = %q, %v", cfg.Builds.TermsVersion, err)
 	}
 	if cfg.Builds.Apple != AppleWaitlist || !cfg.JobsEnabled {
 		t.Fatalf("defaults = Apple %q, jobs %v", cfg.Builds.Apple, cfg.JobsEnabled)
@@ -119,6 +127,9 @@ func TestBuildsConfig(t *testing.T) {
 		"site without terms":       {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_TERMS_URL": ""},
 		"site without privacy":     {"LABIC_BUILD_SITE": "public", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_PRIVACY_URL": ""},
 		"name in the support mail": {"LABIC_SUPPORT_EMAIL": "Support <support@example.com>"},
+		"site without a version":   {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "https://cloud.test", "LABIC_TERMS_VERSION": ""},
+		"terms version":            {"LABIC_TERMS_VERSION": "version 2"},
+		"version without terms":    {"LABIC_TERMS_URL": ""},
 		"http terms":               {"LABIC_TERMS_URL": "http://example.com/terms"},
 		"privacy without a host":   {"LABIC_PRIVACY_URL": "https:///privacy"},
 		"unknown Apple state":      {"LABIC_BUILD_APPLE": "yes"},

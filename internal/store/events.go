@@ -74,7 +74,7 @@ type EventStore interface {
 	FinishPush(ctx context.Context, deliveryID string) error
 	// TriggersRun returns the ids of the triggers that a delivery started or that were refused.
 	TriggersRun(ctx context.Context, deliveryID string) ([]int64, error)
-	// RefusePush records that a trigger starts no build for a push. It returns false when the trigger has a build or a refusal for this delivery.
+	// RefusePush records that a trigger starts no build for a push. It returns false when the trigger has a build or a refusal for this delivery, or its workspace is deleted.
 	RefusePush(ctx context.Context, push PushEvent, trigger BuildTrigger, refusal Refusal, now time.Time) (bool, error)
 	// RefusedPushes returns the newest first.
 	RefusedPushes(ctx context.Context, workspaceID int64, limit int) ([]RefusedPush, error)

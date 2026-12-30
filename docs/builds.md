@@ -301,7 +301,7 @@ invoices in Stripe's customer portal.
 
 | Variable | Purpose |
 |----------|---------|
-| `LABIC_STRIPE_KEY` | Restricted key that can write customers, Checkout sessions and portal sessions, and read subscriptions, PaymentIntents, charges and disputes. `labic-server check` also reads prices and webhook endpoints |
+| `LABIC_STRIPE_KEY` | Restricted key that can write customers, Checkout sessions, portal sessions and subscriptions, and read PaymentIntents, charges and disputes. It writes subscriptions only to cancel one that was bought while its workspace was deleted. `labic-server check` also reads prices and webhook endpoints |
 | `LABIC_STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint |
 | `LABIC_STRIPE_PRICE_STARTER`, `LABIC_STRIPE_PRICE_TEAM`, `LABIC_STRIPE_PRICE_CREDITS` | Price ids. To change a price, put the new id first and keep the old ones after it, separated by spaces: subscriptions keep the price they started with |
 | `LABIC_STRIPE_TAX` | `true` lets Stripe Tax add tax, and collects addresses and tax ids |
@@ -323,6 +323,8 @@ credits again.
 | A payment for a plan fails | The plan stays while Stripe retries; the Billing page shows a notice |
 | A subscription has an unknown price | The plan stays and an error is logged. Add the price id to the settings |
 | A subscription ends | The workspace returns to the free plan, or to no plan for a team |
+| An owner deletes a workspace with a subscription | Refused until the subscription has ended |
+| A checkout completes after its workspace was deleted | The subscription is cancelled and an error is logged. [Refund the payment](runbook.md#a-customer-asks-to-delete-their-data) |
 | A credit purchase is refunded | The same share of its credits is taken back |
 | A credit purchase is disputed | All its credits are taken back, and returned if the dispute is won |
 | A payment for a plan is refunded or disputed | It is logged and audited. Cancel the subscription in Stripe if the plan should end |
@@ -345,7 +347,7 @@ stand-in only.
 
 | Control | How it works |
 |---------|--------------|
-| Free allowance per person | Only personal workspaces get free credits, and the GitHub account must be 30 days old |
+| Free allowance per person | Only personal workspaces get free credits, and the GitHub account must be 30 days old. Deleting the account or converting the workspace does not give new free builds in the same month: a keyed hash of the GitHub account id stays until the month ends |
 | Capacity | Free builds start only while less than half of `LABIC_BUILD_MAX_RUNNERS` is in use |
 | Machines | Apple targets need a paid plan, because Macs cost the most |
 | Time | Every build has a hard limit; free builds end after 15 minutes |
@@ -378,13 +380,13 @@ Set `LABIC_BUILD_DAILY_BUDGET_USD`, `LABIC_BUILD_MONTHLY_BUDGET_USD` or both. Th
 - Builds of a workspace without a paid plan are free builds here, also when prepaid credits pay for them.
 - Days and months are in UTC.
 - The budget covers machine time only: not packages, traffic, Macs of [build hosts](build-hosts.md) or the control plane. Set a budget with alerts at the provider as well.
-- A machine counts from the moment that the control plane asks for it until it is seen to be gone.
+- A machine counts from the moment that the control plane asks for it until it is seen to be gone. It still counts after its workspace was deleted.
 
 ```bash
 labic-server cost --month 2026-12    # by plan, target and workspace
 ```
 
-`cost` adds packages and traffic, with prices that its options change; `-h` lists them. It counts a workspace under the plan that it has now. Stored packages are estimated from their size and retention, and traffic as [described](nsgo-cloud.md#usage-beside-credits). What Cloud NAT charges for each GiB is not included.
+`cost` adds packages and traffic, with prices that its options change; `-h` lists them. It counts a workspace under the plan that it has now, and leaves out builds of workspaces that were deleted. Stored packages are estimated from their size and retention, and traffic as [described](nsgo-cloud.md#usage-beside-credits). What Cloud NAT charges for each GiB is not included.
 
 ## Pause all builds
 
@@ -406,9 +408,15 @@ During a pause, new builds wait in the queue, also those for customers' own buil
 | `preview` | The pages say that nothing is on sale, and ask search engines not to list them |
 | `public` | The pages invite people to sign up. Set it at launch |
 
-With a site, the control plane refuses to start with the docker launcher, with an address that is not https, or without `LABIC_SUPPORT_EMAIL`, `LABIC_TERMS_URL` and `LABIC_PRIVACY_URL`. `LABIC_BUILD_DEMO=true` allows all of that for a `preview` site on your own computer.
+With a site, the control plane refuses to start with the docker launcher, with an address that is not https, or without `LABIC_SUPPORT_EMAIL`, `LABIC_TERMS_URL`, `LABIC_PRIVACY_URL` and `LABIC_TERMS_VERSION`. `LABIC_BUILD_DEMO=true` allows all of that for a `preview` site on your own computer.
 
-The three settings appear in the footer of every page. The pages also name the support address to people without access, on stopped workspaces, on failed builds, and next to the Enterprise plan. This program holds no legal text: write your terms and privacy policy, and give their addresses.
+The three addresses appear in the footer of every page. The pages also name the support address to people without access, on stopped workspaces, on failed builds, and next to the Enterprise plan. This program holds no legal text: write your terms and privacy policy, and give their addresses.
+
+### Acceptance of the terms
+
+`LABIC_TERMS_VERSION` names the present version of the terms and the privacy policy together, with up to 40 letters, digits, dots, hyphens and underscores. People accept it after their first sign-in, before they can use builds, and again with every purchase. The control plane records who accepted which version, when, and at sign-in or at the checkout of which workspace, in `terms_acceptances`.
+
+When you publish a new text, change the version too. People are then asked again at their next sign-in, and before they open the builds or change anything, also in an app. Builds on push that are set up go on. A person who does not agree can still see the workspace and billing pages, end a subscription, hand a team over, export the data, and delete workspaces and the account. Without the setting, nobody is asked. Sites that run only GitHub Actions jobs never ask.
 
 Plan limits come from `internal/plans`, and credit rates from the settings of the
 control plane, so the pages cannot differ from what builds are charged.

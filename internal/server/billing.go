@@ -47,7 +47,7 @@ func creditTerms(workspace store.Workspace) string {
 }
 
 func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleAdmin)
+	user, workspace, ok := s.leavingUser(w, r, store.RoleAdmin)
 	if !ok {
 		return
 	}
@@ -122,6 +122,10 @@ func (s *Server) handlePlanCheckout(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusConflict, "This workspace already has a subscription. Reload the page in a minute.")
 		return
 	}
+	if err := s.acceptAtCheckout(r, user, workspace); err != nil {
+		s.buildFailure(w, r, "Could not save your answer. Try again.", err)
+		return
+	}
 	s.auditWorkspace(ctx, workspace.ID, user.Login, "checkout_opened", plan.ID)
 	target, err := s.stripe.Checkout(ctx, customer, price, s.cfg.BaseURL+"/billing")
 	if err != nil {
@@ -132,7 +136,7 @@ func (s *Server) handlePlanCheckout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) stripeCustomer(ctx context.Context, workspace store.Membership) (string, error) {
-	if s.hasStripeCustomer(workspace) {
+	if s.hasStripeCustomer(workspace.Workspace) {
 		return workspace.StripeCustomer, nil
 	}
 	customer, err := s.stripe.CreateCustomer(ctx, workspace.ID, workspace.Name)
@@ -144,7 +148,7 @@ func (s *Server) stripeCustomer(ctx context.Context, workspace store.Membership)
 
 // hasStripeCustomer reports whether the workspace has a customer in the current
 // mode. Live and test mode do not know each other's customers.
-func (s *Server) hasStripeCustomer(workspace store.Membership) bool {
+func (s *Server) hasStripeCustomer(workspace store.Workspace) bool {
 	return workspace.StripeCustomer != "" && workspace.StripeLive == s.cfg.Builds.StripeLive
 }
 
@@ -184,6 +188,10 @@ func (s *Server) handleCreditCheckout(w http.ResponseWriter, r *http.Request) {
 		s.stripeFailure(w, r, err)
 		return
 	}
+	if err := s.acceptAtCheckout(r, user, workspace); err != nil {
+		s.buildFailure(w, r, "Could not save your answer. Try again.", err)
+		return
+	}
 	s.auditWorkspace(ctx, workspace.ID, user.Login, "checkout_opened", strconv.Itoa(packs*plans.PackCredits)+" credits")
 	target, err := s.stripe.CheckoutPacks(ctx, customer, s.cfg.Builds.StripePrices["credits"], packs, creditTerms(workspace.Workspace), s.cfg.BaseURL+"/billing")
 	if err != nil {
@@ -194,13 +202,13 @@ func (s *Server) handleCreditCheckout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePlanPortal(w http.ResponseWriter, r *http.Request) {
-	_, workspace, ok := s.workspaceUser(w, r, store.RoleOwner)
+	_, workspace, ok := s.leavingUser(w, r, store.RoleOwner)
 	if !ok {
 		return
 	}
 	ctx, cancel := contextWithTimeout(r, 20*time.Second)
 	defer cancel()
-	if !s.hasStripeCustomer(workspace) {
+	if !s.hasStripeCustomer(workspace.Workspace) {
 		s.fail(w, r, http.StatusNotFound, "This workspace has no subscription to manage.")
 		return
 	}
@@ -292,6 +300,9 @@ func (s *Server) syncPurchase(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
+	if added && workspace.DeletedAt != nil {
+		slog.Error("credits were bought for a deleted workspace; refund them in Stripe", "workspace", workspace.ID, "session", sessionID)
+	}
 	if added {
 		s.auditWorkspace(ctx, workspace.ID, "stripe", "credits_purchased", strconv.FormatInt(credits, 10))
 	}
@@ -324,7 +335,7 @@ func (s *Server) syncPayment(ctx context.Context, paymentIntent string) error {
 		action = "payment_refunded"
 	}
 	// An operator lifts this after looking at the case.
-	if payment.Disputed && workspace.Suspended == "" {
+	if payment.Disputed && workspace.Suspended == "" && workspace.DeletedAt == nil {
 		if err := s.store.SuspendWorkspace(ctx, workspace.ID, "A payment is disputed."); err != nil {
 			return err
 		}
@@ -378,6 +389,9 @@ func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
 	}
 	if err != nil {
 		return err
+	}
+	if workspace.DeletedAt != nil {
+		return s.closeStripe(ctx, workspace)
 	}
 	// Enterprise follows a contract, so Stripe events never change it.
 	if workspace.Plan == "enterprise" {

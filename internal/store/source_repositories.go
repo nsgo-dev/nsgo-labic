@@ -30,7 +30,7 @@ type SourceRepository struct {
 }
 
 type SourceRepositoryStore interface {
-	// AllowSourceRepository adds the repository, or replaces who allowed it. ErrNotFound means that the repository that is built is not in the workspace, and a QuotaError that its builds read most others already.
+	// AllowSourceRepository adds the repository, or replaces who allowed it. ErrNotFound means that the repository that is built is not in the workspace, or that the admin deleted the account, and a QuotaError that its builds read most others already.
 	AllowSourceRepository(ctx context.Context, source SourceRepository, most int) error
 	// SourceRepositories returns those of a whole workspace.
 	SourceRepositories(ctx context.Context, workspaceID int64) ([]SourceRepository, error)
@@ -47,7 +47,7 @@ func (m *Memory) AllowSourceRepository(_ context.Context, source SourceRepositor
 	defer m.mu.Unlock()
 	if !slices.ContainsFunc(m.workspaces.repos, func(r WorkspaceRepository) bool {
 		return r.WorkspaceID == source.WorkspaceID && r.GitHubID == source.RepositoryGitHubID
-	}) {
+	}) || !m.userLivesLocked(source.UserID) {
 		return ErrNotFound
 	}
 	source.Login = ""
@@ -129,13 +129,17 @@ func (p *Postgres) AllowSourceRepository(ctx context.Context, s SourceRepository
 	if others >= most {
 		return tooManySources(most)
 	}
-	if _, err := tx.Exec(ctx, `
+	tag, err = tx.Exec(ctx, `
 		insert into source_repositories (workspace_id, repository_github_id, source_github_id, full_name, user_id, created_at)
-		values ($1, $2, $3, $4, $5, $6)
+		select $1, $2, $3, $4, id, $6 from users where id = $5 and deleted_at is null for share
 		on conflict (workspace_id, repository_github_id, source_github_id) do update
 		set full_name = excluded.full_name, user_id = excluded.user_id, created_at = excluded.created_at`,
-		s.WorkspaceID, s.RepositoryGitHubID, s.GitHubID, s.FullName, s.UserID, s.CreatedAt); err != nil {
+		s.WorkspaceID, s.RepositoryGitHubID, s.GitHubID, s.FullName, s.UserID, s.CreatedAt)
+	if err != nil {
 		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
 	}
 	return tx.Commit(ctx)
 }

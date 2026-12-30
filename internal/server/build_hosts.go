@@ -168,6 +168,9 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 		id := workspaces[0]
 		workspaces = workspaces[1:]
 		plan, err := s.workspacePlan(ctx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // It was deleted in the meantime.
+		}
 		if err != nil {
 			return resp, err
 		}

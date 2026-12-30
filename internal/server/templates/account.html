@@ -1,0 +1,69 @@
+{{define "content"}}
+{{$page := .AccountPage}}{{$form := $page.Form}}
+<section class="head">
+  <div>
+    <h1>Account</h1>
+    <p class="lede">You are signed in with the GitHub account {{.User.Login}}.</p>
+  </div>
+</section>
+
+{{if $page.Accepted}}
+<div class="tray">
+  <section class="card" id="accepted">
+    <h2>Accepted terms</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Date (UTC)</th><th>Version</th><th>Where</th></tr></thead>
+        <tbody>
+          {{range $page.Accepted}}
+          <tr>
+            <td class="mono" data-label="Date (UTC)">{{.AcceptedAt.UTC.Format "2006-01-02 15:04"}}</td>
+            <td class="mono" data-label="Version">{{.Version}}</td>
+            <td data-label="Where">{{if .WorkspaceID}}Checkout of workspace {{.WorkspaceID}}{{else}}Sign-in{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{{end}}
+
+<div class="tray">
+  <section class="card" id="delete">
+    <h2>Delete the account</h2>
+    {{if $form.Section}}{{template "refusal" $form}}{{end}}
+    <p class="card-desc">This cannot be undone. Your personal workspace is deleted with the account. Export its data first if you need it: <a href="/workspace">Workspace</a>.</p>
+    <dl class="outcome">
+      <dt>At once</dt>
+      <dd>Your sessions and signed-in devices, your name and picture, your email address, your list of repositories and your sign-in log.{{if .JobsEnabled}} The history of your GitHub Actions jobs, and your revoked agents and cloud accounts.{{end}} In your personal workspace, builds that run, signing credentials, triggers and invitations. You leave all teams. The triggers that you made there stop, and builds there can no longer read the private repositories that you allowed.{{if gt $page.Balance 0}} <strong>{{$page.Balance}} prepaid credits are lost.</strong>{{end}}</dd>
+      <dt>Within a few hours</dt>
+      <dd>The packages, logs, builds and audit log of your personal workspace, and the authorization that GitHub gave NSGo Cloud. Database backups hold the data until they expire.</dd>
+      <dt>What stays</dt>
+      <dd>Builds that you started in teams, and what you did in their audit logs, with your GitHub user name. Results that GitHub shows next to commits. The names of the repositories that the GitHub App is installed on, until you uninstall it on GitHub. Invoices and payment data at Stripe. Records of payments and of the terms you accepted at checkout, without your name. If you come back, free builds that you used this month stay used until {{$page.FreeAgain.Format "2006-01-02"}}.</dd>
+    </dl>
+    {{if $page.Needs}}
+    <p>These teams have no other owner. Make someone else an owner, or delete the team first.</p>
+    <ul class="list">
+      {{range $page.Needs}}
+      <li>
+        <span>{{.Name}}</span>
+        <form method="post" action="/workspace/switch">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="workspace" value="{{.ID}}">
+          <input type="hidden" name="next" value="workspace">
+          <button class="ghost small" type="submit" aria-label="Open {{.Name}}">Open</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <form class="create" method="post" action="/account/delete#delete">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>Type {{.User.Login}} to confirm <input name="login" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+      <button class="danger" type="submit">Delete account</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{end}}

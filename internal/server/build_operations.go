@@ -59,6 +59,14 @@ func apiBuild(b store.Build) cloudapi.Build {
 	}
 }
 
+func apiPackage(a store.BuildArtifact) cloudapi.Package {
+	p := cloudapi.Package{ID: apiID(a.ID), Name: a.Name, Size: a.Size, SHA256: a.SHA256, ExpiresAt: a.ExpiresAt.UTC()}
+	if a.SignerSHA256 != "" {
+		p.Signer = &cloudapi.Signer{Name: a.SignerName, SHA256: a.SignerSHA256}
+	}
+	return p
+}
+
 func apiRepository(r store.WorkspaceRepository) cloudapi.Repository {
 	return cloudapi.Repository{ID: apiID(r.GitHubID), FullName: r.FullName, Private: r.Private, DefaultBranch: r.DefaultBranch}
 }
@@ -135,13 +143,7 @@ func (s *Server) buildDetail(ctx context.Context, build store.Build, role store.
 	if err != nil {
 		return detail, err
 	}
-	for _, artifact := range artifacts {
-		p := cloudapi.Package{ID: apiID(artifact.ID), Name: artifact.Name, Size: artifact.Size, SHA256: artifact.SHA256, ExpiresAt: artifact.ExpiresAt.UTC()}
-		if artifact.SignerSHA256 != "" {
-			p.Signer = &cloudapi.Signer{Name: artifact.SignerName, SHA256: artifact.SignerSHA256}
-		}
-		detail.Packages = append(detail.Packages, p)
-	}
+	detail.Packages = apiAll(artifacts, apiPackage)
 	return detail, nil
 }
 
@@ -403,15 +405,9 @@ func (s *Server) startMemberBuild(ctx context.Context, user store.User, workspac
 }
 
 // oldEnoughForFree makes it costly to collect free credits with new accounts.
-func (s *Server) oldEnoughForFree(ctx context.Context, userID int64) (bool, error) {
-	if s.cfg.Builds.FreeAccountDays <= 0 {
-		return true, nil
-	}
-	user, err := s.store.UserByID(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	return user.GitHubCreatedAt != nil && !user.GitHubCreatedAt.After(s.now().AddDate(0, 0, -s.cfg.Builds.FreeAccountDays)), nil
+func (s *Server) oldEnoughForFree(user store.User) bool {
+	days := s.cfg.Builds.FreeAccountDays
+	return days <= 0 || user.GitHubCreatedAt != nil && !user.GitHubCreatedAt.After(s.now().AddDate(0, 0, -days))
 }
 
 // startBuild applies the plan, creates a build and starts it when a slot is
@@ -433,12 +429,14 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 	if plan.ID == plans.None.ID {
 		return refused(refuse(cloudapi.CodePlanRequired, "Team workspaces need a paid plan to build."))
 	}
+	limits := plan.Limits()
 	if !plan.Paid() {
-		old, err := s.oldEnoughForFree(ctx, build.UserID)
+		user, err := s.store.UserByID(ctx, build.UserID)
 		if err != nil {
 			return store.Build{}, err
 		}
-		if !old {
+		limits.Free = &store.FreeAllowance{UserID: user.ID, Key: FreeBuildKey(s.cfg.SecretKey, user.GitHubID)}
+		if !s.oldEnoughForFree(user) {
 			return refused(refuse(cloudapi.CodeAccountTooNew, fmt.Sprintf(
 				"Free builds need a GitHub account that is at least %d days old. If yours is, sign out and in again. Paid plans have no such limit.", s.cfg.Builds.FreeAccountDays)))
 		}
@@ -524,10 +522,13 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 		}
 	}
 	now := s.now()
-	created, err := s.store.CreateBuild(ctx, build, plan.Limits(), buildPeriodStart(now), now)
+	created, err := s.store.CreateBuild(ctx, build, limits, buildPeriodStart(now), now)
 	var quota *store.QuotaError
 	if errors.As(err, &quota) {
 		return refused(refuse(quota.Code, quota.Reason))
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return store.Build{}, refuse(cloudapi.CodeNotFound, "That workspace does not exist.")
 	}
 	if err != nil {
 		return store.Build{}, err

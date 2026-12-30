@@ -436,11 +436,10 @@ func TestCodesAreLimited(t *testing.T) {
 	mailer := &fakeMailer{}
 	h.app.UseMail(mailer)
 	alice, _ := h.store.UserByLogin(ctx, "alice")
+	bob, _ := h.store.UpsertUser(ctx, 2, "bob", "", "")
 	for i := range 2 * emailCodesAtOnce {
 		// Two people write to one mailbox.
-		user := alice
-		user.ID += int64(i % 2)
-		err := h.app.setEmail(ctx, user, "stranger@example.com")
+		err := h.app.setEmail(ctx, []store.User{alice, bob}[i%2], "stranger@example.com")
 		if want := i < emailCodesAtOnce; (err == nil) != want || !want && cloudapi.CodeOf(err) != cloudapi.CodeRateLimited {
 			t.Fatalf("code %d = %v", i, err)
 		}

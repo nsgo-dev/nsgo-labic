@@ -113,6 +113,9 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 		return
 	}
 	plan, err := s.workspacePlan(ctx, workspaceID)
+	if errors.Is(err, store.ErrNotFound) {
+		return // It was deleted in the meantime.
+	}
 	if err != nil {
 		slog.Error("load plan failed", "workspace", workspaceID, "error", err)
 		return
@@ -341,23 +344,28 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 		return err
 	}
 	workspaces, seen := []int64{}, map[int64]bool{}
-	suspended, resumed, held := map[int64]bool{}, map[int64]*time.Time{}, []int64{}
+	stopped, resumed, held := map[int64]string{}, map[int64]*time.Time{}, []int64{}
 	for _, build := range open {
-		if _, known := suspended[build.WorkspaceID]; !known {
+		if _, known := stopped[build.WorkspaceID]; !known {
 			workspace, err := s.store.WorkspaceByID(ctx, build.WorkspaceID)
-			if err != nil {
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				stopped[build.WorkspaceID] = workspaceDeleted
+			case err != nil:
 				return err
+			case workspace.Suspended != "":
+				stopped[build.WorkspaceID] = "Builds of this workspace were stopped."
+			default:
+				stopped[build.WorkspaceID], resumed[build.WorkspaceID] = "", workspace.SigningChangedAt
+				waiting, err := s.heldBuilds(ctx, build.WorkspaceID)
+				if err != nil {
+					return err
+				}
+				held = append(held, waiting...)
 			}
-			suspended[build.WorkspaceID] = workspace.Suspended != ""
-			resumed[build.WorkspaceID] = workspace.SigningChangedAt
-			waiting, err := s.heldBuilds(ctx, build.WorkspaceID)
-			if err != nil {
-				return err
-			}
-			held = append(held, waiting...)
 		}
-		if suspended[build.WorkspaceID] {
-			s.endBuild(ctx, build.ID, store.BuildCancelled, "Builds of this workspace were stopped.")
+		if reason := stopped[build.WorkspaceID]; reason != "" {
+			s.endBuild(ctx, build.ID, store.BuildCancelled, reason)
 			continue
 		}
 		if status, reason, overdue := overdueBuild(build, queuePause(pause, resumed[build.WorkspaceID], slices.Contains(held, build.ID)), started, now); overdue {

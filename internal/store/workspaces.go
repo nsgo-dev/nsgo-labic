@@ -59,6 +59,8 @@ type Workspace struct {
 	// SigningPaused keeps builds that would sign waiting. SigningChangedAt is when that changed last.
 	SigningPaused    bool
 	SigningChangedAt *time.Time
+	// DeletedAt is set after the owner deleted the workspace. Only WorkspaceByStripeCustomer and DeletedWorkspaces return such a workspace.
+	DeletedAt *time.Time
 }
 
 func (w Workspace) Personal() bool { return w.PersonalUserID != 0 }
@@ -163,6 +165,7 @@ type WorkspaceStore interface {
 	WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error)
 	DeleteWorkspaceRepository(ctx context.Context, workspaceID, githubID int64) error
 
+	// AddWorkspaceEvent writes nothing for a deleted workspace.
 	AddWorkspaceEvent(ctx context.Context, event WorkspaceEvent) error
 	// WorkspaceEvents returns events before beforeID, newest first. A zero
 	// beforeID starts at the newest event.

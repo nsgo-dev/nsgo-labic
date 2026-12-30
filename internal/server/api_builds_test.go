@@ -617,7 +617,6 @@ func testContract(t *testing.T, s contractServer) {
 			_, err := c.ApproveBuild(ctx, first.ID, cloudapi.Approval{}, cloudapi.NewIdempotencyKey())
 			return err
 		},
-		"account": func() error { return c.DeleteMe(ctx) },
 	} {
 		refused("another "+what, call(), cloudapi.CodeNotFound, http.StatusNotFound, "")
 	}

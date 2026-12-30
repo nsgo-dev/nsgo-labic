@@ -55,6 +55,14 @@
   <section class="card" id="plans">
     <h2>Plans</h2>
     <p class="card-desc">Prices are in US dollars and exclude tax.{{if eq .Apple "waitlist"}} No plan includes Apple targets on our machines yet.{{with .Support.Mail "Waiting list for Apple targets"}} <a href="{{.}}">Join the waiting list</a>{{end}}{{end}}</p>
+    {{if and $page.Prices (not $plan.Paid) $page.CanPay}}
+    {{if $workspace.Personal}}<p class="card-desc">A personal workspace is for one person. To pay for a team, <a href="/workspace#team">convert it to a team</a> first.</p>{{end}}
+    <form class="accept" id="choose-plan" method="post" action="/billing/plan">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      {{if .TermsVersion}}<input type="hidden" name="terms_version" value="{{.TermsVersion}}">{{template "accept" .}}{{end}}
+    </form>
+    {{end}}
     <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>Plan</th><th>Price</th><th>Credits</th><th>Builds</th><th>Repositories</th><th>Action</th></tr></thead>
@@ -69,12 +77,7 @@
             <td data-label="Action">
               {{if eq .ID $plan.ID}}Current plan
               {{else if and (index $page.Prices .ID) (not $plan.Paid) $page.CanPay}}
-              <form method="post" action="/billing/plan">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-                <input type="hidden" name="plan" value="{{.ID}}">
-                <button class="primary" type="submit">Choose {{.Name}}</button>
-              </form>
+              <button class="primary" type="submit" form="choose-plan" name="plan" value="{{.ID}}">Choose {{.Name}}</button>
               {{else if and .SelfHosted ($.Support.Mail "")}}<a class="ghost small" href="{{$.Support.Mail "Enterprise plan"}}">Contact us</a>
               {{else}}<span class="muted">&mdash;</span>{{end}}
             </td>
@@ -102,6 +105,7 @@
     <form class="create" method="post" action="/billing/credits">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      {{if .TermsVersion}}<input type="hidden" name="terms_version" value="{{.TermsVersion}}">{{template "accept" .}}{{end}}
       <label>Packs <input type="number" name="packs" value="1" min="1" max="{{$page.MaxPacks}}" required></label>
       <button class="primary" type="submit">Buy credits</button>
     </form>

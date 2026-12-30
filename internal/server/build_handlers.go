@@ -139,8 +139,14 @@ func sizeText(bytes int64) string {
 	return strconv.FormatFloat(size, 'f', 1, 64) + " " + []string{"kB", "MB", "GB", "TB"}[unit]
 }
 
-// buildUser authenticates a page request and, for forms, checks the CSRF token.
+// buildUser is signedInUser for people who accepted the current terms.
 func (s *Server) buildUser(w http.ResponseWriter, r *http.Request) (store.User, bool) {
+	user, ok := s.signedInUser(w, r)
+	return user, ok && s.termsAccepted(w, r, user)
+}
+
+// signedInUser authenticates a page request and, for forms, checks the CSRF token.
+func (s *Server) signedInUser(w http.ResponseWriter, r *http.Request) (store.User, bool) {
 	user, ok := s.currentUser(r)
 	if !ok {
 		http.Redirect(w, r, "/login", http.StatusFound)
