@@ -66,6 +66,30 @@ func (s BuildStatus) Ended() bool {
 // ChannelStore asks for packages meant for an app store. The empty channel asks for packages people install directly.
 const ChannelStore = "store"
 
+// SigningPolicy says what happens to a build that cannot be signed. The empty policy requires signed packages for an app store and no others.
+type SigningPolicy string
+
+const (
+	// SigningRequired refuses the build with CodeSigningRequired, and SigningOptional builds without a signature.
+	SigningRequired SigningPolicy = "required"
+	SigningOptional SigningPolicy = "optional"
+)
+
+// SigningState is how a build signs its packages. It is empty until a machine asks for the build, and new states may come.
+type SigningState string
+
+const (
+	SigningSigned SigningState = "signed"
+	// SigningNotNeeded is for packages without signatures, and for those that their store signs.
+	SigningNotNeeded SigningState = "not_needed"
+	// SigningMissing means that the repository does not have all the credentials for the target, and SigningExpired that one of them has expired.
+	SigningMissing SigningState = "missing"
+	SigningExpired SigningState = "expired"
+	// SigningRefNotAllowed means that builds of the branch, tag or commit may not sign.
+	SigningRefNotAllowed SigningState = "ref_not_allowed"
+	SigningPlanRequired  SigningState = "plan_required"
+)
+
 // Pool says whose machines run a build.
 type Pool string
 
@@ -245,20 +269,21 @@ type Build struct {
 	Number    int64  `json:"number"`
 	Workspace string `json:"workspace"`
 	// Repository is the full name, such as "acme/notes".
-	Repository    string      `json:"repository"`
-	Private       bool        `json:"private"`
-	Ref           string      `json:"ref"`
-	CommitSHA     string      `json:"commit_sha"`
-	Target        string      `json:"target"`
-	Channel       string      `json:"channel"`
-	Status        BuildStatus `json:"status"`
-	CreatedBy     string      `json:"created_by"`
-	OnPush        bool        `json:"on_push"`
-	CreatedAt     time.Time   `json:"created_at"`
-	StartedAt     *time.Time  `json:"started_at"`
-	FinishedAt    *time.Time  `json:"finished_at"`
-	MaxMinutes    int64       `json:"max_minutes"`
-	BilledCredits int64       `json:"billed_credits"`
+	Repository    string       `json:"repository"`
+	Private       bool         `json:"private"`
+	Ref           string       `json:"ref"`
+	CommitSHA     string       `json:"commit_sha"`
+	Target        string       `json:"target"`
+	Channel       string       `json:"channel"`
+	Status        BuildStatus  `json:"status"`
+	CreatedBy     string       `json:"created_by"`
+	OnPush        bool         `json:"on_push"`
+	CreatedAt     time.Time    `json:"created_at"`
+	StartedAt     *time.Time   `json:"started_at"`
+	FinishedAt    *time.Time   `json:"finished_at"`
+	MaxMinutes    int64        `json:"max_minutes"`
+	BilledCredits int64        `json:"billed_credits"`
+	Signing       SigningState `json:"signing"`
 }
 
 // BuildDetail is a build with what its page shows.
@@ -267,9 +292,11 @@ type BuildDetail struct {
 	// Reason says why the build waits or how it ended.
 	Reason string `json:"reason"`
 	// FailureExcerpt is up to 20 lines of the log around the last error of a failed build.
-	FailureExcerpt []LogLine   `json:"failure_excerpt"`
-	Packages       []Package   `json:"packages"`
-	Rights         BuildRights `json:"rights"`
+	FailureExcerpt []LogLine `json:"failure_excerpt"`
+	Packages       []Package `json:"packages"`
+	// SignedWith describes the credentials that sign the packages.
+	SignedWith []string    `json:"signed_with"`
+	Rights     BuildRights `json:"rights"`
 }
 
 // BuildRights are what this token may do with the build now.
@@ -285,6 +312,14 @@ type Package struct {
 	Size      int64     `json:"size"`
 	SHA256    string    `json:"sha256"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Signer is what the build machine read from the file. It is null when it found no signature that it knows.
+	Signer *Signer `json:"signer"`
+}
+
+// Signer is the certificate that signed a package. SHA256 is its fingerprint.
+type Signer struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
 }
 
 // StartBuild says what to build.
@@ -294,8 +329,9 @@ type StartBuild struct {
 	Target       string `json:"target"`
 	Channel      string `json:"channel,omitempty"`
 	// AppDir is the folder of the app in the repository, its root when empty.
-	AppDir string `json:"app_dir,omitempty"`
-	Pool   Pool   `json:"pool,omitempty"`
+	AppDir  string        `json:"app_dir,omitempty"`
+	Pool    Pool          `json:"pool,omitempty"`
+	Signing SigningPolicy `json:"signing,omitempty"`
 }
 
 // RetryBuild says how to build again: the same commit, or what the ref points at now.

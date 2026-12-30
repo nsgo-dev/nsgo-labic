@@ -6,6 +6,9 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 )
 
 type buildRow struct {
@@ -450,6 +453,17 @@ func (m *Memory) CommitBuildArtifact(_ context.Context, id int64, expiresAt time
 	return ErrNotFound
 }
 
+func (m *Memory) SetBuildSigning(_ context.Context, id int64, state cloudapi.SigningState, signedWith []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, b := range m.builds.builds {
+		if b.ID == id && !b.Status.Terminal() {
+			b.Signing, b.SignedWith = state, signedWith
+		}
+	}
+	return nil
+}
+
 func (m *Memory) SetBuildFault(_ context.Context, buildID int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -505,6 +519,18 @@ func (m *Memory) SetBuildSecret(_ context.Context, s BuildSecret) error {
 	s.ID = m.id()
 	m.builds.secrets = append(m.builds.secrets, s)
 	return nil
+}
+
+func (m *Memory) SetBuildSecretScope(_ context.Context, workspaceID, id int64, scope signing.Scope) (BuildSecret, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.builds.secrets {
+		if s := &m.builds.secrets[i]; s.ID == id && s.WorkspaceID == workspaceID && (s.Kind == signing.Variable || s.Kind == signing.File) {
+			s.Scope = scope
+			return *s, nil
+		}
+	}
+	return BuildSecret{}, ErrNotFound
 }
 
 func (m *Memory) BuildSecrets(_ context.Context, workspaceID, repositoryGitHubID int64) ([]BuildSecret, error) {

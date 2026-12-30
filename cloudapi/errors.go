@@ -29,6 +29,7 @@ const (
 	CodeTargetUnavailable   Code = "target_unavailable"
 	CodeRefNotFound         Code = "ref_not_found"
 	CodeRefAmbiguous        Code = "ref_ambiguous"
+	CodeSigningRequired     Code = "signing_required"
 	CodeGitHubUnconfirmed   Code = "github_unconfirmed"
 	CodeAlreadyEnded        Code = "already_ended"
 	CodeApprovalMismatch    Code = "approval_mismatch"

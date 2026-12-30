@@ -185,7 +185,7 @@ func buildHarnessWith(t *testing.T, githubAPI, plan string, edit func(*config.Bu
 }
 
 func (b *buildHarness) form(t *testing.T, changes url.Values) url.Values {
-	form := url.Values{"csrf": {b.cookie(t, csrfCookie)}, "repository": {"101"}, "ref": {"main"}, "target": {"linux_x64"}, "app_dir": {"."}}
+	form := url.Values{"csrf": {b.cookie(t, csrfCookie)}, "repository": {"101"}, "ref": {"main"}, "target": {"linux_x64"}, "app_dir": {"."}, "systems": {"linux"}}
 	for key, value := range changes {
 		form[key] = value
 	}
@@ -272,6 +272,7 @@ if [ "$1" = version ]; then echo "nsgo v0.8.0"; exit; fi
 [ "$(cat assets/codesign.pfx)" = PFX-BYTES ]
 [ -z "${LABIC_LAUNCH_TOKEN:-}" ]
 echo "password is $NSGO_CERTIFICATE_PASSWORD"
+echo "started with ` + launch.LaunchToken + `"
 mkdir -p "$5/releases/sub"
 echo 1.0.0 > "$5/releases/.version"
 printf package > "$5/releases/demo-1.0.0-linux-x64.deb"
@@ -297,6 +298,9 @@ printf extra > "$5/releases/sub/note.txt"
 	}
 	if strings.Contains(page, "hunter2") || !strings.Contains(page, "password is [masked]") {
 		t.Fatal("the log does not mask the secret")
+	}
+	if !strings.Contains(page, "started with [masked]") {
+		t.Fatal("the log does not mask the launch token")
 	}
 	if !source.revoked {
 		t.Fatal("the source token was not revoked")
@@ -517,6 +521,8 @@ func TestBuildAccessAndInput(t *testing.T) {
 		"parent file":    {"kind": {"file"}, "name": {"../../etc/passwd"}, "value": {"eA=="}},
 		"absolute file":  {"kind": {"file"}, "name": {"/etc/passwd"}, "value": {"eA=="}},
 		"not base64":     {"kind": {"file"}, "name": {"a.pfx"}, "value": {"%%%"}},
+		"no target":      {"kind": {"env"}, "name": {"NSGO_X"}, "value": {"x"}, "systems": nil},
+		"unknown target": {"kind": {"env"}, "name": {"NSGO_X"}, "value": {"x"}, "systems": {"amiga"}},
 	} {
 		if resp := h.postForm(t, "/builds/secrets", h.form(t, form)); resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("%s = %d", name, resp.StatusCode)

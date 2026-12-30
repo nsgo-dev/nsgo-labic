@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -167,7 +168,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	if len(b.SecretsKey) < 32 && (b.KMSKey == "" || len(b.SecretsKey) > 0) {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SECRETS_KEY must be at least 32 characters")
 	}
-	if string(b.SecretsKey) == string(cfg.SecretKey) {
+	if slices.ContainsFunc(append([][]byte{cfg.SecretKey}, cfg.OldSecretKeys...), func(key []byte) bool { return string(key) == string(b.SecretsKey) }) {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SECRETS_KEY must differ from LABIC_SECRET_KEY")
 	}
 	for _, key := range strings.Fields(getenv("LABIC_BUILD_SECRETS_OLD_KEYS")) {

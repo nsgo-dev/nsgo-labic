@@ -183,7 +183,7 @@ func TestMailHoldsNamesAsOneLine(t *testing.T) {
 	if strings.ContainsAny(n.Subject, "\r\n") || n.Subject != "Build 5 could not run: acme/one  Bcc: all@example.com" {
 		t.Fatalf("subject = %q", n.Subject)
 	}
-	if !strings.Contains(n.Body, "(branch a bc  Visit http://evil.example, commit ccccccc)") || !strings.Contains(n.Body, "It was not charged.") {
+	if !strings.Contains(n.Body, "(branch a bc  Visit http://evil.example, commit ccccccc)") || !strings.Contains(n.Body, "could not run and was not charged. The page of the build says why.") {
 		t.Fatalf("body = %q", n.Body)
 	}
 	if got := oneLine(strings.Repeat("x", 500)); len(got) != 103 {

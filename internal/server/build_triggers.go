@@ -148,7 +148,7 @@ func (s *Server) refusePush(ctx context.Context, trigger store.BuildTrigger, pus
 func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, push store.PushEvent) error {
 	build := store.Build{
 		OnPush: true, DeliveryID: push.DeliveryID, TriggerID: trigger.ID, Ref: push.Ref, RefKind: push.RefKind, CommitSHA: push.CommitSHA,
-		AppDir: trigger.AppDir, Target: trigger.Target, Channel: trigger.Channel, Pool: trigger.Pool,
+		AppDir: trigger.AppDir, Target: trigger.Target, Channel: trigger.Channel, Pool: trigger.Pool, SigningPolicy: trigger.SigningPolicy,
 	}
 	repo := store.WorkspaceRepository{
 		WorkspaceID: trigger.WorkspaceID, GitHubID: push.RepositoryGitHubID, InstallationGitHubID: push.InstallationGitHubID,
@@ -246,7 +246,7 @@ func (s *Server) addTrigger(ctx context.Context, user store.User, workspace stor
 	}
 	_, err = s.store.CreateBuildTrigger(ctx, store.BuildTrigger{
 		WorkspaceID: workspace.ID, RepositoryGitHubID: repo.GitHubID, UserID: user.ID, CreatedBy: user.Login,
-		RefKind: kind, Pattern: pattern, AppDir: request.AppDir, Target: request.Target, Channel: request.Channel, Pool: request.Pool, CreatedAt: s.now(),
+		RefKind: kind, Pattern: pattern, AppDir: request.AppDir, Target: request.Target, Channel: request.Channel, Pool: request.Pool, CreatedAt: s.now(), SigningPolicy: request.SigningPolicy,
 	})
 	if errors.Is(err, store.ErrConflict) {
 		return refuse(cloudapi.CodeAlreadyExists, "That trigger exists already.")

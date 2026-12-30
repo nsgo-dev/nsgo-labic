@@ -30,7 +30,7 @@ If `go.mod` replaces `github.com/nsgo-dev/nsgo`, declare its tool, so that the b
 
 ## Find and repeat a build
 
-**Builds** lists the newest builds first, and filters them by repository, target and state. A build's page shows when it started, how long it ran and, for each package, its size and SHA-256 checksum. **Build again** starts a new build of the same commit with the same options. It signs if the branch or tag of the earlier build [may sign](signing.md#decide-what-may-sign) now.
+**Builds** lists the newest builds first, and filters them by repository, target and state. A build's page shows when it started, how long it ran and, for each package, its size, SHA-256 checksum and [signer](signing.md#see-what-was-signed). **Build again** starts a new build of the same commit with the same options. It signs if the branch or tag of the earlier build [may sign](signing.md#decide-what-may-sign) now.
 
 ## Build on push
 
@@ -47,10 +47,7 @@ GitHub shows the result of a build next to its commit if the person who started 
 
 ## Variables and files
 
-Your `nsgo.yaml` can read values that do not belong in the repository. An admin
-saves them under **Builds → Signing → Other variable or file**. Names of variables
-start with `NSGO_`. The values are encrypted, and masked in logs. This needs a paid
-plan.
+Your `nsgo.yaml` can read values that do not belong in the repository. An admin saves them under **Builds → Signing → Other variable or file**, for the [targets that need them](signing.md#decide-what-gets-a-variable-or-file). Names of variables start with `NSGO_`. The values are encrypted, and masked in logs. This needs a paid plan.
 
 ## Results
 
@@ -62,7 +59,7 @@ plan.
 | `succeeded` | Packages are ready | yes |
 | `failed` | `nsgo build` failed, ran out of time, or stopped the machine from responding | yes |
 | `cancelled` | Someone cancelled it | for the time it ran |
-| `error` | A fault of NSGo Cloud, or GitHub no longer gives it access to the repository | no |
+| `error` | A fault of NSGo Cloud, GitHub no longer gives it access to the repository, or the packages [must be signed](signing.md#when-a-build-cannot-be-signed) and cannot be | no |
 
 Packages and logs are deleted when your plan's retention ends. Keep a copy of
 every package that you release.

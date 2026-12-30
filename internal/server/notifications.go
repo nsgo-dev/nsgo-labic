@@ -98,7 +98,7 @@ func (s *Server) queueNotifications(ctx context.Context) error {
 func (s *Server) buildMessage(build store.Build) store.Notification {
 	result, sentence := "failed", "failed."
 	if build.Status == store.BuildError {
-		result, sentence = "could not run", "could not run because of a fault of "+oneLine(s.cfg.Brand)+". It was not charged."
+		result, sentence = "could not run", "could not run and was not charged. The page of the build says why."
 	}
 	repository, source := oneLine(build.Repository), oneLine(build.Ref)
 	if build.RefKind != "" {

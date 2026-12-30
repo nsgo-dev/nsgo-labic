@@ -17,6 +17,7 @@ curl -fsSL -o /tmp/nsgo.tgz https://github.com/nsgo-dev/nsgo/releases/download/v
 echo "$NSGO_SHA256_LINUX_AMD64  /tmp/nsgo.tgz" | sha256sum -c -
 mkdir /tmp/nsgo && tar -xzf /tmp/nsgo.tgz -C /tmp/nsgo
 install -m 0755 "$(find /tmp/nsgo -type f -name nsgo)" /usr/local/bin/nsgo
+/tmp/src/deploy/install-cloud-signing.sh /tmp/src/deploy/versions.env amd64
 (cd /tmp/src && git rev-parse HEAD && CGO_ENABLED=0 go build -trimpath -o /usr/local/bin/labic-build-runner ./cmd/build-runner)
 useradd --create-home --shell /bin/bash builder
 rm -rf /tmp/* /root/go /root/.cache /var/lib/apt/lists/*

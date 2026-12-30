@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -225,6 +226,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /builds/credentials", s.handleSetCredential)
 		mux.HandleFunc("POST /builds/signing-refs", s.handleSetSigningRules)
 		mux.HandleFunc("POST /builds/secrets/{id}/delete", s.handleDeleteBuildSecret)
+		mux.HandleFunc("POST /builds/secrets/{id}/targets", s.handleSetSecretScope)
 		mux.HandleFunc("POST "+buildhost.SyncPath, s.handleBuildHostSync)
 		mux.HandleFunc("POST /workspace/hosts", s.handleCreateBuildHost)
 		mux.HandleFunc("POST /workspace/hosts/{id}/revoke", s.handleRevokeBuildHost)
@@ -485,7 +487,11 @@ func (s *Server) newState() (string, error) {
 }
 
 func (s *Server) signState(nonce string, expiry int64) string {
-	mac := hmac.New(sha256.New, s.cfg.SecretKey)
+	return stateSignature(s.cfg.SecretKey, nonce, expiry)
+}
+
+func stateSignature(key []byte, nonce string, expiry int64) string {
+	mac := hmac.New(sha256.New, key)
 	fmt.Fprintf(mac, "%s.%d", nonce, expiry)
 	return hex.EncodeToString(mac.Sum(nil))
 }
@@ -499,8 +505,9 @@ func (s *Server) validState(value string) bool {
 	if err != nil || s.now().Unix() > expiry {
 		return false
 	}
-	expected := s.signState(parts[0], expiry)
-	return hmac.Equal([]byte(expected), []byte(parts[2]))
+	return slices.ContainsFunc(append([][]byte{s.cfg.SecretKey}, s.cfg.OldSecretKeys...), func(key []byte) bool {
+		return hmac.Equal([]byte(stateSignature(key, parts[0], expiry)), []byte(parts[2]))
+	})
 }
 
 func (s *Server) stateMatches(r *http.Request, cookieName string) bool {

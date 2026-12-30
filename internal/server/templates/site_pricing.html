@@ -38,6 +38,7 @@
     <div><dt>What if I run out of credits?</dt><dd>New builds are refused, and nothing is charged automatically. On Starter and Team you can buy {{$site.PackCredits}} prepaid credits for {{$site.PackPrice}}. They stay until you use them.</dd></div>
     <div><dt>What is not charged?</dt><dd>Waiting time, and builds that end because of a fault of NSGo Cloud.</dd></div>
     <div><dt>Can a team use the free plan?</dt><dd>No. The free allowance is for one person. A team workspace needs a paid plan.</dd></div>
+    <div><dt>Which certificates can sign?</dt><dd>Your own: {{if ne .Apple "off"}}Apple certificates, {{end}}Android keystores, and for Windows a .pfx file or Azure Artifact Signing. Windows certificates on a USB token do not work. <a href="/docs/signing#which-windows-certificates-work">What to upload</a></dd></div>
     <div><dt>Can I cancel at any time?</dt><dd>Yes. The plan stays active until the end of the period you paid for.</dd></div>
   </dl>
   <p><a href="/docs/billing">More about plans and credits</a></p>

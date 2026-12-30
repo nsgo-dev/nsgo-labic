@@ -187,7 +187,7 @@ func TestUploadsThatStop(t *testing.T) {
 			puts++
 			return put(r, puts)
 		})}}
-		err = r.uploadFile(context.Background(), "session", path, "app.deb")
+		err = r.uploadFile(context.Background(), "session", path, "app.deb", nil)
 		return puts, commits, err
 	}
 	ok := func(int) (*http.Response, error) { return text(http.StatusNoContent, "") }

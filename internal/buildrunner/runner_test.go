@@ -80,7 +80,7 @@ func TestSecretFileCannotFollowLink(t *testing.T) {
 }
 
 func TestLogsMaskSecretsAndSplitLines(t *testing.T) {
-	w := newLogWriter([]Secret{{Value: []byte("first-line\nsecond-line")}, {Value: []byte("ab")}}, nil)
+	w := newLogWriter(Spec{Secrets: []Secret{{Value: []byte("first-line\nsecond-line")}, {Value: []byte("ab")}}})
 	w.Write([]byte("one first-"))
 	w.Write([]byte("line\nabc second-line\nc2Vjb25k tail"))
 	if got := strings.Join(w.take(false), "|"); got != "one [masked]|abc [masked]" {

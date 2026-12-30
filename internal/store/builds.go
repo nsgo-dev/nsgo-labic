@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 )
 
 // BuildStatus is the state of one hosted build.
@@ -83,6 +84,11 @@ type Build struct {
 	FinishedAt *time.Time
 	// PlatformFault is set while the last package that the build sent could not be stored.
 	PlatformFault bool
+	// SigningPolicy is one of the policies of package cloudapi, or empty for the default of the channel.
+	SigningPolicy cloudapi.SigningPolicy
+	// Signing is how the build signs, or empty until a machine asked for it. SignedWith describes the credentials.
+	Signing    cloudapi.SigningState
+	SignedWith []string
 }
 
 // BuildPool says whose machines run a build.
@@ -136,6 +142,9 @@ type BuildArtifact struct {
 	ExpiresAt  time.Time
 	// Pending marks a package that is announced and not stored yet.
 	Pending bool
+	// SignerName and SignerSHA256 are the name and the fingerprint of the certificate that signed the package, as the build machine reported them. They are empty for a package without a signature that it can read.
+	SignerName   string
+	SignerSHA256 string
 }
 
 // ArtifactLimits bound the packages of one build.
@@ -189,6 +198,8 @@ type BuildSecret struct {
 	Detail    string
 	ExpiresAt *time.Time
 	UpdatedAt time.Time
+	// Scope narrows a variable or file to some builds.
+	Scope signing.Scope
 }
 
 // BuildLimits are the plan limits applied when a build is created. A negative
@@ -350,6 +361,8 @@ type BuildStore interface {
 	BuildArtifact(ctx context.Context, buildID int64, name string) (BuildArtifact, error)
 	// CommitBuildArtifact records that a pending package is stored, and removes the build's PlatformFault. It returns ErrNotFound when the build is not running.
 	CommitBuildArtifact(ctx context.Context, id int64, expiresAt time.Time) error
+	// SetBuildSigning records how a build that has not ended signs.
+	SetBuildSigning(ctx context.Context, id int64, state cloudapi.SigningState, signedWith []string) error
 	// SetBuildFault sets the PlatformFault of a running build.
 	SetBuildFault(ctx context.Context, buildID int64) error
 	// BuildArtifacts returns the stored packages.
@@ -359,6 +372,8 @@ type BuildStore interface {
 	DeleteBuildArtifact(ctx context.Context, id int64) error
 
 	SetBuildSecret(ctx context.Context, secret BuildSecret) error
+	// SetBuildSecretScope changes only which builds get a variable or file.
+	SetBuildSecretScope(ctx context.Context, workspaceID, id int64, scope signing.Scope) (BuildSecret, error)
 	BuildSecrets(ctx context.Context, workspaceID, repositoryGitHubID int64) ([]BuildSecret, error)
 	// AllBuildSecrets returns the secrets of every workspace, for key rotation.
 	AllBuildSecrets(ctx context.Context) ([]BuildSecret, error)

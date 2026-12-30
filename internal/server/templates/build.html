@@ -21,6 +21,7 @@
         <li><span class="muted">Commit</span><span class="mono">{{printf "%.12s" $build.CommitSHA}}</span></li>
         <li><span class="muted">App directory</span><span class="mono">{{$machine.AppDir}}</span></li>
         <li><span class="muted">Started by</span><span>{{$build.CreatedBy}}{{if $build.OnPush}}, by a push{{end}}</span></li>
+        {{if $build.Signing}}<li><span class="muted">Signing</span><span>{{range $i, $label := $build.Detail.SignedWith}}{{if $i}}<br>{{end}}{{$label}}{{else}}{{or $build.UnsignedText $build.SigningText}}{{end}}</span></li>{{end}}
         <li><span class="muted">Created (UTC)</span><span class="mono">{{$build.CreatedAt.Format "2006-01-02 15:04"}}</span></li>
         <li><span class="muted">Started (UTC)</span><span class="mono">{{if $build.StartedAt}}{{$build.StartedAt.Format "2006-01-02 15:04"}}{{else}}not started{{end}}</span></li>
         <li><span class="muted">Duration</span><span class="mono">{{or $build.Duration "-"}}</span></li>
@@ -50,7 +51,7 @@
       <ul class="list packages">
         {{range $build.Packages}}
         <li>
-          <span><a class="mono" href="/builds/{{$build.ID}}/packages/{{.ID}}">{{.Name}}</a><br><span class="muted">SHA-256 <span class="mono">{{.SHA256}}</span></span></span>
+          <span><a class="mono" href="/builds/{{$build.ID}}/packages/{{.ID}}">{{.Name}}</a><br><span class="muted">SHA-256 <span class="mono">{{.SHA256}}</span></span>{{with .Signer}}<br><span class="muted">Signed by {{or .Name "a certificate without a name"}}, certificate SHA-256 <span class="mono">{{.SHA256}}</span></span>{{end}}</span>
           <span class="muted">{{.SizeText}}, until {{.ExpiresAt.Format "2006-01-02"}}</span>
         </li>
         {{end}}

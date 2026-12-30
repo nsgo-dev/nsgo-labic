@@ -27,6 +27,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
+	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -345,6 +346,50 @@ func TestPostgresCommandsNeverMigrate(t *testing.T) {
 	}
 	for _, args := range [][]string{{"platform-agents"}, {"migrate"}, {}} {
 		refused("schema is newer than this program (999_future.sql)", args...)
+	}
+}
+
+func TestPostgresRotateSecretsWithoutBuilds(t *testing.T) {
+	dsn, _ := newDatabase(t)
+	ctx := t.Context()
+	db, err := store.OpenPostgres(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	user, err := db.UpsertUser(ctx, 1, "alice", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldKey := strings.Repeat("o", 32)
+	old, err := secretbox.New([]byte(oldKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := old.Seal([]byte("github-token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveGitHubToken(ctx, user.ID, sealed); err != nil {
+		t.Fatal(err)
+	}
+	p := startWith(t, dsn, writeKey(t), []string{"LABIC_SECRET_OLD_KEYS=" + oldKey}, "rotate-secrets")
+	eventually(t, "rotate-secrets", p, p.ended)
+	if code := p.cmd.ProcessState.ExitCode(); code != 0 || !strings.Contains(p.output(), "1 GitHub authorizations and cloud accounts are encrypted with the current key") {
+		t.Fatalf("rotate-secrets ended with %d:\n%s", code, p.output())
+	}
+	current, err := secretbox.New([]byte(strings.Repeat("k", 32)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sealed, err = db.GitHubToken(ctx, user.ID); err != nil {
+		t.Fatal(err)
+	}
+	if token, err := current.Open(sealed); err != nil || string(token) != "github-token" {
+		t.Fatalf("the current key does not open the token: %v", err)
 	}
 }
 

@@ -80,7 +80,8 @@ func (c *refusalCase) invited(login string) error {
 
 // TestEveryRefusalHasACode fails when an operation refuses without a code or a status, and when a code has no case here.
 func TestEveryRefusalHasACode(t *testing.T) {
-	env := store.BuildSecret{Kind: "env", Name: "NSGO_X"}
+	linux := signing.Scope{Systems: []string{"linux"}}
+	env := store.BuildSecret{Kind: "env", Name: "NSGO_X", Scope: linux}
 	cases := []struct {
 		name, plan string
 		code       cloudapi.Code
@@ -96,6 +97,12 @@ func TestEveryRefusalHasACode(t *testing.T) {
 		}},
 		{"no store package", "starter", cloudapi.CodeInvalidField, "channel", func(_ *testing.T, c *refusalCase) error {
 			return c.request(func(in *cloudapi.StartBuild) { in.Target, in.Channel = "web", "store" })
+		}},
+		{"unknown signing", "starter", cloudapi.CodeInvalidField, "signing", func(_ *testing.T, c *refusalCase) error {
+			return c.request(func(in *cloudapi.StartBuild) { in.Signing = "perhaps" })
+		}},
+		{"nothing to sign with", "starter", cloudapi.CodeSigningRequired, "signing", func(_ *testing.T, c *refusalCase) error {
+			return c.request(func(in *cloudapi.StartBuild) { in.Target, in.Channel = "android_arm64", "store" })
 		}},
 		{"unknown pool", "starter", cloudapi.CodeInvalidField, "pool", func(_ *testing.T, c *refusalCase) error {
 			return c.request(func(in *cloudapi.StartBuild) { in.Pool = "moon" })
@@ -192,7 +199,7 @@ func TestEveryRefusalHasACode(t *testing.T) {
 			return c.app.setBuildSecret(c.ctx, c.user, c.in, "101", store.BuildSecret{Kind: "file", Name: "/etc/passwd"}, "eA==")
 		}},
 		{"file contents", "starter", cloudapi.CodeInvalidField, "value", func(_ *testing.T, c *refusalCase) error {
-			return c.app.setBuildSecret(c.ctx, c.user, c.in, "101", store.BuildSecret{Kind: "file", Name: "a.pfx"}, "%%%")
+			return c.app.setBuildSecret(c.ctx, c.user, c.in, "101", store.BuildSecret{Kind: "file", Name: "a.pfx", Scope: linux}, "%%%")
 		}},
 		{"empty value", "starter", cloudapi.CodeInvalidField, "value", func(_ *testing.T, c *refusalCase) error {
 			return c.app.setBuildSecret(c.ctx, c.user, c.in, "101", env, "")
@@ -202,11 +209,20 @@ func TestEveryRefusalHasACode(t *testing.T) {
 		}},
 		{"many secrets", "starter", cloudapi.CodeLimitReached, "", func(t *testing.T, c *refusalCase) error {
 			for i := range maxSecretsPerRepo {
-				c.must(t, c.app.setBuildSecret(c.ctx, c.user, c.in, "101", store.BuildSecret{Kind: "env", Name: "NSGO_" + strconv.Itoa(i)}, "x"))
+				c.must(t, c.app.setBuildSecret(c.ctx, c.user, c.in, "101", store.BuildSecret{Kind: "env", Name: "NSGO_" + strconv.Itoa(i), Scope: linux}, "x"))
 			}
 			return c.app.setBuildSecret(c.ctx, c.user, c.in, "101", env, "x")
 		}},
 		{"another secret", "starter", cloudapi.CodeNotFound, "", func(_ *testing.T, c *refusalCase) error { return c.app.deleteBuildSecret(c.ctx, c.user, c.in, "9") }},
+		{"targets of a secret", "starter", cloudapi.CodeInvalidField, "systems", func(_ *testing.T, c *refusalCase) error {
+			return c.app.setBuildSecret(c.ctx, c.user, c.in, "101", store.BuildSecret{Kind: "env", Name: "NSGO_X"}, "x")
+		}},
+		{"new targets of a secret", "starter", cloudapi.CodeInvalidField, "systems", func(_ *testing.T, c *refusalCase) error {
+			return c.app.setSecretScope(c.ctx, c.user, c.in, "9", signing.Scope{Systems: []string{"amiga"}})
+		}},
+		{"targets of another secret", "starter", cloudapi.CodeNotFound, "", func(_ *testing.T, c *refusalCase) error {
+			return c.app.setSecretScope(c.ctx, c.user, c.in, "9", linux)
+		}},
 		{"no credential file", "starter", cloudapi.CodeInvalidField, "file", func(_ *testing.T, c *refusalCase) error {
 			return c.app.setCredential(c.ctx, c.user, c.in, "101", signing.Credential{Kind: signing.AndroidKeystore})
 		}},
@@ -403,6 +419,7 @@ func TestOperationsCheckTheRole(t *testing.T) {
 			return c.app.setCredential(c.ctx, bob, in, "101", signing.Credential{})
 		}},
 		"set signing refs": {store.RoleDeveloper, func(in store.Membership) error { return c.app.setSigningRules(c.ctx, bob, in, "101", "main", "") }},
+		"narrow a secret":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.setSecretScope(c.ctx, bob, in, "9", signing.Scope{}) }},
 		"delete a secret":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.deleteBuildSecret(c.ctx, bob, in, "9") }},
 		"add a host": {store.RoleDeveloper, func(in store.Membership) error {
 			_, err := c.app.addBuildHost(c.ctx, bob, in, "mac", store.OSMacOS)

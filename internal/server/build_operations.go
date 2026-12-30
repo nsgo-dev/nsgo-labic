@@ -53,7 +53,7 @@ func apiBuild(b store.Build) cloudapi.Build {
 		ID: apiID(b.ID), Number: b.ID, Workspace: apiID(b.WorkspaceID), Repository: b.Repository, Private: b.Private,
 		Ref: b.Ref, CommitSHA: b.CommitSHA, Target: b.Target, Channel: b.Channel, Status: cloudapi.BuildStatus(b.Status),
 		CreatedBy: b.CreatedBy, OnPush: b.OnPush, CreatedAt: b.CreatedAt.UTC(), StartedAt: apiTime(b.ClaimedAt), FinishedAt: apiTime(b.FinishedAt),
-		MaxMinutes: b.MaxMinutes, BilledCredits: b.BilledCredits,
+		MaxMinutes: b.MaxMinutes, BilledCredits: b.BilledCredits, Signing: b.Signing,
 	}
 }
 
@@ -126,16 +126,19 @@ func (s *Server) buildDetail(ctx context.Context, build store.Build, role store.
 	mayBuild := role.AtLeast(store.RoleDeveloper)
 	detail := cloudapi.BuildDetail{
 		Build: apiBuild(build), Reason: build.Reason, FailureExcerpt: []cloudapi.LogLine{}, Packages: []cloudapi.Package{},
-		Rights: cloudapi.BuildRights{Cancel: mayBuild && !build.Status.Terminal(), Retry: mayBuild && build.Status.Terminal()},
+		SignedWith: append([]string{}, build.SignedWith...),
+		Rights:     cloudapi.BuildRights{Cancel: mayBuild && !build.Status.Terminal(), Retry: mayBuild && build.Status.Terminal()},
 	}
 	artifacts, err := s.store.BuildArtifacts(ctx, build.ID)
 	if err != nil {
 		return detail, err
 	}
 	for _, artifact := range artifacts {
-		detail.Packages = append(detail.Packages, cloudapi.Package{
-			ID: apiID(artifact.ID), Name: artifact.Name, Size: artifact.Size, SHA256: artifact.SHA256, ExpiresAt: artifact.ExpiresAt.UTC(),
-		})
+		p := cloudapi.Package{ID: apiID(artifact.ID), Name: artifact.Name, Size: artifact.Size, SHA256: artifact.SHA256, ExpiresAt: artifact.ExpiresAt.UTC()}
+		if artifact.SignerSHA256 != "" {
+			p.Signer = &cloudapi.Signer{Name: artifact.SignerName, SHA256: artifact.SignerSHA256}
+		}
+		detail.Packages = append(detail.Packages, p)
 	}
 	return detail, nil
 }
@@ -294,7 +297,7 @@ func buildRequest(in cloudapi.StartBuild) (store.Build, error) {
 	if !ok {
 		return store.Build{}, refuseField(cloudapi.CodeTargetUnavailable, "target", "That target is not available.")
 	}
-	build := store.Build{Target: target.ID, Channel: in.Channel, Pool: store.PoolPlatform, AppDir: in.AppDir}
+	build := store.Build{Target: target.ID, Channel: in.Channel, Pool: store.PoolPlatform, AppDir: in.AppDir, SigningPolicy: in.Signing}
 	if build.Channel != "" && (build.Channel != channelStore || !target.Store) {
 		return store.Build{}, refuseField(cloudapi.CodeInvalidField, "channel", "That target has no app store package.")
 	}
@@ -304,6 +307,9 @@ func buildRequest(in cloudapi.StartBuild) (store.Build, error) {
 		build.Pool = store.PoolSelf
 	default:
 		return store.Build{}, refuseField(cloudapi.CodeInvalidField, "pool", "Choose NSGo Cloud or your build hosts.")
+	}
+	if !slices.Contains([]cloudapi.SigningPolicy{"", cloudapi.SigningRequired, cloudapi.SigningOptional}, build.SigningPolicy) {
+		return store.Build{}, refuseField(cloudapi.CodeInvalidField, "signing", "Choose whether the packages must be signed.")
 	}
 	if build.AppDir == "" {
 		build.AppDir = "."
@@ -347,7 +353,7 @@ func (s *Server) retryBuild(ctx context.Context, user store.User, id string, in 
 		return cloudapi.BuildDetail{}, err
 	}
 	// The stored kind says what the ref was on GitHub, and decides about signing. Without it, a build of a branch would count as one of a commit id.
-	build := store.Build{Ref: earlier.Ref, RefKind: earlier.RefKind, Target: earlier.Target, Channel: earlier.Channel, Pool: earlier.Pool, AppDir: earlier.AppDir}
+	build := store.Build{Ref: earlier.Ref, RefKind: earlier.RefKind, Target: earlier.Target, Channel: earlier.Channel, Pool: earlier.Pool, AppDir: earlier.AppDir, SigningPolicy: earlier.SigningPolicy}
 	if in.SameCommit {
 		build.CommitSHA = earlier.CommitSHA
 	}
@@ -439,6 +445,15 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 			return refused(refuse(cloudapi.CodeGitHubUnconfirmed, "Could not read the repository on GitHub. Try again."))
 		}
 	}
+	build.WorkspaceID, build.HostOS, build.RetentionDays = workspace.ID, target.OS, plan.RetentionDays
+	build.RepositoryGitHubID, build.Repository, build.InstallationGitHubID, build.Private = repo.GitHubID, repo.FullName, repo.InstallationGitHubID, repo.Private
+	signs, err := s.planSigning(ctx, build, plan)
+	if err != nil {
+		return store.Build{}, err
+	}
+	if err := signs.refusal(build); err != nil {
+		return refused(err)
+	}
 	// Without the file the build fails after a machine started and cost credits. No answer from GitHub is no reason to refuse.
 	file := path.Join(build.AppDir, projectFile)
 	lookup, stop := context.WithTimeout(ctx, projectFileWait)
@@ -456,8 +471,6 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 			build.CreditsPerMinute = 1
 		}
 	}
-	build.WorkspaceID, build.HostOS, build.RetentionDays = workspace.ID, target.OS, plan.RetentionDays
-	build.RepositoryGitHubID, build.Repository, build.InstallationGitHubID, build.Private = repo.GitHubID, repo.FullName, repo.InstallationGitHubID, repo.Private
 	now := s.now()
 	created, err := s.store.CreateBuild(ctx, build, plan.Limits(), buildPeriodStart(now), now)
 	var quota *store.QuotaError

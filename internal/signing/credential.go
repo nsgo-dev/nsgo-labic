@@ -18,6 +18,9 @@ const (
 	AppleAPIKey        = "apple_api_key"
 	WindowsCertificate = "windows_certificate"
 	AndroidKeystore    = "android_keystore"
+	// Variable and File are values that the customer named. A file is written to its path in the repository.
+	Variable = "env"
+	File     = "file"
 )
 
 // Roles of Apple certificates.
@@ -102,31 +105,4 @@ func AppleTarget(target string) string {
 		return "macos"
 	}
 	return ""
-}
-
-// Needed reports whether a build uses the credential. A build gets no others.
-func Needed(kind, name, target, channel string) bool {
-	apple := AppleTarget(target)
-	direct := apple == "macos" && channel != ChannelStore
-	switch kind {
-	case AppleCertificate:
-		switch name {
-		case DeveloperID:
-			return direct
-		case Installer:
-			return apple == "macos" && !direct
-		}
-		return apple != "" && !direct
-	case AppleProfile:
-		role, ok := LookupProfile(name)
-		return ok && role.Target == apple && !direct
-	case AppleAPIKey:
-		return apple != ""
-	case WindowsCertificate:
-		return strings.HasPrefix(target, "windows_")
-	case AndroidKeystore:
-		return strings.HasPrefix(target, "android_")
-	}
-	// Variables and files that the customer named are for every build.
-	return true
 }

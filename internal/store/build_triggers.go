@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
 const (
@@ -30,6 +32,8 @@ type BuildTrigger struct {
 	Channel   string
 	Pool      BuildPool
 	CreatedAt time.Time
+	// SigningPolicy is that of the builds.
+	SigningPolicy cloudapi.SigningPolicy
 }
 
 type BuildTriggerStore interface {
@@ -41,20 +45,20 @@ type BuildTriggerStore interface {
 	DeleteBuildTrigger(ctx context.Context, workspaceID, id int64) (BuildTrigger, error)
 }
 
-const triggerColumns = `id, workspace_id, repository_github_id, user_id, created_by, ref_kind, pattern, app_dir, target, channel, pool, created_at`
+const triggerColumns = `id, workspace_id, repository_github_id, user_id, created_by, ref_kind, pattern, app_dir, target, channel, pool, created_at, signing_policy`
 
 func scanTrigger(row pgx.Row) (BuildTrigger, error) {
 	var t BuildTrigger
 	err := row.Scan(&t.ID, &t.WorkspaceID, &t.RepositoryGitHubID, &t.UserID, &t.CreatedBy, &t.RefKind, &t.Pattern, &t.AppDir,
-		&t.Target, &t.Channel, &t.Pool, &t.CreatedAt)
+		&t.Target, &t.Channel, &t.Pool, &t.CreatedAt, &t.SigningPolicy)
 	return t, notFound(err)
 }
 
 func (p *Postgres) CreateBuildTrigger(ctx context.Context, t BuildTrigger) (BuildTrigger, error) {
 	created, err := scanTrigger(p.pool.QueryRow(ctx, `
-		insert into build_triggers (workspace_id, repository_github_id, user_id, created_by, ref_kind, pattern, app_dir, target, channel, pool, created_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning `+triggerColumns,
-		t.WorkspaceID, t.RepositoryGitHubID, t.UserID, t.CreatedBy, t.RefKind, t.Pattern, t.AppDir, t.Target, t.Channel, string(t.Pool), t.CreatedAt))
+		insert into build_triggers (workspace_id, repository_github_id, user_id, created_by, ref_kind, pattern, app_dir, target, channel, pool, created_at, signing_policy)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning `+triggerColumns,
+		t.WorkspaceID, t.RepositoryGitHubID, t.UserID, t.CreatedBy, t.RefKind, t.Pattern, t.AppDir, t.Target, t.Channel, string(t.Pool), t.CreatedAt, string(t.SigningPolicy)))
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
 		return BuildTrigger{}, ErrConflict
@@ -87,7 +91,7 @@ func (m *Memory) CreateBuildTrigger(_ context.Context, t BuildTrigger) (BuildTri
 	defer m.mu.Unlock()
 	for _, other := range m.builds.triggers {
 		same := t
-		same.ID, same.UserID, same.CreatedBy, same.CreatedAt = other.ID, other.UserID, other.CreatedBy, other.CreatedAt
+		same.ID, same.UserID, same.CreatedBy, same.CreatedAt, same.SigningPolicy = other.ID, other.UserID, other.CreatedBy, other.CreatedAt, other.SigningPolicy
 		if same == other {
 			return BuildTrigger{}, ErrConflict
 		}

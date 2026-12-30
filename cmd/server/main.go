@@ -282,7 +282,7 @@ func run() error {
 		return err
 	}
 
-	box, err := secretbox.New(cfg.SecretKey)
+	box, err := secretbox.New(cfg.SecretKey, cfg.OldSecretKeys...)
 	if err != nil {
 		return err
 	}

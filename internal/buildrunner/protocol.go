@@ -59,8 +59,8 @@ type Spec struct {
 // Secret kinds. An env secret is set for the build; a file secret is written to
 // its path in the repository.
 const (
-	SecretEnv  = "env"
-	SecretFile = "file"
+	SecretEnv  = signing.Variable
+	SecretFile = signing.File
 )
 
 type Secret struct {
@@ -77,6 +77,14 @@ type Logs struct {
 type Upload struct {
 	Name   string `json:"name"`
 	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+	// Signer is the certificate that signed the package, or nil when the runner finds none.
+	Signer *Signer `json:"signer,omitempty"`
+}
+
+// Signer names a certificate. SHA256 is the fingerprint in lowercase hex.
+type Signer struct {
+	Name   string `json:"name"`
 	SHA256 string `json:"sha256"`
 }
 

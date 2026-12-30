@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -119,7 +120,9 @@ func (s *Server) handleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not read webhook body", http.StatusBadRequest)
 		return
 	}
-	if !validWebhookSignature(s.cfg.GitHub.WebhookSecret, body, r.Header.Get("X-Hub-Signature-256")) {
+	if !slices.ContainsFunc(append([]string{s.cfg.GitHub.WebhookSecret}, s.cfg.GitHub.OldWebhookSecrets...), func(secret string) bool {
+		return validWebhookSignature(secret, body, r.Header.Get("X-Hub-Signature-256"))
+	}) {
 		http.Error(w, "signature is not valid", http.StatusUnauthorized)
 		return
 	}

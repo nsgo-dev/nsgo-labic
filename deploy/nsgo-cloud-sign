@@ -1,0 +1,12 @@
+#!/bin/sh
+# Signs a Windows file in place with Azure Artifact Signing. The build runner gives this command to nsgo as sign.sign_command when a build has these variables. docs/cloud/signing.md explains them.
+set -eu
+for name in TENANT_ID CLIENT_ID CLIENT_SECRET SIGNING_ENDPOINT SIGNING_ACCOUNT SIGNING_PROFILE; do
+  eval "value=\${NSGO_AZURE_$name:-}"
+  [ -n "$value" ] || { echo "nsgo-cloud-sign needs the variable NSGO_AZURE_$name" >&2; exit 1; }
+done
+[ $# -eq 1 ] || { echo "usage: nsgo-cloud-sign <file>" >&2; exit 2; }
+# Other processes can read the arguments of a command, so jsign gets the credentials from its environment.
+export AZURE_TENANT_ID="$NSGO_AZURE_TENANT_ID" AZURE_CLIENT_ID="$NSGO_AZURE_CLIENT_ID" AZURE_CLIENT_SECRET="$NSGO_AZURE_CLIENT_SECRET"
+# The certificates of this service are valid for three days, and jsign always adds the timestamp that keeps the signature valid after them.
+exec /opt/java/bin/java -jar /opt/jsign/jsign.jar --quiet --storetype TRUSTEDSIGNING --keystore "$NSGO_AZURE_SIGNING_ENDPOINT" --alias "$NSGO_AZURE_SIGNING_ACCOUNT/$NSGO_AZURE_SIGNING_PROFILE" --replace "$1"

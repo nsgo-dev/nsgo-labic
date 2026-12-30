@@ -108,6 +108,7 @@ func TestBuildsConfig(t *testing.T) {
 		"public demonstration":     {"LABIC_BUILD_SITE": "public", "LABIC_BUILD_DEMO": "true"},
 		"short key":                {"LABIC_BUILD_SECRETS_KEY": "short"},
 		"shared key":               {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("a", 32)},
+		"shared with an old key":   {"LABIC_BUILD_SECRETS_KEY": strings.Repeat("o", 32), "LABIC_SECRET_OLD_KEYS": strings.Repeat("o", 32)},
 		"no directory":             {"LABIC_BUILD_ARTIFACT_DIR": ""},
 		"no launcher":              {"LABIC_BUILD_LAUNCHER": ""},
 		"no image":                 {"LABIC_BUILD_DOCKER_IMAGE": ""},

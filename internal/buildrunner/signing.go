@@ -46,6 +46,17 @@ func (r *Runner) prepareSigning(ctx context.Context, spec Spec, env []string, lo
 		fmt.Fprintln(logs, "No Developer ID certificate: the app gets an ad hoc signature")
 		setup.args = append(setup.args, "-sign", "-", "-notarize", "")
 	}
+	var variables []string
+	for _, secret := range spec.Secrets {
+		if secret.Kind == SecretEnv {
+			variables = append(variables, secret.Name)
+		}
+	}
+	certificate := slices.ContainsFunc(spec.Signing, func(c signing.Credential) bool { return c.Kind == signing.WindowsCertificate })
+	if !certificate && signing.UsesAzure(variables, spec.Target, spec.Channel) {
+		fmt.Fprintln(logs, "Using Azure Artifact Signing")
+		setup.args = append(setup.args, "-sign-command", "nsgo-cloud-sign %1")
+	}
 	if len(spec.Signing) == 0 {
 		return setup, nil
 	}

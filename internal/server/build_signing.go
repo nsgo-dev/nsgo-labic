@@ -86,10 +86,35 @@ func (s *Server) setBuildSecret(ctx context.Context, user store.User, workspace 
 	default:
 		return refuseField(cloudapi.CodeInvalidField, "kind", "Choose a variable or a file.")
 	}
+	if !secret.Scope.Valid() {
+		return refuseField(cloudapi.CodeInvalidField, "systems", "Choose the targets whose builds need the value.")
+	}
 	if len(value) == 0 || len(value) > maxSecretBytes || strings.Contains(string(value), "\x00") && secret.Kind == buildrunner.SecretEnv {
 		return refuseField(cloudapi.CodeInvalidField, "value", "The value must be between 1 byte and 64 KiB.")
 	}
+	if len(strings.TrimSpace(string(value))) < buildrunner.MinSecret {
+		secret.Detail = secret.Name + ", too short to hide in logs"
+	}
 	return s.saveSecret(ctx, user, repo, secret, value)
+}
+
+// setSecretScope changes which builds get a variable or file.
+func (s *Server) setSecretScope(ctx context.Context, user store.User, workspace store.Membership, id string, scope signing.Scope) error {
+	if err := requireRole(workspace.Role, store.RoleAdmin); err != nil {
+		return err
+	}
+	if !scope.Valid() {
+		return refuseField(cloudapi.CodeInvalidField, "systems", "Choose the targets whose builds need the value.")
+	}
+	secret, err := s.store.SetBuildSecretScope(ctx, workspace.ID, idOf(id), scope)
+	if errors.Is(err, store.ErrNotFound) {
+		return refuse(cloudapi.CodeNotFound, "That value does not exist.")
+	}
+	if err != nil {
+		return err
+	}
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_secret_targets_changed", secretLabel(secret)+": "+scope.String())
+	return nil
 }
 
 func (s *Server) deleteBuildSecret(ctx context.Context, user store.User, workspace store.Membership, id string) error {
@@ -230,39 +255,112 @@ func signingAllowed(rules []store.SigningRule, kind, ref string) bool {
 	})
 }
 
-// addSigning puts the credentials that the build needs into its specification.
-func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildrunner.Spec) (used []string, err error) {
+// signingPlan is how a build signs, before anything is decrypted.
+type signingPlan struct {
+	state cloudapi.SigningState
+	// problem says why the packages will not be signed, or is empty.
+	problem string
+	// blocked says why the build gets no credentials although the repository has some for it.
+	blocked string
+	secrets []store.BuildSecret
+	azure   bool
+}
+
+// planSigning chooses what the build may use. The plan is given, because a downgrade after queueing stops the use of secrets.
+func (s *Server) planSigning(ctx context.Context, build store.Build, plan plans.Plan) (signingPlan, error) {
+	if !plan.Signing {
+		out := signingPlan{state: signing.Choose(nil, build.Target, build.Channel, s.now()).State}
+		if out.state != cloudapi.SigningNotNeeded {
+			out.state, out.problem = cloudapi.SigningPlanRequired, "signing needs a paid plan."
+		}
+		return out, nil
+	}
 	secrets, err := s.store.BuildSecrets(ctx, build.WorkspaceID, build.RepositoryGitHubID)
 	if err != nil {
-		return nil, err
+		return signingPlan{}, err
 	}
-	secrets = slices.DeleteFunc(secrets, func(secret store.BuildSecret) bool {
-		return !signing.Needed(secret.Kind, secret.Name, build.Target, build.Channel)
-	})
-	if len(secrets) == 0 {
-		return nil, nil
+	saved := make([]signing.Saved, len(secrets))
+	for i, secret := range secrets {
+		saved[i] = signing.Saved{Kind: secret.Kind, Name: secret.Name, Scope: secret.Scope, ExpiresAt: secret.ExpiresAt}
+	}
+	choice := signing.Choose(saved, build.Target, build.Channel, s.now())
+	out := signingPlan{state: choice.State, azure: choice.Azure}
+	if choice.Missing != "" {
+		out.problem = "save " + choice.Missing + " on the Builds page under Signing."
+	}
+	if len(choice.Deliver) == 0 {
+		return out, nil
 	}
 	rules, err := s.store.SigningRules(ctx, build.WorkspaceID)
 	if err != nil {
-		return nil, err
+		return signingPlan{}, err
 	}
-	rules = repositoryRules(rules, build.RepositoryGitHubID)
-	reason := ""
+	if out.blocked = signingBlock(repositoryRules(rules, build.RepositoryGitHubID), build); out.blocked != "" {
+		if out.state == cloudapi.SigningSigned {
+			out.state, out.problem = cloudapi.SigningRefNotAllowed, out.blocked
+		}
+		return out, nil
+	}
+	for _, i := range choice.Deliver {
+		out.secrets = append(out.secrets, secrets[i])
+	}
+	return out, nil
+}
+
+// signingBlock says why the ref of a build may not sign, or returns an empty string.
+func signingBlock(rules []store.SigningRule, build store.Build) string {
 	switch {
 	case len(rules) == 0:
-		reason = "no branch or tag of this repository may sign. Choose them on the Builds page under Signing."
+		return "no branch or tag of this repository may sign. Choose them on the Builds page under Signing."
 	case build.RefKind == "":
-		reason = build.Ref + " is not the name of a branch or tag."
+		return build.Ref + " is not the name of a branch or tag."
 	case !signingAllowed(rules, build.RefKind, build.Ref):
-		reason = fmt.Sprintf("the %s %s may not sign.", build.RefKind, build.Ref)
+		return fmt.Sprintf("the %s %s may not sign.", build.RefKind, build.Ref)
 	}
-	if reason != "" {
-		spec.Notes = append(spec.Notes, "Signing credentials are not used: "+reason)
-		return nil, nil
+	return ""
+}
+
+// refusal returns nil for a build that can go on. A store refuses unsigned packages, so a build for one stops unless someone asked for the packages anyway.
+func (p signingPlan) refusal(build store.Build) *cloudapi.Error {
+	required := build.SigningPolicy == cloudapi.SigningRequired || build.SigningPolicy == "" && build.Channel == channelStore
+	if p.problem == "" || !required {
+		return nil
+	}
+	code := cloudapi.CodeSigningRequired
+	if p.state == cloudapi.SigningPlanRequired {
+		code = cloudapi.CodePlanRequired
+	}
+	return refuseField(code, "signing", "The packages cannot be signed: "+p.problem+" To build them without your signature, choose that signing is not required.")
+}
+
+// signedWith describes the credentials that sign the packages.
+func (p signingPlan) signedWith() []string {
+	if p.state != cloudapi.SigningSigned {
+		return nil
+	}
+	var out []string
+	for _, secret := range p.secrets {
+		if secret.Kind != signing.Variable && secret.Kind != signing.File {
+			out = append(out, repoSecret{BuildSecret: secret}.Label()+": "+secret.Detail)
+		}
+	}
+	if p.azure {
+		out = append(out, "Azure Artifact Signing")
+	}
+	return out
+}
+
+// addSigning puts the credentials of the plan into the specification and returns their names.
+func (s *Server) addSigning(ctx context.Context, plan signingPlan, spec *buildrunner.Spec) (used []string, err error) {
+	switch {
+	case plan.blocked != "":
+		spec.Notes = append(spec.Notes, "Signing credentials are not used: "+plan.blocked)
+	case plan.problem != "":
+		spec.Notes = append(spec.Notes, "No saved credentials sign the packages: "+plan.problem)
 	}
 	opening, cancel := context.WithTimeout(ctx, signingTimeout)
 	defer cancel()
-	for _, secret := range secrets {
+	for _, secret := range plan.secrets {
 		value, err := openSecret(opening, s.buildVault, secret)
 		if err != nil {
 			return nil, err
@@ -275,9 +373,6 @@ func (s *Server) addSigning(ctx context.Context, build store.Build, spec *buildr
 				return nil, errors.New("a stored credential is not readable")
 			}
 			spec.Signing = append(spec.Signing, credential)
-		}
-		if secret.ExpiresAt != nil && s.now().After(*secret.ExpiresAt) {
-			spec.Notes = append(spec.Notes, fmt.Sprintf("Warning: %s expired on %s.", secretLabel(secret), secret.ExpiresAt.UTC().Format("2006-01-02")))
 		}
 		used = append(used, secretLabel(secret))
 	}

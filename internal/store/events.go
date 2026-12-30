@@ -57,6 +57,8 @@ type CommitStatus struct {
 	Context              string
 	// State is BuildQueued until the build has ended. It is empty for a refused push.
 	State BuildStatus
+	// Signing is that of the build.
+	Signing cloudapi.SigningState
 	// Since is when the build was created or ended.
 	Since    time.Time
 	Attempts int

@@ -30,6 +30,7 @@ var refusalStatus = map[cloudapi.Code]int{
 	cloudapi.CodeNotFound:            http.StatusNotFound,
 	cloudapi.CodeAlreadyEnded:        http.StatusConflict,
 	cloudapi.CodeRefAmbiguous:        http.StatusConflict,
+	cloudapi.CodeSigningRequired:     http.StatusConflict,
 	cloudapi.CodeAlreadyExists:       http.StatusConflict,
 	cloudapi.CodeLimitReached:        http.StatusConflict,
 	cloudapi.CodeLastOwner:           http.StatusConflict,
@@ -111,6 +112,11 @@ func (s *Server) fixFor(refused *cloudapi.Error, role store.Role) pageLink {
 			return pageLink{URL: "/billing", Label: "Open billing"}
 		}
 		return pageLink{Label: "An admin of this workspace can change the plan."}
+	case cloudapi.CodeSigningRequired:
+		if role.AtLeast(store.RoleAdmin) {
+			return pageLink{URL: "/builds#signing", Label: "Open signing"}
+		}
+		return pageLink{Label: "An admin of this workspace can change signing."}
 	case cloudapi.CodeNotFound:
 		if refused.Field == fieldRepository {
 			return pageLink{URL: "/repositories", Label: "Open repositories"}

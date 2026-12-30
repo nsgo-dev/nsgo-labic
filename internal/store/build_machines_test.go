@@ -227,7 +227,7 @@ func TestPostgresMigrationsInEitherOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	late := []string{"030_build_machines.sql", "031_runner_protocol.sql", "032_signing_policy.sql", "043_default_branches.sql"}
+	late := []string{"030_build_machines.sql", "031_runner_protocol.sql", "032_signing_policy.sql", "040_signing_results.sql", "043_default_branches.sql"}
 	columns := map[string][]string{}
 	for _, schema := range []string{"migrate_empty", "migrate_after_042"} {
 		if _, err := base.pool.Exec(ctx, "drop schema if exists "+schema+" cascade; create schema "+schema); err != nil {

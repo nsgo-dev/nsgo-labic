@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
@@ -29,6 +30,8 @@ const (
 	uploadWork = 15 * time.Minute
 	// commitWait is how long a request waits for the check of its package. It is shorter than the server's write timeout.
 	commitWait = 20 * time.Second
+	// maxSignerName bounds the name of a certificate in bytes.
+	maxSignerName = 1024
 )
 
 var (
@@ -71,6 +74,14 @@ func (s *Server) handleBuildUpload(w http.ResponseWriter, r *http.Request) {
 		refuseRunner(w, refuseField(cloudapi.CodeInvalidField, "sha256", "the package needs its SHA-256 in lowercase hex"))
 		return
 	}
+	artifact := store.BuildArtifact{BuildID: build.ID, Name: req.Name, Size: req.Size, SHA256: req.SHA256, ExpiresAt: s.now().Add(uploadLife)}
+	if req.Signer != nil {
+		if !digestPattern.MatchString(req.Signer.SHA256) || len(req.Signer.Name) > maxSignerName {
+			refuseRunner(w, refuseField(cloudapi.CodeInvalidField, "signer", "the signer is not valid"))
+			return
+		}
+		artifact.SignerName, artifact.SignerSHA256 = sanitizeLogLine(strings.ReplaceAll(req.Signer.Name, "\x00", "")), req.Signer.SHA256
+	}
 	release, ok := s.takeUpload(build.ID)
 	if !ok {
 		refuseRunner(w, errStillChecking)
@@ -87,10 +98,8 @@ func (s *Server) handleBuildUpload(w http.ResponseWriter, r *http.Request) {
 		s.runnerFailure(w, build.ID, "name a package", err)
 		return
 	}
-	artifact, err := s.store.ReserveBuildArtifact(r.Context(), store.BuildArtifact{
-		BuildID: build.ID, Name: req.Name, Size: req.Size, SHA256: req.SHA256,
-		StorageKey: fmt.Sprintf("%d/%d/%s", build.WorkspaceID, build.ID, random), ExpiresAt: s.now().Add(uploadLife),
-	}, store.ArtifactLimits{Bytes: plan.PackageBytes, Files: buildrunner.MaxArtifacts})
+	artifact.StorageKey = fmt.Sprintf("%d/%d/%s", build.WorkspaceID, build.ID, random)
+	artifact, err = s.store.ReserveBuildArtifact(r.Context(), artifact, store.ArtifactLimits{Bytes: plan.PackageBytes, Files: buildrunner.MaxArtifacts})
 	var quota *store.QuotaError
 	switch {
 	case errors.Is(err, store.ErrNotFound):

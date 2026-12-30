@@ -8,6 +8,9 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 )
 
 // launchLock serialises launches so the platform-wide cap holds. It differs from serverLock, which the control plane holds all the time.
@@ -16,14 +19,14 @@ const launchLock = 727003
 const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, ref_kind, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
-	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault`
+	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.RefKind, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
-		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault)
+		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
 	}
@@ -122,11 +125,11 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	}
 	created, err := scanBuild(tx.QueryRow(ctx, `
 		insert into builds (workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits, ref_kind)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)
+			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits, ref_kind, signing_policy)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
 		returning `+buildColumns,
 		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
-		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits, b.RefKind))
+		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits, b.RefKind, string(b.SigningPolicy)))
 	if err != nil {
 		return Build{}, err
 	}
@@ -395,11 +398,11 @@ func (p *Postgres) PruneBuildLogs(ctx context.Context, now time.Time) error {
 	return err
 }
 
-const artifactColumns = `id, build_id, name, size, sha256, storage_key, expires_at, pending`
+const artifactColumns = `id, build_id, name, size, sha256, storage_key, expires_at, pending, signer_name, signer_sha256`
 
 func scanArtifact(row pgx.Row) (BuildArtifact, error) {
 	var a BuildArtifact
-	err := row.Scan(&a.ID, &a.BuildID, &a.Name, &a.Size, &a.SHA256, &a.StorageKey, &a.ExpiresAt, &a.Pending)
+	err := row.Scan(&a.ID, &a.BuildID, &a.Name, &a.Size, &a.SHA256, &a.StorageKey, &a.ExpiresAt, &a.Pending, &a.SignerName, &a.SignerSHA256)
 	return a, notFound(err)
 }
 
@@ -436,9 +439,9 @@ func (p *Postgres) ReserveBuildArtifact(ctx context.Context, a BuildArtifact, li
 	}
 	if existing == nil {
 		a, err = scanArtifact(tx.QueryRow(ctx, `
-			insert into build_artifacts (build_id, name, size, sha256, storage_key, expires_at, pending)
-			values ($1, $2, $3, $4, $5, $6, true) returning `+artifactColumns,
-			a.BuildID, a.Name, a.Size, a.SHA256, a.StorageKey, a.ExpiresAt))
+			insert into build_artifacts (build_id, name, size, sha256, storage_key, expires_at, signer_name, signer_sha256, pending)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, true) returning `+artifactColumns,
+			a.BuildID, a.Name, a.Size, a.SHA256, a.StorageKey, a.ExpiresAt, a.SignerName, a.SignerSHA256))
 	} else if existing.Pending {
 		a, err = scanArtifact(tx.QueryRow(ctx, `update build_artifacts set expires_at = $2 where id = $1 returning `+artifactColumns, existing.ID, a.ExpiresAt))
 	} else {
@@ -478,6 +481,14 @@ func (p *Postgres) CommitBuildArtifact(ctx context.Context, id int64, expiresAt 
 	return tx.Commit(ctx)
 }
 
+func (p *Postgres) SetBuildSigning(ctx context.Context, id int64, state cloudapi.SigningState, signedWith []string) error {
+	if signedWith == nil {
+		signedWith = []string{}
+	}
+	_, err := p.pool.Exec(ctx, `update builds set signing = $2, signed_with = $3 where id = $1 and status in ('queued', 'launching', 'running')`, id, string(state), signedWith)
+	return err
+}
+
 func (p *Postgres) SetBuildFault(ctx context.Context, buildID int64) error {
 	_, err := p.pool.Exec(ctx, `update builds set platform_fault = true where id = $1 and status = 'running'`, buildID)
 	return err
@@ -498,20 +509,24 @@ func (p *Postgres) DeleteBuildArtifact(ctx context.Context, id int64) error {
 
 func (p *Postgres) SetBuildSecret(ctx context.Context, s BuildSecret) error {
 	_, err := p.pool.Exec(ctx, `
-		insert into build_secrets (workspace_id, repository_github_id, kind, name, ciphertext, detail, expires_at, updated_at, key_id, wrapped_key)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		insert into build_secrets (workspace_id, repository_github_id, kind, name, ciphertext, detail, expires_at, updated_at, key_id, wrapped_key, systems, packages)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		on conflict (workspace_id, repository_github_id, kind, name) do update
 		set ciphertext = excluded.ciphertext, detail = excluded.detail, expires_at = excluded.expires_at, updated_at = excluded.updated_at,
-		    key_id = excluded.key_id, wrapped_key = excluded.wrapped_key`,
-		s.WorkspaceID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.Detail, s.ExpiresAt, s.UpdatedAt, s.KeyID, s.WrappedKey)
+		    key_id = excluded.key_id, wrapped_key = excluded.wrapped_key, systems = excluded.systems, packages = excluded.packages`,
+		s.WorkspaceID, s.RepositoryGitHubID, s.Kind, s.Name, s.Ciphertext, s.Detail, s.ExpiresAt, s.UpdatedAt, s.KeyID, s.WrappedKey, s.Scope.Systems, s.Scope.Packages)
 	return err
 }
 
-const secretColumns = `id, workspace_id, repository_github_id, kind, name, ciphertext, key_id, wrapped_key, detail, expires_at, updated_at`
+func (p *Postgres) SetBuildSecretScope(ctx context.Context, workspaceID, id int64, scope signing.Scope) (BuildSecret, error) {
+	return scanSecret(p.pool.QueryRow(ctx, `update build_secrets set systems = $3, packages = $4 where id = $1 and workspace_id = $2 and kind in ('env', 'file') returning `+secretColumns, id, workspaceID, scope.Systems, scope.Packages))
+}
+
+const secretColumns = `id, workspace_id, repository_github_id, kind, name, ciphertext, key_id, wrapped_key, detail, expires_at, updated_at, systems, packages`
 
 func scanSecret(row pgx.Row) (BuildSecret, error) {
 	var s BuildSecret
-	err := row.Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.KeyID, &s.WrappedKey, &s.Detail, &s.ExpiresAt, &s.UpdatedAt)
+	err := row.Scan(&s.ID, &s.WorkspaceID, &s.RepositoryGitHubID, &s.Kind, &s.Name, &s.Ciphertext, &s.KeyID, &s.WrappedKey, &s.Detail, &s.ExpiresAt, &s.UpdatedAt, &s.Scope.Systems, &s.Scope.Packages)
 	return s, notFound(err)
 }
 

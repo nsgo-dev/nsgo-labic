@@ -58,6 +58,7 @@ func runCheck() error {
 	r := &report{out: os.Stdout}
 	r.ok("settings", "complete")
 	checkAddress(ctx, r, cfg)
+	checkOldKeys(r, cfg)
 	var vault *secretbox.Vault
 	if cfg.Builds.Enabled {
 		vault = checkSigningKey(ctx, r, cfg.Builds)
@@ -107,6 +108,16 @@ func checkAddress(ctx context.Context, r *report, cfg config.Config) {
 		return
 	}
 	r.ok(subject, "answers")
+}
+
+// checkOldKeys reminds of a key change that nobody finished.
+func checkOldKeys(r *report, cfg config.Config) {
+	if len(cfg.OldSecretKeys) > 0 {
+		r.warn("session key", "LABIC_SECRET_OLD_KEYS is set: run labic-server rotate-secrets, then remove it")
+	}
+	if len(cfg.GitHub.OldWebhookSecrets) > 0 {
+		r.warn("GitHub webhook", "LABIC_GITHUB_WEBHOOK_OLD_SECRETS is set: remove it when GitHub uses the new secret")
+	}
 }
 
 // checkSigningKey returns nil when the key does not work.

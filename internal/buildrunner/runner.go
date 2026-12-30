@@ -54,7 +54,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	defer lost()
 	buildCtx, cancel := context.WithTimeout(runCtx, time.Duration(spec.MaxMinutes)*time.Minute)
 	defer cancel()
-	logs := newLogWriter(spec.Secrets, spec.Signing)
+	logs := newLogWriter(spec, session, r.LaunchToken)
 	send := func(ctx context.Context, lines []string) error {
 		return r.post(ctx, LogsPath, session, Logs{Lines: lines}, nil)
 	}
@@ -91,7 +91,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	<-streamDone
 	result := Finish{Succeeded: buildErr == nil}
 	if buildErr != nil {
-		result.Reason = logs.mask.Replace(buildErr.Error())
+		result.Reason = logs.mask.text(buildErr.Error())
 		fmt.Fprintln(logs, "error:", result.Reason)
 	}
 	// The result matters more than the rest of the log, so the log cannot use up its time.
@@ -137,6 +137,9 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) (string, 
 	}
 	for _, note := range spec.Notes {
 		fmt.Fprintln(logs, note)
+	}
+	for _, name := range shortSecrets(spec) {
+		fmt.Fprintf(logs, "Warning: %s has less than %d characters, so this log does not hide it\n", name, MinSecret)
 	}
 	fmt.Fprintf(logs, "Fetching %s at %s\n", spec.Repository, spec.CommitSHA)
 	if err := fetchSource(ctx, r.HTTP, spec, source); err != nil {
@@ -289,16 +292,24 @@ func (r *Runner) upload(ctx context.Context, session, dir string, logs io.Writer
 			return err
 		}
 		name = strings.ReplaceAll(filepath.ToSlash(name), "/", "_")
-		if err := r.uploadFile(ctx, session, path, name); err != nil {
+		signer, err := signerOf(path)
+		if err != nil && !errors.Is(err, errNoSigner) {
+			fmt.Fprintf(logs, "Could not read the signature of %s: %v\n", name, err)
+		}
+		if err := r.uploadFile(ctx, session, path, name, signer); err != nil {
 			return fmt.Errorf("upload %s: %w", name, err)
 		}
-		fmt.Fprintln(logs, "Uploaded", name)
+		if signer != nil {
+			fmt.Fprintf(logs, "Uploaded %s, signed by %s\n", name, signer.Name)
+		} else {
+			fmt.Fprintln(logs, "Uploaded", name)
+		}
 	}
 	return nil
 }
 
 // uploadFile announces the package, sends it to where the control plane says and has it checked. The steps are repeated together, because the control plane or the bucket can lose any of them.
-func (r *Runner) uploadFile(ctx context.Context, session, path, name string) error {
+func (r *Runner) uploadFile(ctx context.Context, session, path, name string, signer *Signer) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
@@ -312,7 +323,7 @@ func (r *Runner) uploadFile(ctx context.Context, session, path, name string) err
 	if size > MaxArtifactBytes {
 		return errors.New("the file is over the size limit")
 	}
-	upload := Upload{Name: name, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil))}
+	upload := Upload{Name: name, Size: size, SHA256: hex.EncodeToString(hash.Sum(nil)), Signer: signer}
 	return retry(ctx, callTime, func() error {
 		var grant Grant
 		if err := r.post(ctx, UploadPath, session, upload, &grant); err != nil || grant.Stored {

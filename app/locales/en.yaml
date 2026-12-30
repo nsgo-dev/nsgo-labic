@@ -183,6 +183,7 @@ errorNoBuilds: The workspace has no builds left this month.
 errorTooNew: Your GitHub account is too new to start builds.
 errorTarget: No machine can build this target now.
 errorRef: This branch or tag does not exist.
+errorSigning: The packages cannot be signed. An admin can set up signing on the web.
 errorGitHub: GitHub did not confirm your access to the repository.
 errorAlreadyEnded: The build has already ended.
 errorChanged: It changed in the meantime. Check it and try again.

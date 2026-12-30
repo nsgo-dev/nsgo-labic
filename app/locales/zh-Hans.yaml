@@ -179,6 +179,7 @@ errorNoBuilds: 工作区本月的构建次数已用完。
 errorTooNew: 您的 GitHub 账号注册时间太短，暂时无法开始构建。
 errorTarget: 目前没有构建机可用于此目标平台。
 errorRef: 此分支或标签不存在。
+errorSigning: 无法为安装包签名。管理员可在网页上设置签名。
 errorGitHub: GitHub 未确认您对此仓库的访问权限。
 errorAlreadyEnded: 此构建已经结束。
 errorChanged: 内容已发生变化，请查看后重试。

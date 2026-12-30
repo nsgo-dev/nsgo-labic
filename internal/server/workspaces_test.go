@@ -112,7 +112,7 @@ func TestTeamWorkspace(t *testing.T) {
 	}
 
 	secret := func() url.Values {
-		return in(url.Values{"repository": {"101"}, "kind": {"env"}, "name": {"NSGO_KEY_PASSWORD"}, "value": {"value-1"}})
+		return in(url.Values{"repository": {"101"}, "kind": {"env"}, "name": {"NSGO_KEY_PASSWORD"}, "value": {"value-1"}, "systems": {"linux"}})
 	}
 	member, _ := h.store.UserByLogin(ctx, "bob")
 	bobPath := "/workspace/members/" + strconv.FormatInt(member.ID, 10)

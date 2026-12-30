@@ -60,6 +60,8 @@ type fakeGitHub struct {
 	accessErr error
 	// onStatus runs before a status is stored, and can refuse it.
 	onStatus func(githubclient.CommitStatus) error
+	// statusTexts holds what the statuses say.
+	statusTexts []string
 }
 
 func (f *fakeGitHub) AuthorizeURL(state string) string {
@@ -210,6 +212,7 @@ func (f *fakeGitHub) SetCommitStatus(_ context.Context, _, _ int64, fullName, sh
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.statuses = append(f.statuses, fmt.Sprintf("%s@%.1s %s %s", fullName, sha, status.Context, status.State))
+	f.statusTexts = append(f.statusTexts, status.Description)
 	return nil
 }
 

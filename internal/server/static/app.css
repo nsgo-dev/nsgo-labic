@@ -332,6 +332,8 @@ body:not(.shell) { display: flex; flex-direction: column; }
 .runner-card { padding: 0; gap: 0; }
 #signing details { border-top: 1px solid var(--aui-border); padding: 0.75rem 0; }
 #signing summary { cursor: pointer; font-weight: 600; }
+#signing td details { border-top: 0; padding: 0; }
+#signing td summary { font-weight: 400; }
 
 .runner-summary {
   display: grid;
@@ -579,6 +581,10 @@ table.agents col.col-actions { width: 11%; }
 .create { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .create label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--aui-muted); min-width: 0; }
 .create label.wide { flex-basis: 100%; }
+.create .scope { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: 0; }
+.create .scope legend { margin-bottom: 6px; padding: 0; font-size: 12px; color: var(--aui-muted); }
+.create .scope label { flex-direction: row; align-items: center; color: inherit; }
+.create .scope input { width: auto; min-width: 0; height: auto; }
 .create input, .create select, .create textarea {
   background: var(--aui-surface);
   color: var(--aui-ink);
