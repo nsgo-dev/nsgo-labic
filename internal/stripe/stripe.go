@@ -165,9 +165,9 @@ func (c *Client) Checkout(ctx context.Context, customerID, priceID, returnURL st
 }
 
 // CheckoutPacks returns the address of a hosted page that sells packs once and
-// writes an invoice.
-func (c *Client) CheckoutPacks(ctx context.Context, customerID, priceID string, quantity int, returnURL string) (string, error) {
-	return c.checkout(ctx, "payment", customerID, priceID, quantity, returnURL, url.Values{"invoice_creation[enabled]": {"true"}})
+// writes an invoice. The page shows terms beside its button.
+func (c *Client) CheckoutPacks(ctx context.Context, customerID, priceID string, quantity int, terms, returnURL string) (string, error) {
+	return c.checkout(ctx, "payment", customerID, priceID, quantity, returnURL, url.Values{"invoice_creation[enabled]": {"true"}, "custom_text[submit][message]": {terms}})
 }
 
 // Purchase is a Checkout session for packs.

@@ -130,6 +130,7 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 		}
 		build, err := s.store.LaunchNextBuild(ctx, workspaceID, store.Launch{
 			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4), Held: held,
+			Budget: s.budgetFor(plan),
 		}, s.now())
 		if errors.Is(err, store.ErrNotFound) {
 			return
@@ -138,12 +139,12 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 			slog.Error("start queued build failed", "workspace", workspaceID, "error", err)
 			return
 		}
-		s.launchBuild(ctx, build, token)
+		s.launchBuild(ctx, build, token, plan.SendBytes)
 	}
 }
 
 // launchBuild starts the machine of a build. A build whose launch fails returns to the queue as if nothing had happened, because no build can cause that.
-func (s *Server) launchBuild(ctx context.Context, build store.Build, token string) {
+func (s *Server) launchBuild(ctx context.Context, build store.Build, token string, sendBytes int64) {
 	// A launch that began is recorded even when the caller's time is over.
 	ctx = context.WithoutCancel(ctx)
 	launchCtx, cancel := context.WithTimeout(ctx, buildLaunchTime)
@@ -155,7 +156,7 @@ func (s *Server) launchBuild(ctx context.Context, build store.Build, token strin
 		tryCtx, cancel := context.WithTimeout(launchCtx, buildTryTime)
 		defer cancel()
 		err := s.launcher.Launch(tryCtx, launcher.Request{
-			RunnerID: build.RunnerID, URL: s.cfg.Builds.RunnerURL, LaunchToken: token, MaxMinutes: build.MaxMinutes, Place: at,
+			RunnerID: build.RunnerID, URL: s.cfg.Builds.RunnerURL, LaunchToken: token, MaxMinutes: build.MaxMinutes, SendBytes: sendBytes, Place: at,
 		})
 		if launcher.Refused(err) {
 			slog.Warn("build machine has no place", "machine", build.RunnerID, "zone", at.Zone, "type", at.MachineType, "error", err)
@@ -360,6 +361,11 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 			continue
 		}
 		if status, reason, overdue := overdueBuild(build, queuePause(pause, resumed[build.WorkspaceID], slices.Contains(held, build.ID)), started, now); overdue {
+			if wait, err := s.budgetWait(ctx, build); err != nil {
+				return err
+			} else if wait != "" {
+				reason = "This build did not start in time, because " + wait + ". It was not charged."
+			}
 			s.endBuild(ctx, build.ID, status, reason)
 		} else if build.Status == store.BuildLaunching {
 			s.checkLaunch(ctx, build, now)
@@ -380,6 +386,7 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 		s.releaseMachine(ctx, machine.Name, false)
 	}
 	s.sweepBuildMachines(ctx)
+	s.watchBudget(ctx, now)
 	for _, workspace := range workspaces {
 		s.dispatchBuilds(ctx, workspace)
 	}

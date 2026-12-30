@@ -32,7 +32,7 @@ func describe(m locales.Messages, err error) string {
 			return m.ErrorInvalid()
 		case cloudapi.CodeWorkspaceSuspended:
 			return m.ErrorSuspended()
-		case cloudapi.CodePlanRequired, cloudapi.CodeApplePlanRequired, cloudapi.CodePrivatePlanRequired:
+		case cloudapi.CodePlanRequired, cloudapi.CodeApplePlanRequired, cloudapi.CodePrivatePlanRequired, cloudapi.CodePackagesExhausted:
 			return m.ErrorNotIncluded()
 		case cloudapi.CodeCreditsExhausted:
 			return m.ErrorNoCredits()
@@ -40,7 +40,7 @@ func describe(m locales.Messages, err error) string {
 			return m.ErrorNoBuilds()
 		case cloudapi.CodeAccountTooNew:
 			return m.ErrorTooNew()
-		case cloudapi.CodeTargetUnavailable:
+		case cloudapi.CodeTargetUnavailable, cloudapi.CodeFreeBuildsPaused:
 			return m.ErrorTarget()
 		case cloudapi.CodeRefNotFound:
 			return m.ErrorRef()

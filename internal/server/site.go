@@ -44,6 +44,8 @@ type siteView struct {
 	Doc         siteDoc
 }
 
+func (siteView) Size(bytes int64) string { return store.SizeText(bytes) }
+
 // MacMinutes is how many minutes on a Mac the plan's credits buy.
 func (v siteView) MacMinutes(plan plans.Plan) int64 { return plan.Credits / v.MacRate }
 
@@ -90,7 +92,7 @@ func (s *Server) renderSite(w http.ResponseWriter, r *http.Request, page string,
 	if !s.sellsApple() {
 		view.Targets = slices.DeleteFunc(slices.Clone(allBuildTargets), func(t buildTarget) bool { return t.OS == store.OSMacOS })
 	}
-	view.PackCredits, view.PackPrice = packCredits, packPrice
+	view.PackCredits, view.PackPrice = plans.PackCredits, plans.Dollars(plans.PackCents)
 	view.MacRate = 1
 	if rate, ok := s.cfg.RateForOS(store.OSMacOS); ok && rate > 0 {
 		view.MacRate = rate

@@ -98,6 +98,7 @@ func longLog(cloud *sandbox.Server, lines, bad int) {
 func TestLongLog(t *testing.T) {
 	h := start(t, setup{})
 	longLog(h.cloud, 1000, 750)
+	h.wait("id:builds-list")
 	h.PullToRefresh("id:builds-list")
 	h.openLog("5")
 	h.wait(`text:"line 1000"`)
@@ -126,6 +127,7 @@ func TestLongLog(t *testing.T) {
 func TestLogSearch(t *testing.T) {
 	h := start(t, setup{})
 	longLog(h.cloud, 200, 120)
+	h.wait("id:builds-list")
 	h.PullToRefresh("id:builds-list")
 	h.openLog("5")
 	h.wait(`text:"line 200"`)

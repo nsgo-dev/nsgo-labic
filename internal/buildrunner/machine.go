@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -37,6 +38,21 @@ func kernelValue(path, key string) uint64 {
 		}
 	}
 	return 0
+}
+
+// sentBytes adds up what the network interfaces under dir have sent since the machine or container started. Only Linux has the files. Traffic to the machine itself does not count.
+func sentBytes(dir string) int64 {
+	files, _ := filepath.Glob(filepath.Join(dir, "*", "statistics", "tx_bytes"))
+	total := int64(0)
+	for _, file := range files {
+		if filepath.Base(filepath.Dir(filepath.Dir(file))) == "lo" {
+			continue
+		}
+		data, _ := os.ReadFile(file)
+		sent, _ := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64)
+		total += sent
+	}
+	return total
 }
 
 // memoryKills counts the processes that Linux has killed for lack of memory: in

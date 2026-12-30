@@ -67,6 +67,8 @@ func main() {
 			err = runResume()
 		case "build-activity":
 			err = runBuildActivity(os.Args[2:])
+		case "cost":
+			err = runCost(os.Args[2:])
 		case "rotate-secrets":
 			err = runRotateSecrets()
 		case "build-host":

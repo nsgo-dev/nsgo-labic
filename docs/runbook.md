@@ -33,7 +33,7 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
 ## Builds do not start
 
 1. The log names the cause after `launch build runner failed`, and `build machine has no place` the answer of each zone. `configuration refused` means a wrong setting or a project that is not ready: `403` a missing role or a disabled API, `404` a wrong zone, image or network. `quota exceeded` names one of the project's limits, and `out of capacity` a full zone; more zones in `LABIC_BUILD_GCP_ZONE` help. `labic-server check` tries the account, the machine type and the image.
-2. Without errors, look for a pause, and compare the machines that still exist with `LABIC_BUILD_MAX_RUNNERS`:
+2. Without errors, look for a pause, for a [used up budget](#the-build-budget-is-used-up) if only free builds wait, and compare the machines that still exist with `LABIC_BUILD_MAX_RUNNERS`:
 
    ```sql
    select reason, changed_at from build_pause where reason <> '';
@@ -45,6 +45,16 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
 5. `maintenance builds failed` means that queued builds, timeouts and cleanup stand still. The error is almost always from the database.
 
 Builds wait through an outage and start by themselves afterwards. A queued build ends without a charge after 6 hours. For a longer repair, or to stop all new machines at once, use `labic-server pause --reason "<text>"`: the wait then has no end until `labic-server resume`. Builds that have a machine go on.
+
+## The build budget is used up
+
+The log names the day or month, what the machines cost and the budget. New free builds are refused with the day when they start again, and queued ones wait. Paid builds go on, also beyond the budget.
+
+1. Find who and what used the machines: `labic-server cost` for the month, and `labic-server build-activity --days 1`.
+2. Suspend a workspace that abuses the service, see [below](#a-workspace-is-abused). Builds that are stuck show up as machines that are not deleted: `select m.name, m.created_at from build_machines m where m.deleted_at is null order by m.created_at;`.
+3. If the use is real, raise `LABIC_BUILD_DAILY_BUDGET_USD` or `LABIC_BUILD_MONTHLY_BUDGET_USD` and restart, or wait for the next day or month in UTC.
+
+After a restart, the control plane reports the same day or month once more.
 
 ## Pushes start no builds
 

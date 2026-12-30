@@ -19,14 +19,14 @@ const launchLock = 727003
 const buildColumns = `id, workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, ref_kind, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
-	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with`
+	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with, sent_bytes`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.RefKind, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
-		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith)
+		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith, &b.SentBytes)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
 	}
@@ -166,6 +166,15 @@ func (p *Postgres) launch(ctx context.Context, workspaceID int64, hostID *int64,
 		return Build{}, err
 	}
 	if hostID == nil {
+		if l.Budget != (MachineTime{}) {
+			use, err := machineUse(ctx, tx, now)
+			if err != nil {
+				return Build{}, err
+			}
+			if !l.Budget.Admits(use.Reserved, b.MaxMinutes, now) {
+				return Build{}, ErrNotFound
+			}
+		}
 		if _, err := tx.Exec(ctx, `insert into build_machines (name, build_id, created_at) values ($1, $2, $3)`, b.RunnerID, b.ID, now); err != nil {
 			return Build{}, err
 		}
@@ -432,8 +441,8 @@ func (p *Postgres) ReserveBuildArtifact(ctx context.Context, a BuildArtifact, li
 	}
 	defer tx.Rollback(ctx)
 	// The row lock makes the packages of one build take turns.
-	var locked int64
-	if err := tx.QueryRow(ctx, `select id from builds where id = $1 and status = 'running' for update`, a.BuildID).Scan(&locked); err != nil {
+	var workspaceID int64
+	if err := tx.QueryRow(ctx, `select workspace_id from builds where id = $1 and status = 'running' for update`, a.BuildID).Scan(&workspaceID); err != nil {
 		return BuildArtifact{}, notFound(err)
 	}
 	packages, err := queryArtifacts(ctx, tx, `select `+artifactColumns+` from build_artifacts where build_id = $1`, a.BuildID)
@@ -445,6 +454,17 @@ func (p *Postgres) ReserveBuildArtifact(ctx context.Context, a BuildArtifact, li
 		return BuildArtifact{}, err
 	}
 	if existing == nil {
+		// The builds of one workspace take turns, so that two packages cannot both take the last free bytes.
+		if _, err := tx.Exec(ctx, `select 1 from workspaces where id = $1 for update`, workspaceID); err != nil {
+			return BuildArtifact{}, err
+		}
+		usage, err := packageUsage(ctx, tx, workspaceID, limits.PeriodStart)
+		if err != nil {
+			return BuildArtifact{}, err
+		}
+		if err := limits.Packages.admit(a, usage); err != nil {
+			return BuildArtifact{}, err
+		}
 		a, err = scanArtifact(tx.QueryRow(ctx, `
 			insert into build_artifacts (build_id, name, size, sha256, storage_key, expires_at, signer_name, signer_sha256, pending)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, true) returning `+artifactColumns,
@@ -470,20 +490,19 @@ func (p *Postgres) CommitBuildArtifact(ctx context.Context, id int64, expiresAt 
 		return err
 	}
 	defer tx.Rollback(ctx)
-	for _, update := range []struct {
-		query string
-		args  []any
-	}{
-		{`update builds set platform_fault = false where status = 'running' and id = (select build_id from build_artifacts where id = $1)`, []any{id}},
-		{`update build_artifacts set pending = false, expires_at = $2 where id = $1`, []any{id, expiresAt}},
-	} {
-		tag, err := tx.Exec(ctx, update.query, update.args...)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
+	var buildID, added int64
+	if err := tx.QueryRow(ctx, `update builds set platform_fault = false
+		where status = 'running' and id = (select build_id from build_artifacts where id = $1) returning id`, id).Scan(&buildID); err != nil {
+		return notFound(err)
+	}
+	// The build's row is locked now, so a repeated commit finds the package stored and does not count it again.
+	if err := tx.QueryRow(ctx, `update build_artifacts a set pending = false, expires_at = $2
+		from (select id, size, pending from build_artifacts where id = $1) before
+		where a.id = before.id returning case when before.pending then before.size else 0 end`, id, expiresAt).Scan(&added); err != nil {
+		return notFound(err)
+	}
+	if _, err := tx.Exec(ctx, `update builds set package_bytes = package_bytes + $2 where id = $1`, buildID, added); err != nil {
+		return err
 	}
 	return tx.Commit(ctx)
 }

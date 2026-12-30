@@ -32,12 +32,22 @@
   <section class="card stat-card"><div>
     <p class="stat-label">Credits used this month</p>
     <p class="stat-value">{{$page.Usage.Credits}}{{if ge $plan.Credits 0}} / {{$plan.Credits}}{{end}}</p>
-    <p class="stat-desc">{{if $page.Usage.PrepaidUsed}}{{$page.Usage.PrepaidUsed}} of them prepaid. {{end}}The plan's credits return on {{$page.Resets.Format "2006-01-02"}} UTC.</p>
+    <p class="stat-desc">{{if $page.Usage.PrepaidUsed}}{{$page.Usage.PrepaidUsed}} of them prepaid. {{end}}The plan's credits, builds and downloads follow the calendar month and start again on {{$page.Resets.Format "2006-01-02"}} UTC.</p>
   </div></section>
   <section class="card stat-card"><div>
     <p class="stat-label">Prepaid credits</p>
     <p class="stat-value">{{$page.Usage.Balance}}</p>
     <p class="stat-desc">Used after the plan's credits. They stay until you use them.</p>
+  </div></section>
+  <section class="card stat-card"><div>
+    <p class="stat-label">Packages stored</p>
+    <p class="stat-value">{{$page.Size $page.Packages.Stored}} / {{$page.Size $plan.StorageBytes}}</p>
+    <p class="stat-desc">{{if ge $page.Packages.Stored $plan.StorageBytes}}New packages are refused until older ones expire. You can still download all of them.{{else}}Deleted after {{$plan.RetentionDays}} days.{{end}}</p>
+  </div></section>
+  <section class="card stat-card"><div>
+    <p class="stat-label">Downloads this month</p>
+    <p class="stat-value">{{$page.Size $page.Packages.Downloaded}} / {{$page.Size $plan.DownloadBytes}}</p>
+    {{if ge $page.Packages.Downloaded $plan.DownloadBytes}}<p class="stat-desc">New packages are refused until next month. You can still download the ones you have.</p>{{end}}
   </div></section>
 </div>
 
@@ -88,6 +98,7 @@
     <h2>Prepaid credits</h2>
     {{if and $page.Prices $plan.Paid (ge $plan.Credits 0) $page.CanPay}}
     <p class="card-desc">One pack holds {{$page.PackCredits}} credits and costs {{$page.PackPrice}} before tax. While prepaid credits are left, the plan's monthly number of builds does not limit you.</p>
+    <p class="card-desc">{{$page.CreditTerms}}</p>
     <form class="create" method="post" action="/billing/credits">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
       <input type="hidden" name="workspace" value="{{$workspace.ID}}">

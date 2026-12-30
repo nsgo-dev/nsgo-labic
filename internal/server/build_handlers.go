@@ -467,6 +467,7 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 	}
 	if link := s.packages.Link(artifact.StorageKey, artifact.Name, s.now()); link != "" {
 		audit()
+		s.countLink(r.Context(), build, artifact)
 		w.Header().Set("Cache-Control", "private, no-store")
 		http.Redirect(w, r, link, http.StatusFound)
 		return
@@ -483,8 +484,12 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": artifact.Name}))
 	w.Header().Set("Content-Length", strconv.FormatInt(artifact.Size, 10))
 	w.Header().Set("Cache-Control", "private, no-store")
-	if _, err := io.Copy(w, file); err != nil {
+	sent, err := io.Copy(w, file)
+	if err != nil {
 		slog.Warn("send package failed", "artifact", artifact.ID, "error", err)
+	}
+	if r.Method != http.MethodHead {
+		s.countServed(r.Context(), build, sent)
 	}
 }
 

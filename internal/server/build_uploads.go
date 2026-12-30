@@ -99,7 +99,7 @@ func (s *Server) handleBuildUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	artifact.StorageKey = fmt.Sprintf("%d/%d/%s", build.WorkspaceID, build.ID, random)
-	artifact, err = s.store.ReserveBuildArtifact(r.Context(), artifact, store.ArtifactLimits{Bytes: plan.PackageBytes, Files: buildrunner.MaxArtifacts})
+	artifact, err = s.store.ReserveBuildArtifact(r.Context(), artifact, store.ArtifactLimits{Bytes: plan.PackageBytes, Files: buildrunner.MaxArtifacts, Packages: plan.Packages(), PeriodStart: buildPeriodStart(s.now())})
 	var quota *store.QuotaError
 	switch {
 	case errors.Is(err, store.ErrNotFound):

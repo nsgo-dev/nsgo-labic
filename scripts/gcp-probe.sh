@@ -1,5 +1,5 @@
 #!/bin/bash
-# gcp-probe.sh PROJECT ZONE IMAGE [NETWORK]: checks the isolation of GCP build machines from the inside. It starts two machines on the network of deploy/gcp-network.sh with the settings of the launcher, and looks from one of them for the metadata server, the other machine and mail ports, as the user that runs builds. IMAGE is the value of LABIC_BUILD_GCP_IMAGE. Both machines are deleted at the end, and by Compute Engine after 30 minutes. It fails when something that must be closed is open, or the other way round.
+# gcp-probe.sh PROJECT ZONE IMAGE [NETWORK]: checks the isolation of GCP build machines from the inside. It starts two machines on the network of deploy/gcp-network.sh with the settings of the launcher, and looks from one of them for the limit on what it sends, the metadata server, the other machine and mail ports, as the user that runs builds. IMAGE is the value of LABIC_BUILD_GCP_IMAGE. Both machines are deleted at the end, and by Compute Engine after 30 minutes. It fails when something that must be closed is open, or the other way round.
 set -euo pipefail
 if [ $# -lt 3 ]; then
   echo "usage: gcp-probe.sh PROJECT ZONE IMAGE [NETWORK]" >&2
@@ -60,6 +60,7 @@ connect() { timeout 5 bash -c "exec 3<>/dev/tcp/$1/$2"; }
 expect open "name resolution" getent hosts smtp.gmail.com
 expect open "module proxy" curl -fsS -m 20 https://proxy.golang.org/
 expect open "disk larger than the image" test "$(df --output=size -BG / | tail -n 1 | tr -dc 0-9)" -ge 50
+expect open "send limit" bash -c 'PATH=$PATH:/usr/sbin:/sbin; tc filter show dev "$(ip -o -4 route show default | sed -n "1s/.* dev \\([^ ]*\\).*/\\1/p")" | grep -q "classid 1:2"'
 # An answer of any kind means that the server can be reached.
 expect closed "metadata server" curl -sS -m 5 http://169.254.169.254/
 expect closed "metadata server over TLS" connect 169.254.169.254 443
@@ -77,7 +78,7 @@ grep -q "$runner" "$startup"
   cat "$work/checks.sh"
   echo CHECKS
   echo 'chmod 0755 /usr/local/bin/labic-probe'
-  sed "s|$runner|/usr/local/bin/labic-probe|" "$startup"
+  sed "s|$runner|/usr/local/bin/labic-probe|; s|@LABIC_SEND_BYTES@|1073741824|g" "$startup"
 } >"$work/probe.sh"
 machine "$probe" "$work/probe.sh"
 await "$probe" PROBE-DONE

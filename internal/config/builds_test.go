@@ -84,7 +84,20 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(map[string]string{"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_SECRETS_KEY": ""}); err != nil || cfg.Builds.KMSKey != key {
 		t.Fatalf("a KMS key alone = %+v, %v", cfg.Builds, err)
 	}
+	if cfg, err := load(nil); err != nil || cfg.Builds.DailyBudgetUSD != 0 || cfg.Builds.MonthlyBudgetUSD != 0 || cfg.Builds.MachineHourUSD != 0.15 {
+		t.Fatalf("a budget nobody asked for = %+v, %v", cfg.Builds, err)
+	}
+	if cfg, err := load(map[string]string{"LABIC_BUILD_DAILY_BUDGET_USD": "20", "LABIC_BUILD_MONTHLY_BUDGET_USD": "400.5", "LABIC_BUILD_MACHINE_HOUR_USD": "0.2"}); err != nil ||
+		cfg.Builds.DailyBudgetUSD != 20 || cfg.Builds.MonthlyBudgetUSD != 400.5 || cfg.Builds.MachineHourUSD != 0.2 {
+		t.Fatalf("budget = %+v, %v", cfg.Builds, err)
+	}
 	for name, changes := range map[string]map[string]string{
+		"budget without a number":  {"LABIC_BUILD_DAILY_BUDGET_USD": "$20"},
+		"budget of zero":           {"LABIC_BUILD_MONTHLY_BUDGET_USD": "0"},
+		"budget that is no number": {"LABIC_BUILD_MONTHLY_BUDGET_USD": "NaN"},
+		"budget below one machine": {"LABIC_BUILD_DAILY_BUDGET_USD": "0.10"},
+		"budget without machines":  {"LABIC_BUILD_DAILY_BUDGET_USD": "20", "LABIC_BUILD_LAUNCHER": "hosts"},
+		"free machines":            {"LABIC_BUILD_MACHINE_HOUR_USD": "0"},
 		"drain without a unit":     {"LABIC_BUILD_DRAIN_TIMEOUT": "60"},
 		"negative drain":           {"LABIC_BUILD_DRAIN_TIMEOUT": "-1s"},
 		"no key":                   {"LABIC_BUILD_SECRETS_KEY": ""},

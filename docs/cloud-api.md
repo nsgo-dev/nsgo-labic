@@ -32,6 +32,8 @@ The clients run their tests and the demo against `cloudapi/sandbox`, a server in
 | `workspace_suspended`, `account_too_new` | 403 | The workspace may not build now |
 | `plan_required`, `apple_plan_required`, `private_plan_required` | 402 | The plan does not include this |
 | `credits_exhausted`, `builds_exhausted` | 402 | The month's credits or builds are used up |
+| `packages_exhausted` | 402 | The workspace's packages take all of the plan's storage, or the month's downloads are used up. Downloads still work |
+| `free_builds_paused` | 403 | The deployment has spent what it sets aside for free builds. The message names the day when they start again |
 | `not_found` | 404 | It does not exist, or not for this user |
 | `invalid_field`, `target_unavailable`, `ref_not_found` | 400 | The request is wrong; `field` names the part |
 | `already_ended`, `approval_mismatch`, `idempotency_conflict` | 409 | It changed in the meantime |

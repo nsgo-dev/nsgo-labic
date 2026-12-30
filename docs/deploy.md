@@ -157,7 +157,7 @@ The command uses the settings of the pod and prints one line for each result. `F
 | `package directory`, `package store` | Stores a small file the way a build machine does, links and deletes it. Warns when the bucket takes a file with a wrong SHA-256, because the control plane then [reads every package](builds.md#package-storage) |
 | `build machines` | The service account works, and the machine type and the image exist. It does not create a machine |
 | `runners <label>` | For each class of on-demand machines: the service account works, and every machine type and the image exist |
-| `Stripe prices`, `Stripe webhook` | The prices are active and of the right type, and each needed event reaches the endpoint |
+| `Stripe prices`, `Stripe webhook` | The prices are active and charge the amount, currency and period that the pages show, and each needed event reaches the endpoint |
 | `mail` | The mail server offers TLS and accepts the sign-in. It sends nothing. Warns when no server is set |
 
 Then start a build of a small app on every target that you offer.

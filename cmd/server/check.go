@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -389,6 +390,26 @@ func checkMail(ctx context.Context, r *report, cfg config.BuildsMail) {
 	r.ok(subject, "the mail server accepts the sign-in")
 }
 
+// differentPrice says how a price of Stripe differs from the one that the pages show for a plan or for "credits".
+func differentPrice(name string, price stripe.Price) string {
+	cents, period := int64(plans.PackCents), "one pack of credits"
+	if plan, ok := plans.Lookup(name); ok {
+		cents, period = plan.Cents, "a month of "+plan.Name
+		if r := price.Recurring; r == nil || r.Interval != "month" || r.IntervalCount != 1 {
+			return "must be paid every month"
+		}
+	}
+	switch {
+	case price.Currency != "usd":
+		return fmt.Sprintf("is in %q, but the pages show US dollars", price.Currency)
+	case price.UnitAmount == nil:
+		return "has no fixed amount"
+	case *price.UnitAmount != cents:
+		return fmt.Sprintf("charges %s for %s, but the pages show %s", plans.Dollars(*price.UnitAmount), period, plans.Dollars(cents))
+	}
+	return ""
+}
+
 func checkStripe(ctx context.Context, r *report, cfg config.Config, client *stripe.Client) {
 	const prices, webhook = "Stripe prices", "Stripe webhook"
 	problems := []string{}
@@ -402,9 +423,13 @@ func checkStripe(ctx context.Context, r *report, cfg config.Config, client *stri
 			problems = append(problems, name+" is archived")
 		case price.Type != want[1]:
 			problems = append(problems, name+" must be a "+want[1]+" price")
+		default:
+			if problem := differentPrice(want[0], price); problem != "" {
+				problems = append(problems, name+" "+problem)
+			}
 		}
 	}
-	r.result(prices, "on sale", problems)
+	r.result(prices, "on sale, for what the pages say", problems)
 
 	endpoints, err := client.WebhookEndpoints(ctx)
 	if err != nil {

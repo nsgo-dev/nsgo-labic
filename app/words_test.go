@@ -28,6 +28,7 @@ func TestDescribe(t *testing.T) {
 	codes := []cloudapi.Code{
 		cloudapi.CodeUnauthenticated, cloudapi.CodeForbiddenRole, cloudapi.CodeForbiddenScope, cloudapi.CodeNotFound, cloudapi.CodeInvalidField, cloudapi.CodeWorkspaceSuspended,
 		cloudapi.CodePlanRequired, cloudapi.CodeApplePlanRequired, cloudapi.CodePrivatePlanRequired, cloudapi.CodeCreditsExhausted, cloudapi.CodeBuildsExhausted, cloudapi.CodeAccountTooNew,
+		cloudapi.CodePackagesExhausted, cloudapi.CodeFreeBuildsPaused,
 		cloudapi.CodeTargetUnavailable, cloudapi.CodeRefNotFound, cloudapi.CodeRefAmbiguous, cloudapi.CodeGitHubUnconfirmed, cloudapi.CodeAlreadyEnded, cloudapi.CodeApprovalMismatch, cloudapi.CodeIdempotencyConflict,
 		cloudapi.CodeSigningRequired, cloudapi.CodeRateLimited, cloudapi.CodeClientOutdated, cloudapi.CodeInternal, "of_a_newer_server",
 	}

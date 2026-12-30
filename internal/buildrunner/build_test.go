@@ -210,3 +210,22 @@ func TestKernelValue(t *testing.T) {
 		t.Fatalf("missing file = %d", got)
 	}
 }
+
+func TestSentBytes(t *testing.T) {
+	dir := t.TempDir()
+	for device, sent := range map[string]string{"lo": "1000000\n", "ens4": "1200\n", "docker0": "34\n"} {
+		statistics := filepath.Join(dir, device, "statistics")
+		if err := os.MkdirAll(statistics, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(statistics, "tx_bytes"), []byte(sent), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := sentBytes(dir); got != 1234 {
+		t.Fatalf("sent = %d", got)
+	}
+	if got := sentBytes(filepath.Join(dir, "missing")); got != 0 {
+		t.Fatalf("sent without files = %d", got)
+	}
+}

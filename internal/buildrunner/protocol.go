@@ -104,4 +104,6 @@ type Commit struct {
 type Finish struct {
 	Succeeded bool   `json:"succeeded"`
 	Reason    string `json:"reason"`
+	// SentBytes is what the machine has sent since its start, or zero when it cannot tell.
+	SentBytes int64 `json:"sent_bytes,omitempty"`
 }

@@ -20,6 +20,14 @@ type Price struct {
 	Active bool `json:"active"`
 	// Type is recurring or one_time.
 	Type string `json:"type"`
+	// UnitAmount is in the smallest unit of the currency. It is nil for a price with tiers or fractions.
+	UnitAmount *int64 `json:"unit_amount"`
+	Currency   string `json:"currency"`
+	// Recurring is nil for a one-time price.
+	Recurring *struct {
+		Interval      string `json:"interval"`
+		IntervalCount int    `json:"interval_count"`
+	} `json:"recurring"`
 }
 
 // Price reads a price by its id.

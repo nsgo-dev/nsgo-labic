@@ -22,10 +22,12 @@ var refusalStatus = map[cloudapi.Code]int{
 	cloudapi.CodePrivatePlanRequired: http.StatusPaymentRequired,
 	cloudapi.CodeCreditsExhausted:    http.StatusPaymentRequired,
 	cloudapi.CodeBuildsExhausted:     http.StatusPaymentRequired,
+	cloudapi.CodePackagesExhausted:   http.StatusPaymentRequired,
 	cloudapi.CodeAccessRequired:      http.StatusForbidden,
 	cloudapi.CodeForbiddenRole:       http.StatusForbidden,
 	cloudapi.CodeForbiddenScope:      http.StatusForbidden,
 	cloudapi.CodeWorkspaceSuspended:  http.StatusForbidden,
+	cloudapi.CodeFreeBuildsPaused:    http.StatusForbidden,
 	cloudapi.CodeAccountTooNew:       http.StatusForbidden,
 	cloudapi.CodeNotFound:            http.StatusNotFound,
 	cloudapi.CodeAlreadyEnded:        http.StatusConflict,
@@ -108,7 +110,7 @@ func (s *Server) fixFor(refused *cloudapi.Error, role store.Role) pageLink {
 	case cloudapi.CodeWorkspaceSuspended:
 		return s.support().contact("Contact support", "Stopped builds")
 	case cloudapi.CodePlanRequired, cloudapi.CodeApplePlanRequired, cloudapi.CodePrivatePlanRequired,
-		cloudapi.CodeCreditsExhausted, cloudapi.CodeBuildsExhausted, cloudapi.CodeAccountTooNew:
+		cloudapi.CodeCreditsExhausted, cloudapi.CodeBuildsExhausted, cloudapi.CodePackagesExhausted, cloudapi.CodeFreeBuildsPaused, cloudapi.CodeAccountTooNew:
 		if role.AtLeast(store.RoleAdmin) {
 			return pageLink{URL: "/billing", Label: "Open billing"}
 		}

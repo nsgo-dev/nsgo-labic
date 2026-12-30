@@ -8,9 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
 type recordingGCP struct {
@@ -64,7 +67,7 @@ func TestGCPLaunch(t *testing.T) {
 	if err := l.Launch(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	if client.spec.Name != req.RunnerID || client.spec.MaxRunSeconds != 60*60 {
+	if client.spec.Name != req.RunnerID || client.spec.MaxRunSeconds != 30*60+int64(store.MachineGrace/time.Second) {
 		t.Fatalf("spec = %+v", client.spec)
 	}
 	if client.waited != "p/z/operation-1" {
@@ -145,12 +148,12 @@ func TestGCPLaunchReportsTheOperation(t *testing.T) {
 func runStartup(t *testing.T, failing string) (string, error) {
 	t.Helper()
 	client := &recordingGCP{}
-	req := Request{URL: "https://labic.test", LaunchToken: "tok"}
+	req := Request{URL: "https://labic.test", LaunchToken: "tok", SendBytes: 3000}
 	if err := (GCP{Client: client}).Launch(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	for _, tool := range []string{"iptables", "runuser", "pkill", "shutdown", "poweroff"} {
+	for _, tool := range []string{"iptables", "tc", "runuser", "pkill", "shutdown", "poweroff"} {
 		code := "0"
 		if tool == failing {
 			code = "1"
@@ -159,6 +162,10 @@ func runStartup(t *testing.T, failing string) (string, error) {
 		if err := os.WriteFile(filepath.Join(dir, tool), []byte(stub), 0o755); err != nil {
 			t.Fatal(err)
 		}
+	}
+	route := "#!/bin/sh\necho \"default via 10.0.0.1 dev ens4 proto dhcp src 10.0.0.2 metric 100 \"\n"
+	if err := os.WriteFile(filepath.Join(dir, "ip"), []byte(route), 0o755); err != nil {
+		t.Fatal(err)
 	}
 	calls := filepath.Join(dir, "calls")
 	cmd := exec.Command("/bin/sh", "-c", client.spec.Metadata["startup-script"])
@@ -173,7 +180,12 @@ func runStartup(t *testing.T, failing string) (string, error) {
 
 func TestGCPStartupScript(t *testing.T) {
 	block := "iptables -I OUTPUT -d 169.254.169.254 -p tcp ! --dport 53 -m owner ! --uid-owner 0 -j REJECT  \n"
-	want := block +
+	limits := "tc qdisc replace dev ens4 root handle 1: htb default 1  \n" +
+		"tc class add dev ens4 parent 1: classid 1:1 htb rate 200mbit  \n" +
+		"tc class add dev ens4 parent 1: classid 1:2 htb rate 1mbit  \n" +
+		"tc filter add dev ens4 parent 1: protocol ip prio 1 handle 1 fw classid 1:2  \n" +
+		"iptables -t mangle -A OUTPUT ! -o lo -m quota ! --quota 3000 -j MARK --set-mark 1  \n"
+	want := block + limits +
 		"runuser -u builder --preserve-environment -- /usr/local/bin/labic-build-runner https://labic.test tok\n" +
 		"pkill -KILL -u builder https://labic.test tok\n"
 	// The machine is cleaned up, and never shut down, whatever the runner answers.
@@ -184,5 +196,8 @@ func TestGCPStartupScript(t *testing.T) {
 	}
 	if calls, err := runStartup(t, "iptables"); err == nil || calls != block {
 		t.Fatalf("a build started with the metadata server open: %v\n%s", err, calls)
+	}
+	if calls, err := runStartup(t, "tc"); err == nil || strings.Contains(calls, "runuser") {
+		t.Fatalf("a build started without a limit on what it sends: %v\n%s", err, calls)
 	}
 }
