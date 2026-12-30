@@ -167,7 +167,7 @@ func TestBuildsGCPConfig(t *testing.T) {
 			"LABIC_BUILD_GCP_CREDENTIALS_FILE": "f",
 			"LABIC_BUILD_GCP_PROJECT":          "p",
 			"LABIC_BUILD_GCP_ZONE":             "z",
-			"LABIC_BUILD_GCP_IMAGE":            "i",
+			"LABIC_BUILD_GCP_IMAGE":            "projects/p/global/images/family/nsgo-runner-p2",
 			"LABIC_BUILD_GCP_NETWORK":          "builds",
 			"LABIC_BUILD_GCP_SUBNET":           "builds",
 		}
@@ -184,6 +184,9 @@ func TestBuildsGCPConfig(t *testing.T) {
 	if b, err = load(map[string]string{"LABIC_BUILD_GCP_ZONE": "us-central1-a us-central1-b"}); err != nil || !slices.Equal(b.GCP.Zones, []string{"us-central1-a", "us-central1-b"}) {
 		t.Fatalf("zones = %q, %v", b.GCP.Zones, err)
 	}
+	if b, err = load(map[string]string{"LABIC_BUILD_GCP_IMAGE": "projects/p/global/images/nsgo-runner-0123456789ab"}); err != nil || b.GCP.Image != "projects/p/global/images/nsgo-runner-0123456789ab" {
+		t.Fatalf("one image = %q, %v", b.GCP.Image, err)
+	}
 	b, err = load(map[string]string{"LABIC_BUILD_GCP_DISK_GB": "100", "LABIC_BUILD_GCP_DISK_TYPE": "pd-ssd"})
 	if err != nil || b.GCP.DiskGB != 100 || b.GCP.DiskType != "pd-ssd" {
 		t.Fatalf("chosen disk = %+v, %v", b.GCP, err)
@@ -196,18 +199,21 @@ func TestBuildsGCPConfig(t *testing.T) {
 		t.Fatalf("without builds = %+v, %v", b, err)
 	}
 	for name, test := range map[string]struct{ variable, value, says string }{
-		"no KMS key":             {"LABIC_BUILD_KMS_KEY", "", "LABIC_BUILD_KMS_KEY"},
-		"no network":             {"LABIC_BUILD_GCP_NETWORK", "", "default network"},
-		"default network":        {"LABIC_BUILD_GCP_NETWORK", "default", "default network"},
-		"path of the default":    {"LABIC_BUILD_GCP_NETWORK", "projects/p/global/networks/default", "default network"},
-		"no subnet":              {"LABIC_BUILD_GCP_SUBNET", "", "_SUBNET"},
-		"no zone":                {"LABIC_BUILD_GCP_ZONE", " ", "_ZONE"},
-		"zones with a comma":     {"LABIC_BUILD_GCP_ZONE", "us-central1-a,us-central1-b", "spaces"},
-		"no deployment":          {"LABIC_BUILD_DEPLOYMENT", "", "LABIC_BUILD_DEPLOYMENT"},
-		"deployment is no label": {"LABIC_BUILD_DEPLOYMENT", "Cloud.Test", "LABIC_BUILD_DEPLOYMENT"},
-		"disk without a size":    {"LABIC_BUILD_GCP_DISK_GB", "big", "DISK_GB"},
-		"disk under the image":   {"LABIC_BUILD_GCP_DISK_GB", "10", "DISK_GB"},
-		"plain http":             {"LABIC_BUILD_RUNNER_URL", "http://cloud.test", "https"},
+		"no KMS key":              {"LABIC_BUILD_KMS_KEY", "", "LABIC_BUILD_KMS_KEY"},
+		"no network":              {"LABIC_BUILD_GCP_NETWORK", "", "default network"},
+		"default network":         {"LABIC_BUILD_GCP_NETWORK", "default", "default network"},
+		"path of the default":     {"LABIC_BUILD_GCP_NETWORK", "projects/p/global/networks/default", "default network"},
+		"no subnet":               {"LABIC_BUILD_GCP_SUBNET", "", "_SUBNET"},
+		"no zone":                 {"LABIC_BUILD_GCP_ZONE", " ", "_ZONE"},
+		"zones with a comma":      {"LABIC_BUILD_GCP_ZONE", "us-central1-a,us-central1-b", "spaces"},
+		"image without a project": {"LABIC_BUILD_GCP_IMAGE", "nsgo-runner", "LABIC_BUILD_GCP_IMAGE"},
+		"family without a name":   {"LABIC_BUILD_GCP_IMAGE", "projects/p/global/images/family/", "LABIC_BUILD_GCP_IMAGE"},
+		"image of another cloud":  {"LABIC_BUILD_GCP_IMAGE", "ghcr.io/nsgo-dev/runner:latest", "LABIC_BUILD_GCP_IMAGE"},
+		"no deployment":           {"LABIC_BUILD_DEPLOYMENT", "", "LABIC_BUILD_DEPLOYMENT"},
+		"deployment is no label":  {"LABIC_BUILD_DEPLOYMENT", "Cloud.Test", "LABIC_BUILD_DEPLOYMENT"},
+		"disk without a size":     {"LABIC_BUILD_GCP_DISK_GB", "big", "DISK_GB"},
+		"disk under the image":    {"LABIC_BUILD_GCP_DISK_GB", "10", "DISK_GB"},
+		"plain http":              {"LABIC_BUILD_RUNNER_URL", "http://cloud.test", "https"},
 	} {
 		if _, err := load(map[string]string{test.variable: test.value}); err == nil || !strings.Contains(err.Error(), test.says) {
 			t.Errorf("%s: %v", name, err)

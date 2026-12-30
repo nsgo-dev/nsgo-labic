@@ -37,6 +37,10 @@ func run(listen, app, dir string) error {
 	if _, err := os.Stat(filepath.Join(dir, "nsgo.yaml")); err != nil {
 		return err
 	}
-	stub := githubstub.New(app, []githubstub.Repository{{ID: 101, Name: "app", Dir: dir}}, func(err error) { slog.Error("github stub", "error", err) })
+	stub, err := githubstub.New(app, []githubstub.Repository{{ID: 101, Name: "app", Source: githubstub.Source{Dir: dir}}})
+	if err != nil {
+		return err
+	}
+	defer stub.Close()
 	return (&http.Server{Addr: listen, Handler: stub, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe()
 }

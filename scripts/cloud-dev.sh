@@ -32,7 +32,7 @@ private() {
 address=${1:-$(ipconfig getifaddr en0 2>/dev/null || hostname -I 2>/dev/null | cut -d ' ' -f 1)}
 private "$address" || refuse "${address:-an unknown address}"
 
-for tool in go openssl; do
+for tool in go git openssl; do
   command -v "$tool" >/dev/null 2>&1 || {
     printf 'error: %s is required\n' "$tool" >&2
     exit 1

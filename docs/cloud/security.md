@@ -2,15 +2,22 @@
 
 ## What happens to your code
 
-1. The build machine downloads the commit directly from GitHub. It uses a token
-   for that one repository, which can only read and is revoked before your build
-   starts.
+1. The build machine downloads the commit and its Go modules directly from GitHub. It uses a token for that repository and those that an admin [allowed](#private-code-from-other-repositories). The token can only read. Git and Go never get it: a part of the build runner adds it to requests to GitHub. It is revoked before anything from your repository runs.
 2. Your code is never stored outside that machine. NSGo Cloud keeps the
    repository's name, the ref and the commit id.
 3. After one build, the machine is destroyed. Machines are never reused, and never
    shared between customers.
 
 A build machine has no credentials of NSGo Cloud or of other customers.
+
+## Private code from other repositories
+
+A build reads its own repository only. For private Go modules and submodules, an admin of the workspace names more repositories under **Workspace → Private code from other repositories**:
+
+- The admin must be able to read the other repository with their own GitHub account. Every build checks this again, and that they still are an admin. If not, the build goes on without that repository.
+- Both repositories belong to the same account or organization on GitHub, and NSGo Cloud is installed on both.
+- Everyone who can start a build, or whose code runs in one, can read what that build reads. Allow a repository only when they may see all of it.
+- The audit log records who allowed or removed a repository, and which builds read it.
 
 ## What the GitHub App may do
 

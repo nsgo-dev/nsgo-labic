@@ -129,6 +129,7 @@ var apiMessages = map[cloudapi.Code]string{
 	cloudapi.CodeFreeBuildsPaused:    "Free builds are paused.",
 	cloudapi.CodeAccountTooNew:       "The GitHub account is too new for free builds.",
 	cloudapi.CodeTargetUnavailable:   "That target is not available.",
+	cloudapi.CodeNSGoOutdated:        "The app requires a version of NSGo that is too old for this server.",
 	cloudapi.CodeRefNotFound:         "That branch, tag or commit does not exist.",
 	cloudapi.CodeSigningRequired:     "The packages cannot be signed.",
 	cloudapi.CodeRefAmbiguous:        "A branch and a tag have that name. Send refs/heads/<name> or refs/tags/<name>.",

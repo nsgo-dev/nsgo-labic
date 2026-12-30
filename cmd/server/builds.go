@@ -6,7 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"regexp"
+	"strconv"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
@@ -17,12 +21,26 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
+// imageProtocol finds the runner protocol in the name of an image family, which scripts/gcp-publish-image.sh puts at its end.
+var imageProtocol = regexp.MustCompile(`/family/.*-p([0-9]+)$`)
+
+// checkImageProtocol refuses a family of images for another release. Every machine from it would start, cost money and be refused its build.
+func checkImageProtocol(image string) error {
+	if match := imageProtocol.FindStringSubmatch(image); match != nil && match[1] != strconv.Itoa(buildrunner.Protocol) {
+		return fmt.Errorf("LABIC_BUILD_GCP_IMAGE: %s holds images for protocol %s of the runner API, and this release needs protocol %d", image, match[1], buildrunner.Protocol)
+	}
+	return nil
+}
+
 func newLauncher(cfg config.Builds, cloud gcp.Client) (launcher.Launcher, error) {
 	switch cfg.Launcher {
 	case "docker":
 		return launcher.Docker{Image: cfg.DockerImage, Network: cfg.DockerNetwork, Deployment: cfg.Deployment}, nil
 	case "hosts":
 		return nil, nil
+	}
+	if err := checkImageProtocol(cfg.GCP.Image); err != nil {
+		return nil, err
 	}
 	credentials, err := os.ReadFile(cfg.GCP.CredentialsFile)
 	if err != nil {

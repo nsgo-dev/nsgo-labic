@@ -299,6 +299,11 @@ func (m *Memory) UpdateRepository(_ context.Context, githubID int64, fullName st
 			repo.FullName, repo.Private = fullName, private
 		}
 	}
+	for i := range m.workspaces.sources {
+		if source := &m.workspaces.sources[i]; source.GitHubID == githubID {
+			source.FullName = fullName
+		}
+	}
 	return nil
 }
 

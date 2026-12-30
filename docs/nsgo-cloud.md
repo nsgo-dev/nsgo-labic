@@ -142,7 +142,9 @@ members. Team workspaces have members with one role each:
 | A build script steals platform credentials | The machine holds none: no cloud service account, database access or platform key |
 | A build attacks another machine, or sends mail | GCP machines have no public address, and firewall rules leave them only the web ports of the internet; see [`builds.md`](builds.md#network) |
 | A stolen runner token starts or reads another build | The launch token is bound to one build, works only for the machine that used it first, and stops before customer code runs. The session token that replaces it stops working when the build ends |
-| A repository token leaks | It is limited to one repository and `contents: read`, expires within an hour, and is revoked before customer code runs |
+| A repository token leaks | It opens only the build's repository and those that an admin allowed for it, with `contents: read`. It stays in the memory of the runner, whose relay adds it to requests to GitHub: Git, git-lfs and Go get an address on the machine and never the token, so it is in no file, no environment and no list of processes. It expires within an hour, and is revoked before customer code runs |
+| A repository leads the fetch elsewhere | Hooks, templates, filters, credential helpers and other protocols than https are off. The relay sends the token to GitHub's own address only, and only for the repositories it is for. Addresses in `.gitmodules`, `.lfsconfig` and `go.mod` cannot change that |
+| A developer reads a private repository through a build | An admin who can read it on GitHub has to allow it for that repository first. Both belong to one installation, and each build checks the admin's role and access again |
 | A database leak exposes certificates | AES-256-GCM encryption with a data key for each credential, which a key in Cloud KMS wraps |
 | A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine. A runner that goes silent is charged until its last contact, so stopping it does not make a build free |
 | A former collaborator builds a repository they lost | Access is checked again with GitHub under the user's own authorization on each build |
@@ -165,8 +167,7 @@ them. None may until an admin names it.
    credits and queues the build.
 2. The launcher creates a machine with a launch token for this build.
 3. The runner makes up a session token and claims the build with both. The answer holds a repository token and this build's secrets. From then on the launch token works only together with that session token, so the runner can ask again when an answer is lost, and nobody else can. The runner then starts the build, which ends the launch token and starts the metering clock.
-4. The runner downloads the commit **directly from GitHub** and revokes the
-   repository token. Source never passes through the control plane.
+4. The runner fetches the commit **directly from GitHub** with its submodules, files in Git LFS and Go modules, and revokes the repository token. Source never passes through the control plane.
 5. The runner writes the signing material and runs `nsgo build`. The build gets
    a clean environment without runner credentials.
 6. Masked logs go to the control plane, and packages directly to the bucket, with a grant for one key, size and SHA-256 each. The control plane [checks each package](builds.md#package-storage) before anyone can download it.
@@ -209,8 +210,7 @@ the account and follow the same retention as packages.
 
 ### Audit
 
-Build creation, refusal, claim, secret use, completion, cancellation, package
-download, secret changes and plan changes are recorded with the account.
+Build creation, refusal, claim, secret use, use of other repositories, completion, cancellation, package download, changes to secrets and to the repositories that builds may read, and plan changes are recorded with the account.
 Secret names are recorded, values never.
 
 ## Architecture
@@ -329,7 +329,7 @@ The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`]
 
 1. Publish a GitHub App with `contents: read` and test it on real private
    repositories.
-2. Publish the GCP runner image, make the network with `deploy/gcp-network.sh`, and run `scripts/gcp-probe.sh` in the dedicated project.
+2. Make the network with `deploy/gcp-network.sh` in the dedicated project, [publish the runner image](builds.md#image), and write down the time from a machine's start to its packages with and without the caches.
 3. Create the [signing key](deploy.md#create-the-signing-key) in Cloud KMS, and the package bucket with encryption and lifecycle rules.
 4. Replace assumed costs with measured ones.
 5. Create the live Stripe account, prices, tax settings and refund policy. Check

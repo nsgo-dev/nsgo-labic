@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
@@ -237,8 +239,17 @@ func (s *Server) buildRepositories(ctx context.Context, userID, workspaceID int6
 // stored list may be stale and the App could read a repository the user has
 // lost.
 func (s *Server) buildRepository(ctx context.Context, userID, workspaceID, githubID int64) (store.WorkspaceRepository, githubclient.Access, error) {
+	repo, access, err := s.readableRepository(ctx, userID, workspaceID, githubID, fieldRepository)
+	if err != nil {
+		return repo, 0, err
+	}
+	return repo, access, s.store.SaveWorkspaceRepository(ctx, repo)
+}
+
+// readableRepository is buildRepository without the change to the workspace. field names the repository in the request.
+func (s *Server) readableRepository(ctx context.Context, userID, workspaceID, githubID int64, field string) (store.WorkspaceRepository, githubclient.Access, error) {
 	const message = "GitHub did not confirm your access. Try again."
-	missing := refuseField(cloudapi.CodeNotFound, fieldRepository, "Repository not found, paused, or you no longer have access to it.")
+	missing := refuseField(cloudapi.CodeNotFound, field, "Repository not found, paused, or you no longer have access to it.")
 	repos, err := s.buildRepositories(ctx, userID, workspaceID)
 	if err != nil {
 		return store.WorkspaceRepository{}, 0, err
@@ -262,7 +273,7 @@ func (s *Server) buildRepository(ctx context.Context, userID, workspaceID, githu
 	for _, candidate := range visible {
 		if candidate.ID == githubID {
 			repo.FullName, repo.Private, repo.DefaultBranch = candidate.FullName, candidate.Private, candidate.DefaultBranch
-			return repo, candidate.Access(), s.store.SaveWorkspaceRepository(ctx, repo)
+			return repo, candidate.Access(), nil
 		}
 	}
 	return repo, 0, missing
@@ -498,6 +509,13 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 	case !found:
 		return refused(refuseField(cloudapi.CodeInvalidField, "app_dir", fmt.Sprintf(
 			"%s has no %s at %s. Enter the app directory that holds this file.", repo.FullName, file, build.Ref)))
+	}
+	if build.NSGoVersion, err = s.appNSGoVersion(lookup, repo, build); err != nil {
+		slog.Warn("look up the NSGo version failed", "error", err)
+	}
+	if build.NSGoVersion != "" && semver.Compare(build.NSGoVersion, oldestNSGo) < 0 {
+		return refused(refuseField(cloudapi.CodeNSGoOutdated, "app_dir", fmt.Sprintf(
+			"The app requires NSGo %s, and NSGo Cloud builds with %s or later. Run \"go get %s@latest\" and commit go.mod and go.sum.", build.NSGoVersion, oldestNSGo, nsgoModule)))
 	}
 	build.CreditsPerMinute = 0 // A workspace's own hosts cost no credits.
 	if build.Pool == store.PoolPlatform {

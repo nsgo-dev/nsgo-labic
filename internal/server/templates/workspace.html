@@ -152,6 +152,8 @@
   </section>
 </div>
 
+{{template "source-repositories" .}}
+
 {{if and $page.CanManage (or $page.Plan.SelfHosted $page.Hosts (eq $form.Section "hosts"))}}
 <div class="tray">
   <section class="card" id="hosts">

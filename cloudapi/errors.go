@@ -29,6 +29,7 @@ const (
 	CodeFreeBuildsPaused    Code = "free_builds_paused"
 	CodeAccountTooNew       Code = "account_too_new"
 	CodeTargetUnavailable   Code = "target_unavailable"
+	CodeNSGoOutdated        Code = "nsgo_outdated"
 	CodeRefNotFound         Code = "ref_not_found"
 	CodeRefAmbiguous        Code = "ref_ambiguous"
 	CodeSigningRequired     Code = "signing_required"

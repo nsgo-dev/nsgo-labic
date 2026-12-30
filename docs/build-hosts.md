@@ -67,11 +67,12 @@ allows two macOS virtual machines at one time on one Mac.
 Start from a macOS image with Xcode and the Tart guest agent, which `tart exec`
 needs. Then install, inside the machine:
 
-1. Go, and `nsgo`, at the versions in `deploy/versions.env`, both on the login shell's `PATH`
+1. Go, `nsgo` and `git-lfs`, at the versions in `deploy/versions.env`, on the login shell's `PATH`, and the `git` of Xcode
 2. The Xcode platforms you offer: iOS, tvOS, watchOS
 3. `labic-build-runner` from `cmd/build-runner` at `/usr/local/bin/labic-build-runner`, of the same release as the control plane. One that speaks another version of the runner protocol is [refused](deploy.md#upgrade)
 4. `export GOFLAGS=-modcacherw` in `~/.zprofile`, so the runner can delete its
    module cache
+5. Optionally `/opt/labic/cache` with the directories `mod`, `build` and `nsgo`, which the user of the builds can write to. Builds take Go modules, compiled packages and nsgo's downloads from there. Fill it with the builds of `deploy/try-builds.sh`
 
 Shut the machine down and keep it as the image. Leave no account, key or
 certificate in it: every build can read it. A machine is cloned from the image

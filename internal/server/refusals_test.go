@@ -74,6 +74,10 @@ func (c *refusalCase) used(t *testing.T, builds int, creditsPerMinute int64) sto
 	return last
 }
 
+func (c *refusalCase) source(repositoryID, sourceID string) error {
+	return c.app.allowSource(c.ctx, c.user, c.in, repositoryID, sourceID)
+}
+
 func (c *refusalCase) invited(login string) error {
 	_, err := c.app.invite(c.ctx, c.user, c.in, cloudapi.Invite{Login: login, Role: cloudapi.RoleViewer})
 	return err
@@ -151,6 +155,32 @@ func TestEveryRefusalHasACode(t *testing.T) {
 		{"wrong app directory", "starter", cloudapi.CodeInvalidField, "app_dir", func(_ *testing.T, c *refusalCase) error {
 			c.github.files = map[int64][]string{101: {"app/nsgo.yaml"}}
 			return c.request(nil)
+		}},
+		{"an old NSGo", "starter", cloudapi.CodeNSGoOutdated, "app_dir", func(_ *testing.T, c *refusalCase) error {
+			c.github.contents = map[string]string{"go.mod": "module example.com/app\n\nrequire github.com/nsgo-dev/nsgo v0.5.3\n"}
+			return c.request(func(in *cloudapi.StartBuild) { in.AppDir = "apps/notes" })
+		}},
+		{"private sources on the free plan", "", cloudapi.CodePrivatePlanRequired, "", func(_ *testing.T, c *refusalCase) error { return c.source("101", "102") }},
+		{"a repository as its own source", "starter", cloudapi.CodeInvalidField, "source_repository_id", func(_ *testing.T, c *refusalCase) error { return c.source("101", "101") }},
+		{"another source", "starter", cloudapi.CodeNotFound, "source_repository_id", func(_ *testing.T, c *refusalCase) error { return c.source("101", "999") }},
+		{"a source for another repository", "starter", cloudapi.CodeNotFound, "repository_id", func(_ *testing.T, c *refusalCase) error { return c.source("999", "102") }},
+		{"a source of another account", "starter", cloudapi.CodeInvalidField, "source_repository_id", func(t *testing.T, c *refusalCase) error {
+			c.canRead(t, "alice", 20, githubclient.Repo{ID: 201, FullName: "other/lib", Private: true})
+			return c.source("101", "201")
+		}},
+		{"many sources", "starter", cloudapi.CodeLimitReached, "", func(t *testing.T, c *refusalCase) error {
+			c.must(t, c.source("101", "102"))
+			for i := range maxSources - 1 {
+				c.must(t, c.store.AllowSourceRepository(c.ctx, store.SourceRepository{WorkspaceID: c.in.ID, RepositoryGitHubID: 101, GitHubID: int64(1000 + i), UserID: c.user.ID}, maxSources))
+			}
+			// One that is there already can be allowed by somebody else.
+			c.must(t, c.source("101", "102"))
+			c.must(t, c.app.disallowSource(c.ctx, c.user, c.in, "101", "102"))
+			c.must(t, c.store.AllowSourceRepository(c.ctx, store.SourceRepository{WorkspaceID: c.in.ID, RepositoryGitHubID: 101, GitHubID: 2000, UserID: c.user.ID}, maxSources))
+			return c.source("101", "102")
+		}},
+		{"a source that was not allowed", "starter", cloudapi.CodeNotFound, "", func(_ *testing.T, c *refusalCase) error {
+			return c.app.disallowSource(c.ctx, c.user, c.in, "101", "102")
 		}},
 		{"no credits left", "starter", cloudapi.CodeCreditsExhausted, "", func(t *testing.T, c *refusalCase) error { c.used(t, 1, 100_000); return c.request(nil) }},
 		{"no builds left", "starter", cloudapi.CodeBuildsExhausted, "", func(t *testing.T, c *refusalCase) error { c.used(t, 150, 0); return c.request(nil) }},
@@ -375,6 +405,7 @@ func TestEveryRefusalHasACode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &refusalCase{buildHarness: newBuildHarness(t, "", tc.plan), ctx: context.Background()}
 			c.github.users["bob-token"] = githubclient.User{ID: 2, Login: "bob"}
+			c.canRead(t, "alice", 10, libraryRepo)
 			var err error
 			c.user, err = c.store.UserByLogin(c.ctx, "alice")
 			c.must(t, err)
@@ -448,13 +479,15 @@ func TestOperationsCheckTheRole(t *testing.T) {
 			_, err := c.app.addBuildHost(c.ctx, bob, in, "mac", store.OSMacOS)
 			return err
 		}},
-		"revoke a host":        {store.RoleDeveloper, func(in store.Membership) error { return c.app.revokeBuildHost(c.ctx, bob, in, "9") }},
-		"rename":               {store.RoleAdmin, func(in store.Membership) error { return c.app.renameWorkspace(c.ctx, bob, in, "Other") }},
-		"show commit statuses": {store.RoleDeveloper, func(in store.Membership) error { return c.app.allowCommitStatuses(c.ctx, bob, in, "101", true) }},
-		"remove a repository":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.removeRepository(c.ctx, bob, in, "9") }},
-		"see invitations":      {store.RoleDeveloper, func(in store.Membership) error { _, err := c.app.sentInvitations(c.ctx, in); return err }},
-		"withdraw invitations": {store.RoleDeveloper, func(in store.Membership) error { return c.app.withdrawInvitation(c.ctx, bob, in, "9") }},
-		"see the audit log":    {store.RoleDeveloper, func(in store.Membership) error { _, err := c.app.workspaceEvents(c.ctx, in, ""); return err }},
+		"revoke a host":              {store.RoleDeveloper, func(in store.Membership) error { return c.app.revokeBuildHost(c.ctx, bob, in, "9") }},
+		"rename":                     {store.RoleAdmin, func(in store.Membership) error { return c.app.renameWorkspace(c.ctx, bob, in, "Other") }},
+		"show commit statuses":       {store.RoleDeveloper, func(in store.Membership) error { return c.app.allowCommitStatuses(c.ctx, bob, in, "101", true) }},
+		"allow a source repository":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.allowSource(c.ctx, bob, in, "101", "102") }},
+		"remove a source repository": {store.RoleDeveloper, func(in store.Membership) error { return c.app.disallowSource(c.ctx, bob, in, "101", "102") }},
+		"remove a repository":        {store.RoleDeveloper, func(in store.Membership) error { return c.app.removeRepository(c.ctx, bob, in, "9") }},
+		"see invitations":            {store.RoleDeveloper, func(in store.Membership) error { _, err := c.app.sentInvitations(c.ctx, in); return err }},
+		"withdraw invitations":       {store.RoleDeveloper, func(in store.Membership) error { return c.app.withdrawInvitation(c.ctx, bob, in, "9") }},
+		"see the audit log":          {store.RoleDeveloper, func(in store.Membership) error { _, err := c.app.workspaceEvents(c.ctx, in, ""); return err }},
 		// These would refuse a wrong member, name or role with a code of their own.
 		"remove a member": {store.RoleDeveloper, func(in store.Membership) error { return c.app.removeMember(c.ctx, bob, in, "999") }},
 		"change a role": {store.RoleDeveloper, func(in store.Membership) error {
@@ -489,7 +522,7 @@ func (c *refusalCase) host(name string) error {
 
 // TestOperationsAnswerWithRefusals keeps handlers of builds and workspaces from refusing with a page alone, which an API could not pass on.
 func TestOperationsAnswerWithRefusals(t *testing.T) {
-	for _, name := range []string{"build_handlers.go", "build_operations.go", "build_hosts.go", "build_signing.go", "build_triggers.go", "workspaces.go", "workspace_operations.go", "sign_in_operations.go"} {
+	for _, name := range []string{"build_handlers.go", "build_operations.go", "build_hosts.go", "build_signing.go", "build_triggers.go", "workspaces.go", "workspace_operations.go", "sign_in_operations.go", "source_repositories.go"} {
 		inspect(t, name, func(function string, call *ast.CallExpr) {
 			// buildUser answers before an operation: a form that expired, or too many of them.
 			if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "fail" && function != "buildUser" {

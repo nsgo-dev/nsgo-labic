@@ -1,36 +1,20 @@
-# The machine of one NSGo Cloud build: Go, nsgo, packaging tools and the runner.
+# The machine of one NSGo Cloud build. deploy/runner-image.sh makes it, as it makes the image for Compute Engine.
 # Build it from the repository root:
 #   docker build -f deploy/build-runner.Dockerfile -t labic-build-runner .
-FROM golang:1.27.5-bookworm AS runner
+# --build-arg TARGETS="linux_x64" fills the caches for fewer targets, which takes less time.
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS runner
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /labic-build-runner ./cmd/build-runner
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-X main.version=$VERSION" -o /labic-build-runner ./cmd/build-runner
 
-FROM golang:1.27.5-bookworm
-ARG TARGETARCH
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends nsis \
-    && rm -rf /var/lib/apt/lists/*
-COPY deploy/versions.env /usr/local/share/labic/versions.env
-RUN set -eu; \
-    . /usr/local/share/labic/versions.env; \
-    [ "$(go env GOVERSION)" = "go$GO_VERSION" ] || { echo "the base image has $(go env GOVERSION), but versions.env says $GO_VERSION" >&2; exit 1; }; \
-    case "$TARGETARCH" in \
-      amd64) sum=$NSGO_SHA256_LINUX_AMD64 ;; \
-      arm64) sum=$NSGO_SHA256_LINUX_ARM64 ;; \
-      *) echo "unsupported architecture $TARGETARCH" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL -o /tmp/nsgo.tar.gz "https://github.com/nsgo-dev/nsgo/releases/download/v${NSGO_VERSION}/nsgo_${NSGO_VERSION}_linux_${TARGETARCH}.tar.gz"; \
-    echo "$sum  /tmp/nsgo.tar.gz" | sha256sum -c -; \
-    mkdir /tmp/nsgo; tar -xzf /tmp/nsgo.tar.gz -C /tmp/nsgo; \
-    install -m 0755 "$(find /tmp/nsgo -type f -name nsgo)" /usr/local/bin/nsgo; \
-    rm -rf /tmp/nsgo /tmp/nsgo.tar.gz
-COPY deploy/install-cloud-signing.sh deploy/nsgo-cloud-sign /tmp/signing/
-RUN /tmp/signing/install-cloud-signing.sh /usr/local/share/labic/versions.env "$TARGETARCH" && rm -r /tmp/signing
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+COPY deploy/versions.env deploy/runner-image.sh deploy/try-builds.sh deploy/install-cloud-signing.sh deploy/nsgo-cloud-sign /tmp/recipe/
+ARG TARGETS=
+RUN /tmp/recipe/runner-image.sh $TARGETS && rm -r /tmp/recipe
 COPY --from=runner /labic-build-runner /usr/local/bin/labic-build-runner
-RUN useradd --create-home builder
 USER builder
 # A read-only module cache would stop the runner from deleting its workspace.
 ENV GOFLAGS=-modcacherw

@@ -42,6 +42,8 @@ func describe(m locales.Messages, err error) string {
 			return m.ErrorTooNew()
 		case cloudapi.CodeTargetUnavailable, cloudapi.CodeFreeBuildsPaused:
 			return m.ErrorTarget()
+		case cloudapi.CodeNSGoOutdated:
+			return m.ErrorOldNSGo()
 		case cloudapi.CodeRefNotFound:
 			return m.ErrorRef()
 		case cloudapi.CodeSigningRequired:

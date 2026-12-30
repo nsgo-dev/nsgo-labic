@@ -16,6 +16,7 @@ import (
 var refusalStatus = map[cloudapi.Code]int{
 	cloudapi.CodeInvalidField:        http.StatusBadRequest,
 	cloudapi.CodeTargetUnavailable:   http.StatusBadRequest,
+	cloudapi.CodeNSGoOutdated:        http.StatusBadRequest,
 	cloudapi.CodeRefNotFound:         http.StatusBadRequest,
 	cloudapi.CodePlanRequired:        http.StatusPaymentRequired,
 	cloudapi.CodeApplePlanRequired:   http.StatusPaymentRequired,

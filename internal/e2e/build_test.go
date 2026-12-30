@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,10 +48,46 @@ const (
 	repoName = "acme/private-app"
 	// olderRepoName requires an earlier NSGo and does not declare its tool.
 	olderRepoName = "acme/older-app"
-	secret        = "e2e-signing-password"
+	// strangerRepoName has a private submodule that nobody allowed.
+	strangerRepoName = "acme/stranger-app"
+	secret           = "e2e-signing-password"
 )
 
-var repoIDs = map[string]string{repoName: "101", olderRepoName: "102"}
+var repoIDs = map[string]string{repoName: "101", olderRepoName: "102", strangerRepoName: "103"}
+
+// privateCode returns the repositories of an app that compiles only with a private module, a private submodule and a Go file in Git LFS. The submodule and the module come first, because the commit of the app names theirs.
+func privateCode(t *testing.T, dir string) []githubstub.Repository {
+	t.Helper()
+	module := map[string]string{"go.mod": "module github.com/acme/private-lib\n\ngo 1.26\n", "lib.go": "package lib\n\nconst Name = \"library\"\n"}
+	sums, err := githubstub.GoSum("github.com/acme/private-lib", "v1.0.0", module)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod": "\nrequire github.com/acme/private-lib v1.0.0\n", "go.sum": sums,
+		// nsgo packages no module without a license that it knows, unless the app allows it.
+		"nsgo.yaml": "\nlicenses:\n  allow: [github.com/acme/private-lib]\n",
+	}
+	for name, more := range files {
+		own, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[name] = string(own) + more
+	}
+	goMod, _, _ := strings.Cut(files["go.mod"], "\n")
+	// It has no attribute, so nothing keeps the file it seems to point to.
+	files["docs/pointer.md"] = "version https://git-lfs.github.com/spec/v1\noid sha256:" + strings.Repeat("0", 64) + "\nsize 1\n"
+	files["private.go"] = "package main\n\nimport (\n\t\"" + strings.TrimPrefix(goMod, "module ") + "/shared\"\n\n\t\"github.com/acme/private-lib\"\n)\n\nvar _ = lib.Name + shared.Name + fromLFS\n"
+	return []githubstub.Repository{
+		{ID: 104, Name: "private-lib", Private: true, Source: githubstub.Source{Files: module, Tags: []string{"v1.0.0"}}},
+		{ID: 105, Name: "shared", Private: true, Source: githubstub.Source{Files: map[string]string{"shared.go": "package shared\n\nconst Name = \"submodule\"\n"}}},
+		{ID: 101, Name: "private-app", Private: true, Source: githubstub.Source{
+			Dir: dir, Files: files, LFS: map[string]string{"large.go": "package main\n\nconst fromLFS = \"large file\"\n"}, Submodules: map[string]string{"shared": "acme/shared"},
+		}},
+		{ID: 103, Name: "stranger-app", Private: true, Source: githubstub.Source{Dir: dir, Submodules: map[string]string{"shared": "acme/shared"}}},
+	}
+}
 
 type browser struct {
 	t      *testing.T
@@ -193,7 +230,7 @@ func (b build) name() string {
 
 func TestPrivateRepositoryToDownload(t *testing.T) {
 	ctx := context.Background()
-	repositories := []githubstub.Repository{{ID: 101, Name: "private-app", Private: true, Dir: env(t, "E2E_APP_DIR")}}
+	repositories := privateCode(t, env(t, "E2E_APP_DIR"))
 	builds := []build{}
 	for _, target := range strings.Fields(env(t, "E2E_TARGETS")) {
 		target, channel, _ := strings.Cut(target, "/")
@@ -201,14 +238,18 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 	versions := map[string]string{repoName: env(t, "E2E_NSGO_VERSION")}
 	if older := os.Getenv("E2E_OLDER_APP_DIR"); older != "" {
-		repositories = append(repositories, githubstub.Repository{ID: 102, Name: "older-app", Private: true, Dir: older})
+		repositories = append(repositories, githubstub.Repository{ID: 102, Name: "older-app", Private: true, Source: githubstub.Source{Dir: older}})
 		versions[olderRepoName] = env(t, "E2E_OLDER_NSGO_VERSION")
 		builds = append(builds, build{olderRepoName, builds[0].target, ""})
 	}
 	// The listener comes first, because GitHub and the runner need the final address.
 	control := httptest.NewUnstartedServer(nil)
 	base := "http://" + control.Listener.Addr().String()
-	gh := githubstub.New(base, repositories, func(err error) { t.Error(err) })
+	gh, err := githubstub.New(base, repositories)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gh.Close()
 	ghServer := httptest.NewServer(gh)
 	defer ghServer.Close()
 
@@ -231,17 +272,18 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings := map[string]string{
-		"LABIC_SECRET_KEY":           strings.Repeat("session-key-", 4),
-		"LABIC_BASE_URL":             base,
-		"LABIC_GITHUB_API_BASE_URL":  ghServer.URL,
-		"LABIC_BUILDS_ENABLED":       "true",
-		"LABIC_BUILD_SECRETS_KEY":    strings.Repeat("secrets-key-", 4),
-		"LABIC_BUILD_ARTIFACT_DIR":   t.TempDir(),
-		"LABIC_BUILD_LAUNCHER":       "hosts",
-		"LABIC_BUILD_SITE":           "preview",
-		"LABIC_BUILD_DEMO":           "true",
-		"LABIC_BUILD_APPLE":          "on",
-		"LABIC_BUILD_DOCKER_NETWORK": "host",
+		"LABIC_SECRET_KEY":            strings.Repeat("session-key-", 4),
+		"LABIC_BASE_URL":              base,
+		"LABIC_GITHUB_API_BASE_URL":   ghServer.URL,
+		"LABIC_GITHUB_OAUTH_BASE_URL": ghServer.URL + githubstub.OAuthPath,
+		"LABIC_BUILDS_ENABLED":        "true",
+		"LABIC_BUILD_SECRETS_KEY":     strings.Repeat("secrets-key-", 4),
+		"LABIC_BUILD_ARTIFACT_DIR":    t.TempDir(),
+		"LABIC_BUILD_LAUNCHER":        "hosts",
+		"LABIC_BUILD_SITE":            "preview",
+		"LABIC_BUILD_DEMO":            "true",
+		"LABIC_BUILD_APPLE":           "on",
+		"LABIC_BUILD_DOCKER_NETWORK":  "host",
 	}
 	if runner == "" {
 		settings["LABIC_BUILD_LAUNCHER"] = "docker"
@@ -366,9 +408,16 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		t.Fatalf("allow signing = %d %s", resp.StatusCode, body)
 	}
 
+	for _, id := range []string{"104", "105"} {
+		if resp, body := b.do("POST", "/workspace/source-repositories", url.Values{"repository": {repoIDs[repoName]}, "source": {id}}); resp.StatusCode != http.StatusSeeOther {
+			t.Fatalf("allow a repository = %d %s", resp.StatusCode, body)
+		}
+	}
+
 	// The Starter plan runs two builds at once; others wait for a slot.
 	pages := map[build]string{}
-	for _, build := range builds {
+	stranger := build{strangerRepoName, builds[0].target, ""}
+	for _, build := range append(slices.Clone(builds), stranger) {
 		resp, body := start(build)
 		if resp.StatusCode != http.StatusSeeOther {
 			t.Fatalf("start %s = %d %s", build.name(), resp.StatusCode, body)
@@ -398,9 +447,6 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		}
 		time.Sleep(3 * time.Second)
 	}
-	if left := front.left(); len(left) != 0 {
-		t.Fatalf("the control plane never stopped during %v", left)
-	}
 
 	magic := map[string]struct{ suffix, prefix string }{
 		"linux_x64":           {".deb", "!<arch>\n"},
@@ -415,6 +461,11 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 	out := env(t, "E2E_OUT_DIR")
 	link := regexp.MustCompile(`href="(/builds/\d+/packages/\d+)">([^<]+)</a><br><span class="muted">SHA-256 <span class="mono">([0-9a-f]{64})<`)
+	_, body := b.do("GET", pages[stranger], nil)
+	if !strings.Contains(body, "state-failed") || !strings.Contains(body, "acme/shared does not exist, or is private and not open to builds of this repository") {
+		t.Fatalf("a build read a repository that nobody allowed:\n%s", body)
+	}
+	delete(pages, stranger)
 	for build, page := range pages {
 		target := build.name()
 		want := magic[strings.TrimPrefix(target, "older-app-")]
@@ -478,6 +529,11 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		}
 	}
 
+	// A build that failed says more than a restart that it never reached, so this comes after the builds.
+	if left := front.left(); len(left) != 0 {
+		t.Fatalf("the control plane never stopped during %v", left)
+	}
+
 	// Metering, disposal and token lifetime.
 	usage, err := db.BuildUsage(ctx, workspace.ID, time.Now().AddDate(0, -1, 0))
 	if err != nil {
@@ -491,13 +547,18 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	for _, build := range ended {
 		charged += build.BilledCredits
 	}
-	if len(ended) != len(builds) || usage.Builds != int64(len(builds)) || usage.Credits < int64(len(builds)) || usage.Credits != charged || usage.Reserved != 0 {
+	if started := len(builds) + 1; len(ended) != started || usage.Builds != int64(started) || usage.Credits < int64(len(builds)) || usage.Credits != charged || usage.Reserved != 0 {
 		t.Fatalf("%d builds, usage = %+v, charged %d", len(ended), usage, charged)
 	}
 	t.Logf("usage: %+v", usage)
-	// The runner's answer and the disposal overlap briefly.
+	// The runner's answer and the disposal overlap. Docker takes a while to remove a container with caches and refuses a second request meanwhile, so maintenance has to ask again.
 	disposed := false
 	for range 20 {
+		if app := front.running(t); app != nil {
+			if err := app.MaintainBuilds(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
 		var names []byte
 		builds, err := db.HostBuilds(ctx, hostID)
 		left := len(builds)
@@ -521,7 +582,16 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		t.Fatal("a build machine still exists")
 	}
 	// One answer to a claim was lost with its token, which ends by itself after an hour.
-	if served, live := gh.Served(), gh.LiveTokens(); served != len(builds) || live != 1 {
-		t.Fatalf("source served %d times, %d live tokens", served, live)
+	served := map[string]int{}
+	for _, build := range append(builds, stranger) {
+		served[build.repository]++
+	}
+	for name, builds := range served {
+		if times := gh.Served(strings.TrimPrefix(name, "acme/")); times != builds {
+			t.Errorf("%s was fetched %d times for %d builds", name, times, builds)
+		}
+	}
+	if live := gh.LiveTokens(); live != 1 {
+		t.Fatalf("%d live tokens", live)
 	}
 }

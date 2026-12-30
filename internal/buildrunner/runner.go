@@ -33,8 +33,14 @@ type Runner struct {
 	Go      string
 	// Security is the macOS security executable.
 	Security string
-	HTTP     *http.Client
+	// Caches is the directory of the image with modules, compiled packages and nsgo's downloads, or empty.
+	Caches string
+	// Version names the build machine image in the log.
+	Version string
+	HTTP    *http.Client
 }
+
+var errStopped = errors.New("the build was stopped before it finished")
 
 // Run claims the build, runs it and reports the result. The error covers the
 // runner itself; a failed build is reported and returns nil.
@@ -73,6 +79,9 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	machine, kills := filepath.Dir(r.WorkDir), memoryKills()
 	fmt.Fprintln(logs, "Build machine:", machineState(machine))
+	if r.Version != "" {
+		fmt.Fprintln(logs, "Build machine image:", r.Version)
+	}
 	releases, buildErr := r.build(buildCtx, spec, logs)
 	if buildErr == nil {
 		end := time.Now().Add(callTime)
@@ -141,32 +150,28 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) (string, 
 	for _, name := range shortSecrets(spec) {
 		fmt.Fprintf(logs, "Warning: %s has less than %d characters, so this log does not hide it\n", name, MinSecret)
 	}
-	fmt.Fprintf(logs, "Fetching %s at %s\n", spec.Repository, spec.CommitSHA)
-	if err := fetchSource(ctx, r.HTTP, spec, source); err != nil {
-		return "", err
-	}
-	if err := checkSource(source); err != nil {
-		return "", err
-	}
-	env, err := applySecrets(spec.Secrets, source)
-	if err != nil {
-		return "", err
-	}
 	// The build gets a clean environment: nothing of the runner's own leaks in.
-	env = append(env, "HOME="+home, "TMPDIR="+os.TempDir(), "PATH="+os.Getenv("PATH"), "LANG=C.UTF-8", "CI=true")
+	env := []string{"HOME=" + home, "TMPDIR=" + os.TempDir(), "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "CI=true"}
 	for _, name := range []string{"GOROOT", "GOPROXY", "GOFLAGS", "SSL_CERT_FILE", "NSGO_DOWNLOADS_DIR", "DEVELOPER_DIR"} {
 		if value := os.Getenv(name); value != "" {
 			env = append(env, name+"="+value)
 		}
 	}
-
-	if err := initRepository(ctx, spec.Repository, source, env); err != nil {
-		return "", err
-	}
+	env = append(env, r.cacheEnv()...)
 	if err := r.stopTelemetry(ctx, home, env); err != nil {
 		return "", err
 	}
 	appDir := filepath.Join(source, filepath.FromSlash(spec.AppDir))
+	missing, err := r.fetch(ctx, spec, source, appDir, env, logs)
+	if err != nil {
+		return "", err
+	}
+	// The app's own variables come first, because the last of two values counts.
+	secrets, err := applySecrets(spec.Secrets, source)
+	if err != nil {
+		return "", err
+	}
+	env = slices.Concat(secrets, env, []string{"GOPRIVATE=" + privateModules(spec)})
 	command, err := r.appNSGo(ctx, appDir, env, logs)
 	if err != nil {
 		return "", err
@@ -188,12 +193,42 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) (string, 
 			return "", err
 		}
 	}
+	started := time.Now()
 	fmt.Fprintf(logs, "Running nsgo %s\n", strings.Join(append(args[:3:3], args[5:]...), " "))
 	args = append(append(args, sign.args...), ".")
 	if err := r.nsgo(ctx, command, appDir, append(slices.Clone(env), sign.env...), logs, args...); err != nil {
+		if missing != nil && ctx.Err() == nil {
+			return "", fmt.Errorf("%w. Before that, the Go modules could not be downloaded: %w", err, missing)
+		}
 		return "", err
 	}
+	fmt.Fprintf(logs, "Packages ready: nsgo took %s%s\n", seconds(time.Since(started)), sinceBoot())
 	return filepath.Join(output, "releases"), nil
+}
+
+// fetch downloads the source and its Go modules, and then makes the token useless, so that code from the repository never runs while it is valid. missing says why a module could not be downloaded, which matters only to a build that needs it.
+func (r *Runner) fetch(ctx context.Context, spec Spec, source, appDir string, env []string, logs io.Writer) (missing, err error) {
+	relay, err := newRelay(r.HTTP, spec)
+	if err != nil {
+		return nil, err
+	}
+	f := fetcher{relay: relay, env: slices.Concat(env, relay.env(), []string{"GOPRIVATE=" + privateModules(spec), "GOVCS=*:git"})}
+	fmt.Fprintf(logs, "Fetching %s at %s\n", spec.Repository, spec.CommitSHA)
+	started := time.Now()
+	if err = f.source(ctx, spec, source); err == nil {
+		fmt.Fprintf(logs, "Fetched the source in %s\n", seconds(time.Since(started)))
+		started = time.Now()
+		if missing = f.modules(ctx, r.Go, appDir); missing != nil {
+			fmt.Fprintln(logs, "Downloading the Go modules failed:", missing)
+		} else {
+			fmt.Fprintf(logs, "Downloaded the Go modules in %s\n", seconds(time.Since(started)))
+		}
+	}
+	relay.close()
+	if revokeErr := retry(ctx, claimTime, func() error { return revoke(ctx, r.HTTP, spec) }); err == nil {
+		err = revokeErr
+	}
+	return missing, err
 }
 
 // stopTelemetry turns the go command's telemetry off for the build. In a new home directory, the first go command would start a process of its own session for it, which outlives the build and writes there while the directory is removed.
@@ -216,7 +251,7 @@ func (r *Runner) nsgo(ctx context.Context, command []string, dir string, env []s
 	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return errors.New("the build was stopped before it finished")
+			return errStopped
 		}
 		return fmt.Errorf("nsgo %s failed: %w", args[0], err)
 	}

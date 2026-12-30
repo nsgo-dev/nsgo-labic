@@ -28,6 +28,7 @@ import (
 )
 
 type fakeGitHub struct {
+	contents map[string]string
 	// tokenErr fails SourceToken.
 	tokenErr error
 	fakeRunners
@@ -148,8 +149,25 @@ func (f *fakeGitHub) RegistrationToken(_ context.Context, installationID int64, 
 	return "reg-" + owner + "/" + repo, nil
 }
 
-func (f *fakeGitHub) SourceToken(_ context.Context, installationID, repositoryID int64) (string, error) {
-	return fmt.Sprintf("source-%d-%d", installationID, repositoryID), f.tokenErr
+// SourceToken puts the repositories into the token, such as "source-10-101-102".
+func (f *fakeGitHub) SourceToken(_ context.Context, installationID int64, repositoryIDs ...int64) (string, error) {
+	token := fmt.Sprintf("source-%d", installationID)
+	for _, id := range repositoryIDs {
+		token += fmt.Sprintf("-%d", id)
+	}
+	return token, f.tokenErr
+}
+
+// FirstFile knows the files in contents, by their path.
+func (f *fakeGitHub) FirstFile(_ context.Context, _, _ int64, _, _ string, files []string) (string, []byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, file := range files {
+		if content, ok := f.contents[file]; ok {
+			return file, []byte(content), f.fileErr
+		}
+	}
+	return "", nil, f.fileErr
 }
 
 // HasFile finds every file of a repository without a list of its own.

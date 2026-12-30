@@ -356,6 +356,9 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		if b.GCP.CredentialsFile == "" || b.GCP.Project == "" || len(b.GCP.Zones) == 0 || b.GCP.Image == "" {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_CREDENTIALS_FILE, _PROJECT, _ZONE and _IMAGE are required for the gcp launcher")
 		}
+		if !gcpImage.MatchString(b.GCP.Image) {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_IMAGE must be projects/<project>/global/images/<name> or projects/<project>/global/images/family/<family>, not %q", b.GCP.Image)
+		}
 		for _, zone := range b.GCP.Zones {
 			if !gcpZone.MatchString(zone) {
 				return Builds{}, fmt.Errorf("LABIC_BUILD_GCP_ZONE must be one zone or several with spaces between them, not %q", zone)

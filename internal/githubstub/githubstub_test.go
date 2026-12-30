@@ -24,7 +24,11 @@ import (
 func TestSignInAndInstall(t *testing.T) {
 	front := httptest.NewUnstartedServer(nil)
 	base := "http://" + front.Listener.Addr().String()
-	stub := New(base, []Repository{{ID: 101, Name: "app", Dir: t.TempDir()}}, func(err error) { t.Error(err) })
+	stub, err := New(base, []Repository{{ID: 101, Name: "app", Private: true, Source: Source{Files: map[string]string{"nsgo.yaml": "name: App\n"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stub.Close()
 	github := httptest.NewServer(stub)
 	defer github.Close()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -41,7 +45,8 @@ func TestSignInAndInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	db := store.NewMemory()
-	app, err := server.New(cfg, db, githubclient.New(1, "client", "secret", "app", github.URL, github.URL+OAuthPath, key, nil), gcp.New("", "", nil), box)
+	client := githubclient.New(1, "client", "secret", "app", github.URL, github.URL+OAuthPath, key, nil)
+	app, err := server.New(cfg, db, client, gcp.New("", "", nil), box)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +73,13 @@ func TestSignInAndInstall(t *testing.T) {
 	if repositories, err := db.RepositoriesByUser(t.Context(), user.ID); err != nil || len(repositories) != 1 || repositories[0].FullName != "acme/app" {
 		t.Fatalf("repositories = %+v, %v", repositories, err)
 	}
-	if resp, err := http.Get(github.URL + "/repos/acme/app/tarball/" + SHA); err != nil || resp.StatusCode != http.StatusNotFound || stub.Served() != 0 {
+	if resp, err := http.Get(github.URL + "/acme/app.git/info/refs?service=git-upload-pack"); err != nil || resp.StatusCode != http.StatusUnauthorized || stub.Served("app") != 0 {
 		t.Errorf("the source without a token: %v, %v", resp, err)
+	}
+	for login, want := range map[string]githubclient.Access{Login: githubclient.Admin, "bob": githubclient.NoAccess} {
+		if access, err := client.Access(t.Context(), 10, 101, "acme/app", githubclient.User{ID: 1, Login: login}); err != nil || access != want {
+			t.Errorf("access of %s = %v, %v", login, access, err)
+		}
 	}
 }
 

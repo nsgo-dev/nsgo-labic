@@ -140,6 +140,9 @@ func (s *Server) handleBuildClaim(w http.ResponseWriter, r *http.Request) {
 	for _, label := range used {
 		s.auditWorkspace(r.Context(), build.WorkspaceID, platformActor, "build_secret_used", buildSubject(build.ID)+" "+label)
 	}
+	for _, name := range spec.Repositories {
+		s.auditWorkspace(r.Context(), build.WorkspaceID, platformActor, "source_repository_used", buildSubject(build.ID)+" "+name)
+	}
 	writeJSON(w, http.StatusOK, spec)
 }
 
@@ -169,7 +172,8 @@ func (s *Server) handleBuildStart(w http.ResponseWriter, r *http.Request) {
 // buildSpec also returns the names of the credentials in it. The error is a cloudapi.Error for a build that has to be signed and cannot be.
 func (s *Server) buildSpec(ctx context.Context, build store.Build) (spec buildrunner.Spec, used []string, err error) {
 	spec = buildrunner.Spec{
-		Protocol: buildrunner.Protocol, BuildID: build.ID, GitHubAPI: s.cfg.GitHub.APIBaseURL, Repository: build.Repository, CommitSHA: build.CommitSHA,
+		Protocol: buildrunner.Protocol, BuildID: build.ID, GitHubAPI: s.cfg.GitHub.APIBaseURL,
+		GitHub: strings.TrimSuffix(strings.TrimRight(s.cfg.GitHub.OAuthBaseURL, "/"), "/login/oauth"), Repository: build.Repository, CommitSHA: build.CommitSHA,
 		AppDir: build.AppDir, Target: build.Target, Channel: build.Channel, MaxMinutes: build.MaxMinutes,
 	}
 	// The plan is read again: a downgrade after queueing stops secret use.
@@ -190,7 +194,11 @@ func (s *Server) buildSpec(ctx context.Context, build store.Build) (spec buildru
 	if used, err = s.addSigning(ctx, signs, &spec); err != nil {
 		return spec, nil, err
 	}
-	spec.SourceToken, err = s.github.SourceToken(ctx, build.InstallationGitHubID, build.RepositoryGitHubID)
+	repositories, err := s.addSources(ctx, build, plan, &spec)
+	if err != nil {
+		return spec, nil, err
+	}
+	spec.SourceToken, err = s.github.SourceToken(ctx, build.InstallationGitHubID, append([]int64{build.RepositoryGitHubID}, repositories...)...)
 	return spec, used, err
 }
 

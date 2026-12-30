@@ -205,7 +205,8 @@ func addTeam(cloud *sandbox.Server, role cloudapi.Role) {
 // tab selects a tab of the system's bar.
 func (h *harness) tab(index int) {
 	h.t.Helper()
-	h.wait("id:tab-bar")
+	// The bar has no height where the system draws none, so a wait for it would never see it.
+	h.wait("id:tabs")
 	h.SelectTab("id:tab-bar", index)
 }
 

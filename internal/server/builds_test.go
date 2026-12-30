@@ -1,9 +1,7 @@
 package server
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -16,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +22,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/githubstub"
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -78,43 +78,40 @@ func (f *fakeLauncher) last(t *testing.T) launcher.Request {
 	return f.launched[len(f.launched)-1]
 }
 
-// sourceServer is GitHub's archive API for one commit. It refuses requests
-// without the repository token, and any request after the token is revoked.
+// sourceServer is GitHub's side of a build: acme/one with one commit, and others that the token can be for. It refuses requests without the token of the build, and any request after the token is revoked.
 type sourceServer struct {
 	*httptest.Server
-	mu      sync.Mutex
+	git *githubstub.Git
+	mu  sync.Mutex
+	// token is what the runner gets, and ids what the repositories in it are called.
+	token   string
+	ids     map[string]string
 	revoked bool
 }
 
 func newSourceServer(t *testing.T, files map[string]string) *sourceServer {
 	t.Helper()
-	var archive bytes.Buffer
-	gz := gzip.NewWriter(&archive)
-	tw := tar.NewWriter(gz)
-	for name, body := range files {
-		if err := tw.WriteHeader(&tar.Header{Name: "acme-one-aaaaaaa/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
-			t.Fatal(err)
-		}
-		tw.Write([]byte(body))
-	}
-	tw.Close()
-	gz.Close()
-	s := &sourceServer{}
-	allowed := func(r *http.Request) bool {
+	s := &sourceServer{token: "source-10-101", ids: map[string]string{"acme/one": "101"}}
+	allowed := func(token string) bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return !s.revoked && r.Header.Get("Authorization") == "Bearer source-10-101"
+		return !s.revoked && token == s.token
+	}
+	git, err := githubstub.NewGit(func(token, name string) bool {
+		return allowed(token) && slices.Contains(strings.Split(token, "-")[2:], s.ids[name])
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { git.Close() })
+	s.git = git
+	if err := git.Add("acme/one", githubstub.Source{Files: files}); err != nil {
+		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /repos/acme/one/tarball/{sha}", func(w http.ResponseWriter, r *http.Request) {
-		if !allowed(r) || r.PathValue("sha") != strings.Repeat("a", 40) {
-			http.NotFound(w, r)
-			return
-		}
-		w.Write(archive.Bytes())
-	})
+	mux.Handle("/acme/", git)
 	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) {
-		if !allowed(r) {
+		if !allowed(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -126,6 +123,14 @@ func newSourceServer(t *testing.T, files map[string]string) *sourceServer {
 	s.Server = httptest.NewServer(mux)
 	t.Cleanup(s.Close)
 	return s
+}
+
+// newSourceHarness is newBuildHarness with a source that a runner can fetch.
+func newSourceHarness(t *testing.T, source *sourceServer, plan string) *buildHarness {
+	t.Helper()
+	h := newBuildHarness(t, source.URL, plan)
+	h.github.head = source.git.Head("acme/one")
+	return h
 }
 
 type buildHarness struct {
@@ -152,7 +157,7 @@ func buildHarnessWith(t *testing.T, githubAPI, plan string, edit func(*config.Bu
 	t.Helper()
 	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
 		singleUser(t, gh)
-		cfg.GitHub.APIBaseURL = githubAPI
+		cfg.GitHub.APIBaseURL, cfg.GitHub.OAuthBaseURL = githubAPI, githubAPI+"/login/oauth"
 		// Tests move the clock across months.
 		cfg.SessionTTL = 10 * 365 * 24 * time.Hour
 		cfg.Builds = config.Builds{Enabled: true, ArtifactDir: t.TempDir(), MaxRunners: 10, RunnerURL: "http://runner.test", Apple: config.AppleOn}
@@ -236,7 +241,7 @@ func TestBuildPrivateRepository(t *testing.T) {
 		t.Skip("the nsgo stand-in is a shell script")
 	}
 	source := newSourceServer(t, map[string]string{"app/go.mod": "module example.com/demo\n", "app/nsgo.yaml": "name: Demo\n", "app/main.go": "package main // private source\n"})
-	h := newBuildHarness(t, source.URL, "starter")
+	h := newSourceHarness(t, source, "starter")
 	ctx := context.Background()
 
 	for _, form := range []url.Values{
@@ -418,7 +423,7 @@ func TestFailedBuildIsReported(t *testing.T) {
 		t.Skip("the nsgo stand-in is a shell script")
 	}
 	source := newSourceServer(t, map[string]string{"go.mod": "module example.com/one\n", "main.go": "package main\n"})
-	h := newBuildHarness(t, source.URL, "team")
+	h := newSourceHarness(t, source, "team")
 	h.start(t)
 	launch := h.machines.last(t)
 	nsgo := filepath.Join(t.TempDir(), "nsgo")
