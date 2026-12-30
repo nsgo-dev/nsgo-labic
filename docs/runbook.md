@@ -106,6 +106,46 @@ labic-server suspend --workspace <id> --reason "<text>"
 
 A suspension ends open builds within a minute and destroys their machines. The customer sees the text. Members can still read builds and download packages. `--lift` undoes it.
 
+## A customer asks to delete their data
+
+Make sure that the request comes from the owner of the GitHub account, for example with a comment on an issue. `<login>` is the account below.
+
+1. Cancel the subscription in Stripe. Stripe keeps the invoices and the card data.
+2. List the workspaces. The personal one goes with the account. A team goes too if the person is its only owner and nobody else shall have it; otherwise make someone else an owner first.
+
+   ```sql
+   select w.id, w.name, w.personal_user_id is not null as personal, m.role, u.id as user_id, u.github_id,
+     (select count(*) from workspace_members o where o.workspace_id = w.id) as members
+   from users u join workspace_members m on m.user_id = u.id join workspaces w on w.id = m.workspace_id where u.login = '<login>' order by w.id;
+   ```
+3. Run `labic-server allow --login <login> --revoke`, and `labic-server suspend --workspace <id> --reason "Deletion was requested."` for every workspace to delete. This signs the person out and ends open builds.
+4. Expire the packages, because only the control plane can delete them from the bucket. In teams that stay, builds that the person started go to an owner:
+
+   ```sql
+   update builds b set created_by = 'deleted', user_id = (select o.user_id from workspace_members o where o.workspace_id = b.workspace_id and o.role = 'owner' and o.user_id <> b.user_id limit 1)
+   where b.user_id = <user-id> and b.workspace_id not in (<workspace-ids>);
+   update build_artifacts set expires_at = now() where build_id in (select id from builds where workspace_id in (<workspace-ids>));
+   ```
+5. Wait a few minutes, until this is 0:
+
+   ```sql
+   select (select count(*) from builds where workspace_id in (<workspace-ids>) and (status in ('queued', 'launching', 'running') or runner_id <> '' and not runner_released))
+     + (select count(*) from build_artifacts where build_id in (select id from builds where workspace_id in (<workspace-ids>)));
+   ```
+6. Delete the rest. Builds, logs, signing credentials, credits, triggers and the audit log go with the workspaces, and sessions, GitHub tokens and the sign-in log with the account:
+
+   ```sql
+   begin;
+   delete from workspaces where id in (<workspace-ids>);
+   delete from users where id = <user-id>;
+   delete from workspace_invitations where github_id = <github-id>;
+   delete from access_grants where github_id = <github-id>;
+   commit;
+   ```
+7. Take the login out of `LABIC_SIGNUP_ALLOWLIST`, and ask the customer to uninstall the GitHub App, which removes its repositories here. Audit logs of teams that stay keep the login. Builds on push that the person set up in those teams are gone, so tell an owner to add them again.
+
+Backups hold the data until their retention ends, 14 days in the example. After a restore, do this again.
+
 ## A key leaked
 
 Replace the key first and look for damage afterwards. After changing a Secret, restart the server: `kubectl -n nsgo-cloud rollout restart deployment/labic`.

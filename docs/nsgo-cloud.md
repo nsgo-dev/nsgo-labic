@@ -84,7 +84,7 @@ Margins if a customer uses **every** included credit:
 These margins exclude support, tax, the always-on control plane and engineering
 time. macOS utilisation is the largest risk: at 10%, a macOS minute costs $0.167
 and Starter used only for macOS falls to about 7%. macOS therefore opens only
-once hosts are contracted, with a waiting list instead of idle machines.
+once hosts are contracted, with a waiting list instead of idle machines. [`LABIC_BUILD_APPLE`](builds.md#apple-targets) switches between the two.
 
 Sponsored CI minutes that the NSGo open-source projects receive are for those
 projects. They never run customer builds and are not counted in this model.
@@ -275,7 +275,7 @@ Included:
 
 - Connect a private repository, start a build, follow its log, download packages
 - Linux, Windows, Android and web targets from Linux machines
-- macOS, iOS, tvOS and watchOS targets from [build hosts](build-hosts.md)
+- macOS, iOS, tvOS and watchOS targets from [build hosts](build-hosts.md), behind a waiting list
 - One disposable runner per build, through Docker for demonstrations, GCP, or a
   virtual machine on a build host
 - Workspaces with members and roles
@@ -287,6 +287,7 @@ Included:
 - Plans, prepaid credits, invoices, tax, refunds and disputes through Stripe. Live
   payments need a separate switch, which is off
 - Landing page, pricing page and user docs, behind a separate switch
+- A closed beta: people [on a list](../README.md#who-may-sign-in), invited teammates, and nobody else
 - An end-to-end test in CI that builds a real NSGo app in a disposable container
 
 Docker containers share the host's kernel. They are for demonstrations and CI
@@ -308,7 +309,7 @@ The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`]
 5. Create the live Stripe account, prices, tax settings and refund policy. Check
    with a lawyer whether rules for prepaid payment instruments, such as Japan's
    Payment Services Act, apply to credits that do not expire.
-6. Publish terms, a privacy policy and a data processing agreement.
+6. Publish terms, a privacy policy and a data processing agreement. The site needs the addresses of the first two from the preview on.
 7. Commission an external security review of runner isolation and secrets.
 8. Watch the service from outside, run a restore drill, and name who answers alerts. [`deploy.md`](deploy.md) and [`runbook.md`](runbook.md) hold the rest.
 
@@ -316,7 +317,7 @@ The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`]
 
 | Phase | Work |
 |-------|------|
-| 1. Private beta | Items 1 to 4 above, invited customers |
+| 1. Private beta | Items 1 to 4 above, terms and a privacy policy, invited customers |
 | 2. Paid launch | Items 5 to 8, build caches isolated per repository |
 | 3. Apple | Contracted macOS hosts, TestFlight upload |
 | 4. Teams | Approval of single builds before they sign |

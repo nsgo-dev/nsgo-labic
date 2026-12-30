@@ -5,7 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Build, sign and package NSGo apps for Windows, Linux, Android, web, macOS and iOS from a GitHub repository.">
+<meta name="description" content="Build, sign and package NSGo apps for {{if eq .Apple "on"}}Windows, Linux, Android, web, macOS and iOS{{else}}Windows, Linux, Android and web{{end}} from a GitHub repository.">
 {{if .Site.Preview}}<meta name="robots" content="noindex">{{end}}
 <title>{{.Site.Title}} | NSGo Cloud</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
@@ -28,6 +28,7 @@
 </main>
 <footer class="site-foot">
   <span>NSGo Cloud is open source under Apache-2.0.</span>
+  {{template "legal" .}}
   <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
 </footer>
 </body>

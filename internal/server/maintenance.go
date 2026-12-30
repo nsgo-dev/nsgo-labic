@@ -62,7 +62,8 @@ func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if s.cfg.GitHub.WebhookSecret != "" {
+			// It only asks for events of jobs.
+			if s.cfg.GitHub.WebhookSecret != "" && s.cfg.JobsEnabled {
 				webhookCtx, cancelWebhooks := context.WithTimeout(ctx, 2*time.Minute)
 				sent, err := s.RedeliverWebhooks(webhookCtx)
 				cancelWebhooks()

@@ -3,6 +3,7 @@
   <section class="card center">
     <p class="eyebrow">Error {{.Status}}</p>
     <h1>{{.Message}}</h1>
+    {{with .Fix}}{{if .URL}}<p class="lede"><a href="{{.URL}}">{{.Label}}</a></p>{{end}}{{end}}
     <a class="primary" href="/">Back to the start</a>
   </section>
 </div>

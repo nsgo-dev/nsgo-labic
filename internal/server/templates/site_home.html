@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$site := .Site}}
 <section class="hero">
-  <h1>Your NSGo app, packaged for every platform</h1>
+  <h1>Your NSGo app, {{if eq .Apple "on"}}packaged for every platform{{else}}built, signed and packaged{{end}}</h1>
   <p class="hero-text">Connect a GitHub repository and pick a target. NSGo Cloud builds, signs and packages the app on a machine that exists only for that build.</p>
   <p class="actions">
     {{if $site.Preview}}<a class="primary" href="/docs">Read the docs</a>{{else}}<a class="primary" href="/auth/start">Start for free</a>{{end}}
@@ -12,7 +12,7 @@
 <section class="site-section" aria-labelledby="how">
   <h2 id="how">From commit to installer</h2>
   <ol class="steps">
-    <li><h3>Connect a repository</h3><p>Install the GitHub App on the repositories you choose. It can only read your code.</p></li>
+    <li><h3>Connect a repository</h3><p>Install the GitHub App on the repositories you choose. It reads your code{{if .CommitStatus}}, and writes nothing but the result of a build on a commit{{else}} and writes nothing{{end}}.</p></li>
     <li><h3>Build or push</h3><p>Start a build by hand, or on every push of a branch or tag. There is no workflow file to write.</p></li>
     <li><h3>Download packages</h3><p>Get installers and store packages with checksums, and the full log of the build.</p></li>
   </ol>
@@ -22,7 +22,8 @@
   <h2 id="targets">Targets</h2>
   <p class="site-text">One project file, <span class="mono">nsgo.yaml</span>, describes every package.</p>
   <ul class="targets">{{range $site.Targets}}<li>{{.Label}}</li>{{end}}</ul>
-  <p class="note">Apple targets need a paid plan, and are offered while Macs are available.</p>
+  {{if eq .Apple "on"}}<p class="note">Apple targets need a paid plan, and are offered while Macs are available.</p>
+  {{else if eq .Apple "waitlist"}}<p class="note">Apple targets: waiting list.{{with .Support.Mail "Waiting list for Apple targets"}} To join it, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{end}}</p>{{end}}
 </section>
 
 <section class="site-section" aria-labelledby="private">
@@ -38,6 +39,6 @@
 
 <section class="site-section" aria-labelledby="cost">
   <h2 id="cost">No surprise bills</h2>
-  <p class="site-text">Public repositories build for free within a monthly allowance. Paid plans add private repositories, signing and Apple targets. When credits run out, builds stop until you decide what to do. <a href="/pricing">Compare plans</a></p>
+  <p class="site-text">Public repositories build for free within a monthly allowance. Paid plans add {{if eq .Apple "on"}}private repositories, signing and Apple targets{{else}}private repositories and signing{{end}}. When credits run out, builds stop until you decide what to do. <a href="/pricing">Compare plans</a></p>
 </section>
 {{end}}

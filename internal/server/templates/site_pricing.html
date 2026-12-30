@@ -2,7 +2,7 @@
 {{$site := .Site}}
 <section class="hero">
   <h1>Pricing</h1>
-  <p class="hero-text">A credit is one minute on a Linux build machine. A minute on a Mac uses {{$site.MacRate}} credits.</p>
+  <p class="hero-text">A credit is one minute on a Linux build machine.{{if eq .Apple "on"}} A minute on a Mac uses {{$site.MacRate}} credits.{{end}}</p>
 </section>
 
 <div class="table-wrap" tabindex="0" role="region" aria-label="Plans">
@@ -13,7 +13,8 @@
     <tbody>
       <tr><th scope="row">Repositories</th>{{range $site.Plans}}<td>{{if .Private}}public and private{{else}}public{{end}}</td>{{end}}</tr>
       <tr><th scope="row">Credits per month</th>{{range $site.Plans}}<td>{{if ge .Credits 0}}{{.Credits}}{{else}}by contract{{end}}</td>{{end}}</tr>
-      <tr><th scope="row">Mac minutes that buys</th>{{range $site.Plans}}<td>{{if not .Apple}}not included{{else if ge .Credits 0}}{{$site.MacMinutes .}}{{else}}by contract{{end}}</td>{{end}}</tr>
+      {{if eq .Apple "on"}}<tr><th scope="row">Mac minutes that buys</th>{{range $site.Plans}}<td>{{if not .Apple}}not included{{else if ge .Credits 0}}{{$site.MacMinutes .}}{{else}}by contract{{end}}</td>{{end}}</tr>
+      {{else if eq .Apple "waitlist"}}<tr><th scope="row">Apple targets</th>{{range $site.Plans}}<td>{{if .SelfHosted}}on your own Macs{{else if .Apple}}waiting list{{else}}not included{{end}}</td>{{end}}</tr>{{end}}
       <tr><th scope="row">Builds per month</th>{{range $site.Plans}}<td>{{if ge .Builds 0}}{{.Builds}}{{else}}no fixed limit{{end}}</td>{{end}}</tr>
       <tr><th scope="row">Builds at one time</th>{{range $site.Plans}}<td>{{.Concurrency}}</td>{{end}}</tr>
       <tr><th scope="row">Longest build</th>{{range $site.Plans}}<td>{{.MaxMinutes}} minutes</td>{{end}}</tr>
@@ -24,8 +25,12 @@
     </tbody>
   </table>
 </div>
-<p class="note">Prices are in US dollars and exclude tax.</p>
-{{if not $site.Preview}}<p class="actions"><a class="primary" href="{{if .User}}/billing{{else}}/auth/start{{end}}">{{if .User}}Choose a plan{{else}}Start for free{{end}}</a></p>{{end}}
+<p class="note">Prices are in US dollars and exclude tax.{{if eq .Apple "waitlist"}} No plan includes Apple targets on our machines yet.{{with .Support.Mail "Waiting list for Apple targets"}} To join the waiting list, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{end}}{{end}}</p>
+{{$contact := .Support.Mail "Enterprise plan"}}
+{{if or $contact (not $site.Preview)}}<p class="actions">
+  {{if not $site.Preview}}<a class="primary" href="{{if .User}}/billing{{else}}/auth/start{{end}}">{{if .User}}Choose a plan{{else}}Start for free{{end}}</a>{{end}}
+  {{if $contact}}<a class="ghost" href="{{$contact}}">Contact us about Enterprise</a>{{end}}
+</p>{{end}}
 
 <section class="site-section" aria-labelledby="questions">
   <h2 id="questions">Questions</h2>

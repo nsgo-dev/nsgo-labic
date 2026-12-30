@@ -14,24 +14,24 @@
 <body class="shell">
 <aside class="side" id="sidebar">
   <div class="side-top">
-    <a class="brand" href="/dashboard"><span class="mark">{{printf "%.1s" .Brand}}</span><span class="brand-name">{{.Brand}}</span></a>
+    <a class="brand" href="{{.Home}}"><span class="mark">{{printf "%.1s" .Brand}}</span><span class="brand-name">{{.Brand}}</span></a>
     <button type="button" class="side-toggle" data-side-toggle aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">&lsaquo;&lsaquo;</button>
   </div>
   <nav class="side-nav" aria-label="Sections">
     <p class="side-label">Workspace</p>
-    <a href="/dashboard#overview"{{if eq .ActiveNav "dashboard"}} aria-current="page"{{end}} data-mark="D"><span class="nav-label">Dashboard</span></a>
-    <a href="/runners"{{if eq .ActiveNav "runners"}} aria-current="page"{{end}} data-mark="R"><span class="nav-label">Runners</span></a>
+    {{if .JobsEnabled}}<a href="/dashboard#overview"{{if eq .ActiveNav "dashboard"}} aria-current="page"{{end}} data-mark="D"><span class="nav-label">Dashboard</span></a>
+    <a href="/runners"{{if eq .ActiveNav "runners"}} aria-current="page"{{end}} data-mark="R"><span class="nav-label">Runners</span></a>{{end}}
     <a href="/repositories"{{if eq .ActiveNav "repositories"}} aria-current="page"{{end}} data-mark="P"><span class="nav-label">Repositories</span></a>
     {{if .BuildsEnabled}}<a href="/builds"{{if eq .ActiveNav "builds"}} aria-current="page"{{end}} data-mark="B"><span class="nav-label">Builds</span></a>
     <a href="/workspace"{{if eq .ActiveNav "workspace"}} aria-current="page"{{end}} data-mark="W"><span class="nav-label">Workspace</span></a>
     <a href="/billing"{{if eq .ActiveNav "billing"}} aria-current="page"{{end}} data-mark="$"><span class="nav-label">Billing</span></a>{{end}}
-    <a href="/dashboard#jobs"{{if eq .ActiveNav "jobs"}} aria-current="page"{{end}} data-mark="J"><span class="nav-label">Jobs</span></a>
+    {{if .JobsEnabled}}<a href="/dashboard#jobs"{{if eq .ActiveNav "jobs"}} aria-current="page"{{end}} data-mark="J"><span class="nav-label">Jobs</span></a>
     {{if .CloudEnabled}}<a href="/cloud"{{if eq .ActiveNav "cloud"}} aria-current="page"{{end}} data-mark="C"><span class="nav-label">Cloud</span></a>{{end}}
     <a href="/dashboard#audit" data-mark="E"><span class="nav-label">Events</span></a>
     <p class="side-label">Settings</p>
     <a href="/dashboard#agents"{{if eq .ActiveNav "agents"}} aria-current="page"{{end}} data-mark="A"><span class="nav-label">Agents</span></a>
     <a href="/dashboard#queue" data-mark="Q"><span class="nav-label">Queue</span></a>
-    <a href="/dashboard#groups" data-mark="G"><span class="nav-label">Groups</span></a>
+    <a href="/dashboard#groups" data-mark="G"><span class="nav-label">Groups</span></a>{{end}}
   </nav>
   <div class="side-foot">
     <div class="side-user">
@@ -56,6 +56,7 @@
     {{template "content" .}}
     <footer class="foot">
       <span>{{.Brand}}</span>
+      {{template "legal" .}}
       <span class="muted">{{.Edition}} edition</span>
     </footer>
   </main>
@@ -69,6 +70,7 @@
 </main>
 <footer class="foot">
   <span>{{.Brand}}</span>
+  {{template "legal" .}}
   <span class="muted">{{.Edition}} edition</span>
   <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
 </footer>

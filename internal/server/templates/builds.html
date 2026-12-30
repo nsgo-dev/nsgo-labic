@@ -18,7 +18,7 @@
 {{if $workspace.Suspended}}
 <div class="tray"><section class="card" id="suspended">
   <h2>Builds are stopped</h2>
-  <p class="card-desc">{{$workspace.Suspended}} You can still read builds and download packages.</p>
+  <p class="card-desc">{{$workspace.Suspended}} You can still read builds and download packages.{{with .Support.Mail (printf "Stopped builds of workspace %s" $workspace.ID)}} <a href="{{.}}">Contact support</a>{{end}}</p>
 </section></div>
 {{end}}
 
@@ -46,11 +46,24 @@
   </section>
 </div>
 
+{{with $page.First}}
+<div class="tray">
+  <section class="card" id="first-steps">
+    <h2>Your first package</h2>
+    <ol class="steps">
+      <li{{if not .Connected}} aria-current="step"{{end}}><h3>Connect a repository</h3><p>{{if .Connected}}Done. <a href="/repositories">Add another</a>{{else}}<a href="/repositories">Install the GitHub App</a> on the repositories to build.{{end}}</p></li>
+      <li{{if and .Connected (not .Building)}} aria-current="step"{{end}}><h3>Start a build</h3><p>{{if .Latest}}<a href="/builds/{{.Latest.ID}}">Build #{{.Latest.Number}}</a>: {{.Latest.Status}}.{{else if .Connected}}<a href="#new-build">Pick a target</a> and start.{{else}}Pick a target and start.{{end}}</p></li>
+      <li{{if .Building}} aria-current="step"{{end}}><h3>Download the packages</h3><p>They appear on the page of the build.</p></li>
+    </ol>
+  </section>
+</div>
+{{end}}
+
 {{if $rights.Build}}
 <div class="tray">
   <section class="card" id="new-build">
     <h2>New build</h2>
-    <p class="card-desc">The build machine downloads the commit from GitHub. Source code is not stored here. Apple targets use macOS machines, which cost more credits per minute.</p>
+    <p class="card-desc">The build machine downloads the commit from GitHub. Source code is not stored here.{{if eq .Apple "on"}} Apple targets use macOS machines, which cost more credits per minute.{{else if eq .Apple "waitlist"}} Apple targets have a waiting list.{{with .Support.Mail "Waiting list for Apple targets"}} <a href="{{.}}">Join it</a>{{end}}{{end}}</p>
     {{if eq $form.Section "new-build"}}{{template "refusal" $form}}{{end}}
     {{if $page.Repos}}
     {{$repository := $form.Value "new-build" "repository" (index $page.Repos 0).ID}}{{$branch := "main"}}

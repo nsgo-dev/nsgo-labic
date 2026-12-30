@@ -16,7 +16,7 @@ func siteHarness(t *testing.T, mode string) *harness {
 	t.Helper()
 	return newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
 		singleUser(t, gh)
-		cfg.Builds = config.Builds{Enabled: true, ArtifactDir: t.TempDir(), MaxRunners: 10, RunnerURL: "http://runner.test", Site: mode}
+		cfg.Builds = config.Builds{Enabled: true, ArtifactDir: t.TempDir(), MaxRunners: 10, RunnerURL: "http://runner.test", Site: mode, Apple: config.AppleOn}
 	})
 }
 
@@ -62,6 +62,30 @@ func TestPricingShowsThePlans(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("the pricing page lacks %q", want)
 		}
+	}
+}
+
+func TestSiteStatesWhatTheAppMayDo(t *testing.T) {
+	for writes, want := range map[bool]string{false: "It reads your code and writes nothing.", true: "It reads your code, and writes nothing but the result of a build on a commit."} {
+		h := closedHarness(t, func(cfg *config.Config) { cfg.Builds.CommitStatus = writes })
+		if _, body := h.get(t, "/"); !strings.Contains(body, want) {
+			t.Errorf("the site does not say %q", want)
+		}
+	}
+}
+
+func TestSiteLinksToTheOperator(t *testing.T) {
+	h := closedHarness(t, nil)
+	for _, path := range []string{"/", "/pricing", "/docs", "/login"} {
+		_, body := h.get(t, path)
+		for _, want := range []string{`href="mailto:support@example.com"`, `href="https://example.com/terms"`, `href="https://example.com/privacy"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %s", path, want)
+			}
+		}
+	}
+	if _, body := h.get(t, "/pricing"); !strings.Contains(body, "Contact us about Enterprise") {
+		t.Error("the pricing page does not say how to get the Enterprise plan")
 	}
 }
 

@@ -2,7 +2,7 @@
 <section class="head">
   <div>
     <h1>Repositories</h1>
-    <p class="lede">Install the {{.Brand}} GitHub App, then keep the repositories that should accept runner capacity active.</p>
+    <p class="lede">{{if .JobsEnabled}}Install the {{.Brand}} GitHub App, then keep the repositories that should accept runner capacity active.{{else}}The repositories that {{.Brand}} may build.{{end}}</p>
   </div>
 </section>
 
@@ -10,7 +10,7 @@
   <section class="card" id="connect">
     <p class="eyebrow">Step 1</p>
     <h2>Connect GitHub</h2>
-    <p class="card-desc">Install the {{.Brand}} GitHub App on the repositories you want to build. GitHub returns here after installation. If a repository is missing, refresh the list.</p>
+    <p class="card-desc">Install the {{.Brand}} GitHub App on the repositories you want to build. {{if .JobsEnabled}}GitHub returns here after installation.{{else}}The App reads their code{{if .CommitStatus}} and writes the result of a build on its commit. It{{else}}. It{{end}} cannot change code.{{end}} If a repository is missing, refresh the list.</p>
     {{if .InstallRequested}}<p role="status">An owner of the organization must approve the installation on GitHub. Then refresh the list.</p>{{end}}
     <div class="actions">
       <a class="primary" href="/install">Install App on GitHub</a>
@@ -26,7 +26,7 @@
   <section class="card" id="activate">
     <p class="eyebrow">Step 2</p>
     <h2>Activate a repository</h2>
-    <p class="card-desc">Paused repositories do not accept new jobs or runner registrations. Choose one to activate it again.</p>
+    <p class="card-desc">{{if .JobsEnabled}}Paused repositories do not accept new jobs or runner registrations.{{else}}Paused repositories are not built.{{end}} Choose one to activate it again.</p>
     {{if .InactiveRepos}}
     <form class="create" method="post" action="/repositories/activate">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -51,7 +51,7 @@
     <header class="card-head">
       <div>
         <h2>Activated repositories</h2>
-        <p class="card-desc">Active repositories accept queued self-hosted jobs and runner registration tokens.</p>
+        <p class="card-desc">{{if .JobsEnabled}}Active repositories accept queued self-hosted jobs and runner registration tokens.{{else}}Pause a repository to stop its builds.{{end}}</p>
       </div>
     </header>
     {{if .Repos}}

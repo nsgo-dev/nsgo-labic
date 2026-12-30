@@ -25,6 +25,7 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 | Code | Status | Meaning |
 |------|--------|---------|
 | `unauthenticated` | 401 | No token, or one that expired or was revoked. Also a wrong sign-in or pairing code |
+| `access_required` | 403 | The deployment is closed, and this GitHub account has no access |
 | `forbidden_role`, `forbidden_scope` | 403 | The member's role, or the token's scopes, do not allow it |
 | `workspace_suspended`, `account_too_new` | 403 | The workspace may not build now |
 | `plan_required`, `apple_plan_required`, `private_plan_required` | 402 | The plan does not include this |

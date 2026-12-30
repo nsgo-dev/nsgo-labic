@@ -216,6 +216,7 @@ type Store interface {
 	PruneWebhookDeliveries(ctx context.Context, before time.Time) (int64, error)
 
 	WorkspaceStore
+	AccessStore
 	BuildStore
 	BuildTriggerStore
 	BuildCreditStore

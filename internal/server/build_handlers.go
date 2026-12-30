@@ -54,7 +54,19 @@ type buildsView struct {
 	Secrets    []repoSecret
 	Profiles   []signing.ProfileRole
 	Form       formState
+	// First leads to the first package. It is nil once the workspace has one.
+	First *firstSteps
 }
+
+// firstSteps is how far a workspace without packages has come.
+type firstSteps struct {
+	Connected bool
+	// Latest is nil before the first build.
+	Latest *cloudapi.Build
+}
+
+// Building reports whether the first package may still come from the latest build.
+func (f firstSteps) Building() bool { return f.Latest != nil && !f.Latest.Status.Ended() }
 
 // buildList is what the page of builds shows besides the rows.
 type buildList struct {
@@ -156,7 +168,7 @@ func (s *Server) handleBuildsPage(w http.ResponseWriter, r *http.Request) {
 
 // refuseOnBuilds shows a refused form of the builds page again.
 func (s *Server) refuseOnBuilds(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, section, id, message string, err error) {
-	if form, ok := refusedForm(r, section, id, workspace.Role, err); ok {
+	if form, ok := s.refusedForm(r, section, id, workspace.Role, err); ok {
 		s.renderBuilds(w, r, user, workspace, form)
 		return
 	}
@@ -208,6 +220,10 @@ func (s *Server) renderBuilds(w http.ResponseWriter, r *http.Request, user store
 		s.buildFailure(w, r, "Could not load the build hosts.", err)
 		return
 	}
+	if view.First, err = s.firstSteps(ctx, user, workspace, len(repos) > 0); err != nil {
+		s.buildFailure(w, r, "Could not load your builds.", err)
+		return
+	}
 	view.SelfHosted = slices.ContainsFunc(view.Targets, func(t cloudapi.Target) bool { return slices.Contains(t.Pools, cloudapi.PoolSelf) })
 	triggers, err := s.store.BuildTriggers(ctx, workspace.ID)
 	if err != nil {
@@ -246,6 +262,26 @@ func (s *Server) renderBuilds(w http.ResponseWriter, r *http.Request, user store
 	s.render(w, "builds", pageData{
 		Status: form.status(), User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), BuildsPage: view, BuildPause: s.buildPause(ctx),
 	})
+}
+
+// firstSteps returns nil for a workspace that has a package, and for members who cannot start a build.
+func (s *Server) firstSteps(ctx context.Context, user store.User, workspace store.Membership, connected bool) (*firstSteps, error) {
+	if !workspace.Role.AtLeast(store.RoleDeveloper) {
+		return nil, nil
+	}
+	done, err := s.listBuilds(ctx, user, workspace, cloudapi.BuildFilter{Status: []cloudapi.BuildStatus{cloudapi.BuildSucceeded}, Limit: 1})
+	if err != nil || len(done.Items) > 0 {
+		return nil, err
+	}
+	latest, err := s.listBuilds(ctx, user, workspace, cloudapi.BuildFilter{Limit: 1})
+	if err != nil {
+		return nil, err
+	}
+	steps := &firstSteps{Connected: connected}
+	if len(latest.Items) > 0 {
+		steps.Latest = &latest.Items[0]
+	}
+	return steps, nil
 }
 
 // buildPause returns the reason that the pages show while all builds wait.
@@ -315,7 +351,7 @@ func (s *Server) handleRetryBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if build, role, loadErr := s.memberBuild(r.Context(), user, id, store.RoleViewer); loadErr == nil {
-		if form, ok := refusedForm(r, "build", "retry", role, err); ok {
+		if form, ok := s.refusedForm(r, "build", "retry", role, err); ok {
 			s.renderBuild(w, r, user, build, role, form)
 			return
 		}

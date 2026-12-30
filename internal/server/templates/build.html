@@ -16,6 +16,7 @@
       <h2>Details</h2>
       {{if $build.Form.Refused}}{{template "refusal" $build.Form}}{{end}}
       {{if $build.Detail.Reason}}<p class="card-desc">{{$build.Detail.Reason}}{{if $build.HelpURL}}<br><a href="{{$build.HelpURL}}">Why builds fail</a>{{end}}</p>{{end}}
+      {{if or (eq $build.Status "failed") (eq $build.Status "error")}}{{with .Support.Mail (printf "Build #%d" $build.Number)}}<p class="card-desc"><a href="{{.}}">Contact support</a></p>{{end}}{{end}}
       <ul class="list">
         <li><span class="muted">Commit</span><span class="mono">{{printf "%.12s" $build.CommitSHA}}</span></li>
         <li><span class="muted">App directory</span><span class="mono">{{$machine.AppDir}}</span></li>

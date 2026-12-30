@@ -52,6 +52,8 @@ func main() {
 			err = runPlatformAgentRevoke(os.Args[2:])
 		case "credit":
 			err = runCredit(os.Args[2:])
+		case "allow":
+			err = runAllow(os.Args[2:])
 		case "plan":
 			err = runPlan(os.Args[2:])
 		case "build-credits":

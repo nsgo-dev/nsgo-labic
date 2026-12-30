@@ -233,7 +233,7 @@ func (c *HTTPClient) InstallationRepositories(ctx context.Context, accessToken s
 // ErrUserNotFound reports a login that no GitHub account has.
 var ErrUserNotFound = errors.New("github: user not found")
 
-// LookupUser returns the account that has a login now.
+// LookupUser returns the account that has a login now. It works without a token, at a lower rate limit.
 func (c *HTTPClient) LookupUser(ctx context.Context, accessToken, login string) (User, error) {
 	var user User
 	err := c.get(ctx, accessToken, "/users/"+url.PathEscape(login), &user)
@@ -265,7 +265,9 @@ func (c *HTTPClient) get(ctx context.Context, accessToken, path string, into any
 		return err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("Authorization", "Bearer "+accessToken)
+	if accessToken != "" {
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+	}
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 
 	resp, err := c.http.Do(req)
