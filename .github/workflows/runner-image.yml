@@ -21,7 +21,7 @@ env:
 
 jobs:
   settings:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
       complete: ${{ steps.look.outputs.complete }}
@@ -38,8 +38,8 @@ jobs:
   publish:
     needs: settings
     if: needs.settings.outputs.complete == 'true'
-    # A machine of GitHub's own: jobs of other workflows never ran on it.
-    runs-on: ubuntu-latest
+    # An ephemeral Blacksmith runner: jobs of other workflows never ran on it.
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 180
     permissions:
       contents: read
