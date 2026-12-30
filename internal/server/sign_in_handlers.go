@@ -1,6 +1,7 @@
 package server
 
 import (
+	"html/template"
 	"net/http"
 	"net/url"
 	"strings"
@@ -112,6 +113,8 @@ type devicesView struct {
 	// Code and Link are shown once, right after they were made.
 	Code string
 	Link string
+	// QR is Link for the camera of a phone.
+	QR template.HTML
 	// Minutes is how long they work.
 	Minutes int
 }
@@ -136,6 +139,10 @@ func (s *Server) renderDevices(w http.ResponseWriter, r *http.Request, user stor
 	view := &devicesView{Code: code, Minutes: int(pairingCodeTTL.Minutes())}
 	if code != "" {
 		view.Link = cloudapi.PairingURL(s.cfg.BaseURL, code)
+		if view.QR, err = qrImage(view.Link, "QR code with the pairing address"); err != nil {
+			s.buildFailure(w, r, "Could not draw the code.", err)
+			return
+		}
 	}
 	view.Devices = apiAll(tokens, func(t cloudapi.TokenInfo) deviceRow { return deviceRow{t, clientName(t.Client)} })
 	s.render(w, "devices", pageData{Status: http.StatusOK, User: &user, ActiveNav: "devices", CSRF: s.ensureCSRF(w, r), DevicesPage: view})

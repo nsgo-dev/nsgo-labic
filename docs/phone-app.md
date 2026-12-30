@@ -25,7 +25,7 @@ Run on a phone or emulator, `TestScreenshots` saves the main screens in both lan
 
 1. Start it and open the address that it prints on the computer.
 2. Sign in, open **Devices** and create a code.
-3. In a development build of the app, enter the address of the server, choose **Use a code**, and type it.
+3. In a development build of the app, enter the address of the server, choose **Use a code**, and scan the QR code or type the code.
 
 ## Files
 

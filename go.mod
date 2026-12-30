@@ -7,6 +7,7 @@ require (
 	github.com/coder/websocket v1.8.16
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/yuin/goldmark v1.8.8
+	rsc.io/qr v0.2.0
 	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 

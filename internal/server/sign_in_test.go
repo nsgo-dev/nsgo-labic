@@ -278,6 +278,9 @@ func TestPairing(t *testing.T) {
 		if address != cloudapi.PairingURL("http://example.test", found[1]) {
 			t.Fatalf("address %q", address)
 		}
+		if image, err := qrImage(address, "QR code with the pairing address"); err != nil || !strings.Contains(body, string(image)) {
+			t.Fatalf("no QR code of the address in %s (%v)", body, err)
+		}
 		return found[1]
 	}
 	pair := func(code string) (cloudapi.Token, error) {

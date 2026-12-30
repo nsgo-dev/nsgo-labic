@@ -50,7 +50,7 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 3. The server redirects to `redirect_uri` with `state` and a code that works once within a minute, or with `error=access_denied`. The address must be exactly `dev.nsgo.cloud:/auth` for `app` and `http://127.0.0.1:<port>` for `cli`. A request with anything wrong gets a page with the reason and leads nowhere.
 4. `POST /auth/token` exchanges the code and the PKCE verifier for a token. The first attempt uses the code up, whatever comes of it.
 
-**Pairing:** the page `/devices` of a signed-in person shows a code such as `7K3M-9QXA-T2VD` to type and the address `https://<server>/pair#code=<code>` to paste, without a QR code. It works once within 5 minutes, and a new code replaces it. `POST /auth/pair` exchanges it and ignores case, dashes and spaces. The code follows a `#`, so a browser that opens the address does not send it.
+**Pairing:** the page `/devices` of a signed-in person shows a code such as `7K3M-9QXA-T2VD` to type and the address `https://<server>/pair#code=<code>`, as a QR code to scan and as text to paste. It works once within 5 minutes, and a new code replaces it. `POST /auth/pair` exchanges it and ignores case, dashes and spaces. The code follows a `#`, so a browser that opens the address does not send it.
 
 The same page lists the signed-in devices and signs them out. A person keeps at most 50; one more signs out the one that was not used for the longest time. A token also stops while the server does not allow its person to sign in.
 
