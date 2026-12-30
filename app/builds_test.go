@@ -39,10 +39,12 @@ func TestBuildsFilters(t *testing.T) {
 	if h.Exists("text:· #1 ·") {
 		t.Error("bob's build is among ada's")
 	}
+	h.wait(`label:"Repository: All repositories"`)
 	h.Press("id:repository")
 	h.wait("id:repository-r2")
 	h.Press("id:repository-r2")
 	h.wait("id:empty-filter")
+	h.wait(`label:"Repository: site"`)
 	h.Press("id:show-all")
 	h.wait("text:· #1 ·")
 	h.wait("text:· #4 ·")
@@ -211,6 +213,7 @@ func TestWorkspaceSwitch(t *testing.T) {
 	cloud.AddBuild(cloudapi.BuildDetail{Build: cloudapi.Build{Workspace: "w2", Number: 77, Repository: "ada/hello", Ref: "main", Target: "web", Status: cloudapi.BuildSucceeded, CreatedBy: "ada", CreatedAt: today}})
 	h := start(t, setup{cloud: cloud})
 	h.wait("text:· #4 ·")
+	h.wait(`label:"Workspace: acme"`)
 	h.Press("id:workspace")
 	h.wait("id:workspace-w2")
 	h.Press("id:workspace-w2")

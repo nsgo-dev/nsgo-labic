@@ -70,6 +70,7 @@ var Parameters = map[string][]string{
 	"BuildNumber":        {"number"},
 	"BuildLabel":         {"name", "target", "status", "when"},
 	"WorkspaceNamed":     {"name"},
+	"RepositoryNamed":    {"name"},
 	"TargetForStore":     {"target"},
 	"OnPush":             {"name"},
 	"SameCommit":         {"commit"},
@@ -99,6 +100,7 @@ type Translation struct {
 	BuildNumber        func(number int) string
 	BuildLabel         func(name string, target string, status string, when string) string
 	WorkspaceNamed     func(name string) string
+	RepositoryNamed    func(name string) string
 	TargetForStore     func(target string) string
 	OnPush             func(name string) string
 	SameCommit         func(commit string) string
@@ -162,7 +164,6 @@ const (
 	textUpdateBody
 	textBuilds
 	textBuild
-	textWorkspace
 	textNoWorkspace
 	textFilter
 	textFilterAll
@@ -318,7 +319,6 @@ var keyOfText = [numTexts]string{
 	"updateBody",
 	"builds",
 	"build",
-	"workspace",
 	"noWorkspace",
 	"filter",
 	"filterAll",
@@ -472,7 +472,6 @@ Update NSGo Cloud
 The server needs a newer version of this app.
 Builds
 Build
-Workspace
 You are not in a workspace yet.
 Show
 All
@@ -626,7 +625,6 @@ NSGo Cloud
 服务器需要更新版本的应用。
 构建
 构建
-工作区
 您还没有加入工作区。
 显示
 全部
@@ -814,6 +812,7 @@ func init() {
 		i18n.MessageSpec{Key: "buildNumber", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "buildLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "target", Kind: i18n.ParamString}, {Name: "status", Kind: i18n.ParamString}, {Name: "when", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceNamed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "repositoryNamed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "targetForStore", Params: []i18n.Param{{Name: "target", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "onPush", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sameCommit", Params: []i18n.Param{{Name: "commit", Kind: i18n.ParamString}}},
@@ -885,6 +884,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.WorkspaceNamed != nil {
 		s.WorkspaceNamed = t.WorkspaceNamed
+	}
+	if t.RepositoryNamed != nil {
+		s.RepositoryNamed = t.RepositoryNamed
 	}
 	if t.TargetForStore != nil {
 		s.TargetForStore = t.TargetForStore
@@ -1593,13 +1595,6 @@ func (msgs Messages) BuildLabel(name string, target string, status string, when 
 	}
 }
 
-// Workspace says "Workspace"
-// in the language the app shows under cx.
-func Workspace(cx *core.Scope) string { return textFor(cx, textWorkspace) }
-
-// Workspace is the package's Workspace in the language of msgs.
-func (msgs Messages) Workspace() string { return msgs.text(textWorkspace) }
-
 // WorkspaceNamed says "Workspace: {name}"
 // in the language the app shows under cx.
 func WorkspaceNamed(cx *core.Scope, name string) string { return For(cx).WorkspaceNamed(name) }
@@ -1803,6 +1798,49 @@ func Repository(cx *core.Scope) string { return textFor(cx, textRepository) }
 
 // Repository is the package's Repository in the language of msgs.
 func (msgs Messages) Repository() string { return msgs.text(textRepository) }
+
+// RepositoryNamed says "Repository: {name}"
+// in the language the app shows under cx.
+func RepositoryNamed(cx *core.Scope, name string) string { return For(cx).RepositoryNamed(name) }
+
+// RepositoryNamed is the package's RepositoryNamed in the language of msgs.
+func (msgs Messages) RepositoryNamed(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RepositoryNamed(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "repositoryNamed", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RepositoryNamed; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "repositoryNamed", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RepositoryNamed; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Repository: " + msgs.arg(name)
+		case "zh-Hans":
+			return "仓库：" + name
+		}
+	}
+}
 
 // Ref says "Branch or tag"
 // in the language the app shows under cx.

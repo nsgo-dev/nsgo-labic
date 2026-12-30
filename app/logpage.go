@@ -32,9 +32,11 @@ type logPage struct {
 	// refused is why the server ended the following of the log.
 	refused *core.Signal[error]
 	query   *core.Signal[string]
-	wrap    *core.Persisted[bool]
-	away    *core.Signal[bool]
-	earlier *remote[cloudapi.LogPage]
+	// searching is whether the list shows what the user looks for.
+	searching bool
+	wrap      *core.Persisted[bool]
+	away      *core.Signal[bool]
+	earlier   *remote[cloudapi.LogPage]
 	// whole is set once the first line of the log is loaded.
 	whole *core.Signal[bool]
 	list  *core.Ref
@@ -61,6 +63,9 @@ func (p *logPage) open() {
 		p.whole.Set(len(l.Lines) < tailLines)
 		p.status.Set(l.Status)
 		p.done.Set(l.Done)
+		if !p.searching {
+			p.list.ScrollToEnd(false)
+		}
 		if !l.Done {
 			p.follow(l.Next)
 		}
@@ -130,13 +135,14 @@ func (p *logPage) view(cx *core.Scope, back func()) base.NavPage {
 	header := page{title: m.Log(), testID: "log-page", back: back, trailing: []core.Node{p.menu(cx, shown.GetUntracked)},
 		symbols: func() []core.HeaderSymbol { return []core.HeaderSymbol{{Name: "ellipsis.circle", Label: m.More()}} },
 		search:  &core.HeaderSearch{TextFunc: p.query.Get, Placeholder: m.FindInLog(), OnChange: p.query.Set, OnCancel: func() { p.query.Set("") }, TestID: "log-search"}}
+	cx.Effect(func() { p.search(p.query.Get() != "") })
 	return header.with(cx, p.list, core.View{Style: ui.FillRest, Children: []core.Node{
 		core.List{
-			Ref: p.list, TestID: "log-lines", Alignment: core.ListAlignEnd, EstimatedSize: 17, OnLoadMoreAtStart: p.loadEarlier,
+			Ref: p.list, TestID: "log-lines", MaintainVisibleContentPosition: &core.VisibleContentPosition{AutoscrollToBottomThreshold: 1}, EstimatedSize: 17, OnLoadMoreAtStart: p.loadEarlier,
 			Count: func() int { return len(shown.Get()) }, Key: func(i int) any { return shown.Get()[i].ID },
 			OnScroll: func(e core.ScrollEvent) { p.away.Set(e.ContentSize.Height-e.Size.Height-e.Offset.Y > 80) },
 			StyleFunc: func() core.Style {
-				return core.Style{FlexGrow: 1, Padding: core.Edges{Top: 10, Right: 12, Bottom: 12 + ui.TabBarInset(cx), Left: 12}, PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Left: core.EnvSafeArea}}
+				return core.Style{FlexGrow: 1, Padding: core.Edges{Top: 10, Right: 12, Bottom: 12 + ui.TabBarInset(cx), Left: 12}, PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Bottom: core.EnvKeyboard, Left: core.EnvSafeArea}}
 			},
 			Header: p.header(cx), Empty: core.Dynamic(p.empty), Footer: p.footer(cx),
 			Row: func(cx *core.Scope, r core.ListRow) core.Node {
@@ -162,11 +168,28 @@ func (p *logPage) view(cx *core.Scope, back func()) base.NavPage {
 	}})
 }
 
+// search shows what the user looks for from its start, and the end of the log once they stop.
+func (p *logPage) search(on bool) {
+	if !on && !p.searching {
+		return
+	}
+	p.searching = on
+	p.cx.AfterFunc(0, func() {
+		if on {
+			// The room under the header is before the first line, so the offset stops at the start.
+			p.list.ScrollToIndexAt(0, 0, 10_000, false)
+		} else {
+			p.list.ScrollToEnd(false)
+		}
+	})
+}
+
 // jump shows a found line among the others.
 func (p *logPage) jump(id string) {
 	if p.query.GetUntracked() == "" {
 		return
 	}
+	p.searching = false
 	p.query.Set("")
 	p.scrollTo(slices.IndexFunc(p.lines.GetUntracked(), func(l cloudapi.LogLine) bool { return l.ID == id }))
 }
@@ -195,7 +218,7 @@ func (p *logPage) menu(cx *core.Scope, shown func() []cloudapi.LogLine) core.Nod
 		return -1
 	}
 	return ui.Menu{Label: m.More(), TestID: "log-menu", Trigger: ui.Button{Icon: lucide.Ellipsis, Label: m.More(), Variant: ui.ButtonGhost}, Children: []core.Node{
-		ui.MenuItem{Text: m.JumpToError(), Icon: lucide.CircleAlert, TestID: "log-error", OnSelect: func() { p.query.Set(""); p.scrollTo(lastError()) }},
+		ui.MenuItem{Text: m.JumpToError(), Icon: lucide.CircleAlert, TestID: "log-error", OnSelect: func() { p.searching = false; p.query.Set(""); p.scrollTo(lastError()) }},
 		ui.MenuItem{Text: m.WrapLines(), Icon: lucide.TextWrap, TestID: "log-wrap", Checked: p.wrap.Get, OnSelect: func() { set(p.wrap, !p.wrap.GetUntracked()) }},
 		ui.MenuItem{Text: m.CopyLines(), Icon: lucide.Copy, TestID: "log-copy", OnSelect: func() {
 			var all strings.Builder

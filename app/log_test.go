@@ -176,3 +176,61 @@ func TestLogStaysInMemory(t *testing.T) {
 		}
 	}
 }
+
+// TestShortLogStartsAtTheTop reads a log that does not fill the page yet.
+func TestShortLogStartsAtTheTop(t *testing.T) {
+	h := start(t, setup{size: core.Size{Width: 402, Height: 874}})
+	h.openLog("4")
+	h.wait("text:compile")
+	if y := h.Find("text:checkout").WindowFrame().Origin.Y; y > 220 {
+		t.Errorf("the first line of a short log is at %v", y)
+	}
+
+	// It fills the page and goes on. The end stays in sight.
+	inSight := func(line string) {
+		t.Helper()
+		h.until(line+" is in sight", func() bool {
+			found := h.Query(`text:"` + line + `"`)
+			return len(found) == 1 && found[0].WindowFrame().Origin.Y > 200 && found[0].WindowFrame().Origin.Y < 850
+		})
+	}
+	for i := range 80 {
+		h.cloud.UpdateBuild("b4", nil, fmt.Sprintf("step %d", i))
+	}
+	inSight("step 79")
+	h.cloud.UpdateBuild("b4", nil, "one more")
+	inSight("one more")
+}
+
+// TestLogSearchAboveTheKeyboard looks for lines while the keyboard is up. What is found starts under the header, and clearing the search shows the end again.
+func TestLogSearchAboveTheKeyboard(t *testing.T) {
+	h := start(t, setup{size: core.Size{Width: 402, Height: 874}})
+	longLog(h.cloud, 200, 120)
+	h.wait("id:builds-list")
+	h.PullToRefresh("id:builds-list")
+	h.openLog("5")
+	h.wait(`text:"line 200"`)
+	env := h.setup.environment()
+	env.KeyboardHeight = 358
+	h.SetEnvironment(env)
+
+	near := func(selector string) {
+		t.Helper()
+		h.until(selector+" is at the top", func() bool {
+			found := h.Query(selector)
+			return len(found) > 0 && found[0].WindowFrame().Origin.Y < 260
+		})
+	}
+	h.Type("id:log-search", "BROKE")
+	h.until("one line is found", func() bool { return len(h.Query("id:log-line")) == 1 })
+	near("text:error: line 120 broke")
+	h.Clear("id:log-search")
+	h.Type("id:log-search", "nowhere")
+	h.wait("id:log-nothing")
+	near("id:log-nothing")
+	h.Clear("id:log-search")
+	h.Type("id:log-search", "line 1")
+	near(`text:"line 1"`)
+	h.Clear("id:log-search")
+	h.wait(`text:"line 200"`)
+}

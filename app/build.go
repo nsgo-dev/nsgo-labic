@@ -171,13 +171,15 @@ func (p *buildPage) actions(cx *core.Scope) core.Node {
 	m := locales.For(cx)
 	blocked := func() bool { return !p.h.online() || p.doing.Get() != "" }
 	busy := func(name string) func() bool { return func() bool { return p.doing.Get() == name } }
+	// Equal widths, whatever the buttons say.
+	equal := core.Style{FlexBasis: core.Pt(0)}
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 10}, Children: []core.Node{
-		ui.Button{Text: m.Log(), Icon: lucide.ScrollText, Variant: ui.ButtonSecondary, Flex: 1, TestID: "open-log", OnPress: func() { p.h.stack.Push(route{Page: pageLog, ID: p.id}) }},
+		ui.Button{Text: m.Log(), Icon: lucide.ScrollText, Variant: ui.ButtonSecondary, Flex: 1, Style: equal, TestID: "open-log", OnPress: func() { p.h.stack.Push(route{Page: pageLog, ID: p.id}) }},
 		core.Show{When: func() bool { return p.build().Rights.Cancel }, Then: func(*core.Scope) core.Node {
-			return ui.Button{Text: m.CancelBuild(), Variant: ui.ButtonDanger, Flex: 1, TestID: "cancel", Disabled: blocked, Busy: busy("cancel"), OnPress: p.confirmCancel}
+			return ui.Button{Text: m.CancelBuild(), Variant: ui.ButtonDanger, Flex: 1, Style: equal, TestID: "cancel", Disabled: blocked, Busy: busy("cancel"), OnPress: p.confirmCancel}
 		}},
 		core.Show{When: func() bool { return p.build().Rights.Retry }, Then: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []core.Node{ui.Button{Text: m.BuildAgain(), Icon: lucide.RotateCw, TestID: "again", Disabled: blocked, Busy: busy("again"), OnPress: p.chooseAgain}}}
+			return ui.Button{Text: m.BuildAgain(), Icon: lucide.RotateCw, Flex: 1, Style: equal, TestID: "again", Disabled: blocked, Busy: busy("again"), OnPress: p.chooseAgain}
 		}},
 	}}
 }

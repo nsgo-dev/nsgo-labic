@@ -55,7 +55,6 @@ builds: 构建
 build: 构建
 buildNumber: "构建 {number, number, ::group-off}"
 buildLabel: "{name}，{target}，{status}，{when}"
-workspace: 工作区
 workspaceNamed: "工作区：{name}"
 noWorkspace: 您还没有加入工作区。
 filter: 显示
@@ -80,6 +79,7 @@ statusFailed: 失败
 statusCancelled: 已取消
 statusError: 平台故障
 repository: 仓库
+repositoryNamed: "仓库：{name}"
 ref: 分支或标签
 commit: 提交
 target: 目标平台
