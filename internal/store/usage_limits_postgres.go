@@ -31,24 +31,26 @@ func (p *Postgres) AddPackageDownload(ctx context.Context, workspaceID int64, pe
 	return err
 }
 
-// machineUse leaves out a machine that is gone and that the cloud never made.
+// machineUse leaves out a machine that is gone and that the cloud never made. It counts the machines of deleted builds, so that a deletion frees nothing of the budget.
 func machineUse(ctx context.Context, q rowQuerier, now time.Time) (MachineUse, error) {
 	overlap := func(end, from, to string) string {
 		return `coalesce(sum(greatest(extract(epoch from least(` + end + `, ` + to + `) - greatest(created_at, ` + from + `)), 0)), 0)::float8`
 	}
-	var usedDay, usedMonth, reservedDay, reservedMonth float64
+	var usedDay, usedMonth, reservedDay, reservedMonth, pastDay, pastMonth float64
 	err := q.QueryRow(ctx, `
-		select `+overlap("used", "$2", "$3")+`, `+overlap("used", "$4", "$5")+`, `+overlap("reserved", "$2", "$3")+`, `+overlap("reserved", "$4", "$5")+`
+		select `+overlap("used", "$2", "$3")+`, `+overlap("used", "$4", "$5")+`, `+overlap("reserved", "$2", "$3")+`, `+overlap("reserved", "$4", "$5")+`,
+		       (select coalesce(sum(seconds), 0) from past_machine_use where day = ($2::timestamptz at time zone 'UTC')::date),
+		       (select coalesce(sum(seconds), 0) from past_machine_use where day >= ($4::timestamptz at time zone 'UTC')::date and day < ($5::timestamptz at time zone 'UTC')::date)
 		from (select m.created_at, coalesce(m.deleted_at, $1::timestamptz) as used,
 		             coalesce(m.deleted_at, greatest($1::timestamptz, m.created_at + b.max_minutes * interval '1 minute' + $6 * interval '1 second')) as reserved
 		      from build_machines m join builds b on b.id = m.build_id
 		      where (m.deleted_at is null or m.launched_at is not null and m.deleted_at > $4)) machine`,
 		now, dayStart(now), dayStart(now).AddDate(0, 0, 1), MonthStart(now), MonthStart(now).AddDate(0, 1, 0), int64(MachineGrace/time.Second)).
-		Scan(&usedDay, &usedMonth, &reservedDay, &reservedMonth)
+		Scan(&usedDay, &usedMonth, &reservedDay, &reservedMonth, &pastDay, &pastMonth)
 	seconds := func(s float64) time.Duration { return time.Duration(s * float64(time.Second)).Round(time.Millisecond) }
 	return MachineUse{
-		Used:     MachineTime{Day: seconds(usedDay), Month: seconds(usedMonth)},
-		Reserved: MachineTime{Day: seconds(reservedDay), Month: seconds(reservedMonth)},
+		Used:     MachineTime{Day: seconds(usedDay + pastDay), Month: seconds(usedMonth + pastMonth)},
+		Reserved: MachineTime{Day: seconds(reservedDay + pastDay), Month: seconds(reservedMonth + pastMonth)},
 	}, err
 }
 

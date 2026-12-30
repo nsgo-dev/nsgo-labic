@@ -330,7 +330,7 @@ func TestEveryRouteChecksRoleAndScope(t *testing.T) {
 	for _, name := range files {
 		source, err := os.ReadFile(name)
 		h.must(t, err)
-		for _, found := range regexp.MustCompile(`(?m)^\t(?:signedIn|operator)\("(\w+ [^"]+)"(\+cloudapi\.CurrentToken)?`).FindAllStringSubmatch(string(source), -1) {
+		for _, found := range regexp.MustCompile(`(?m)^\t(?:signedIn|accepted|operator)\("(\w+ [^"]+)"(\+cloudapi\.CurrentToken)?`).FindAllStringSubmatch(string(source), -1) {
 			pattern := found[1]
 			if found[2] != "" {
 				pattern += cloudapi.CurrentToken
@@ -338,7 +338,8 @@ func TestEveryRouteChecksRoleAndScope(t *testing.T) {
 			answered = append(answered, pattern)
 		}
 	}
-	tested := []string{}
+	// Nobody can ask for this one again, so TestDeleteAccountThroughTheAPI does.
+	tested := []string{"DELETE /me"}
 	for _, route := range routes {
 		tested = append(tested, route.pattern)
 	}
@@ -375,6 +376,40 @@ func TestAPINeedsBuilds(t *testing.T) {
 	}
 }
 
+// TestAPIAsksForTheTerms checks which routes work for a person who has not accepted the current terms: the ones for leaving, and the operator's.
+func TestAPIAsksForTheTerms(t *testing.T) {
+	h := newAPIHarness(t, func(b *config.Builds) { b.Operators = []int64{2} })
+	bob, carol := h.person(t, "bob", 2), h.person(t, "carol", 4)
+	h.person(t, "dave", 5)
+	h.join(t, h.team, bob, store.RoleOwner)
+	open := []string{
+		"GET /me", "GET /me/tokens", "DELETE /me/tokens/{id}", "DELETE /me/tokens/current", "PUT /me/devices/{id}", "DELETE /me/devices/{id}", "POST /invitations/{id}/decline",
+		"GET /workspaces/{w}", "GET /workspaces/{w}/members", "PATCH /workspaces/{w}/members/{id}", "DELETE /workspaces/{w}/members/{id}",
+	}
+	routes := h.routes(t, carol, h.newTeam(t, "Other"))
+	h.app.cfg.Builds.TermsVersion = "2027-01" // They signed in before there were terms.
+	for _, accepted := range []bool{false, true} {
+		if accepted {
+			h.must(t, h.store.AcceptTerms(t.Context(), store.TermsAcceptance{UserID: bob.ID, Version: "2027-01", Place: store.TermsAtSignIn, AcceptedAt: h.clock}))
+		}
+		for _, route := range routes {
+			var values []string
+			if route.values != nil {
+				values = route.values(bob)
+			}
+			method, path := fillPattern(route.pattern, values)
+			value, _ := h.token(t, bob, allScopes...)
+			want, code := route.status, cloudapi.Code("")
+			if !accepted && !slices.Contains(open, route.pattern) && route.scope != cloudapi.ScopeOperator {
+				want, code = http.StatusForbidden, cloudapi.CodeTermsRequired
+			}
+			if status, refused := h.call(t, value, method, path, route.body); status != want || refused.Code != code {
+				t.Errorf("%s with the terms accepted %t = %d %+v, want %d %q", route.pattern, accepted, status, refused, want, code)
+			}
+		}
+	}
+}
+
 func TestOldClientsMustUpdate(t *testing.T) {
 	h := newAPIHarness(t, func(b *config.Builds) { b.MinimumClients = map[string]string{"ios": "1.10.0"} })
 	value, _ := h.token(t, h.alice, cloudapi.AppScopes...)
@@ -388,7 +423,8 @@ func TestOldClientsMustUpdate(t *testing.T) {
 	}
 	_, err = client("ios/1.9.3").Pair(t.Context(), cloudapi.PairRequest{Code: "x", Client: cloudapi.ClientApp})
 	wantCode(t, "pairing of an old client", err, cloudapi.CodeClientOutdated)
-	wantCode(t, "a missing route for an old client", client("ios/1.9.3").DeleteMe(t.Context()), cloudapi.CodeClientOutdated)
+	_, err = client("ios/1.9.3").ApproveBuild(t.Context(), "1", cloudapi.Approval{}, cloudapi.NewIdempotencyKey())
+	wantCode(t, "a missing route for an old client", err, cloudapi.CodeClientOutdated)
 	if meta, err := client("ios/1.9.3").Meta(t.Context()); err != nil || meta.MinimumClients["ios"] != "1.10.0" {
 		t.Errorf("meta for an old client = %+v, %v", meta, err)
 	}

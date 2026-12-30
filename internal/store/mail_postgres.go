@@ -20,12 +20,12 @@ func (p *Postgres) UserEmail(ctx context.Context, userID int64) (UserEmail, erro
 }
 
 func (p *Postgres) SetPendingEmail(ctx context.Context, userID int64, address, codeHash string, expiresAt time.Time) error {
-	_, err := p.pool.Exec(ctx, `
-		insert into user_emails (user_id, pending_address, code_hash, code_expires_at) values ($1, $2, $3, $4)
+	return p.execOne(ctx, `
+		insert into user_emails (user_id, pending_address, code_hash, code_expires_at)
+		select id, $2, $3, $4 from users where id = $1 and deleted_at is null for share
 		on conflict (user_id) do update
 		set pending_address = excluded.pending_address, code_hash = excluded.code_hash, code_expires_at = excluded.code_expires_at, code_attempts = 0`,
 		userID, address, codeHash, expiresAt)
-	return err
 }
 
 func (p *Postgres) ConfirmEmail(ctx context.Context, userID int64, codeHash string, maxAttempts int, now time.Time) (bool, error) {
@@ -60,7 +60,9 @@ func (p *Postgres) QueueNotification(ctx context.Context, n Notification, now ti
 		insert into notifications (user_id, workspace_id, event, for_admins, subject, body, created_at, next_attempt_at)
 		select m.user_id, m.workspace_id, $3, $2::bigint = 0, $4, $5, $6, $6
 		from workspace_members m join user_emails e on e.user_id = m.user_id
-		where m.workspace_id = $1 and ($2::bigint = 0 or m.user_id = $2) and `+wantsMail(`$2::bigint = 0`)+`
+		join workspaces w on w.id = m.workspace_id join users u on u.id = m.user_id
+		where m.workspace_id = $1 and ($2::bigint = 0 or m.user_id = $2) and w.deleted_at is null and u.deleted_at is null and `+wantsMail(`$2::bigint = 0`)+`
+		for share of w, u
 		on conflict (user_id, event) do nothing`, n.WorkspaceID, n.UserID, n.Event, n.Subject, n.Body, now)
 	return err
 }

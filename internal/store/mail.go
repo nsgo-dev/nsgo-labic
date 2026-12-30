@@ -40,7 +40,7 @@ func BuildEvent(id int64) string { return "build:" + strconv.FormatInt(id, 10) }
 type MailStore interface {
 	// UserEmail returns ErrNotFound for a user who never entered an address.
 	UserEmail(ctx context.Context, userID int64) (UserEmail, error)
-	// SetPendingEmail keeps the confirmed address until the new one is confirmed.
+	// SetPendingEmail keeps the confirmed address until the new one is confirmed. It returns ErrNotFound for a deleted account.
 	SetPendingEmail(ctx context.Context, userID int64, address, codeHash string, expiresAt time.Time) error
 	// ConfirmEmail returns false for a wrong or old code, and for any code after that many wrong ones.
 	ConfirmEmail(ctx context.Context, userID int64, codeHash string, maxAttempts int, now time.Time) (bool, error)

@@ -96,6 +96,11 @@ func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 					slog.Warn("maintenance builds failed", "error", err)
 				}
 				cancelBuilds()
+				exitCtx, cancelExits := context.WithTimeout(ctx, 5*time.Minute)
+				if err := s.MaintainExits(exitCtx); err != nil {
+					slog.Warn("maintenance of deleted workspaces and accounts failed", "error", err)
+				}
+				cancelExits()
 			}
 		}
 	}

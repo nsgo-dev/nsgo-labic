@@ -185,6 +185,7 @@ errorTarget: No machine can build this target now.
 errorRef: This branch or tag does not exist.
 errorSigning: The packages cannot be signed. An admin can set up signing on the web.
 errorOldNSGo: The app requires a version of NSGo that is too old. Update NSGo in its go.mod.
+errorTerms: The terms have changed. Sign in on the web and accept them first.
 errorRefAmbiguous: A branch and a tag have this name. Enter refs/heads/ or refs/tags/ before it.
 errorGitHub: GitHub did not confirm your access to the repository.
 errorAlreadyEnded: The build has already ended.

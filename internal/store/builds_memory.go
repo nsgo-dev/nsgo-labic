@@ -65,11 +65,17 @@ func (m *Memory) BuildUsage(_ context.Context, workspaceID int64, periodStart ti
 func (m *Memory) CreateBuild(_ context.Context, b Build, limits BuildLimits, periodStart, now time.Time) (Build, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.workspaces.byID[b.WorkspaceID]; !ok {
+	w := m.liveWorkspaceLocked(b.WorkspaceID)
+	if w == nil {
 		return Build{}, ErrNotFound
 	}
 	if b.DeliveryID != "" && m.events.ran(b.DeliveryID, b.TriggerID) {
 		return Build{}, ErrConflict
+	}
+	if limits.Free != nil {
+		if err := freeAllowanceError(w.PersonalUserID == limits.Free.UserID, m.exit.holds[limits.Free.Key].After(now)); err != nil {
+			return Build{}, err
+		}
 	}
 	minutes, err := admitBuild(limits, m.buildUsageLocked(b.WorkspaceID, periodStart), b.CreditsPerMinute)
 	if err != nil {
@@ -111,7 +117,7 @@ func (m *Memory) launchLocked(workspaceID, hostID int64, os string, pool BuildPo
 			platform++
 		}
 	}
-	if m.builds.pause.Reason != "" || next == nil || own >= l.WorkspaceMax || (pool == PoolPlatform && platform >= l.PlatformMax) {
+	if m.builds.pause.Reason != "" || next == nil || m.liveWorkspaceLocked(workspaceID) == nil || own >= l.WorkspaceMax || (pool == PoolPlatform && platform >= l.PlatformMax) {
 		return Build{}, ErrNotFound
 	}
 	if hostID == 0 && !l.Budget.Admits(m.machineUseLocked(now).Reserved, next.MaxMinutes, now) {
@@ -171,6 +177,9 @@ type memoryHost struct {
 func (m *Memory) CreateBuildHost(_ context.Context, h BuildHost, tokenHash string, now time.Time) (BuildHost, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if h.WorkspaceID != 0 && m.liveWorkspaceLocked(h.WorkspaceID) == nil {
+		return BuildHost{}, ErrNotFound
+	}
 	h.ID, h.CreatedAt = m.id(), now
 	m.builds.hosts = append(m.builds.hosts, &memoryHost{BuildHost: h, tokenHash: tokenHash})
 	return h, nil
@@ -525,6 +534,9 @@ func (m *Memory) DeleteBuildArtifact(_ context.Context, id int64) error {
 func (m *Memory) SetBuildSecret(_ context.Context, s BuildSecret) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.liveWorkspaceLocked(s.WorkspaceID) == nil {
+		return ErrNotFound
+	}
 	for i, other := range m.builds.secrets {
 		if other.WorkspaceID == s.WorkspaceID && other.RepositoryGitHubID == s.RepositoryGitHubID && other.Kind == s.Kind && other.Name == s.Name {
 			s.ID = other.ID

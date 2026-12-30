@@ -113,18 +113,18 @@ project.
 
 Builds, signing secrets, the plan, billing and the audit log belong to a
 **workspace**. Every user has a personal workspace, which takes no other
-members. Team workspaces have members with one role each:
+members. Its owner can turn it into a team, which keeps its id and with it everything that refers to it, signing credentials included. Team workspaces have members with one role each:
 
 | Role | Can |
 |------|-----|
-| Owner | Everything, including billing, the name and other owners |
+| Owner | Everything, including billing, the name, other owners, export and deletion |
 | Admin | Manage members, repositories, signing secrets; read and export the audit log |
 | Developer | Start and cancel builds, manage triggers |
 | Viewer | Read builds and logs, download packages |
 
 - A workspace always keeps at least one owner.
 - The free allowance belongs to people, not workspaces: a team workspace needs a
-  paid plan to build, so making more workspaces does not add free builds.
+  paid plan to build, so making more workspaces does not add free builds. Converting a workspace, or deleting the account and coming back, does not either.
 - Invitations are bound to a GitHub account id. A login can be renamed and taken
   by someone else.
 - Membership does not grant access to code. Starting a build or adding signing
@@ -186,11 +186,20 @@ Every request of the runner can be repeated. The runner does so for 5 minutes wh
 | Repository name, ref, commit id, target | With the build record |
 | Packages and logs | Until the plan's retention ends |
 | Signing secrets | Encrypted until the customer deletes them; values are never shown again |
-| Audit events | With the account |
-| Email addresses | Only those that members enter and confirm, until they remove them |
+| Audit events | With the workspace; sign-in events with the account |
+| Acceptance of the terms | Version and time at sign-in, with the account; at a checkout, with the payment |
+| Email addresses | Only those that members enter and confirm, until they remove them or delete the account |
 
 Logs can quote source, for example in compiler errors, so they are private to
 the account and follow the same retention as packages.
+
+### Deletion
+
+Deleting a workspace or an account has two steps. The first is one transaction that ends all access and deletes names, members, invitations, repositories, credentials, triggers, refused pushes and waiting messages. The second runs in maintenance: it stops open builds, deletes packages from storage before their records, then builds with their logs, and last the workspace. It starts an hour after the deletion and after the end of each build, when no request and no upload address from before works any more. Commit statuses stay as long as their builds, so that GitHub hears which ones were stopped. Every part of it can stop and run again, and none touches a workspace that is not deleted.
+
+Rows that payments refer to stay without a name: the workspace with its Stripe customer, credit entries without their description, and the terms accepted at a checkout. A deleted user stays as a row without login, name or GitHub id, because builds of teams refer to it. The time that machines of deleted builds ran stays as one number for each day, so that a deletion frees nothing of the [budget](builds.md#limit-what-machines-cost). [Security](cloud/security.md#what-stays-after-a-deletion) says this to customers.
+
+A deletion waits for the end of a subscription, and an account's for a new owner of each team that has no other.
 
 ### Certificates
 
@@ -335,7 +344,7 @@ The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`]
 5. Create the live Stripe account, prices, tax settings and refund policy. Check
    with a lawyer whether rules for prepaid payment instruments, such as Japan's
    Payment Services Act, apply to credits that do not expire.
-6. Publish terms, a privacy policy and a data processing agreement. The site needs the addresses of the first two from the preview on.
+6. Publish terms, a privacy policy and a data processing agreement. The site needs the addresses of the first two and their version from the preview on, and records who [accepted](builds.md#acceptance-of-the-terms) them.
 7. Commission an external security review of runner isolation and secrets.
 8. Watch the service from outside, run a restore drill, and name who answers alerts. [`deploy.md`](deploy.md) and [`runbook.md`](runbook.md) hold the rest.
 

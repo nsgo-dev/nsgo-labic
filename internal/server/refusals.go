@@ -40,6 +40,9 @@ var refusalStatus = map[cloudapi.Code]int{
 	cloudapi.CodeLastOwner:           http.StatusConflict,
 	cloudapi.CodePersonalWorkspace:   http.StatusConflict,
 	cloudapi.CodeRateLimited:         http.StatusTooManyRequests,
+	cloudapi.CodeSubscriptionActive:  http.StatusConflict,
+	cloudapi.CodeAccountInUse:        http.StatusConflict,
+	cloudapi.CodeTermsRequired:       http.StatusForbidden,
 	cloudapi.CodeGitHubUnconfirmed:   http.StatusBadGateway,
 	cloudapi.CodeUnauthenticated:     http.StatusUnauthorized,
 	cloudapi.CodeClientOutdated:      http.StatusUpgradeRequired,
@@ -73,7 +76,7 @@ func requireTeam(workspace store.Membership, min store.Role) error {
 		return err
 	}
 	if workspace.Personal() {
-		return refuse(cloudapi.CodePersonalWorkspace, "A personal workspace has no other members. Create a team workspace instead.")
+		return refuse(cloudapi.CodePersonalWorkspace, "A personal workspace is for one person. Convert it to a team, or create a team workspace.")
 	}
 	return nil
 }
@@ -110,6 +113,10 @@ func (s *Server) fixFor(refused *cloudapi.Error, role store.Role) pageLink {
 	switch refused.Code {
 	case cloudapi.CodeWorkspaceSuspended:
 		return s.support().contact("Contact support", "Stopped builds")
+	case cloudapi.CodeTermsRequired:
+		return pageLink{URL: "/terms", Label: "Read and accept the terms"}
+	case cloudapi.CodeSubscriptionActive:
+		return pageLink{URL: "/billing", Label: "Open billing"}
 	case cloudapi.CodePlanRequired, cloudapi.CodeApplePlanRequired, cloudapi.CodePrivatePlanRequired,
 		cloudapi.CodeCreditsExhausted, cloudapi.CodeBuildsExhausted, cloudapi.CodePackagesExhausted, cloudapi.CodeFreeBuildsPaused, cloudapi.CodeAccountTooNew:
 		if role.AtLeast(store.RoleAdmin) {

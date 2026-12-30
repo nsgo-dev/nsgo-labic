@@ -109,6 +109,9 @@ func (c *Client) call(ctx context.Context, method, path string, form url.Values,
 		_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&failure)
 		return fmt.Errorf("stripe %s: %s %s %s", path, resp.Status, failure.Error.Type, failure.Error.Code)
 	}
+	if into == nil {
+		return nil
+	}
 	return json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(into)
 }
 
@@ -307,6 +310,39 @@ func (c *Client) Subscriptions(ctx context.Context, customerID string) ([]Subscr
 		}
 	}
 	return out, nil
+}
+
+// Close ends everything that can still charge a customer: Checkout sessions that are open, and then subscriptions, at once and without a refund. It returns how many subscriptions it cancelled. Invoices stay. Repeat it after an error.
+func (c *Client) Close(ctx context.Context, customerID string) (int, error) {
+	var sessions, subscriptions struct {
+		Data []struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"data"`
+	}
+	if err := c.call(ctx, http.MethodGet, "/v1/checkout/sessions", url.Values{"customer": {customerID}, "status": {"open"}, "limit": {"100"}}, "", &sessions); err != nil {
+		return 0, err
+	}
+	for _, session := range sessions.Data {
+		if err := c.call(ctx, http.MethodPost, "/v1/checkout/sessions/"+url.PathEscape(session.ID)+"/expire", nil, "", nil); err != nil {
+			return 0, err
+		}
+	}
+	// Without a status, Stripe lists all that are not cancelled, also the unpaid and paused ones.
+	if err := c.call(ctx, http.MethodGet, "/v1/subscriptions", url.Values{"customer": {customerID}, "limit": {"100"}}, "", &subscriptions); err != nil {
+		return 0, err
+	}
+	cancelled := 0
+	for _, subscription := range subscriptions.Data {
+		if subscription.Status == "canceled" || subscription.Status == "incomplete_expired" {
+			continue
+		}
+		if err := c.call(ctx, http.MethodDelete, "/v1/subscriptions/"+url.PathEscape(subscription.ID), nil, "", nil); err != nil {
+			return cancelled, err
+		}
+		cancelled++
+	}
+	return cancelled, nil
 }
 
 // Event is the part of a webhook the control plane needs. It only says which

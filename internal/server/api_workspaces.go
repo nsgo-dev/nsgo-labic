@@ -10,19 +10,19 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
-func (s *Server) routeWorkspaceAPI(signedIn signedInRoute) {
-	signedIn("POST /invitations/{id}/accept", cloudapi.ScopeAccount, s.apiAcceptInvitation)
+func (s *Server) routeWorkspaceAPI(signedIn, accepted signedInRoute) {
+	accepted("POST /invitations/{id}/accept", cloudapi.ScopeAccount, s.apiAcceptInvitation)
 	signedIn("POST /invitations/{id}/decline", cloudapi.ScopeAccount, s.apiDeclineInvitation)
 	signedIn("GET /workspaces/{w}", cloudapi.ScopeRead, s.inWorkspace(s.apiWorkspace))
-	signedIn("GET /workspaces/{w}/repositories", cloudapi.ScopeRead, s.inWorkspace(s.apiRepositories))
-	signedIn("GET /workspaces/{w}/targets", cloudapi.ScopeRead, s.inWorkspace(s.apiTargets))
+	accepted("GET /workspaces/{w}/repositories", cloudapi.ScopeRead, s.inWorkspace(s.apiRepositories))
+	accepted("GET /workspaces/{w}/targets", cloudapi.ScopeRead, s.inWorkspace(s.apiTargets))
 	signedIn("GET /workspaces/{w}/members", cloudapi.ScopeRead, s.inWorkspace(s.apiMembers))
 	signedIn("PATCH /workspaces/{w}/members/{id}", cloudapi.ScopeManage, s.inWorkspace(s.apiSetMemberRole))
 	signedIn("DELETE /workspaces/{w}/members/{id}", cloudapi.ScopeManage, s.inWorkspace(s.apiRemoveMember))
-	signedIn("POST /workspaces/{w}/invitations", cloudapi.ScopeManage, s.inWorkspace(s.apiInvite))
-	signedIn("GET /workspaces/{w}/hosts", cloudapi.ScopeRead, s.inWorkspace(s.apiHosts))
-	signedIn("GET /workspaces/{w}/audit", cloudapi.ScopeRead, s.inWorkspace(s.apiAudit))
-	signedIn("PATCH /workspaces/{w}/signing", cloudapi.ScopeManage, s.inWorkspace(s.apiSetSigning))
+	accepted("POST /workspaces/{w}/invitations", cloudapi.ScopeManage, s.inWorkspace(s.apiInvite))
+	accepted("GET /workspaces/{w}/hosts", cloudapi.ScopeRead, s.inWorkspace(s.apiHosts))
+	accepted("GET /workspaces/{w}/audit", cloudapi.ScopeRead, s.inWorkspace(s.apiAudit))
+	accepted("PATCH /workspaces/{w}/signing", cloudapi.ScopeManage, s.inWorkspace(s.apiSetSigning))
 }
 
 // inWorkspace loads the workspace of a route. People who are not in it learn nothing about it.

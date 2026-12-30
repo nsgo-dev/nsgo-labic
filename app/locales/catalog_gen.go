@@ -264,6 +264,7 @@ const (
 	textErrorRef
 	textErrorSigning
 	textErrorOldNSGo
+	textErrorTerms
 	textErrorRefAmbiguous
 	textErrorGitHub
 	textErrorAlreadyEnded
@@ -420,6 +421,7 @@ var keyOfText = [numTexts]string{
 	"errorRef",
 	"errorSigning",
 	"errorOldNSGo",
+	"errorTerms",
 	"errorRefAmbiguous",
 	"errorGitHub",
 	"errorAlreadyEnded",
@@ -574,6 +576,7 @@ No machine can build this target now.
 This branch or tag does not exist.
 The packages cannot be signed. An admin can set up signing on the web.
 The app requires a version of NSGo that is too old. Update NSGo in its go.mod.
+The terms have changed. Sign in on the web and accept them first.
 A branch and a tag have this name. Enter refs/heads/ or refs/tags/ before it.
 GitHub did not confirm your access to the repository.
 The build has already ended.
@@ -728,6 +731,7 @@ NSGo Cloud
 此分支或标签不存在。
 无法为安装包签名。管理员可在网页上设置签名。
 此应用依赖的 NSGo 版本太旧，请在它的 go.mod 中更新 NSGo。
+条款已更新。请先在网页上登录并接受。
 有分支和标签同名。请在名称前加上 refs/heads/ 或 refs/tags/。
 GitHub 未确认您对此仓库的访问权限。
 此构建已经结束。
@@ -2826,6 +2830,13 @@ func ErrorOldNSGo(cx *core.Scope) string { return textFor(cx, textErrorOldNSGo) 
 
 // ErrorOldNSGo is the package's ErrorOldNSGo in the language of msgs.
 func (msgs Messages) ErrorOldNSGo() string { return msgs.text(textErrorOldNSGo) }
+
+// ErrorTerms says "The terms have changed. Sign in on the web and accept them first."
+// in the language the app shows under cx.
+func ErrorTerms(cx *core.Scope) string { return textFor(cx, textErrorTerms) }
+
+// ErrorTerms is the package's ErrorTerms in the language of msgs.
+func (msgs Messages) ErrorTerms() string { return msgs.text(textErrorTerms) }
 
 // ErrorRefAmbiguous says "A branch and a tag have this name. Enter refs/heads/ or refs/tags/ before it."
 // in the language the app shows under cx.

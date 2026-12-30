@@ -83,6 +83,16 @@ func (s *Server) currentWorkspace(r *http.Request, userID int64) (store.Membersh
 // workspaceUser authenticates a request and checks the role in its workspace.
 func (s *Server) workspaceUser(w http.ResponseWriter, r *http.Request, min store.Role) (store.User, store.Membership, bool) {
 	user, ok := s.buildUser(w, r)
+	return s.memberOf(w, r, user, ok, min)
+}
+
+// leavingUser is workspaceUser for everything that a person needs to end a subscription, hand a team over, take the data along or delete a workspace. Those who do not accept new terms can do that too.
+func (s *Server) leavingUser(w http.ResponseWriter, r *http.Request, min store.Role) (store.User, store.Membership, bool) {
+	user, ok := s.signedInUser(w, r)
+	return s.memberOf(w, r, user, ok, min)
+}
+
+func (s *Server) memberOf(w http.ResponseWriter, r *http.Request, user store.User, ok bool, min store.Role) (store.User, store.Membership, bool) {
 	if !ok {
 		return user, store.Membership{}, false
 	}
@@ -105,7 +115,7 @@ func (s *Server) selectWorkspace(w http.ResponseWriter, id string) {
 }
 
 func (s *Server) handleWorkspacePage(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
+	user, workspace, ok := s.leavingUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
@@ -189,12 +199,16 @@ func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwitchWorkspace(w http.ResponseWriter, r *http.Request) {
-	_, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
+	_, workspace, ok := s.leavingUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
 	s.selectWorkspace(w, apiID(workspace.ID))
-	http.Redirect(w, r, "/builds", http.StatusSeeOther)
+	page := "/builds"
+	if r.PostFormValue("next") == "workspace" {
+		page = "/workspace"
+	}
+	http.Redirect(w, r, page, http.StatusSeeOther)
 }
 
 func (s *Server) handleRenameWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -210,7 +224,7 @@ func (s *Server) handleRenameWorkspace(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMemberRole(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
+	user, workspace, ok := s.leavingUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}
@@ -222,7 +236,7 @@ func (s *Server) handleMemberRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
+	user, workspace, ok := s.leavingUser(w, r, store.RoleViewer)
 	if !ok {
 		return
 	}

@@ -56,6 +56,9 @@ type fakeGitHub struct {
 	onResolve func()
 	removeErr error
 	removed   []string
+	// revokeErr is why GitHub does not end an authorization, and revoked holds the tokens of those that it ended.
+	revokeErr error
+	revoked   []string
 	statuses  []string
 	// access is what a user may do with the repositories that they see, by the user's id. Others may write. accessErr is an outage.
 	access    map[int64]githubclient.Access

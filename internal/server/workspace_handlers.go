@@ -265,6 +265,9 @@ func (s *Server) handleRepositories(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
+	if !s.termsAccepted(w, r, user) {
+		return
+	}
 	repos, err := s.store.RepositoriesByUser(r.Context(), user.ID)
 	if err != nil {
 		slog.Error("load repositories failed", "error", err)

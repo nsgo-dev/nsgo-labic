@@ -111,6 +111,9 @@ func (s *Server) buildMessage(build store.Build) store.Notification {
 
 func (s *Server) queueCreditMessage(ctx context.Context, workspaceID int64, now time.Time) error {
 	workspace, err := s.store.WorkspaceByID(ctx, workspaceID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil // The workspace was deleted.
+	}
 	if err != nil {
 		return err
 	}
@@ -153,6 +156,9 @@ func (s *Server) queueCertificateMessages(ctx context.Context, now time.Time) er
 	}
 	for _, secret := range secrets {
 		workspace, err := s.store.WorkspaceByID(ctx, secret.WorkspaceID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue // It was deleted since.
+		}
 		if err != nil {
 			return err
 		}

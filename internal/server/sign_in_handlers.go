@@ -52,6 +52,16 @@ func (s *Server) handleAuthorizePage(w http.ResponseWriter, r *http.Request) {
 		s.buildFailure(w, r, "Could not read the sign-in request.", err)
 		return
 	}
+	pending, err := s.termsPending(r.Context(), user)
+	if err != nil {
+		s.buildFailure(w, r, "Could not load your account. Try again.", err)
+		return
+	}
+	if pending {
+		s.setCookie(w, signInReturnCookie, in.query(), int(stateTTL.Seconds()), true)
+		http.Redirect(w, r, "/terms", http.StatusSeeOther)
+		return
+	}
 	// The answer of the form leads to the client, and form-action covers that too.
 	target := strings.TrimSuffix(in.Redirect, "/auth")
 	allowFormRedirect(w, target)
@@ -94,7 +104,7 @@ func (s *Server) handleAuthorize(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, in.Redirect+"?"+answer.Encode(), http.StatusSeeOther)
 }
 
-// signInReturn removes the request that waits for the sign-in at GitHub and returns its page, or "".
+// signInReturn removes the request that waits for the sign-in at GitHub or for the terms and returns its page, or "".
 func (s *Server) signInReturn(w http.ResponseWriter, r *http.Request) string {
 	cookie, err := r.Cookie(signInReturnCookie)
 	if err != nil || cookie.Value == "" {
@@ -208,6 +218,13 @@ func (s *Server) apiPair(r *http.Request) (any, error) {
 
 func (s *Server) apiMe(r *http.Request, caller apiCaller) (any, error) {
 	return s.currentAccount(r.Context(), caller.user)
+}
+
+// apiDeleteMe needs no typed name, because the client asks its person before.
+func (s *Server) apiDeleteMe(r *http.Request, caller apiCaller) (any, error) {
+	ctx, cancel := contextWithTimeout(r, exitTime)
+	defer cancel()
+	return struct{}{}, s.deleteAccount(ctx, caller.user, caller.user.Login)
 }
 
 func (s *Server) apiTokens(r *http.Request, caller apiCaller) (any, error) {

@@ -14,8 +14,8 @@ func (p *Postgres) SaveAPICode(ctx context.Context, codeHash string, code APICod
 	}
 	defer tx.Rollback(ctx)
 	// The row lock makes two new pairing codes of one person take turns.
-	if _, err := tx.Exec(ctx, `select 1 from users where id = $1 for no key update`, code.UserID); err != nil {
-		return err
+	if err := tx.QueryRow(ctx, `select id from users where id = $1 and deleted_at is null for no key update`, code.UserID).Scan(&code.UserID); err != nil {
+		return notFound(err)
 	}
 	if _, err := tx.Exec(ctx, `
 		delete from api_codes where expires_at <= $1 or (kind = 'pairing' and $2 = 'pairing' and user_id = $3)`,
@@ -60,7 +60,7 @@ func (p *Postgres) CreateAPIToken(ctx context.Context, tokenHash string, token A
 	}
 	created, err := scanAPIToken(tx.QueryRow(ctx, `
 		insert into api_tokens (user_id, token_hash, name, client, scopes, created_at, last_used_at, expires_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8) returning `+apiTokenColumns,
+		select id, $2, $3, $4, $5, $6, $7, $8 from users where id = $1 and deleted_at is null for share returning `+apiTokenColumns,
 		token.UserID, tokenHash, token.Name, token.Client, token.Scopes, token.CreatedAt, token.LastUsedAt, token.ExpiresAt))
 	if err != nil {
 		return APIToken{}, err

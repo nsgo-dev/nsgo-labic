@@ -88,7 +88,7 @@ func (p *Postgres) Ledger(ctx context.Context, userID int64, limit int) ([]Ledge
 func (p *Postgres) UserByLogin(ctx context.Context, login string) (User, error) {
 	var u User
 	err := p.pool.QueryRow(ctx, `
-		select id, github_id, login, name, avatar_url, created_at from users where lower(login) = lower($1)`, login).
+		select id, github_id, login, name, avatar_url, created_at from users where lower(login) = lower($1) and deleted_at is null`, login).
 		Scan(&u.ID, &u.GitHubID, &u.Login, &u.Name, &u.AvatarURL, &u.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return User{}, ErrNotFound

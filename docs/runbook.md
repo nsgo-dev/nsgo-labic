@@ -50,7 +50,7 @@ Builds wait through an outage and start by themselves afterwards. A queued build
 
 The log names the day or month, what the machines cost and the budget. New free builds are refused with the day when they start again, and queued ones wait. Paid builds go on, also beyond the budget.
 
-1. Find who and what used the machines: `labic-server cost` for the month, and `labic-server build-activity --days 1`.
+1. Find who and what used the machines: `labic-server cost` for the month, which leaves out deleted workspaces, and `labic-server build-activity --days 1`.
 2. Suspend a workspace that abuses the service, see [below](#a-workspace-is-abused). Builds that are stuck show up as machines that are not deleted: `select m.name, m.created_at from build_machines m where m.deleted_at is null order by m.created_at;`.
 3. If the use is real, raise `LABIC_BUILD_DAILY_BUDGET_USD` or `LABIC_BUILD_MONTHLY_BUDGET_USD` and restart, or wait for the next day or month in UTC.
 
@@ -144,43 +144,33 @@ A suspension ends open builds within a minute and destroys their machines. The c
 
 ## A customer asks to delete their data
 
-Make sure that the request comes from the owner of the GitHub account, for example with a comment on an issue. `<login>` is the account below.
+Owners delete a workspace on its page, and people delete their account under **Account**. Send them there first: signing in proves who they are. Do it for them only when they cannot sign in or the workspace is suspended, and make sure that the request comes from the owner of the GitHub account, for example with a comment on an issue.
 
-1. Cancel the subscription in Stripe. Stripe keeps the invoices and the card data.
-2. List the workspaces. The personal one goes with the account. A team goes too if the person is its only owner and nobody else shall have it; otherwise make someone else an owner first.
+1. If the workspace has a subscription, cancel it in Stripe immediately, not at the end of the period, and decide about a refund. Stripe keeps the invoices and the card data.
+2. Look at what would go. Without `--confirm`, nothing is deleted:
+
+   ```bash
+   labic-server delete --login <login>       # the account with its personal workspace
+   labic-server delete --workspace <id>      # a team
+   ```
+
+   The command refuses an account that is the only owner of a team, and names the team. Delete that team too, or let the customer make someone else an owner.
+3. Run it again with `--confirm <login>` or `--confirm "<name of the team>"`. It ends all access and deletes credentials and triggers at once. The running control plane stops the builds within a minute.
+4. The control plane deletes packages, logs, builds and the audit log about an hour later, and gives the authorization on GitHub back. This lists what it still has to finish, and is empty after a few hours:
 
    ```sql
-   select w.id, w.name, w.personal_user_id is not null as personal, m.role, u.id as user_id, u.github_id,
-     (select count(*) from workspace_members o where o.workspace_id = w.id) as members
-   from users u join workspace_members m on m.user_id = u.id join workspaces w on w.id = m.workspace_id where u.login = '<login>' order by w.id;
+   select 'workspace' as kind, id, deleted_at from workspaces where deleted_at is not null and purged_at is null
+   union all
+   select 'account', id, deleted_at from users where deleted_at is not null and purged_at is null
+   order by deleted_at;
    ```
-3. Run `labic-server allow --login <login> --revoke`, and `labic-server suspend --workspace <id> --reason "Deletion was requested."` for every workspace to delete. This signs the person out and ends open builds.
-4. Expire the packages, because only the control plane can delete them from the bucket. In teams that stay, builds that the person started go to an owner:
 
-   ```sql
-   update builds b set created_by = 'deleted', user_id = (select o.user_id from workspace_members o where o.workspace_id = b.workspace_id and o.role = 'owner' and o.user_id <> b.user_id limit 1)
-   where b.user_id = <user-id> and b.workspace_id not in (<workspace-ids>);
-   update build_artifacts set expires_at = now() where build_id in (select id from builds where workspace_id in (<workspace-ids>));
-   ```
-5. Wait a few minutes, until this is 0:
+   A deletion that does not end logs `delete the rest of a workspace failed` with its reason in every pass. It goes on by itself when the reason is gone.
+5. Take the login out of `LABIC_SIGNUP_ALLOWLIST`, and ask the customer to uninstall the GitHub App, which removes its repositories here.
 
-   ```sql
-   select (select count(*) from builds where workspace_id in (<workspace-ids>) and (status in ('queued', 'launching', 'running') or runner_id <> '' and not runner_released))
-     + (select count(*) from build_artifacts where build_id in (select id from builds where workspace_id in (<workspace-ids>)));
-   ```
-6. Delete the rest. Builds, logs, signing credentials, credits, triggers and the audit log go with the workspaces, and sessions, signed-in devices, GitHub tokens, the sign-in log, the email address and its messages with the account:
+[What stays](cloud/security.md#what-stays-after-a-deletion) is written for customers. Backups hold the data until their retention ends, 14 days in the example. After a restore, delete everything again that was deleted since the backup. The log of the control plane has a line `a workspace was deleted` or `an account was deleted` with the id of the workspace for each deletion on the pages, and `labic-server delete --workspace <id>` names the login of a personal one. Add the requests that you handled yourself.
 
-   ```sql
-   begin;
-   delete from workspaces where id in (<workspace-ids>);
-   delete from users where id = <user-id>;
-   delete from workspace_invitations where github_id = <github-id>;
-   delete from access_grants where github_id = <github-id>;
-   commit;
-   ```
-7. Take the login out of `LABIC_SIGNUP_ALLOWLIST`, and ask the customer to uninstall the GitHub App, which removes its repositories here. Audit logs of teams that stay keep the login. Builds on push that the person set up in those teams are gone, so tell an owner to add them again.
-
-Backups hold the data until their retention ends, 14 days in the example. After a restore, do this again.
+**A payment after a deletion.** A checkout that was open during the deletion can still complete. The control plane cancels its subscription and logs `cancelled a subscription of a deleted workspace`. Prepaid credits that were paid that way log `credits were bought for a deleted workspace`. Nothing is paid back automatically: refund the payment in Stripe.
 
 ## Replace a key
 
@@ -188,7 +178,7 @@ Do this at intervals, when someone leaves who knew a key, and at once after a le
 
 | Key | Steps |
 |-----|-------|
-| `LABIC_SECRET_KEY` | 1. Set a new one, put the previous one into `LABIC_SECRET_OLD_KEYS`, and restart. 2. Run `labic-server rotate-secrets`. 3. Remove `LABIC_SECRET_OLD_KEYS` and restart. New values use only the new key from step 1 on |
+| `LABIC_SECRET_KEY` | 1. Set a new one, put the previous one into `LABIC_SECRET_OLD_KEYS`, and restart. 2. Run `labic-server rotate-secrets`. 3. Remove `LABIC_SECRET_OLD_KEYS` and restart. New values use only the new key from step 1 on. People who used their free builds and deleted their account this month can have free builds again, because that record is a hash made with the old key |
 | GitHub webhook secret | 1. Set `LABIC_GITHUB_WEBHOOK_SECRET` to a new one, put the previous one into `LABIC_GITHUB_WEBHOOK_OLD_SECRETS`, and restart. 2. Enter the new one in the App's settings. 3. When **Advanced** there shows new deliveries with an answer of 202, remove `LABIC_GITHUB_WEBHOOK_OLD_SECRETS` and restart |
 | GitHub App private key | Generate a second one in the App's settings, deploy it, then delete the first. Both work until then |
 | GitHub client secret | The same: generate, deploy, delete |

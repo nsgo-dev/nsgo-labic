@@ -149,7 +149,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 			work()
 		}()
 	}
-	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "authorize", "devices", "pair", "error"} {
+	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "authorize", "devices", "pair", "error", "account", "farewell", "terms", "workspace-delete"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/support.html", "templates/source_repositories.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -259,6 +259,16 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /workspace/email/confirm", s.handleConfirmEmail)
 		mux.HandleFunc("POST /workspace/email/choices", s.handleMailChoices)
 		mux.HandleFunc("POST /workspace/email/delete", s.handleDeleteEmail)
+		mux.HandleFunc("POST /workspace/convert", s.handleConvertWorkspace)
+		mux.HandleFunc("GET /workspace/export", s.handleWorkspaceExport)
+		mux.HandleFunc("GET /workspace/delete", s.handleDeleteWorkspacePage)
+		mux.HandleFunc("POST /workspace/delete", s.handleDeleteWorkspace)
+		mux.HandleFunc("GET /account", s.handleAccountPage)
+		mux.HandleFunc("POST /account/delete", s.handleDeleteAccount)
+		if cfg.Builds.TermsVersion != "" {
+			mux.HandleFunc("GET /terms", s.handleTermsPage)
+			mux.HandleFunc("POST /terms", s.handleAcceptTerms)
+		}
 		mux.HandleFunc("POST /invitations/{id}/accept", s.handleAcceptInvitation)
 		mux.HandleFunc("POST /invitations/{id}/decline", s.handleDeclineInvitation)
 		if cfg.Builds.StripeKey != "" {
@@ -355,10 +365,15 @@ type pageData struct {
 	Support    supportView
 	BuildsPage *buildsView
 	// BuildPause says why all builds wait. It is empty when they do not.
-	BuildPause       string
-	Build            *buildView
-	WorkspacePage    *workspaceView
-	BillingPage      *billingView
+	BuildPause    string
+	Build         *buildView
+	WorkspacePage *workspaceView
+	BillingPage   *billingView
+	AccountPage   *accountView
+	WorkspaceExit *workspaceExitView
+	TermsPage     *termsView
+	// TermsVersion is what a purchase accepts. It is empty when the server asks for nothing.
+	TermsVersion     string
 	Site             *siteView
 	Consent          *consentView
 	DevicesPage      *devicesView
@@ -387,7 +402,7 @@ func (s *Server) render(w http.ResponseWriter, page string, data pageData) {
 	data.Edition = string(s.cfg.Edition)
 	data.CloudEnabled = s.cfg.CloudEnabled
 	data.BuildsEnabled, data.JobsEnabled = s.cfg.Builds.Enabled, s.cfg.JobsEnabled
-	data.CommitStatus, data.Apple = s.cfg.Builds.CommitStatus, s.cfg.Builds.Apple
+	data.CommitStatus, data.Apple, data.TermsVersion = s.cfg.Builds.CommitStatus, s.cfg.Builds.Apple, s.cfg.Builds.TermsVersion
 	data.Home, data.Support = s.homePage(), s.support()
 	tmpl, ok := s.pages[page]
 	if !ok {

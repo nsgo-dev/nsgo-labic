@@ -251,6 +251,10 @@ func (s *Server) issueToken(ctx context.Context, code store.APICode) (cloudapi.T
 	token, err := s.store.CreateAPIToken(ctx, hashToken(value), store.APIToken{
 		UserID: user.ID, Name: code.Name, Client: code.Client, Scopes: code.Scopes, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(life),
 	})
+	// The account was deleted after the code was taken.
+	if errors.Is(err, store.ErrNotFound) {
+		return cloudapi.Token{}, wrongCode()
+	}
 	if err != nil {
 		return cloudapi.Token{}, err
 	}

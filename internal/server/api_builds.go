@@ -27,14 +27,14 @@ const (
 
 var idempotencyKey = regexp.MustCompile(`^[!-~]{1,200}$`)
 
-func (s *Server) routeBuildAPI(signedIn signedInRoute) {
-	signedIn("GET /workspaces/{w}/builds", cloudapi.ScopeRead, s.inWorkspace(s.apiBuilds))
-	signedIn("POST /workspaces/{w}/builds", cloudapi.ScopeBuild, s.inWorkspace(s.apiStartBuild))
-	signedIn("GET /builds/{id}", cloudapi.ScopeRead, s.apiShowBuild)
-	signedIn("POST /builds/{id}/cancel", cloudapi.ScopeBuild, s.apiCancelBuild)
-	signedIn("POST /builds/{id}/retry", cloudapi.ScopeBuild, s.apiRetryBuild)
-	signedIn("GET /builds/{id}/logs", cloudapi.ScopeRead, s.apiBuildLog)
-	signedIn("POST /builds/{id}/packages/{p}/link", cloudapi.ScopeRead, s.apiPackageLink)
+func (s *Server) routeBuildAPI(accepted signedInRoute) {
+	accepted("GET /workspaces/{w}/builds", cloudapi.ScopeRead, s.inWorkspace(s.apiBuilds))
+	accepted("POST /workspaces/{w}/builds", cloudapi.ScopeBuild, s.inWorkspace(s.apiStartBuild))
+	accepted("GET /builds/{id}", cloudapi.ScopeRead, s.apiShowBuild)
+	accepted("POST /builds/{id}/cancel", cloudapi.ScopeBuild, s.apiCancelBuild)
+	accepted("POST /builds/{id}/retry", cloudapi.ScopeBuild, s.apiRetryBuild)
+	accepted("GET /builds/{id}/logs", cloudapi.ScopeRead, s.apiBuildLog)
+	accepted("POST /builds/{id}/packages/{p}/link", cloudapi.ScopeRead, s.apiPackageLink)
 }
 
 // listLimit reads the length of a page.

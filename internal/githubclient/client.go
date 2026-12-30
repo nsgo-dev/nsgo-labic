@@ -4,6 +4,7 @@
 package githubclient
 
 import (
+	"bytes"
 	"context"
 	"crypto/rsa"
 	"encoding/json"
@@ -71,6 +72,8 @@ type Client interface {
 	// RefreshToken returns a new token. A refresh token works once, and
 	// ErrUnauthorized means that the user has to authorize the App again.
 	RefreshToken(ctx context.Context, refresh string) (Token, error)
+	// RevokeAuthorization ends the user's authorization of the App with all of its tokens. An authorization that has ended counts as revoked.
+	RevokeAuthorization(ctx context.Context, accessToken string) error
 	User(ctx context.Context, accessToken string) (User, error)
 	LookupUser(ctx context.Context, accessToken, login string) (User, error)
 	Installations(ctx context.Context, accessToken string) ([]Installation, error)
@@ -196,6 +199,34 @@ func (c *HTTPClient) requestToken(ctx context.Context, form url.Values) (Token, 
 		token.ExpiresAt = asked.Add(time.Duration(payload.ExpiresIn) * time.Second).UTC()
 	}
 	return token, nil
+}
+
+func (c *HTTPClient) RevokeAuthorization(ctx context.Context, accessToken string) error {
+	body, err := json.Marshal(map[string]string{"access_token": accessToken})
+	if err != nil {
+		return err
+	}
+	path := "/applications/" + url.PathEscape(c.clientID) + "/grant"
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.apiBase+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth(c.clientID, c.clientSecret)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+	switch resp.StatusCode {
+	// GitHub answers with 404 or 422 for a token that it does not know any more.
+	case http.StatusNoContent, http.StatusNotFound, http.StatusUnprocessableEntity:
+		return nil
+	}
+	return &statusError{path: path, status: resp.Status, code: resp.StatusCode}
 }
 
 func (c *HTTPClient) User(ctx context.Context, accessToken string) (User, error) {

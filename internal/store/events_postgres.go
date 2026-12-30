@@ -65,7 +65,7 @@ func (p *Postgres) RefusePush(ctx context.Context, push PushEvent, t BuildTrigge
 	defer tx.Rollback(ctx)
 	tag, err := tx.Exec(ctx, `
 		insert into trigger_runs (delivery_id, trigger_id, workspace_id, repository, ref_kind, ref, commit_sha, app_dir, target, channel, code, reason, created_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		select $1, $2, id, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13 from workspaces where id = $3 and deleted_at is null for share
 		on conflict (delivery_id, trigger_id) do nothing`,
 		push.DeliveryID, t.ID, t.WorkspaceID, push.Repository, push.RefKind, push.Ref, push.CommitSHA, t.AppDir, t.Target, t.Channel, string(refusal.Code), refusal.Reason, now)
 	if err != nil || tag.RowsAffected() == 0 {

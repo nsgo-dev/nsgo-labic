@@ -94,7 +94,7 @@ func (m *Memory) UserByLogin(_ context.Context, login string) (User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, user := range m.users {
-		if user.Login == login {
+		if user.Login == login && m.userLivesLocked(user.ID) {
 			return *user, nil
 		}
 	}

@@ -37,6 +37,8 @@ type Builds struct {
 	Site string
 	// Apple is AppleOff, AppleWaitlist or AppleOn: whether the platform builds for Apple systems. A customer's own Macs do so in any case.
 	Apple string
+	// TermsVersion names the current terms and privacy policy. People accept it when they sign in and when they buy something, and again when it changes. Empty asks for nothing.
+	TermsVersion string
 	// CommitStatus shows results on GitHub commits.
 	CommitStatus bool
 	// Operators are the GitHub ids of the people who may use the operator routes of the API.
@@ -124,6 +126,9 @@ const (
 // clientVersion is a client as cloudapi.ClientHeader names it.
 var clientVersion = regexp.MustCompile(`^([a-z]+)/(\d{1,6}(?:\.\d{1,6}){0,2})$`)
 
+// termsVersion is short enough for a page and a log, such as 2027-01-15.
+var termsVersion = regexp.MustCompile(`^[A-Za-z0-9._-]{1,40}$`)
+
 var gcpZone = regexp.MustCompile(`^[a-z0-9-]+$`)
 
 // deploymentName is what Compute Engine accepts as the value of a label.
@@ -165,6 +170,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		RunnerURL:       strings.TrimRight(getenv("LABIC_BUILD_RUNNER_URL"), "/"),
 		Site:            getenv("LABIC_BUILD_SITE"),
 		Apple:           getenv("LABIC_BUILD_APPLE"),
+		TermsVersion:    getenv("LABIC_TERMS_VERSION"),
 		CommitStatus:    getenv("LABIC_BUILD_COMMIT_STATUS") == "true" || getenv("LABIC_BUILD_COMMIT_STATUS") == "1",
 		MaxRunners:      10,
 		FreeAccountDays: 30,
@@ -245,6 +251,14 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	case AppleOff, AppleWaitlist, AppleOn:
 	default:
 		return Builds{}, fmt.Errorf("LABIC_BUILD_APPLE must be off, waitlist or on, got %q", b.Apple)
+	}
+	if b.TermsVersion != "" {
+		if !termsVersion.MatchString(b.TermsVersion) {
+			return Builds{}, fmt.Errorf("LABIC_TERMS_VERSION must be up to 40 letters, digits, dots, dashes and underscores, such as 2027-01-15")
+		}
+		if cfg.Support.TermsURL == "" || cfg.Support.PrivacyURL == "" {
+			return Builds{}, fmt.Errorf("LABIC_TERMS_VERSION needs LABIC_TERMS_URL and LABIC_PRIVACY_URL")
+		}
 	}
 	// The site and its docs say that a credit is one Linux minute.
 	if rate, _ := cfg.RateForOS("linux"); b.Site != "" && rate > 1 {
@@ -399,6 +413,9 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		// Customers must be able to reach the operator and read what applies to them.
 		if !cfg.Support.complete() {
 			return Builds{}, fmt.Errorf("LABIC_SUPPORT_EMAIL, LABIC_TERMS_URL and LABIC_PRIVACY_URL are required with LABIC_BUILD_SITE")
+		}
+		if b.TermsVersion == "" {
+			return Builds{}, fmt.Errorf("LABIC_TERMS_VERSION is required with LABIC_BUILD_SITE")
 		}
 	}
 	return b, nil

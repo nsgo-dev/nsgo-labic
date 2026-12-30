@@ -368,6 +368,67 @@ func TestEveryRefusalHasACode(t *testing.T) {
 			}
 			return c.host("mac")
 		}},
+		{"deleting a personal workspace", "", cloudapi.CodePersonalWorkspace, "", func(_ *testing.T, c *refusalCase) error {
+			return c.app.deleteWorkspace(c.ctx, c.user, c.in, c.in.Name)
+		}},
+		{"deleting another name", "", cloudapi.CodeInvalidField, "name", func(t *testing.T, c *refusalCase) error {
+			c.team(t, "")
+			return c.app.deleteWorkspace(c.ctx, c.user, c.in, "Other")
+		}},
+		{"deleting a paid workspace", "", cloudapi.CodeSubscriptionActive, "", func(t *testing.T, c *refusalCase) error {
+			c.team(t, "")
+			c.must(t, c.store.SetSubscriptionPlan(c.ctx, c.in.ID, "team", false, nil))
+			return c.app.deleteWorkspace(c.ctx, c.user, c.in, c.in.Name)
+		}},
+		{"deleting a suspended workspace", "", cloudapi.CodeWorkspaceSuspended, "", func(t *testing.T, c *refusalCase) error {
+			c.team(t, "")
+			c.must(t, c.store.SuspendWorkspace(c.ctx, c.in.ID, "Unusual activity."))
+			return c.app.deleteWorkspace(c.ctx, c.user, c.in, c.in.Name)
+		}},
+		{"deleting a workspace twice", "", cloudapi.CodeNotFound, "", func(t *testing.T, c *refusalCase) error {
+			c.team(t, "")
+			c.must(t, c.app.deleteWorkspace(c.ctx, c.user, c.in, c.in.Name))
+			return c.app.deleteWorkspace(c.ctx, c.user, c.in, c.in.Name)
+		}},
+		{"converting a team", "", cloudapi.CodeAlreadyExists, "", func(t *testing.T, c *refusalCase) error {
+			c.team(t, "team")
+			_, err := c.app.convertWorkspace(c.ctx, c.user, c.in, "Acme")
+			return err
+		}},
+		{"converting one team too many", "", cloudapi.CodeLimitReached, "", func(t *testing.T, c *refusalCase) error {
+			personal := c.in
+			for range maxOwnedWorkspaces {
+				c.team(t, "")
+			}
+			_, err := c.app.convertWorkspace(c.ctx, c.user, personal, "Acme")
+			return err
+		}},
+		{"deleting another account", "", cloudapi.CodeInvalidField, "login", func(_ *testing.T, c *refusalCase) error { return c.app.deleteAccount(c.ctx, c.user, "bob") }},
+		{"deleting an only owner", "", cloudapi.CodeLastOwner, "", func(t *testing.T, c *refusalCase) error {
+			c.team(t, "")
+			err := c.app.deleteAccount(c.ctx, c.user, c.user.Login)
+			var refused *cloudapi.Error
+			if want := `[{"id":"` + apiID(c.in.ID) + `","name":"Acme"}]`; !errors.As(err, &refused) || string(refused.Details) != want {
+				t.Fatalf("refusal = %+v, want the details %s", err, want)
+			}
+			return err
+		}},
+		{"deleting a paying account", "", cloudapi.CodeSubscriptionActive, "", func(t *testing.T, c *refusalCase) error {
+			c.must(t, c.store.SetSubscriptionPlan(c.ctx, c.in.ID, "starter", false, nil))
+			return c.app.deleteAccount(c.ctx, c.user, c.user.Login)
+		}},
+		{"deleting an account with an agent", "", cloudapi.CodeAccountInUse, "", func(t *testing.T, c *refusalCase) error {
+			enrollTestAgent(t, c.harness)
+			return c.app.deleteAccount(c.ctx, c.user, c.user.Login)
+		}},
+		{"no agreement to the terms", "", cloudapi.CodeTermsRequired, "", func(_ *testing.T, c *refusalCase) error {
+			c.app.cfg.Builds.TermsVersion = "1"
+			return c.app.acceptTerms(c.ctx, c.user, "1", false, store.TermsAtSignIn, 0)
+		}},
+		{"agreement to other terms", "", cloudapi.CodeTermsRequired, "", func(_ *testing.T, c *refusalCase) error {
+			c.app.cfg.Builds.TermsVersion = "2"
+			return c.app.acceptTerms(c.ctx, c.user, "1", true, store.TermsAtSignIn, 0)
+		}},
 		{"another host", "enterprise", cloudapi.CodeNotFound, "", func(_ *testing.T, c *refusalCase) error { return c.app.revokeBuildHost(c.ctx, c.user, c.in, "9") }},
 		{"wrong pairing code", "", cloudapi.CodeUnauthenticated, "", func(_ *testing.T, c *refusalCase) error {
 			_, err := c.app.pair(c.ctx, cloudapi.PairRequest{Code: "x", Client: cloudapi.ClientApp})
@@ -498,7 +559,13 @@ func TestOperationsCheckTheRole(t *testing.T) {
 			_, err := c.app.invite(c.ctx, bob, in, cloudapi.Invite{Login: "bad name"})
 			return err
 		}},
-		"remove an owner": {store.RoleAdmin, func(in store.Membership) error { return c.app.removeMember(c.ctx, bob, in, alice) }},
+		"delete the workspace": {store.RoleAdmin, func(in store.Membership) error { return c.app.deleteWorkspace(c.ctx, bob, in, "Other") }},
+		"convert the workspace": {store.RoleAdmin, func(in store.Membership) error {
+			_, err := c.app.convertWorkspace(c.ctx, bob, in, "Other")
+			return err
+		}},
+		"export the workspace": {store.RoleAdmin, func(in store.Membership) error { _, err := c.app.exportWorkspace(c.ctx, in); return err }},
+		"remove an owner":      {store.RoleAdmin, func(in store.Membership) error { return c.app.removeMember(c.ctx, bob, in, alice) }},
 	} {
 		in := c.in
 		in.Role = tc.below
@@ -522,10 +589,10 @@ func (c *refusalCase) host(name string) error {
 
 // TestOperationsAnswerWithRefusals keeps handlers of builds and workspaces from refusing with a page alone, which an API could not pass on.
 func TestOperationsAnswerWithRefusals(t *testing.T) {
-	for _, name := range []string{"build_handlers.go", "build_operations.go", "build_hosts.go", "build_signing.go", "build_triggers.go", "workspaces.go", "workspace_operations.go", "sign_in_operations.go", "source_repositories.go"} {
+	for _, name := range []string{"build_handlers.go", "build_operations.go", "build_hosts.go", "build_signing.go", "build_triggers.go", "workspaces.go", "workspace_operations.go", "sign_in_operations.go", "source_repositories.go", "exit_handlers.go", "exit_operations.go", "exit_export.go", "terms.go"} {
 		inspect(t, name, func(function string, call *ast.CallExpr) {
-			// buildUser answers before an operation: a form that expired, or too many of them.
-			if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "fail" && function != "buildUser" {
+			// signedInUser answers before an operation: a form that expired, or too many of them.
+			if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "fail" && function != "signedInUser" {
 				t.Errorf("%s: %s refuses without a code", name, function)
 			}
 		})

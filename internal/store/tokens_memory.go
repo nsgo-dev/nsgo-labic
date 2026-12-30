@@ -18,6 +18,9 @@ type memoryTokens struct {
 func (m *Memory) SaveAPICode(_ context.Context, codeHash string, code APICode, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.userLivesLocked(code.UserID) {
+		return ErrNotFound
+	}
 	maps.DeleteFunc(m.apiTokens.codes, func(_ string, old APICode) bool {
 		return !old.ExpiresAt.After(now) || code.Kind == CodePairing && old.Kind == CodePairing && old.UserID == code.UserID
 	})
@@ -42,6 +45,9 @@ func (m *Memory) TakeAPICode(_ context.Context, codeHash, kind string, now time.
 func (m *Memory) CreateAPIToken(_ context.Context, tokenHash string, token APIToken) (APIToken, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.userLivesLocked(token.UserID) {
+		return APIToken{}, ErrNotFound
+	}
 	if m.apiTokens.tokens == nil {
 		m.apiTokens.tokens = map[string]APIToken{}
 	}

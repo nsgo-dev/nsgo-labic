@@ -227,6 +227,7 @@ type Store interface {
 	UsageStore
 	APITokenStore
 	APIRequestStore
+	ExitStore
 
 	Ping(ctx context.Context) error
 	Close()

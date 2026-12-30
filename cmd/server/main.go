@@ -61,6 +61,8 @@ func main() {
 			err = runBuildCredits(os.Args[2:])
 		case "suspend":
 			err = runSuspend(os.Args[2:])
+		case "delete":
+			err = runDelete(os.Args[2:])
 		case "pause":
 			err = runPause(os.Args[2:])
 		case "resume":

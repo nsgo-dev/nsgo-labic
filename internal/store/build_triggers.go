@@ -57,7 +57,8 @@ func scanTrigger(row pgx.Row) (BuildTrigger, error) {
 func (p *Postgres) CreateBuildTrigger(ctx context.Context, t BuildTrigger) (BuildTrigger, error) {
 	created, err := scanTrigger(p.pool.QueryRow(ctx, `
 		insert into build_triggers (workspace_id, repository_github_id, user_id, created_by, ref_kind, pattern, app_dir, target, channel, pool, created_at, signing_policy)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning `+triggerColumns,
+		select w.id, $2, u.id, $4, $5, $6, $7, $8, $9, $10, $11, $12 from workspaces w, users u
+		where w.id = $1 and w.deleted_at is null and u.id = $3 and u.deleted_at is null for share returning `+triggerColumns,
 		t.WorkspaceID, t.RepositoryGitHubID, t.UserID, t.CreatedBy, t.RefKind, t.Pattern, t.AppDir, t.Target, t.Channel, string(t.Pool), t.CreatedAt, string(t.SigningPolicy)))
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -89,6 +90,9 @@ func (p *Postgres) DeleteBuildTrigger(ctx context.Context, workspaceID, id int64
 func (m *Memory) CreateBuildTrigger(_ context.Context, t BuildTrigger) (BuildTrigger, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.liveWorkspaceLocked(t.WorkspaceID) == nil || !m.userLivesLocked(t.UserID) {
+		return BuildTrigger{}, ErrNotFound
+	}
 	for _, other := range m.builds.triggers {
 		same := t
 		same.ID, same.UserID, same.CreatedBy, same.CreatedAt, same.SigningPolicy = other.ID, other.UserID, other.CreatedBy, other.CreatedAt, other.SigningPolicy

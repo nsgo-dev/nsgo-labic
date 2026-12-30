@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"slices"
 	"time"
 )
 
@@ -48,7 +49,7 @@ func (m *Memory) AddPackageDownload(_ context.Context, workspaceID int64, period
 func (m *Memory) machineUseLocked(now time.Time) MachineUse {
 	var use MachineUse
 	day, month := dayStart(now), MonthStart(now)
-	for _, machine := range m.builds.machines {
+	for _, machine := range slices.Concat(m.builds.machines, m.exit.machines) {
 		if machine.LaunchedAt == nil && machine.DeletedAt != nil {
 			continue
 		}

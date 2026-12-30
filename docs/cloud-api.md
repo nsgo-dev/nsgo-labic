@@ -2,7 +2,7 @@
 
 The contract between an NSGo Cloud server and its clients: the [phone app](phone-app.md), command line tools and other programs. The Go package [`cloudapi`](../cloudapi) holds its types, error codes and a client, on the standard library only.
 
-The server answers it when it runs with builds, and has no such routes otherwise. **Two parts wait for the features behind them** and get `not_found` so far: `DELETE /me`, and `/builds/{id}/approve` and `/reject`. No build waits for approval yet, and `rights.approve` is always false.
+The server answers it when it runs with builds, and has no such routes otherwise. **One part waits for the feature behind it** and gets `not_found` so far: `/builds/{id}/approve` and `/reject`. No build waits for approval yet, and `rights.approve` is always false.
 
 The clients run their tests and the demo against `cloudapi/sandbox`, a server in memory that speaks this contract for sign-in, workspaces, builds, logs and packages. One test runs the same steps against both.
 
@@ -29,7 +29,8 @@ The clients run their tests and the demo against `cloudapi/sandbox`, a server in
 | `unauthenticated` | 401 | No token, or one that expired or was revoked. Also a wrong sign-in or pairing code |
 | `access_required` | 403 | The deployment is closed, and this GitHub account has no access |
 | `forbidden_role`, `forbidden_scope` | 403 | The member's role, or the token's scopes, do not allow it |
-| `workspace_suspended`, `account_too_new` | 403 | The workspace may not build now |
+| `workspace_suspended`, `account_too_new` | 403 | The workspace may not build now. A suspended one cannot be converted or deleted either |
+| `terms_required` | 403 | The person has not accepted the current version of the terms and the privacy policy, which a sign-in on the web asks for. The routes of `/me`, the workspace, its members and declining an invitation work without, so a person can leave |
 | `plan_required`, `apple_plan_required`, `private_plan_required` | 402 | The plan does not include this |
 | `credits_exhausted`, `builds_exhausted` | 402 | The month's credits or builds are used up |
 | `packages_exhausted` | 402 | The workspace's packages take all of the plan's storage, or the month's downloads are used up. Downloads still work |
@@ -42,8 +43,10 @@ The clients run their tests and the demo against `cloudapi/sandbox`, a server in
 | `ref_ambiguous` | 409 | A branch and a tag have the name in `ref`. Send `refs/heads/<name>` or `refs/tags/<name>` |
 | `already_exists` | 409 | The member or trigger is there already |
 | `limit_reached` | 409 | The workspace has the most of these that the server allows on any plan |
-| `last_owner` | 409 | The change would leave a workspace without an owner |
-| `personal_workspace` | 409 | Personal workspaces have no other members |
+| `last_owner` | 409 | The change would leave a workspace without an owner. When an account cannot be deleted for this reason, `details` lists the workspaces as `[{"id", "name"}]` |
+| `subscription_active` | 409 | A subscription still pays for the workspace, so it cannot be deleted yet |
+| `account_in_use` | 409 | The account still has agents, cloud accounts or jobs, so it cannot be deleted yet |
+| `personal_workspace` | 409 | Personal workspaces have no other members, and go only with their account |
 | `client_outdated` | 426 | Update the client |
 | `rate_limited` | 429 | Wait for `Retry-After` |
 | `internal` | 500, 503 | Report `request_id`. With 503, try again after `Retry-After` |
@@ -70,7 +73,7 @@ The same page lists the signed-in devices and signs them out. A person keeps at 
 | `GET /meta` | none | `Meta` |
 | `POST /auth/token`, `/auth/pair` | none | `TokenRequest`, `PairRequest` → `Token` |
 | `GET /me` | `read` | `Me` |
-| `DELETE /me` | `account` | 409 while workspaces need a new owner; `details` lists them |
+| `DELETE /me` | `account` | Deletes the account and the personal workspace, and cannot be undone, so ask the person first. 409 `last_owner` while workspaces need a new owner; `details` lists them. Also 409 `subscription_active` and `account_in_use` |
 | `GET /me/tokens`, `DELETE /me/tokens/{id}` | `account` | `TokenInfo` list. The id `current` is the token of the request, which any scope may end |
 | `PUT`, `DELETE /me/devices/{id}` | `read` | `Device`. A token has one, and it ends with the token |
 | `POST /invitations/{id}/accept`, `/decline` | `account` | → `WorkspaceRef` |

@@ -56,7 +56,7 @@ func (p *Postgres) UpsertUser(ctx context.Context, githubID int64, login, name, 
 }
 
 func (p *Postgres) SetGitHubCreatedAt(ctx context.Context, userID int64, at time.Time) error {
-	_, err := p.pool.Exec(ctx, `update users set github_created_at = $2 where id = $1`, userID, at)
+	_, err := p.pool.Exec(ctx, `update users set github_created_at = $2 where id = $1 and deleted_at is null`, userID, at)
 	return err
 }
 
@@ -75,11 +75,11 @@ func (p *Postgres) CreateSession(ctx context.Context, userID int64, tokenHash st
 	var s Session
 	err := p.pool.QueryRow(ctx, `
 		insert into sessions (user_id, token_hash, expires_at)
-		values ($1, $2, $3)
+		select id, $2, $3 from users where id = $1 and deleted_at is null for share
 		returning id, user_id, token_hash, expires_at, created_at`,
 		userID, tokenHash, expiresAt).
 		Scan(&s.ID, &s.UserID, &s.TokenHash, &s.ExpiresAt, &s.CreatedAt)
-	return s, err
+	return s, notFound(err)
 }
 
 func (p *Postgres) SessionByHash(ctx context.Context, tokenHash string) (Session, error) {
@@ -178,7 +178,7 @@ func (p *Postgres) ReplaceRepositories(ctx context.Context, userID, installation
 	}
 	if _, err := tx.Exec(ctx, `
 		insert into user_repositories (user_id, repository_id)
-		select $1, id from repositories where github_id = any($2::bigint[])
+		select u.id, r.id from repositories r, users u where r.github_id = any($2::bigint[]) and u.id = $1 and u.deleted_at is null for share of u
 		on conflict do nothing`, userID, githubIDs); err != nil {
 		return err
 	}
@@ -306,8 +306,7 @@ func (p *Postgres) SetRepositoryActive(ctx context.Context, userID, githubID int
 }
 
 func (p *Postgres) SaveGitHubToken(ctx context.Context, userID int64, ciphertext []byte) error {
-	_, err := p.pool.Exec(ctx, `update users set github_token_ciphertext = $2 where id = $1`, userID, ciphertext)
-	return err
+	return p.execOne(ctx, `update users set github_token_ciphertext = $2 where id = $1 and deleted_at is null`, userID, ciphertext)
 }
 
 func (p *Postgres) GitHubToken(ctx context.Context, userID int64) ([]byte, error) {
@@ -350,7 +349,7 @@ func (p *Postgres) UpdateGitHubToken(ctx context.Context, userID int64, update f
 
 func (p *Postgres) AddAudit(ctx context.Context, userID int64, action, subject string) error {
 	_, err := p.pool.Exec(ctx,
-		`insert into audit_events (user_id, action, subject) values ($1, $2, $3)`, userID, action, subject)
+		`insert into audit_events (user_id, action, subject) select id, $2, $3 from users where id = $1 and deleted_at is null for share`, userID, action, subject)
 	return err
 }
 

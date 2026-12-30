@@ -69,6 +69,13 @@ func (s *Server) homePage() string {
 
 // firstPage is where a sign-in leads. On a server that only builds packages, that is the invitation of a person who has one, because the builds page does not show it.
 func (s *Server) firstPage(ctx context.Context, user store.User) string {
+	pending, err := s.termsPending(ctx, user)
+	if err != nil {
+		slog.Warn("load accepted terms failed", "error", err)
+	}
+	if pending {
+		return "/terms"
+	}
 	if s.cfg.JobsEnabled {
 		return s.homePage()
 	}

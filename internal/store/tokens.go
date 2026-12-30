@@ -56,12 +56,12 @@ type APIDevice struct {
 
 // APITokenStore keeps the sign-ins of apps and tools. It gets hashes, never tokens or codes.
 type APITokenStore interface {
-	// SaveAPICode also removes expired codes. A person has one pairing code at a time, so a new one replaces it.
+	// SaveAPICode also removes expired codes. A person has one pairing code at a time, so a new one replaces it. It returns ErrNotFound for a deleted account.
 	SaveAPICode(ctx context.Context, codeHash string, code APICode, now time.Time) error
 	// TakeAPICode returns ErrNotFound for a code that is unknown, expired or taken before.
 	TakeAPICode(ctx context.Context, codeHash, kind string, now time.Time) (APICode, error)
 
-	// CreateAPIToken also removes expired tokens and those beyond MaxAPITokens.
+	// CreateAPIToken also removes expired tokens and those beyond MaxAPITokens. It returns ErrNotFound for a deleted account.
 	CreateAPIToken(ctx context.Context, tokenHash string, token APIToken) (APIToken, error)
 	// APITokenByHash returns ErrNotFound for a token that is unknown, expired or revoked.
 	APITokenByHash(ctx context.Context, tokenHash string, now time.Time) (APIToken, error)

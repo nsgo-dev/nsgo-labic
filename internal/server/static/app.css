@@ -602,6 +602,20 @@ table.agents col.col-actions { width: 11%; }
   box-shadow: 0 0 0 2px var(--aui-focus);
 }
 
+.accept { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin: 0; }
+.accept:not(:has(label)) { display: none; }
+.check, .create label.check { display: flex; flex-direction: row; align-items: baseline; gap: 8px; font-size: 13px; color: var(--aui-ink); }
+.create label.check { flex-basis: 100%; }
+
+.outcome { display: grid; grid-template-columns: minmax(120px, max-content) minmax(0, 72ch); gap: 12px 20px; margin: 16px 0; font-size: 13px; }
+.outcome dt { font-weight: 600; }
+.outcome dd { margin: 0; color: var(--aui-muted); }
+.outcome strong { color: var(--aui-ink); }
+@media (max-width: 640px) {
+  .outcome { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .outcome dd { margin-bottom: 10px; }
+}
+
 .center { display: flex; flex-direction: column; gap: 14px; }
 .wrap > .tray { margin: auto; width: 100%; max-width: 520px; }
 .center .primary { align-self: flex-start; }

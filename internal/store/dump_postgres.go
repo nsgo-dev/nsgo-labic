@@ -10,7 +10,7 @@ func (p *Postgres) Export(ctx context.Context) (Dump, error) {
 	dump := Dump{Version: 1, ExportedAt: time.Now().UTC()}
 
 	userRows, err := p.pool.Query(ctx, `
-		select github_id, login, name, avatar_url, created_at from users order by id`)
+		select github_id, login, name, avatar_url, created_at from users where deleted_at is null order by id`)
 	if err != nil {
 		return Dump{}, err
 	}

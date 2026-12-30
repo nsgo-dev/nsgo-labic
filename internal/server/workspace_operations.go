@@ -26,6 +26,10 @@ func apiMember(m store.Member) cloudapi.Member {
 	return cloudapi.Member{ID: apiID(m.UserID), Login: m.Login, Role: cloudapi.Role(m.Role)}
 }
 
+func apiEvent(e store.WorkspaceEvent) cloudapi.Event {
+	return cloudapi.Event{ID: apiID(e.ID), Actor: e.Actor, Action: e.Action, Subject: e.Subject, CreatedAt: e.CreatedAt.UTC()}
+}
+
 // apiAll converts the rows of a list.
 func apiAll[Row, T any](rows []Row, convert func(Row) T) []T {
 	out := make([]T, 0, len(rows))
@@ -77,13 +81,10 @@ func checkWorkspaceName(name string) error {
 	return nil
 }
 
-func (s *Server) createWorkspace(ctx context.Context, user store.User, name string) (cloudapi.WorkspaceRef, error) {
-	if err := checkWorkspaceName(name); err != nil {
-		return cloudapi.WorkspaceRef{}, err
-	}
+func (s *Server) mayOwnAnother(ctx context.Context, user store.User) error {
 	mine, err := s.store.WorkspacesByUser(ctx, user.ID)
 	if err != nil {
-		return cloudapi.WorkspaceRef{}, err
+		return err
 	}
 	owned := 0
 	for _, membership := range mine {
@@ -92,7 +93,17 @@ func (s *Server) createWorkspace(ctx context.Context, user store.User, name stri
 		}
 	}
 	if owned >= maxOwnedWorkspaces {
-		return cloudapi.WorkspaceRef{}, refuse(cloudapi.CodeLimitReached, "You own the most workspaces allowed.")
+		return refuse(cloudapi.CodeLimitReached, "You own the most workspaces allowed.")
+	}
+	return nil
+}
+
+func (s *Server) createWorkspace(ctx context.Context, user store.User, name string) (cloudapi.WorkspaceRef, error) {
+	if err := checkWorkspaceName(name); err != nil {
+		return cloudapi.WorkspaceRef{}, err
+	}
+	if err := s.mayOwnAnother(ctx, user); err != nil {
+		return cloudapi.WorkspaceRef{}, err
 	}
 	workspace, err := s.store.CreateWorkspace(ctx, user.ID, name, s.now())
 	if err != nil {
@@ -358,8 +369,6 @@ func (s *Server) eventPage(ctx context.Context, workspace store.Membership, befo
 		events = events[:limit]
 		page.Next = apiID(events[limit-1].ID)
 	}
-	page.Items = apiAll(events, func(e store.WorkspaceEvent) cloudapi.Event {
-		return cloudapi.Event{ID: apiID(e.ID), Actor: e.Actor, Action: e.Action, Subject: e.Subject, CreatedAt: e.CreatedAt.UTC()}
-	})
+	page.Items = apiAll(events, apiEvent)
 	return page, nil
 }

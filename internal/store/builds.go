@@ -221,6 +221,8 @@ type BuildLimits struct {
 	Credits    int64
 	Builds     int64
 	MaxMinutes int64
+	// Free is set for builds that nobody pays for.
+	Free *FreeAllowance
 }
 
 // BuildUsage is what a workspace used in one period. Reserved is the highest

@@ -21,8 +21,9 @@ type memoryRun struct {
 
 type memoryStatus struct {
 	CommitStatus
-	next    *time.Time
-	claimed *time.Time
+	workspaceID int64
+	next        *time.Time
+	claimed     *time.Time
 }
 
 type memoryEvents struct {
@@ -102,7 +103,7 @@ func (m *Memory) TriggersRun(_ context.Context, deliveryID string) ([]int64, err
 func (m *Memory) RefusePush(_ context.Context, push PushEvent, t BuildTrigger, refusal Refusal, now time.Time) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.events.ran(push.DeliveryID, t.ID) {
+	if m.events.ran(push.DeliveryID, t.ID) || m.liveWorkspaceLocked(t.WorkspaceID) == nil {
 		return false, nil
 	}
 	m.events.runs = append(m.events.runs, &memoryRun{
@@ -113,7 +114,7 @@ func (m *Memory) RefusePush(_ context.Context, push PushEvent, t BuildTrigger, r
 		},
 	})
 	if refusal.CommitStatus != "" && m.events.status(push.RepositoryGitHubID, push.CommitSHA, refusal.CommitStatus) == nil {
-		m.events.statuses = append(m.events.statuses, &memoryStatus{next: &now, CommitStatus: CommitStatus{
+		m.events.statuses = append(m.events.statuses, &memoryStatus{workspaceID: t.WorkspaceID, next: &now, CommitStatus: CommitStatus{
 			ID: m.id(), RepositoryGitHubID: push.RepositoryGitHubID, InstallationGitHubID: push.InstallationGitHubID,
 			Repository: push.Repository, CommitSHA: push.CommitSHA, Context: refusal.CommitStatus, Since: now,
 		}})
@@ -134,7 +135,7 @@ func (m *Memory) linkBuildLocked(id int64, b Build, now time.Time) {
 		m.events.statuses = append(m.events.statuses, s)
 	}
 	if s.BuildID < id {
-		s.next = &now
+		s.workspaceID, s.next = b.WorkspaceID, &now
 		s.CommitStatus = CommitStatus{
 			ID: s.ID, BuildID: id, RepositoryGitHubID: b.RepositoryGitHubID, InstallationGitHubID: b.InstallationGitHubID,
 			Repository: b.Repository, CommitSHA: b.CommitSHA, Context: b.CommitStatus, State: BuildQueued, Since: now,

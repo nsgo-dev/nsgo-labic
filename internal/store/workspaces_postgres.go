@@ -10,10 +10,10 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
-const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at, w.plan_past_due, w.plan_ends_at, w.suspended, w.plan_from_stripe, w.stripe_live, w.signing_paused, w.signing_changed_at`
+const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at, w.plan_past_due, w.plan_ends_at, w.suspended, w.plan_from_stripe, w.stripe_live, w.signing_paused, w.signing_changed_at, w.deleted_at`
 
 func workspaceFields(w *Workspace) []any {
-	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt, &w.PlanPastDue, &w.PlanEndsAt, &w.Suspended, &w.PlanFromStripe, &w.StripeLive, &w.SigningPaused, &w.SigningChangedAt}
+	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt, &w.PlanPastDue, &w.PlanEndsAt, &w.Suspended, &w.PlanFromStripe, &w.StripeLive, &w.SigningPaused, &w.SigningChangedAt, &w.DeletedAt}
 }
 
 func notFound(err error) error {
@@ -40,7 +40,7 @@ func (p *Postgres) PersonalWorkspace(ctx context.Context, userID int64) (Workspa
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx, `
-		insert into workspaces (name, personal_user_id) select login, id from users where id = $1
+		insert into workspaces (name, personal_user_id) select login, id from users where id = $1 and deleted_at is null for share
 		on conflict (personal_user_id) do nothing`, userID); err != nil {
 		return Workspace{}, err
 	}
@@ -66,8 +66,14 @@ func (p *Postgres) CreateWorkspace(ctx context.Context, userID int64, name strin
 	if err := tx.QueryRow(ctx, `insert into workspaces (name, created_at) values ($1, $2) returning id`, name, now).Scan(&id); err != nil {
 		return Workspace{}, err
 	}
-	if _, err := tx.Exec(ctx, `insert into workspace_members (workspace_id, user_id, role) values ($1, $2, 'owner')`, id, userID); err != nil {
+	tag, err := tx.Exec(ctx, `
+		insert into workspace_members (workspace_id, user_id, role)
+		select $1, id, 'owner' from users where id = $2 and deleted_at is null for share`, id, userID)
+	if err != nil {
 		return Workspace{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return Workspace{}, ErrNotFound
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return Workspace{}, err
@@ -76,7 +82,7 @@ func (p *Postgres) CreateWorkspace(ctx context.Context, userID int64, name strin
 }
 
 func (p *Postgres) WorkspaceByID(ctx context.Context, id int64) (Workspace, error) {
-	return p.workspace(ctx, `w.id = $1`, id)
+	return p.workspace(ctx, `w.id = $1 and w.deleted_at is null`, id)
 }
 
 func (p *Postgres) WorkspaceByStripeCustomer(ctx context.Context, customerID string) (Workspace, error) {
@@ -122,29 +128,29 @@ func (p *Postgres) execOne(ctx context.Context, query string, args ...any) error
 }
 
 func (p *Postgres) RenameWorkspace(ctx context.Context, id int64, name string) error {
-	return p.execOne(ctx, `update workspaces set name = $2 where id = $1`, id, name)
+	return p.execOne(ctx, `update workspaces set name = $2 where id = $1 and deleted_at is null`, id, name)
 }
 
 func (p *Postgres) SetWorkspacePlan(ctx context.Context, id int64, plan string) error {
-	return p.execOne(ctx, `update workspaces set plan = $2, plan_past_due = false, plan_ends_at = null, plan_from_stripe = false where id = $1`, id, plan)
+	return p.execOne(ctx, `update workspaces set plan = $2, plan_past_due = false, plan_ends_at = null, plan_from_stripe = false where id = $1 and deleted_at is null`, id, plan)
 }
 
 func (p *Postgres) SetSubscriptionPlan(ctx context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error {
-	return p.execOne(ctx, `update workspaces set plan = $2, plan_past_due = $3, plan_ends_at = $4, plan_from_stripe = true where id = $1`, id, plan, pastDue, endsAt)
+	return p.execOne(ctx, `update workspaces set plan = $2, plan_past_due = $3, plan_ends_at = $4, plan_from_stripe = true where id = $1 and deleted_at is null`, id, plan, pastDue, endsAt)
 }
 
 func (p *Postgres) SuspendWorkspace(ctx context.Context, id int64, reason string) error {
-	return p.execOne(ctx, `update workspaces set suspended = $2 where id = $1`, id, reason)
+	return p.execOne(ctx, `update workspaces set suspended = $2 where id = $1 and deleted_at is null`, id, reason)
 }
 
 func (p *Postgres) SetSigningPause(ctx context.Context, id int64, paused bool, now time.Time) error {
 	return p.execOne(ctx, `
 		with ready as (update builds set not_before = null where workspace_id = $1 and status = 'queued' and not_before is not null and not $2)
-		update workspaces set signing_paused = $2, signing_changed_at = $3 where id = $1`, id, paused, now)
+		update workspaces set signing_paused = $2, signing_changed_at = $3 where id = $1 and deleted_at is null`, id, paused, now)
 }
 
 func (p *Postgres) SetStripeCustomer(ctx context.Context, id int64, customerID string, live bool) error {
-	return p.execOne(ctx, `update workspaces set stripe_customer_id = $2, stripe_live = $3 where id = $1`, id, customerID, live)
+	return p.execOne(ctx, `update workspaces set stripe_customer_id = $2, stripe_live = $3 where id = $1 and deleted_at is null`, id, customerID, live)
 }
 
 // ErrLiveCustomers reports that a test key was used with a database that has
@@ -247,12 +253,12 @@ func (p *Postgres) RemoveMember(ctx context.Context, id, userID int64) error {
 func (p *Postgres) Invite(ctx context.Context, i Invitation) (Invitation, error) {
 	err := p.pool.QueryRow(ctx, `
 		insert into workspace_invitations (workspace_id, github_id, login, role, invited_by, expires_at)
-		values ($1, $2, $3, $4, $5, $6)
+		select id, $2, $3, $4, $5, $6 from workspaces where id = $1 and deleted_at is null for share
 		on conflict (workspace_id, github_id) do update
 		set login = excluded.login, role = excluded.role, invited_by = excluded.invited_by, expires_at = excluded.expires_at
 		returning id`,
 		i.WorkspaceID, i.GitHubID, i.Login, string(i.Role), i.InvitedBy, i.ExpiresAt).Scan(&i.ID)
-	return i, err
+	return i, notFound(err)
 }
 
 const invitationColumns = `i.id, i.workspace_id, w.name, i.github_id, i.login, i.role, i.invited_by, i.expires_at`
@@ -295,15 +301,18 @@ func (p *Postgres) AcceptInvitation(ctx context.Context, invitationID int64, use
 		return Membership{}, err
 	}
 	defer tx.Rollback(ctx)
+	// The workspace is locked before its invitation, in the order of a deletion.
 	var workspaceID int64
+	if err := tx.QueryRow(ctx, `
+		select id from workspaces where id = (select workspace_id from workspace_invitations where id = $1) and deleted_at is null for update`,
+		invitationID).Scan(&workspaceID); err != nil {
+		return Membership{}, notFound(err)
+	}
 	var role Role
 	if err := tx.QueryRow(ctx, `
 		delete from workspace_invitations where id = $1 and github_id = $2 and expires_at > $3
-		returning workspace_id, role`, invitationID, user.GitHubID, now).Scan(&workspaceID, &role); err != nil {
+		returning role`, invitationID, user.GitHubID, now).Scan(&role); err != nil {
 		return Membership{}, notFound(err)
-	}
-	if _, err := tx.Exec(ctx, `select id from workspaces where id = $1 for update`, workspaceID); err != nil {
-		return Membership{}, err
 	}
 	var members int
 	if err := tx.QueryRow(ctx, `
@@ -315,7 +324,8 @@ func (p *Postgres) AcceptInvitation(ctx context.Context, invitationID int64, use
 	}
 	// An existing member keeps the current role.
 	if _, err := tx.Exec(ctx, `
-		insert into workspace_members (workspace_id, user_id, role) values ($1, $2, $3)
+		insert into workspace_members (workspace_id, user_id, role)
+		select $1, id, $3 from users where id = $2 and deleted_at is null for share
 		on conflict do nothing`, workspaceID, user.ID, string(role)); err != nil {
 		return Membership{}, err
 	}
@@ -334,14 +344,13 @@ func (p *Postgres) DeleteInvitation(ctx context.Context, workspaceID, invitation
 }
 
 func (p *Postgres) SaveWorkspaceRepository(ctx context.Context, r WorkspaceRepository) error {
-	_, err := p.pool.Exec(ctx, `
+	return p.execOne(ctx, `
 		insert into workspace_repositories (workspace_id, repository_github_id, installation_github_id, full_name, private, default_branch)
-		values ($1, $2, $3, $4, $5, $6)
+		select id, $2, $3, $4, $5, $6 from workspaces where id = $1 and deleted_at is null for share
 		on conflict (workspace_id, repository_github_id) do update
 		set installation_github_id = excluded.installation_github_id, full_name = excluded.full_name, private = excluded.private,
 		    default_branch = coalesce(nullif(excluded.default_branch, ''), workspace_repositories.default_branch)`,
 		r.WorkspaceID, r.GitHubID, r.InstallationGitHubID, r.FullName, r.Private, r.DefaultBranch)
-	return err
 }
 
 func (p *Postgres) SetSigningRules(ctx context.Context, workspaceID, githubID int64, rules []SigningRule) error {
@@ -427,7 +436,8 @@ func (p *Postgres) DeleteWorkspaceRepository(ctx context.Context, workspaceID, g
 
 func (p *Postgres) AddWorkspaceEvent(ctx context.Context, e WorkspaceEvent) error {
 	_, err := p.pool.Exec(ctx, `
-		insert into workspace_audit (workspace_id, actor, action, subject, created_at) values ($1, $2, $3, $4, $5)`,
+		insert into workspace_audit (workspace_id, actor, action, subject, created_at)
+		select id, $2, $3, $4, $5 from workspaces where id = $1 and deleted_at is null`,
 		e.WorkspaceID, e.Actor, e.Action, e.Subject, e.CreatedAt)
 	return err
 }

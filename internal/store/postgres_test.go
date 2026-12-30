@@ -27,7 +27,7 @@ func testStore(t *testing.T) *Postgres {
 	if err := Migrate(ctx, pg.pool); err != nil {
 		t.Fatalf("second migrate: %v", err)
 	}
-	if _, err := pg.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, agent_enroll_tokens, agents, agent_groups, webhook_deliveries, push_events, build_hosts, access_grants restart identity cascade`); err != nil {
+	if _, err := pg.pool.Exec(ctx, `truncate users, installations, repositories, audit_events, sessions, agent_enroll_tokens, agents, agent_groups, webhook_deliveries, push_events, build_hosts, access_grants, free_build_holds, past_machine_use restart identity cascade`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}
 	t.Cleanup(pg.Close)

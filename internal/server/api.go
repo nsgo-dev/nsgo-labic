@@ -79,13 +79,27 @@ func (s *Server) routeAPI(mux *http.ServeMux) {
 	route("POST /auth/token", s.apiExchangeCode)
 	route("POST /auth/pair", s.apiPair)
 	signedIn("GET /me", cloudapi.ScopeRead, s.apiMe)
+	signedIn("DELETE /me", cloudapi.ScopeAccount, s.apiDeleteMe)
 	signedIn("GET /me/tokens", cloudapi.ScopeAccount, s.apiTokens)
 	signedIn("DELETE /me/tokens/{id}", cloudapi.ScopeAccount, s.apiRevokeToken)
 	signedIn("DELETE /me/tokens/"+cloudapi.CurrentToken, "", s.apiSignOut)
 	signedIn("PUT /me/devices/{id}", cloudapi.ScopeRead, s.apiPutDevice)
 	signedIn("DELETE /me/devices/{id}", cloudapi.ScopeRead, s.apiDeleteDevice)
-	s.routeWorkspaceAPI(signedIn)
-	s.routeBuildAPI(signedIn)
+	// accepted adds a route that also needs the current terms. The others are for the operator, and for people who leave.
+	var accepted signedInRoute = func(pattern string, scope cloudapi.Scope, h func(*http.Request, apiCaller) (any, error)) {
+		signedIn(pattern, scope, func(r *http.Request, caller apiCaller) (any, error) {
+			pending, err := s.termsPending(r.Context(), caller.user)
+			if err != nil {
+				return nil, err
+			}
+			if pending {
+				return nil, refuse(cloudapi.CodeTermsRequired, "The terms have changed.")
+			}
+			return h(r, caller)
+		})
+	}
+	s.routeWorkspaceAPI(signedIn, accepted)
+	s.routeBuildAPI(accepted)
 	s.routeOperatorAPI(signedIn)
 	mux.HandleFunc("GET "+packageLinkPath, s.handlePackageLink)
 	mux.HandleFunc(cloudapi.BasePath+"/", func(w http.ResponseWriter, r *http.Request) {
@@ -141,6 +155,9 @@ var apiMessages = map[cloudapi.Code]string{
 	cloudapi.CodeLimitReached:        "The workspace has the most of these allowed.",
 	cloudapi.CodeLastOwner:           "A workspace needs an owner.",
 	cloudapi.CodePersonalWorkspace:   "A personal workspace has no other members.",
+	cloudapi.CodeSubscriptionActive:  "A subscription still pays for a workspace.",
+	cloudapi.CodeAccountInUse:        "The account still has agents, cloud accounts or jobs.",
+	cloudapi.CodeTermsRequired:       "Sign in on the server's website and accept the current terms.",
 	cloudapi.CodeRateLimited:         "Too many requests. Wait a moment and try again.",
 	cloudapi.CodeClientOutdated:      "Update the client.",
 	cloudapi.CodeInternal:            "The server had a problem.",

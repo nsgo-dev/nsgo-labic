@@ -46,6 +46,7 @@ type Memory struct {
 	access            map[int64]AccessGrant
 	apiTokens         memoryTokens
 	apiRequests       []APIRequest
+	exit              memoryExit
 }
 
 func NewMemory() *Memory {
@@ -98,7 +99,7 @@ func (m *Memory) UpsertUser(_ context.Context, githubID int64, login, name, avat
 func (m *Memory) SetGitHubCreatedAt(_ context.Context, userID int64, at time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if u, ok := m.users[userID]; ok {
+	if u, ok := m.users[userID]; ok && m.userLivesLocked(userID) {
 		u.GitHubCreatedAt = &at
 	}
 	return nil
@@ -117,6 +118,9 @@ func (m *Memory) UserByID(_ context.Context, id int64) (User, error) {
 func (m *Memory) CreateSession(_ context.Context, userID int64, tokenHash string, expiresAt time.Time) (Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.userLivesLocked(userID) {
+		return Session{}, ErrNotFound
+	}
 	s := &Session{ID: m.id(), UserID: userID, TokenHash: tokenHash, ExpiresAt: expiresAt, CreatedAt: time.Now()}
 	m.sessions[tokenHash] = s
 	return *s, nil
@@ -210,7 +214,7 @@ func (m *Memory) ReplaceRepositories(_ context.Context, userID, installationID i
 			m.repos[existing.ID] = existing
 		}
 		existing.InstallationID, existing.FullName, existing.Private, existing.DefaultBranch = installationID, repo.FullName, repo.Private, repo.DefaultBranch
-		if _, ok := m.userRepos[userID][existing.ID]; !ok {
+		if _, ok := m.userRepos[userID][existing.ID]; !ok && m.userLivesLocked(userID) {
 			m.userRepos[userID][existing.ID] = true
 		}
 		keep[existing.ID] = true
@@ -345,6 +349,9 @@ func (m *Memory) SetRepositoryActive(_ context.Context, userID, githubID int64, 
 func (m *Memory) SaveGitHubToken(_ context.Context, userID int64, ciphertext []byte) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if !m.userLivesLocked(userID) {
+		return ErrNotFound
+	}
 	m.tokens[userID] = append([]byte(nil), ciphertext...)
 	return nil
 }
@@ -376,6 +383,9 @@ func (m *Memory) UpdateGitHubToken(_ context.Context, userID int64, update func(
 func (m *Memory) AddAudit(_ context.Context, userID int64, action, subject string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, deleted := m.exit.accounts[userID]; deleted {
+		return nil
+	}
 	m.audit = append(m.audit, AuditEvent{ID: m.id(), UserID: userID, Action: action, Subject: subject, CreatedAt: time.Now()})
 	return nil
 }
