@@ -126,6 +126,14 @@ func TestBuildUsesTheVersionOfTheApp(t *testing.T) {
 	}
 }
 
+// TestBuildLeavesNoTelemetry holds the build to a go command that starts no process beyond it.
+func TestBuildLeavesNoTelemetry(t *testing.T) {
+	result, log := runBuild(t, appFiles("require "+nsgoModule+" v0.8.0\n"), "echo telemetry=$(go telemetry)\n"+makePackage)
+	if !result.Succeeded || !strings.Contains(log, "telemetry=off") {
+		t.Fatalf("result = %+v\n%s", result, log)
+	}
+}
+
 func TestSourceHasAnOriginWithoutToken(t *testing.T) {
 	files := appFiles("require " + nsgoModule + " v0.8.0\n")
 	result, log := runBuild(t, files, "echo origin=$(git remote get-url origin); grep -r source-token . && exit 1\n"+makePackage)
