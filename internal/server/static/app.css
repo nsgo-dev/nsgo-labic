@@ -600,6 +600,7 @@ table.agents col.col-actions { width: 11%; }
 .wrap > .tray { margin: auto; width: 100%; max-width: 520px; }
 .center .primary { align-self: flex-start; }
 
+.pair-qr { display: block; width: 220px; max-width: 100%; border-radius: var(--aui-radius); }
 .pair-code { font-family: var(--aui-mono); font-size: 26px; font-weight: 600; letter-spacing: .04em; color: var(--aui-ink); user-select: all; }
 .token { display: block; padding: 12px 14px; background: var(--aui-subtle); border-radius: var(--aui-radius); font-family: var(--aui-mono); font-size: 12.5px; overflow-wrap: anywhere; color: var(--aui-ink); }
 .code { margin: 0; padding: 12px 14px; background: var(--aui-subtle); border-radius: var(--aui-radius); font-family: var(--aui-mono); font-size: 12px; overflow-x: auto; color: var(--aui-ink); }

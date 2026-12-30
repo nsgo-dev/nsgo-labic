@@ -10,9 +10,11 @@
   <section class="card" id="connect">
     <h2>Connect a phone</h2>
     {{if $page.Code}}
-    <p>In the NSGo Cloud app, choose Use a code and enter:</p>
+    <p>In the NSGo Cloud app, choose Use a code and scan:</p>
+    {{$page.QR}}
+    <p>Or enter the code:</p>
     <p class="pair-code">{{$page.Code}}</p>
-    <p>Or paste this address there:</p>
+    <p>Or paste this address:</p>
     <pre class="logs">{{$page.Link}}</pre>
     <p class="muted">It works once, for {{$page.Minutes}} minutes. Give it to nobody: whoever has it can sign in as you.</p>
     {{else}}

@@ -60,7 +60,8 @@ trap 'exit 130' INT TERM
 go build -o "$dir/labic-server" ./cmd/server
 go build -o "$dir/github-stub" ./cmd/github-stub
 
-if command -v initdb >/dev/null 2>&1; then
+# An initdb without postgres beside it comes with the client library alone.
+if initdb=$(command -v initdb) && initdb=$(realpath "$initdb") && [ -x "$(dirname "$initdb")/postgres" ]; then
   initdb -D "$dir/data" --auth=trust --no-locale --encoding=UTF8 >"$dir/initdb.log"
   pg_ctl -w -D "$dir/data" -o "-k $dir -c listen_addresses=''" -l "$dir/postgres.log" start >/dev/null
   createdb -h "$dir" labic

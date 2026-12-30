@@ -160,6 +160,9 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) (string, 
 	if err := initRepository(ctx, spec.Repository, source, env); err != nil {
 		return "", err
 	}
+	if err := r.stopTelemetry(ctx, home, env); err != nil {
+		return "", err
+	}
 	appDir := filepath.Join(source, filepath.FromSlash(spec.AppDir))
 	command, err := r.appNSGo(ctx, appDir, env, logs)
 	if err != nil {
@@ -188,6 +191,16 @@ func (r *Runner) build(ctx context.Context, spec Spec, logs io.Writer) (string, 
 		return "", err
 	}
 	return filepath.Join(output, "releases"), nil
+}
+
+// stopTelemetry turns the go command's telemetry off for the build. In a new home directory, the first go command would start a process of its own session for it, which outlives the build and writes there while the directory is removed.
+func (r *Runner) stopTelemetry(ctx context.Context, home string, env []string) error {
+	cmd := exec.CommandContext(ctx, r.Go, "telemetry", "off")
+	cmd.Dir, cmd.Env = home, env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("go telemetry off failed: %w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // nsgo runs the command that appNSGo returned in the app's directory.
