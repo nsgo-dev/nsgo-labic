@@ -80,7 +80,7 @@ func TestPlatformHostRunsAppleBuilds(t *testing.T) {
 	if _, page := h.get(t, "/builds"); !strings.Contains(page, iosTarget) || strings.Contains(page, `name="pool"`) {
 		t.Fatal("iOS is not offered, or own hosts are")
 	}
-	first := h.startTarget(t, url.Values{"target": {"ios"}, "channel": {"store"}})
+	first := h.startTarget(t, url.Values{"target": {"ios"}, "channel": {"store"}, "signing": {"optional"}})
 	if first.HostOS != store.OSMacOS || first.Channel != "store" || first.CreditsPerMinute != 6 || first.Status != store.BuildQueued {
 		t.Fatalf("build = %+v", first)
 	}

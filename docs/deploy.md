@@ -58,7 +58,7 @@ gcloud iam service-accounts keys create kms.json \
 | Setting | Value |
 |---------|-------|
 | `LABIC_BUILD_KMS_KEY` | `projects/<key-project>/locations/<location>/keyRings/nsgo-cloud/cryptoKeys/signing` |
-| `GOOGLE_APPLICATION_CREDENTIALS` | `/run/secrets/labic/kms.json`. A configuration for workload identity federation works too and holds no private key |
+| `GOOGLE_APPLICATION_CREDENTIALS` | `/run/secrets/labic/kms.json`. A configuration for workload identity federation works too and holds no private key. On a virtual machine of Google Cloud, leave it out and give the machine the service account: then no key exists that can leak |
 
 - The role on this one key is all that the account needs. Never give it to the launcher's account.
 - Turn on Data Access audit logs of Cloud KMS in the project, for reads and writes. They are off by default, and without them nothing records who opened a credential.
@@ -152,6 +152,7 @@ The command uses the settings of the pod and prints one line for each result. `F
 | `database` | TLS, and a schema that this version knows |
 | `signing key` | KMS encrypts a value and decrypts it again |
 | `signing credentials` | The keys open every stored credential. Warns while `LABIC_BUILD_SECRETS_KEY` still protects some next to KMS |
+| `session key`, `GitHub webhook` | Warns while the settings hold an old key, see [replace a key](runbook.md#replace-a-key) |
 | `GitHub App`, `GitHub webhook` | Names each missing permission and event, and compares the App and the webhook address with the settings |
 | `package directory`, `package store` | Stores a small file the way a build machine does, links and deletes it. Warns when the bucket takes a file with a wrong SHA-256, because the control plane then [reads every package](builds.md#package-storage) |
 | `build machines` | The service account works, and the machine type and the image exist. It does not create a machine |
@@ -225,7 +226,7 @@ Run a restore drill before the first customer, and after each PostgreSQL upgrade
 1. Compare `internal/store/migrations` of both tags to see which migrations the new version brings.
 2. If there are any, take a backup first: `kubectl cnpg backup labic-db --method plugin --plugin-name barman-cloud.cloudnative-pg.io`.
 3. Change the tag of the base and the digest of the image in the overlay.
-4. If the release changes the runner protocol, `Protocol` in `internal/buildrunner/protocol.go`, build the [machine image](builds.md#image) and the images of [build hosts](build-hosts.md#mac-image) from the same tag first. Pause builds and wait until none runs, as [above](#one-process), change the images together with the server, and resume. A machine of another version is refused, and its build ends without a charge after the third one.
+4. If the release changes the runner protocol, `Protocol` in `internal/buildrunner/protocol.go`, build the [machine image](builds.md#image) and the images of [build hosts](build-hosts.md#mac-image) from the same tag first. Pause builds and wait until none runs, as [above](#one-process), change the images together with the server, and resume. A machine of another version is refused, and its build ends without a charge after the third one. If only the contents of the image change, such as `deploy/versions.env`, build new images too: the control plane counts on what they hold, for example to sign with Azure.
 5. Run `labic-server check` again.
 
 The new version migrates when it starts. The old version then refuses the database, so going back means [restoring the backup](runbook.md#restore-the-database); fix forward when you can.

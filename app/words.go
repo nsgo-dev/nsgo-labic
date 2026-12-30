@@ -44,6 +44,8 @@ func describe(m locales.Messages, err error) string {
 			return m.ErrorTarget()
 		case cloudapi.CodeRefNotFound:
 			return m.ErrorRef()
+		case cloudapi.CodeSigningRequired:
+			return m.ErrorSigning()
 		case cloudapi.CodeGitHubUnconfirmed:
 			return m.ErrorGitHub()
 		case cloudapi.CodeAlreadyEnded:

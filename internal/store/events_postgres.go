@@ -144,8 +144,9 @@ func (p *Postgres) ClaimCommitStatus(ctx context.Context, now, until time.Time) 
 		update commit_statuses set claimed_until = $2, attempts = attempts + 1
 		where id = (select id from commit_statuses where next_attempt_at <= $1 and (claimed_until is null or claimed_until <= $1)
 			order by next_attempt_at, id limit 1 for update skip locked)
-		returning id, coalesce(build_id, 0), repository_github_id, installation_github_id, repository, commit_sha, context, state, since, attempts`, now, until).Scan(
-		&s.ID, &s.BuildID, &s.RepositoryGitHubID, &s.InstallationGitHubID, &s.Repository, &s.CommitSHA, &s.Context, &s.State, &s.Since, &s.Attempts)
+		returning id, coalesce(build_id, 0), repository_github_id, installation_github_id, repository, commit_sha, context, state,
+			coalesce((select signing from builds where builds.id = commit_statuses.build_id), ''), since, attempts`, now, until).Scan(
+		&s.ID, &s.BuildID, &s.RepositoryGitHubID, &s.InstallationGitHubID, &s.Repository, &s.CommitSHA, &s.Context, &s.State, &s.Signing, &s.Since, &s.Attempts)
 	return s, notFound(err)
 }
 

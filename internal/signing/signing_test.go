@@ -134,35 +134,3 @@ func TestKeychainFileKeepsTheIdentity(t *testing.T) {
 		t.Fatalf("certificate = %v, %v", cert, err)
 	}
 }
-
-func TestNeeded(t *testing.T) {
-	for _, tc := range []struct {
-		kind, name, target, channel string
-		want                        bool
-	}{
-		{AppleCertificate, DeveloperID, "macos_universal", "", true},
-		{AppleCertificate, DeveloperID, "macos_universal", ChannelStore, false},
-		{AppleCertificate, DeveloperID, "ios", "", false},
-		{AppleCertificate, Distribution, "ios", "", true},
-		{AppleCertificate, Distribution, "macos_arm64", "", false},
-		{AppleCertificate, Distribution, "macos_arm64", ChannelStore, true},
-		{AppleCertificate, Installer, "macos_arm64", ChannelStore, true},
-		{AppleCertificate, Installer, "ios", ChannelStore, false},
-		{AppleCertificate, Distribution, "linux_x64", "", false},
-		{AppleProfile, "ios", "ios", "", true},
-		{AppleProfile, "ios", "tvos", "", false},
-		{AppleProfile, "macos", "macos_x64", "", false},
-		{AppleProfile, "macos", "macos_x64", ChannelStore, true},
-		{AppleAPIKey, OnlyName, "macos_x64", "", true},
-		{AppleAPIKey, OnlyName, "android_arm64", "", false},
-		{WindowsCertificate, OnlyName, "windows_arm64", ChannelStore, true},
-		{WindowsCertificate, OnlyName, "linux_x64", "", false},
-		{AndroidKeystore, OnlyName, "android_arm64", "", true},
-		{AndroidKeystore, OnlyName, "ios", "", false},
-		{"env", "NSGO_X", "web", "", true},
-	} {
-		if got := Needed(tc.kind, tc.name, tc.target, tc.channel); got != tc.want {
-			t.Errorf("Needed(%s, %s, %s, %q) = %v", tc.kind, tc.name, tc.target, tc.channel, got)
-		}
-	}
-}

@@ -111,6 +111,13 @@ func (s *Server) handleBuildClaim(w http.ResponseWriter, r *http.Request) {
 		refuseRunner(w, refuse(cloudapi.CodeNotFound, "GitHub no longer gives access to the repository"))
 		return
 	}
+	var unsigned *cloudapi.Error
+	if errors.As(err, &unsigned) {
+		// The credentials or the plan changed while the build waited.
+		s.endBuild(context.WithoutCancel(r.Context()), build.ID, store.BuildError, unsigned.Message+" No credits were charged.")
+		refuseRunner(w, unsigned)
+		return
+	}
 	if err != nil {
 		slog.Error("prepare build failed", "build", build.ID, "error", err)
 		refuseRunner(w, &cloudapi.Error{Code: cloudapi.CodeInternal, Message: "the build could not be prepared yet", Status: http.StatusServiceUnavailable})
@@ -145,7 +152,7 @@ func (s *Server) handleBuildStart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// buildSpec also returns the names of the credentials in it.
+// buildSpec also returns the names of the credentials in it. The error is a cloudapi.Error for a build that has to be signed and cannot be.
 func (s *Server) buildSpec(ctx context.Context, build store.Build) (spec buildrunner.Spec, used []string, err error) {
 	spec = buildrunner.Spec{
 		Protocol: buildrunner.Protocol, BuildID: build.ID, GitHubAPI: s.cfg.GitHub.APIBaseURL, Repository: build.Repository, CommitSHA: build.CommitSHA,
@@ -156,10 +163,18 @@ func (s *Server) buildSpec(ctx context.Context, build store.Build) (spec buildru
 	if err != nil {
 		return spec, nil, err
 	}
-	if plan.Signing {
-		if used, err = s.addSigning(ctx, build, &spec); err != nil {
-			return spec, nil, err
-		}
+	signs, err := s.planSigning(ctx, build, plan)
+	if err != nil {
+		return spec, nil, err
+	}
+	if err := s.store.SetBuildSigning(ctx, build.ID, signs.state, signs.signedWith()); err != nil {
+		return spec, nil, err
+	}
+	if refused := signs.refusal(build); refused != nil {
+		return spec, nil, refused
+	}
+	if used, err = s.addSigning(ctx, signs, &spec); err != nil {
+		return spec, nil, err
 	}
 	spec.SourceToken, err = s.github.SourceToken(ctx, build.InstallationGitHubID, build.RepositoryGitHubID)
 	return spec, used, err

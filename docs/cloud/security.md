@@ -41,14 +41,11 @@ workspace can read them.
 
 ## Signing credentials
 
-You always sign with your own certificates. [Signing](signing.md) explains how
-they are encrypted and used. NSGo Cloud never signs your app with a certificate of
-its own.
+You always sign with your own certificates. [Signing](signing.md) explains how they are encrypted and used. NSGo Cloud never signs your app with a certificate of its own. With Azure Artifact Signing, the build machine sends Microsoft the hashes of your Windows packages, not the packages.
 
 ## What you control
 
-- Your build runs your code and its dependencies. They can read the credentials of
-  that build. Review new dependencies, and let only protected branches and tags sign.
+- Your build runs your code and its dependencies. They can read the credentials of that build. Review new dependencies, let only protected branches and tags sign, and save variables only for the targets that need them.
 - Remove NSGo Cloud from a repository at any time in your GitHub settings. New
   builds then stop.
 - Delete a credential on the **Builds** page. The next build no longer gets it.

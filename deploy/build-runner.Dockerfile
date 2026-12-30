@@ -27,6 +27,8 @@ RUN set -eu; \
     mkdir /tmp/nsgo; tar -xzf /tmp/nsgo.tar.gz -C /tmp/nsgo; \
     install -m 0755 "$(find /tmp/nsgo -type f -name nsgo)" /usr/local/bin/nsgo; \
     rm -rf /tmp/nsgo /tmp/nsgo.tar.gz
+COPY deploy/install-cloud-signing.sh deploy/nsgo-cloud-sign /tmp/signing/
+RUN /tmp/signing/install-cloud-signing.sh /usr/local/share/labic/versions.env "$TARGETARCH" && rm -r /tmp/signing
 COPY --from=runner /labic-build-runner /usr/local/bin/labic-build-runner
 RUN useradd --create-home builder
 USER builder

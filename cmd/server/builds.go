@@ -281,30 +281,41 @@ func runBuildHost(args []string) error {
 	return nil
 }
 
-// runRotateSecrets encrypts all signing credentials with the current key. After
-// it succeeds, the old keys can be removed from the configuration.
+// runRotateSecrets encrypts everything that the keys of the configuration protect with the current ones. After it succeeds, the old keys can be removed from the configuration.
 func runRotateSecrets() error {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
 	}
-	if !cfg.Builds.Enabled {
-		return errors.New("builds are off")
-	}
 	ctx := context.Background()
-	vault, err := newBuildVault(ctx, cfg.Builds)
-	if err != nil {
-		return err
-	}
 	db, err := openDatabase(ctx)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
+	box, err := secretbox.New(cfg.SecretKey, cfg.OldSecretKeys...)
+	if err != nil {
+		return err
+	}
+	values, unreadable, err := server.RotateSealedValues(ctx, db, box)
+	if err != nil {
+		return fmt.Errorf("after %d GitHub authorizations and cloud accounts, and the others are unchanged: %w", values, err)
+	}
+	fmt.Printf("%d GitHub authorizations and cloud accounts are encrypted with the current key\n", values)
+	if unreadable > 0 {
+		fmt.Printf("%d open with none of the keys: these people have to sign in or save their cloud account again\n", unreadable)
+	}
+	if !cfg.Builds.Enabled {
+		return nil
+	}
+	vault, err := newBuildVault(ctx, cfg.Builds)
+	if err != nil {
+		return err
+	}
 	count, err := server.RotateBuildSecrets(ctx, db, vault)
 	if err != nil {
 		return fmt.Errorf("after %d credentials, and the others are unchanged: %w", count, err)
 	}
-	fmt.Printf("%d credentials are encrypted with the current key\n", count)
+	fmt.Printf("%d signing credentials are encrypted with the current key\n", count)
 	return nil
 }

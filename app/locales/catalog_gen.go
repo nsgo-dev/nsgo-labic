@@ -262,6 +262,7 @@ const (
 	textErrorTooNew
 	textErrorTarget
 	textErrorRef
+	textErrorSigning
 	textErrorGitHub
 	textErrorAlreadyEnded
 	textErrorChanged
@@ -415,6 +416,7 @@ var keyOfText = [numTexts]string{
 	"errorTooNew",
 	"errorTarget",
 	"errorRef",
+	"errorSigning",
 	"errorGitHub",
 	"errorAlreadyEnded",
 	"errorChanged",
@@ -566,6 +568,7 @@ The workspace has no builds left this month.
 Your GitHub account is too new to start builds.
 No machine can build this target now.
 This branch or tag does not exist.
+The packages cannot be signed. An admin can set up signing on the web.
 GitHub did not confirm your access to the repository.
 The build has already ended.
 It changed in the meantime. Check it and try again.
@@ -717,6 +720,7 @@ NSGo Cloud
 您的 GitHub 账号注册时间太短，暂时无法开始构建。
 目前没有构建机可用于此目标平台。
 此分支或标签不存在。
+无法为安装包签名。管理员可在网页上设置签名。
 GitHub 未确认您对此仓库的访问权限。
 此构建已经结束。
 内容已发生变化，请查看后重试。
@@ -2800,6 +2804,13 @@ func ErrorRef(cx *core.Scope) string { return textFor(cx, textErrorRef) }
 
 // ErrorRef is the package's ErrorRef in the language of msgs.
 func (msgs Messages) ErrorRef() string { return msgs.text(textErrorRef) }
+
+// ErrorSigning says "The packages cannot be signed. An admin can set up signing on the web."
+// in the language the app shows under cx.
+func ErrorSigning(cx *core.Scope) string { return textFor(cx, textErrorSigning) }
+
+// ErrorSigning is the package's ErrorSigning in the language of msgs.
+func (msgs Messages) ErrorSigning() string { return msgs.text(textErrorSigning) }
 
 // ErrorGitHub says "GitHub did not confirm your access to the repository."
 // in the language the app shows under cx.

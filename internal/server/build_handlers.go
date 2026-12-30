@@ -55,6 +55,8 @@ type buildsView struct {
 	Signing  []signingRepo
 	Secrets  []repoSecret
 	Profiles []signing.ProfileRole
+	// AzureURL explains how to sign Windows packages in the cloud.
+	AzureURL string
 	Form     formState
 	// First leads to the first package. It is nil once the workspace has one.
 	First *firstSteps
@@ -180,7 +182,7 @@ func (s *Server) refuseOnBuilds(w http.ResponseWriter, r *http.Request, user sto
 func (s *Server) renderBuilds(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, form formState) {
 	ctx, query := r.Context(), r.URL.Query()
 	view := &buildsView{
-		Plan: plans.ForWorkspace(workspace.Workspace), Profiles: signing.Profiles, Form: form,
+		Plan: plans.ForWorkspace(workspace.Workspace), Profiles: signing.Profiles, Form: form, AzureURL: s.docsURL("signing", "sign-windows-packages-with-azure"),
 		List: buildList{
 			Repository: query.Get("repository"), Target: query.Get("target"), Status: query.Get("status"),
 			Targets: allBuildTargets, Statuses: statusFilters,
@@ -325,6 +327,7 @@ func buildForm(r *http.Request) cloudapi.StartBuild {
 	return cloudapi.StartBuild{
 		RepositoryID: r.PostFormValue("repository"), Ref: strings.TrimSpace(r.PostFormValue("ref")), Target: r.PostFormValue("target"),
 		Channel: r.PostFormValue("channel"), AppDir: strings.TrimSpace(r.PostFormValue("app_dir")), Pool: cloudapi.Pool(r.PostFormValue("pool")),
+		Signing: cloudapi.SigningPolicy(r.PostFormValue("signing")),
 	}
 }
 
@@ -391,10 +394,7 @@ func (s *Server) renderBuild(w http.ResponseWriter, r *http.Request, user store.
 		return
 	}
 	if build.Status == store.BuildFailed {
-		view.HelpURL = "https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/cloud/builds.md#when-a-build-fails"
-		if s.cfg.Builds.Site != "" {
-			view.HelpURL = "/docs/builds#when-a-build-fails"
-		}
+		view.HelpURL = s.docsURL("builds", "when-a-build-fails")
 	}
 	s.allowGitHubRedirect(w)
 	s.render(w, "build", pageData{
@@ -490,7 +490,7 @@ func (s *Server) handleSetBuildSecret(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	secret := store.BuildSecret{Kind: r.PostFormValue("kind"), Name: strings.TrimSpace(r.PostFormValue("name"))}
+	secret := store.BuildSecret{Kind: r.PostFormValue("kind"), Name: strings.TrimSpace(r.PostFormValue("name")), Scope: scopeForm(r)}
 	if err := s.setBuildSecret(r.Context(), user, workspace, r.PostFormValue("repository"), secret, r.PostFormValue("value")); err != nil {
 		s.refuseSigning(w, r, user, workspace, "secret", err)
 		return

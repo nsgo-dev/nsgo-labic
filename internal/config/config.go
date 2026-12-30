@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,8 @@ type GitHub struct {
 	APIBaseURL     string
 	OAuthBaseURL   string
 	WebhookSecret  string
+	// OldWebhookSecrets are still accepted while GitHub changes to WebhookSecret.
+	OldWebhookSecrets []string
 }
 
 // AgentLimits bounds the resources one agent can consume. The values also
@@ -71,6 +74,7 @@ type Config struct {
 	BaseURL          string
 	DatabaseURL      string
 	SecretKey        []byte
+	OldSecretKeys    [][]byte // Nothing new is protected with them.
 	SessionTTL       time.Duration
 	RunnerMaxActive  int
 	SignupAllowlist  map[string]bool
@@ -159,6 +163,12 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("LABIC_SECRET_KEY must be at least 32 characters")
 	}
 	cfg.SecretKey = []byte(secret)
+	for _, key := range strings.Fields(getenv("LABIC_SECRET_OLD_KEYS")) {
+		if len(key) < 32 {
+			return Config{}, fmt.Errorf("LABIC_SECRET_OLD_KEYS must hold keys of at least 32 characters, separated by spaces")
+		}
+		cfg.OldSecretKeys = append(cfg.OldSecretKeys, []byte(key))
+	}
 
 	if value := getenv("LABIC_SESSION_TTL"); value != "" {
 		ttl, err := time.ParseDuration(value)
@@ -203,6 +213,13 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.GitHub.WebhookSecret != "" && len(cfg.GitHub.WebhookSecret) < 16 {
 		return Config{}, fmt.Errorf("LABIC_GITHUB_WEBHOOK_SECRET must be at least 16 characters")
+	}
+	cfg.GitHub.OldWebhookSecrets = strings.Fields(getenv("LABIC_GITHUB_WEBHOOK_OLD_SECRETS"))
+	if len(cfg.GitHub.OldWebhookSecrets) > 0 && cfg.GitHub.WebhookSecret == "" {
+		return Config{}, fmt.Errorf("LABIC_GITHUB_WEBHOOK_OLD_SECRETS needs LABIC_GITHUB_WEBHOOK_SECRET")
+	}
+	if slices.ContainsFunc(cfg.GitHub.OldWebhookSecrets, func(secret string) bool { return len(secret) < 16 }) {
+		return Config{}, fmt.Errorf("LABIC_GITHUB_WEBHOOK_OLD_SECRETS must hold secrets of at least 16 characters, separated by spaces")
 	}
 	if value := getenv("LABIC_GITHUB_API_BASE_URL"); value != "" {
 		cfg.GitHub.APIBaseURL = strings.TrimRight(value, "/")

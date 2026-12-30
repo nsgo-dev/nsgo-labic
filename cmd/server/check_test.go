@@ -39,6 +39,24 @@ func expect(t *testing.T, r *report, out *strings.Builder, failed int, lines ...
 	}
 }
 
+func TestCheckNamesOldKeys(t *testing.T) {
+	out := &strings.Builder{}
+	r := &report{out: out}
+	checkOldKeys(r, config.Config{})
+	if out.Len() != 0 {
+		t.Fatalf("without old keys:\n%s", out)
+	}
+	checkOldKeys(r, config.Config{OldSecretKeys: [][]byte{[]byte("old-session-key")}, GitHub: config.GitHub{OldWebhookSecrets: []string{"old-webhook-secret"}}})
+	for _, want := range []string{"warn  session key: LABIC_SECRET_OLD_KEYS", "warn  GitHub webhook: LABIC_GITHUB_WEBHOOK_OLD_SECRETS"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if r.failed != 0 || strings.Contains(out.String(), "old-session-key") || strings.Contains(out.String(), "old-webhook-secret") {
+		t.Fatalf("%d failures:\n%s", r.failed, out)
+	}
+}
+
 func TestCheckNamesWhatTheAppMisses(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

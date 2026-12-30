@@ -222,10 +222,14 @@ func testCommitStatuses(t *testing.T, st Store) {
 	c.must(err)
 	pending := claim(first.ID, BuildQueued, 1)
 	// The build ends while the first state is on its way. Nobody may send the result before that request is over.
+	c.must(st.SetBuildSigning(c.ctx, first.ID, cloudapi.SigningSigned, nil))
 	finish(first.ID, BuildSucceeded)
 	none("two workers report one status")
 	c.must(st.ReleaseCommitStatus(c.ctx, pending, nil))
 	result := claim(first.ID, BuildSucceeded, 1)
+	if pending.Signing != "" || result.Signing != cloudapi.SigningSigned {
+		t.Fatalf("signing = %q and %q", pending.Signing, result.Signing)
+	}
 	later := c.now.Add(5 * time.Minute)
 	c.must(st.ReleaseCommitStatus(c.ctx, result, &later))
 	none("a failed status is due at once")

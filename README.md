@@ -201,6 +201,7 @@ With `LABIC_RUNNERS_FILE`, each queued job that asks for a class of the file get
 | `LABIC_TRUSTED_PROXIES` | no | - | Comma-separated networks whose `X-Forwarded-For` header names the client, such as `10.42.0.0/16` |
 | `LABIC_DATABASE_URL` | yes | - | PostgreSQL connection string; direct, not through a transaction pooler |
 | `LABIC_SECRET_KEY` | yes | - | 32 or more characters; signs state, encrypts GitHub tokens |
+| `LABIC_SECRET_OLD_KEYS` | no | - | Earlier keys, separated by spaces, while you [replace the key](docs/runbook.md#replace-a-key) |
 | `LABIC_SESSION_TTL` | no | `168h` | Session lifetime |
 | `LABIC_GITHUB_APP_ID` | yes | - | GitHub App id, used to sign app JWTs |
 | `LABIC_GITHUB_PRIVATE_KEY_FILE` | yes | - | Path to the App private key |
@@ -208,6 +209,7 @@ With `LABIC_RUNNERS_FILE`, each queued job that asks for a class of the file get
 | `LABIC_GITHUB_CLIENT_SECRET` | yes | - | GitHub App client secret |
 | `LABIC_GITHUB_APP_SLUG` | yes | - | GitHub App slug for the install URL |
 | `LABIC_GITHUB_WEBHOOK_SECRET` | for jobs | - | GitHub webhook secret; without it job dispatch is off |
+| `LABIC_GITHUB_WEBHOOK_OLD_SECRETS` | no | - | Earlier webhook secrets, separated by spaces, which are still accepted while you [replace the secret](docs/runbook.md#replace-a-key) |
 | `LABIC_SIGNUP_ALLOWLIST` | official | - | Comma-separated GitHub logins that may [sign in](#who-may-sign-in) |
 | `LABIC_JOBS_ENABLED` | no | `true` | `false` leaves out GitHub Actions jobs: no pages for runners, jobs and agents, and no agent API. Needs `LABIC_BUILDS_ENABLED=true` |
 | `LABIC_SUPPORT_EMAIL` | with a [product site](docs/builds.md#product-site) | - | Address that pages name to people without access, with stopped builds or with a failed build |

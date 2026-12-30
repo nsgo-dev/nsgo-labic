@@ -40,6 +40,24 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+func TestOldKeys(t *testing.T) {
+	one, two := strings.Repeat("1", 32), strings.Repeat("2", 32)
+	cfg, err := Load(env(valid(map[string]string{
+		"LABIC_SECRET_OLD_KEYS":            one + " " + two,
+		"LABIC_GITHUB_WEBHOOK_SECRET":      strings.Repeat("w", 16),
+		"LABIC_GITHUB_WEBHOOK_OLD_SECRETS": strings.Repeat("v", 16),
+	})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.OldSecretKeys) != 2 || string(cfg.OldSecretKeys[0]) != one || string(cfg.OldSecretKeys[1]) != two {
+		t.Fatalf("%d old keys", len(cfg.OldSecretKeys))
+	}
+	if len(cfg.GitHub.OldWebhookSecrets) != 1 || cfg.GitHub.OldWebhookSecrets[0] != strings.Repeat("v", 16) {
+		t.Fatalf("%d old webhook secrets", len(cfg.GitHub.OldWebhookSecrets))
+	}
+}
+
 func TestOfficialEditionNeedsAllowlist(t *testing.T) {
 	_, err := Load(env(valid(map[string]string{"LABIC_EDITION": "official"})))
 	if err == nil {
@@ -60,11 +78,14 @@ func TestOfficialEditionNeedsAllowlist(t *testing.T) {
 
 func TestRejectsBadSettings(t *testing.T) {
 	cases := map[string]map[string]string{
-		"short secret":    {"LABIC_SECRET_KEY": "short"},
-		"unknown edition": {"LABIC_EDITION": "private"},
-		"bad base url":    {"LABIC_BASE_URL": "localhost:8080"},
-		"bad session ttl": {"LABIC_SESSION_TTL": "-1h"},
-		"empty brand":     {"LABIC_BRAND": "   "},
+		"short secret":             {"LABIC_SECRET_KEY": "short"},
+		"short old secret":         {"LABIC_SECRET_OLD_KEYS": strings.Repeat("o", 32) + " short"},
+		"short old webhook secret": {"LABIC_GITHUB_WEBHOOK_SECRET": strings.Repeat("w", 16), "LABIC_GITHUB_WEBHOOK_OLD_SECRETS": "short"},
+		"old webhook secret alone": {"LABIC_GITHUB_WEBHOOK_OLD_SECRETS": strings.Repeat("w", 16)},
+		"unknown edition":          {"LABIC_EDITION": "private"},
+		"bad base url":             {"LABIC_BASE_URL": "localhost:8080"},
+		"bad session ttl":          {"LABIC_SESSION_TTL": "-1h"},
+		"empty brand":              {"LABIC_BRAND": "   "},
 	}
 	for name, values := range cases {
 		t.Run(name, func(t *testing.T) {

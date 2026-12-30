@@ -3,12 +3,10 @@ package buildrunner
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
+	"slices"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 )
 
 const (
@@ -20,64 +18,73 @@ const (
 	maxLogQueue = 20000
 )
 
+// chunkSize is how much of an unfinished line is kept before a part of it becomes a line of its own.
+const chunkSize = 64 << 10
+
 // logWriter splits output into lines, masks secrets and queues them for upload.
 type logWriter struct {
-	mask *strings.Replacer
+	mask *masker
 
-	mu      sync.Mutex
+	mu sync.Mutex
+	// partial is the output since the last line or chunk. Its first covered bytes belong to a secret that the chunk before has masked.
 	partial []byte
+	covered int
 	lines   []string
 	dropped bool
 	// diskFull is set once a line says that the disk is full.
 	diskFull bool
 }
 
-func newLogWriter(secrets []Secret, credentials []signing.Credential) *logWriter {
-	pairs := []string{}
-	add := func(value string) {
-		// Very short values would mask ordinary text.
-		if value = strings.TrimSpace(value); len(value) >= 6 {
-			pairs = append(pairs, value, "[masked]")
+// newLogWriter hides everything secret that the runner has: what is in spec, and its own tokens.
+func newLogWriter(spec Spec, tokens ...string) *logWriter {
+	secrets := append([]string{spec.SourceToken}, tokens...)
+	for _, secret := range spec.Secrets {
+		secrets = append(secrets, string(secret.Value))
+	}
+	for _, credential := range spec.Signing {
+		secrets = append(secrets, credential.Secrets()...)
+	}
+	return &logWriter{mask: newMasker(secrets)}
+}
+
+// shortSecrets names the values that are too short for the log to hide them.
+func shortSecrets(spec Spec) []string {
+	var names []string
+	short := func(value string) bool { return value != "" && len(strings.TrimSpace(value)) < MinSecret }
+	for _, secret := range spec.Secrets {
+		if short(string(secret.Value)) {
+			names = append(names, secret.Name)
 		}
 	}
-	for _, secret := range secrets {
-		value := string(secret.Value)
-		add(value)
-		add(base64.StdEncoding.EncodeToString(secret.Value))
-		// Output is handled by line, so a multi-line value is masked by line.
-		for _, line := range strings.Split(value, "\n") {
-			add(line)
+	for _, credential := range spec.Signing {
+		if slices.ContainsFunc(credential.Secrets(), short) {
+			names = append(names, "a password of "+credential.Kind)
 		}
 	}
-	for _, credential := range credentials {
-		for _, value := range credential.Secrets() {
-			add(value)
-			add(base64.StdEncoding.EncodeToString([]byte(value)))
-			for _, line := range strings.Split(value, "\n") {
-				add(line)
-			}
-		}
-	}
-	return &logWriter{mask: strings.NewReplacer(pairs...)}
+	return names
 }
 
 func (w *logWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.partial = append(w.partial, p...)
+	written := len(p)
+	// A zero byte inside a secret would keep it from being found.
+	p = bytes.ReplaceAll(p, []byte{0}, nil)
 	for {
-		i := bytes.IndexByte(w.partial, '\n')
+		i := bytes.IndexByte(p, '\n')
 		if i < 0 {
 			break
 		}
-		w.addLocked(string(w.partial[:i]))
-		w.partial = w.partial[i+1:]
+		w.partial = append(w.partial, p[:i]...)
+		w.addLocked(len(w.partial))
+		p = p[i+1:]
 	}
-	if len(w.partial) > 64<<10 {
-		w.addLocked(string(w.partial))
-		w.partial = nil
+	w.partial = append(w.partial, p...)
+	// A secret that starts in a chunk has to be seen to its end.
+	for len(w.partial) > chunkSize+w.mask.longest {
+		w.addLocked(chunkSize)
 	}
-	return len(p), nil
+	return written, nil
 }
 
 // sawDiskFull reports whether the output said that the disk is full.
@@ -87,16 +94,18 @@ func (w *logWriter) sawDiskFull() bool {
 	return w.diskFull
 }
 
-func (w *logWriter) addLocked(line string) {
+// addLocked makes a line of the first size bytes of the output that waits.
+func (w *logWriter) addLocked(size int) {
+	// Masking comes first, so cutting a line cannot leave part of a secret.
+	line, covered := w.mask.mask(w.partial, size, w.covered)
+	w.partial, w.covered = append(w.partial[:0], w.partial[size:]...), covered
 	// C programs write the message with a capital N.
 	w.diskFull = w.diskFull || strings.Contains(line, "o space left on device")
 	if len(w.lines) >= maxLogQueue {
 		w.dropped = true
 		return
 	}
-	// Masking comes first, so cutting a line cannot leave part of a secret.
-	line = strings.ToValidUTF8(w.mask.Replace(strings.TrimRight(line, "\r")), "?")
-	line = strings.ReplaceAll(line, "\x00", "")
+	line = strings.ToValidUTF8(strings.TrimRight(line, "\r"), "?")
 	if len(line) > maxLogLine {
 		line = strings.ToValidUTF8(line[:maxLogLine], "") + "…"
 	}
@@ -108,8 +117,7 @@ func (w *logWriter) take(final bool) []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if final && len(w.partial) > 0 {
-		w.addLocked(string(w.partial))
-		w.partial = nil
+		w.addLocked(len(w.partial))
 	}
 	if w.dropped && len(w.lines) < maxLogQueue {
 		w.lines = append(w.lines, "[some output was dropped]")

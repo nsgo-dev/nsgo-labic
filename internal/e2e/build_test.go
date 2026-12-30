@@ -350,7 +350,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if err := db.SetWorkspacePlan(ctx, workspace.ID, "starter"); err != nil {
 		t.Fatal(err)
 	}
-	if resp, body := b.do("POST", "/builds/secrets", url.Values{"repository": {"101"}, "kind": {"env"}, "name": {"NSGO_E2E_PASSWORD"}, "value": {secret}}); resp.StatusCode != http.StatusSeeOther {
+	if resp, body := b.do("POST", "/builds/secrets", url.Values{"repository": {"101"}, "kind": {"env"}, "name": {"NSGO_E2E_PASSWORD"}, "value": {secret}, "systems": {"linux", "windows", "android", "macos", "ios"}}); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save secret = %d %s", resp.StatusCode, body)
 	}
 	// signers maps the system of a target to the certificate that must sign it.
@@ -457,6 +457,10 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 					got, err := signer(match[2], []byte(raw))
 					if err != nil || got != expected {
 						t.Fatalf("%s: %s is signed by %s, want %s: %v", target, match[2], got, expected, err)
+					}
+					// The machine reads the signature on its own, from the same file.
+					if !strings.Contains(body, `certificate SHA-256 <span class="mono">`+got) {
+						t.Fatalf("%s: the page does not show the signer of %s", target, match[2])
 					}
 					t.Logf("%s: signed by the uploaded certificate, SHA-256 %s", target, got)
 				}

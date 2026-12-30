@@ -29,7 +29,7 @@ func TestDescribe(t *testing.T) {
 		cloudapi.CodeUnauthenticated, cloudapi.CodeForbiddenRole, cloudapi.CodeForbiddenScope, cloudapi.CodeNotFound, cloudapi.CodeInvalidField, cloudapi.CodeWorkspaceSuspended,
 		cloudapi.CodePlanRequired, cloudapi.CodeApplePlanRequired, cloudapi.CodePrivatePlanRequired, cloudapi.CodeCreditsExhausted, cloudapi.CodeBuildsExhausted, cloudapi.CodeAccountTooNew,
 		cloudapi.CodeTargetUnavailable, cloudapi.CodeRefNotFound, cloudapi.CodeGitHubUnconfirmed, cloudapi.CodeAlreadyEnded, cloudapi.CodeApprovalMismatch, cloudapi.CodeIdempotencyConflict,
-		cloudapi.CodeRateLimited, cloudapi.CodeClientOutdated, cloudapi.CodeInternal, "of_a_newer_server",
+		cloudapi.CodeSigningRequired, cloudapi.CodeRateLimited, cloudapi.CodeClientOutdated, cloudapi.CodeInternal, "of_a_newer_server",
 	}
 	for _, language := range []string{"en", "zh-Hans"} {
 		speak(t, language, func(_ *core.Scope, m locales.Messages) {

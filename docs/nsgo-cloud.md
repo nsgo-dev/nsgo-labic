@@ -184,10 +184,12 @@ the account and follow the same retention as packages.
 - Credentials belong to one repository: Apple certificates, profiles and App Store
   Connect keys, Windows certificates and Android keystores, checked when they are
   saved. [`cloud/signing.md`](cloud/signing.md) describes them.
-- A build gets only the credentials that its target needs, and only when a rule of the repository names its branch or tag. Without a rule nothing signs. A rule is for branches or for tags, and the build records which of them its ref was when it started. A commit id is neither: GitHub also finds the commits of forks by id, and their authors may not push.
+- A build gets only the credentials that sign its target and channel, the variables and files that the customer chose for them, and all of that only when a rule of the repository names its branch or tag. Without a rule nothing signs. A rule is for branches or for tags, and the build records which of them its ref was when it started. A commit id is neither: GitHub also finds the commits of forks by id, and their authors may not push.
 - Each credential has a random data key, which a key in Google Cloud KMS wraps. The account, repository and secret name are authenticated with both, so a row copied to another repository does not decrypt. The row names its KMS key, and only keys in the settings are used.
 - A deployment without KMS encrypts with `LABIC_BUILD_SECRETS_KEY`, separate from the session key. The gcp launcher refuses that unless the operator allows it.
 - Values are delivered to one machine, when it claims the build and before it starts, and masked in logs.
+- A package for an app store must be signed unless the person who starts the build says otherwise. A build that cannot be is refused, or ends without a charge when that shows at its machine. The build keeps what it signed with, and each package the certificate that the machine found in it.
+- For Windows, a `.pfx` file signs, or Azure Artifact Signing through six variables. Hardware tokens cannot work on a machine that is made for one build. A credential type of its own for cloud signing can come later.
 - An operator can [rotate the key or move to KMS](builds.md#move-to-kms) without losing credentials.
 
 ### Audit
@@ -284,8 +286,7 @@ Included:
   virtual machine on a build host
 - Workspaces with members and roles
 - Self-hosted build hosts for Enterprise workspaces
-- Encrypted signing credentials per repository, notarization, and refs that may
-  sign
+- Encrypted signing credentials per repository, notarization, refs that may sign, and the signer of each package
 - Builds on push of a branch or tag, and commit statuses
 - Email about failed builds, used credits, failed payments and expiring signing credentials
 - Metering, plan limits, concurrency, retention, cancellation and audit

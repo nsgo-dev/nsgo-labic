@@ -172,9 +172,29 @@ Make sure that the request comes from the owner of the GitHub account, for examp
 
 Backups hold the data until their retention ends, 14 days in the example. After a restore, do this again.
 
+## Replace a key
+
+Do this at intervals, when someone leaves who knew a key, and at once after a leak. After changing a Secret, restart the server: `kubectl -n nsgo-cloud rollout restart deployment/labic`. With these steps nobody is signed out and no event is lost.
+
+| Key | Steps |
+|-----|-------|
+| `LABIC_SECRET_KEY` | 1. Set a new one, put the previous one into `LABIC_SECRET_OLD_KEYS`, and restart. 2. Run `labic-server rotate-secrets`. 3. Remove `LABIC_SECRET_OLD_KEYS` and restart. New values use only the new key from step 1 on |
+| GitHub webhook secret | 1. Set `LABIC_GITHUB_WEBHOOK_SECRET` to a new one, put the previous one into `LABIC_GITHUB_WEBHOOK_OLD_SECRETS`, and restart. 2. Enter the new one in the App's settings. 3. When **Advanced** there shows new deliveries with an answer of 202, remove `LABIC_GITHUB_WEBHOOK_OLD_SECRETS` and restart |
+| GitHub App private key | Generate a second one in the App's settings, deploy it, then delete the first. Both work until then |
+| GitHub client secret | The same: generate, deploy, delete |
+| Bucket key | Create a second one with the same rights, deploy it, run `labic-server check`, then delete the first |
+| Stripe key | Roll it in the Dashboard and let the previous one live for a day. Deploy the new one and run `labic-server check` |
+| Stripe webhook secret | Roll it in the Dashboard and let the previous one live for a day. Stripe signs with both, so deploy the new one within that day |
+| Password of the mail server | Create a second one at the provider, deploy it, run `labic-server check`, then delete the first |
+| Launcher's service account key, and those of [on-demand runners](on-demand-runners.md) | `gcloud iam service-accounts keys create`, deploy it, run `labic-server check`, then `gcloud iam service-accounts keys delete` with the first |
+| Credential for the signing key, `kms.json` | The same. A control plane on a virtual machine of Google Cloud, or with workload identity federation, [needs no such key](deploy.md#create-the-signing-key): prefer that |
+| Signing key in KMS, or `LABIC_BUILD_SECRETS_KEY` | [Move to another KMS key](builds.md#move-to-kms), or [rotate the encryption key](builds.md#rotate-the-encryption-key) |
+
+`labic-server rotate-secrets` can run while the server does, and again after a failure. Backups from before a rotation need the old key, so keep it with them.
+
 ## A key leaked
 
-Replace the key first and look for damage afterwards. After changing a Secret, restart the server: `kubectl -n nsgo-cloud rollout restart deployment/labic`.
+Replace the key first, with the [steps above](#replace-a-key) but without a pause between them: make the old key useless at its issuer at once, and leave an old webhook secret out of the settings. Then look for damage.
 
 | Key | Replace it | Damage |
 |-----|------------|--------|
@@ -183,7 +203,7 @@ Replace the key first and look for damage afterwards. After changing a Secret, r
 | Launcher's service account key | Create a new key, deploy it, then delete the old one with `gcloud iam service-accounts keys delete` | It can create and read machines in the build project |
 | Bucket key | Create a new one, deploy it, then delete the old one | It can read every package |
 | Stripe key | Roll it in the Dashboard | Review the account's log |
-| `LABIC_SECRET_KEY` | Deploy a new one, then sign everyone out with `delete from sessions`: sessions do not depend on the key, but the stored GitHub tokens cannot be read until people sign in again. Saved Google Cloud accounts must be entered again | With a copy of the database, it opens users' GitHub tokens |
+| `LABIC_SECRET_KEY` | [Replace it](#replace-a-key), with the old one in `LABIC_SECRET_OLD_KEYS` until `labic-server rotate-secrets` has run. Then sign everyone out with `delete from sessions`, which gives them new GitHub tokens | With a copy of the database, it opens users' GitHub tokens |
 | Credential for the signing key, `kms.json` | Create a new key of the service account, deploy it, then delete the old one with `gcloud iam service-accounts keys delete`. Compare the audit log of Cloud KMS with the builds that signed | With a copy of the database, it opens every signing credential until it is deleted. If the log shows foreign use, customers must revoke their certificates and keys: tell them at once |
 | `LABIC_BUILD_SECRETS_KEY` | [Rotate it](builds.md#rotate-the-encryption-key) | With a copy of the database, it opens every signing credential. Customers must then revoke their certificates and keys: tell them at once |
 | Password of the mail server | Create a new one at the provider, deploy it, then delete the old one | It can send mail in your name. Review the provider's log |

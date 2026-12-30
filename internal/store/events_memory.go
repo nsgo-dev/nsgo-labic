@@ -169,6 +169,11 @@ func (m *Memory) ClaimCommitStatus(_ context.Context, now, until time.Time) (Com
 		if s.next != nil && !s.next.After(now) && (s.claimed == nil || !s.claimed.After(now)) {
 			s.claimed = &until
 			s.Attempts++
+			for _, b := range m.builds.builds {
+				if b.ID == s.BuildID {
+					s.Signing = b.Signing
+				}
+			}
 			return s.CommitStatus, nil
 		}
 	}

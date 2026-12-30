@@ -47,6 +47,8 @@ jobs:
           fi
       - name: Go checks
         run: make test
+      - name: Sign a Windows program with jsign
+        run: ./scripts/ci-jsign.sh
       - name: Site tests
         env:
           CHROME_PATH: /usr/bin/google-chrome

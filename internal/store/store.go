@@ -221,6 +221,7 @@ type Store interface {
 	BuildTriggerStore
 	EventStore
 	MailStore
+	SealedStore
 	BuildCreditStore
 	APITokenStore
 

@@ -83,7 +83,7 @@ tag pattern, and a target. To use them:
 
 1. Subscribe the GitHub App to the **Push** event and set
    `LABIC_GITHUB_WEBHOOK_SECRET`.
-2. To show results next to commits, also give the App **Commit statuses: read and write** and set `LABIC_BUILD_COMMIT_STATUS=true`. The status names the target and links to the build; it never contains log text.
+2. To show results next to commits, also give the App **Commit statuses: read and write** and set `LABIC_BUILD_COMMIT_STATUS=true`. The status names the target, says whether the packages are signed and links to the build; it never contains log text.
 
 For every push, the control plane checks that the member who made the trigger is still a developer in the workspace and can still read the repository on GitHub. Plan limits apply as for other builds. **Builds** lists the pushes of the last 90 days that started no build with the reason, and the audit log records them.
 
@@ -198,7 +198,7 @@ Runners must reach the control plane at a public address on port 443.
 
 ### Image
 
-`deploy/versions.env` holds the versions of Go and NSGo, and NSGo's checksums, for both images and for CI. For a new release, change it there, and change the base image of the Dockerfile when Go changes, then build new images.
+`deploy/versions.env` holds the versions of Go, NSGo, jsign and its Java runtime, and the checksums of the last three, for both images and for CI. For a new release, change it there, and change the base image of the Dockerfile when Go changes, then build new images.
 
 ```bash
 gcloud compute instances create image-builder --zone=<zone> \
@@ -372,10 +372,11 @@ encryption is tied to the old owner; enter them again.
 
 ## Signing
 
-Customers upload the credentials that [`cloud/signing.md`](cloud/signing.md)
-describes.
+Customers upload the credentials that [`cloud/signing.md`](cloud/signing.md) describes. The control plane records for each build whether it could sign and with what, and the machine reports the certificate that it reads from each package. The audit log lists the credentials that each build got.
 
-Unit tests cover the checks, the choice of credentials per target, the branches and tags that may sign, the rotation, a stand-in for Cloud KMS, and the runner's commands against a stand-in for `security`. The end-to-end test uploads a generated Android keystore and Windows certificate through the form and compares them with the signers of the APK, the app bundle and the Windows installer. On a Mac it checks the ad hoc signature of an app without a certificate. No build has been signed with a real Apple certificate yet, or with a Windows or Android certificate of a customer, and no real KMS key has been used.
+Both images hold [jsign](https://ebourg.github.io/jsign/) and a Java runtime for it. They sign Windows packages with [Azure Artifact Signing](cloud/signing.md#sign-windows-packages-with-azure), through the command `nsgo-cloud-sign`. It takes the customer's access from the environment, so that no secret is in the arguments of a process. The machine must reach `login.microsoftonline.com`, the endpoint of the customer's region, both on port 443, and `timestamp.acs.microsoft.com` on port 80.
+
+Unit tests cover the checks, the credentials that each target and channel gets, the branches and tags that may sign, the rotation, a stand-in for Cloud KMS, and the runner's commands against a stand-in for `security`. `scripts/ci-jsign.sh` signs a Windows program with the real jsign, against a stand-in for Azure. The end-to-end test uploads a generated Android keystore and Windows certificate through the form and compares them with the signers of the APK, the app bundle and the Windows installer. On a Mac it checks the ad hoc signature of an app without a certificate. No build has been signed with a real Apple certificate yet, with a Windows or Android certificate of a customer, or with a real Azure account, and no real KMS key has been used.
 
 ### Move to KMS
 
@@ -389,11 +390,11 @@ KMS rotates its key by itself, and older versions of the key still open what the
 
 Without KMS:
 
-1. Set `LABIC_BUILD_SECRETS_KEY` to a new key and `LABIC_BUILD_SECRETS_OLD_KEYS`
-   to the previous one. Several old keys are separated by spaces. Restart.
+1. Set `LABIC_BUILD_SECRETS_KEY` to a new key and `LABIC_BUILD_SECRETS_OLD_KEYS` to the previous one. Several old keys are separated by spaces. Restart.
 2. Run `labic-server rotate-secrets` with the same environment.
-3. Remove `LABIC_BUILD_SECRETS_OLD_KEYS` and restart. Backups made before the
-   rotation still need the old key.
+3. Remove `LABIC_BUILD_SECRETS_OLD_KEYS` and restart. Backups made before the rotation still need the old key.
+
+The [runbook](runbook.md#replace-a-key) has the steps for the other keys.
 
 ## Limits
 

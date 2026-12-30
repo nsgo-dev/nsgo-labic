@@ -143,6 +143,13 @@ func (s *Server) sendStatus(ctx context.Context, status store.CommitStatus) *tim
 		state, description, page = "error", "No build was started. Open NSGo Cloud for the reason.", "/builds#triggers"
 	case store.BuildSucceeded:
 		state, description = "success", "The packages are ready."
+		switch status.Signing {
+		case "", cloudapi.SigningNotNeeded:
+		case cloudapi.SigningSigned:
+			description = "The packages are ready and signed."
+		default:
+			description = "The packages are ready. The build had no signing credentials."
+		}
 	case store.BuildFailed:
 		state, description = "failure", "The build failed."
 	case store.BuildCancelled:
