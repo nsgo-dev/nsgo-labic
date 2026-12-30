@@ -92,7 +92,7 @@ func newStripeHarness(t *testing.T, tax bool) (*buildHarness, *fakeStripe) {
 func (b *buildHarness) stripeEvent(t *testing.T, kind, object, secret string, live bool) int {
 	t.Helper()
 	payload := fmt.Sprintf(`{"id":"evt","type":%q,"livemode":%t,"data":{"object":%s}}`, kind, live, object)
-	at := time.Now().Unix()
+	at := b.app.now().Unix()
 	mac := hmac.New(sha256.New, []byte(secret))
 	fmt.Fprintf(mac, "%d.%s", at, payload)
 	req, _ := http.NewRequest(http.MethodPost, b.server.URL+"/api/v1/stripe/webhook", strings.NewReader(payload))

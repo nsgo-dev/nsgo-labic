@@ -42,6 +42,7 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 | `rate_limited` | 429 | Wait for `Retry-After` |
 | `internal` | 500 | Report `request_id` |
 | `github_unconfirmed` | 502 | GitHub did not confirm access to the repository |
+| `mail_unsent` | 502 | The mail server did not take a message. Only the web pages send mail |
 
 ## Sign-in
 

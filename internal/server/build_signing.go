@@ -39,7 +39,8 @@ func (s *Server) signingRepository(ctx context.Context, user store.User, workspa
 	if !plans.ForWorkspace(workspace.Workspace).Signing {
 		return store.WorkspaceRepository{}, refuse(cloudapi.CodePlanRequired, "Signing needs a paid plan.")
 	}
-	return s.buildRepository(ctx, user.ID, workspace.ID, idOf(id))
+	repo, _, err := s.buildRepository(ctx, user.ID, workspace.ID, idOf(id))
+	return repo, err
 }
 
 // saveSecret encrypts and stores a value and records it.

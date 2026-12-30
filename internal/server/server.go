@@ -92,6 +92,10 @@ type Server struct {
 	recovered time.Time
 	// redeliveries belongs to the maintenance loop.
 	redeliveries redeliveries
+	// mailer is nil when the deployment sends no mail.
+	mailer      mailer
+	codeLimiter *rateLimiter
+	outbox      outboxPasses
 	// background runs work that outlives a request. Tests run it inline.
 	background func(func())
 }
@@ -131,6 +135,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		allocations:      map[int64]map[string]int{},
 		capacityDeclined: map[int64]map[string]time.Time{},
 		capacityRetry:    30 * time.Second,
+		codeLimiter:      newCodeLimiter(),
 		machines:         newMachinePool(),
 	}
 	s.background = func(work func()) {
@@ -241,6 +246,11 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /workspace/invitations", s.handleInvite)
 		mux.HandleFunc("POST /workspace/invitations/{id}/delete", s.handleDeleteInvitation)
 		mux.HandleFunc("POST /workspace/repositories/{id}/delete", s.handleDeleteWorkspaceRepository)
+		mux.HandleFunc("POST /workspace/repositories/{id}/commit-statuses", s.handleCommitStatuses)
+		mux.HandleFunc("POST /workspace/email", s.handleSetEmail)
+		mux.HandleFunc("POST /workspace/email/confirm", s.handleConfirmEmail)
+		mux.HandleFunc("POST /workspace/email/choices", s.handleMailChoices)
+		mux.HandleFunc("POST /workspace/email/delete", s.handleDeleteEmail)
 		mux.HandleFunc("POST /invitations/{id}/accept", s.handleAcceptInvitation)
 		mux.HandleFunc("POST /invitations/{id}/decline", s.handleDeclineInvitation)
 		if cfg.Builds.StripeKey != "" {

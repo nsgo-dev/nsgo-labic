@@ -622,6 +622,9 @@ table.agents col.col-actions { width: 11%; }
 .logs:empty { display: none; }
 
 .inline-form { margin: 0; }
+.card h3 { margin: 18px 0 8px; font-size: 14px; }
+.choices { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 12px 0; font-size: 13px; }
+.choices label { display: flex; gap: 6px; align-items: center; }
 
 .foot {
   display: flex;

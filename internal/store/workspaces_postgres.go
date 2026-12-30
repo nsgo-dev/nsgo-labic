@@ -378,7 +378,7 @@ func (p *Postgres) SigningRules(ctx context.Context, workspaceID int64) ([]Signi
 
 func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error) {
 	rows, err := p.pool.Query(ctx, `
-		select workspace_id, repository_github_id, installation_github_id, full_name, private, default_branch
+		select workspace_id, repository_github_id, installation_github_id, full_name, private, default_branch, commit_statuses
 		from workspace_repositories where workspace_id = $1 order by lower(full_name)`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -387,7 +387,7 @@ func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64)
 	out := []WorkspaceRepository{}
 	for rows.Next() {
 		var r WorkspaceRepository
-		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private, &r.DefaultBranch); err != nil {
+		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.CommitStatuses); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

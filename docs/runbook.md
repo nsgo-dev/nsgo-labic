@@ -28,7 +28,7 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
 
    A process that is gone loses the lock after 25 seconds. `select pg_terminate_backend(<pid>)` takes it away at once, which ends that process if it still runs.
 2. Builds on machines go on without the control plane, and their machines repeat each request for 10 minutes. A build whose machine gave up in a longer outage counts as failed; give its credits back with `labic-server build-credits`.
-3. A push during the outage started nothing. Redeliver the events under **Advanced** in the GitHub App. Events of GitHub Actions jobs [come again](jobs.md#lost-events) by themselves for six hours. Stripe sends its events again by itself.
+3. A push that arrived during the outage started nothing. Redeliver the events under **Advanced** in the GitHub App. Pushes from before it start their builds by themselves. Events of GitHub Actions jobs [come again](jobs.md#lost-events) by themselves for six hours. Stripe sends its events again by itself.
 
 ## Builds do not start
 
@@ -45,6 +45,32 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
 5. `maintenance builds failed` means that queued builds, timeouts and cleanup stand still. The error is almost always from the database.
 
 Builds wait through an outage and start by themselves afterwards. A queued build ends without a charge after 6 hours. For a longer repair, or to stop all new machines at once, use `labic-server pause --reason "<text>"`: the wait then has no end until `labic-server resume`. Builds that have a machine go on.
+
+## Pushes start no builds
+
+1. **Builds** in the workspace lists refused pushes with the reason. For all workspaces, and for pushes that wait for GitHub:
+
+   ```sql
+   select created_at, workspace_id, repository, ref, target, reason from trigger_runs where build_id is null order by created_at desc limit 20;
+   select delivery_id, full_name, ref, received_at, attempts, next_attempt_at from push_events;
+   ```
+
+2. A push that is in neither list did not arrive or matched no trigger. Look for it under **Advanced** in the GitHub App, and redeliver it if it failed.
+3. `build on push failed and will be tried again` names the cause. It is tried for 6 hours.
+4. `outbox failed` names the step that stands still: pushes, commit statuses, notifications or mail. The error is almost always from the database.
+5. `set commit status failed` with `given_up=true` and a 403 or 404 means that an installation has not accepted the permission **Commit statuses: read and write**.
+
+## Members get no mail
+
+1. `labic-server check` signs in to the mail server. A timeout there means that the NetworkPolicy blocks the port; see [`deploy.md`](deploy.md#prepare-the-overlay).
+2. `send notification failed` holds the server's answer and the id of the message, never the address. Messages are tried for 24 hours, and not again after an answer of 5xx.
+
+   ```sql
+   select id, event, attempts, created_at, next_attempt_at, sent_at from notifications order by id desc limit 20;
+   ```
+
+3. `send email code failed` means that a member could not confirm an address.
+4. A provider that reports complaints or bounces for an address: delete it with `delete from user_emails where address = '<address>'`. The member can enter another one.
 
 ## A machine is not destroyed
 
@@ -132,7 +158,7 @@ Make sure that the request comes from the owner of the GitHub account, for examp
    select (select count(*) from builds where workspace_id in (<workspace-ids>) and (status in ('queued', 'launching', 'running') or runner_id <> '' and not runner_released))
      + (select count(*) from build_artifacts where build_id in (select id from builds where workspace_id in (<workspace-ids>)));
    ```
-6. Delete the rest. Builds, logs, signing credentials, credits, triggers and the audit log go with the workspaces, and sessions, signed-in devices, GitHub tokens and the sign-in log with the account:
+6. Delete the rest. Builds, logs, signing credentials, credits, triggers and the audit log go with the workspaces, and sessions, signed-in devices, GitHub tokens, the sign-in log, the email address and its messages with the account:
 
    ```sql
    begin;
@@ -160,6 +186,7 @@ Replace the key first and look for damage afterwards. After changing a Secret, r
 | `LABIC_SECRET_KEY` | Deploy a new one, then sign everyone out with `delete from sessions`: sessions do not depend on the key, but the stored GitHub tokens cannot be read until people sign in again. Saved Google Cloud accounts must be entered again | With a copy of the database, it opens users' GitHub tokens |
 | Credential for the signing key, `kms.json` | Create a new key of the service account, deploy it, then delete the old one with `gcloud iam service-accounts keys delete`. Compare the audit log of Cloud KMS with the builds that signed | With a copy of the database, it opens every signing credential until it is deleted. If the log shows foreign use, customers must revoke their certificates and keys: tell them at once |
 | `LABIC_BUILD_SECRETS_KEY` | [Rotate it](builds.md#rotate-the-encryption-key) | With a copy of the database, it opens every signing credential. Customers must then revoke their certificates and keys: tell them at once |
+| Password of the mail server | Create a new one at the provider, deploy it, then delete the old one | It can send mail in your name. Review the provider's log |
 | Database password | Change it with `alter role`, and update the Secret `labic-db-app` | Everything in the database |
 
 If a customer's own credential appears in a build log, ask the customer to revoke it: logs stay until the plan's retention ends.

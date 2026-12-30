@@ -65,7 +65,11 @@ type Build struct {
 	PrepaidCredits int64
 	RetentionDays  int
 	// OnPush marks a build that a trigger started.
-	OnPush         bool
+	OnPush bool
+	// DeliveryID and TriggerID tell CreateBuild which push starts the build, and CommitStatus the context to report it under on GitHub. Builds that were read leave them empty.
+	DeliveryID     string
+	TriggerID      int64
+	CommitStatus   string
 	RunnerID       string
 	RunnerReleased bool
 	// LaunchAttempts counts the machines that were started for the build and never claimed it.
@@ -272,7 +276,8 @@ func buildCharge(b Build, status BuildStatus, now time.Time) int64 {
 // return that workspace's rows.
 type BuildStore interface {
 	// CreateBuild checks the limits and inserts a queued build in one step, so
-	// concurrent requests cannot pass the same remaining allowance.
+	// concurrent requests cannot pass the same remaining allowance. It returns
+	// ErrConflict when the push of the build already ran its trigger.
 	CreateBuild(ctx context.Context, build Build, limits BuildLimits, periodStart, now time.Time) (Build, error)
 	BuildUsage(ctx context.Context, workspaceID int64, periodStart time.Time) (BuildUsage, error)
 	// LaunchNextBuild moves the workspace's oldest queued build for the launcher
@@ -357,6 +362,8 @@ type BuildStore interface {
 	BuildSecrets(ctx context.Context, workspaceID, repositoryGitHubID int64) ([]BuildSecret, error)
 	// AllBuildSecrets returns the secrets of every workspace, for key rotation.
 	AllBuildSecrets(ctx context.Context) ([]BuildSecret, error)
+	// ExpiringBuildSecrets returns the secrets of every workspace that expire after now and not after before.
+	ExpiringBuildSecrets(ctx context.Context, now, before time.Time) ([]BuildSecret, error)
 	// ReplaceBuildSecretCiphertext stores the Ciphertext, KeyID and WrappedKey of a secret whose value stays the same. It
 	// changes nothing when the secret was changed since old was read.
 	ReplaceBuildSecretCiphertext(ctx context.Context, old []byte, secret BuildSecret) error

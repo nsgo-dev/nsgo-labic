@@ -122,18 +122,28 @@
   <section class="card" id="repositories">
     <h2>Repositories</h2>
     {{if eq $form.Section "repositories"}}{{template "refusal" $form}}{{end}}
-    <p class="card-desc">A repository joins the workspace with its first build or signing secret. Removing it deletes its signing secrets here.</p>
+    <p class="card-desc">A repository joins the workspace with its first build or signing secret. Removing it deletes its signing secrets here.{{if $.CommitStatus}} GitHub shows results next to commits for builds by people who can push to the repository. One of its admins on GitHub can allow it for everyone's builds.{{end}}</p>
     {{if $page.Repositories}}
     <ul class="list">
       {{range $page.Repositories}}
       <li>
         <span>{{.FullName}}{{if .Private}} <span class="muted">private</span>{{end}}</span>
         {{if $page.CanManage}}
-        <form method="post" action="/workspace/repositories/{{.ID}}/delete#repositories">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-          <button class="ghost small" type="submit" aria-label="Remove {{.FullName}}">Remove</button>
-        </form>
+        <span class="actions">
+          {{if $.CommitStatus}}
+          <form method="post" action="/workspace/repositories/{{.ID}}/commit-statuses#repositories">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+            <input type="hidden" name="allowed" value="{{not .CommitStatuses}}">
+            <button class="ghost small" type="submit" aria-label="{{if .CommitStatuses}}Show results on commits of {{.FullName}} only for people who can push{{else}}Show results on commits of {{.FullName}} for everyone's builds{{end}}">{{if .CommitStatuses}}Limit results to people who can push{{else}}Allow results for everyone{{end}}</button>
+          </form>
+          {{end}}
+          <form method="post" action="/workspace/repositories/{{.ID}}/delete#repositories">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+            <button class="ghost small" type="submit" aria-label="Remove {{.FullName}}">Remove</button>
+          </form>
+        </span>
         {{end}}
       </li>
       {{end}}
@@ -191,6 +201,48 @@
       <input type="hidden" name="workspace" value="{{$workspace.ID}}">
       <label>Workspace name <input name="name" value="{{$form.Value "name" "name" $workspace.Name}}" required maxlength="60" autocomplete="off"></label>
       <button class="primary" type="submit">Rename</button>
+    </form>
+  </section>
+</div>
+{{end}}
+
+{{with $page.Email}}
+<div class="tray">
+  <section class="card" id="email">
+    <h2>Your email</h2>
+    {{if eq $form.Section "email"}}{{template "refusal" $form}}{{end}}
+    {{if .Address}}
+    <ul class="list">
+      <li>
+        <span>{{.Address}}</span>
+        <form method="post" action="/workspace/email/delete#email">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+          <button class="ghost small" type="submit" aria-label="Remove {{.Address}}">Remove</button>
+        </form>
+      </li>
+    </ul>
+    <form class="choices" method="post" action="/workspace/email/choices#email">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      <label><input type="checkbox" name="builds" value="on"{{if .BuildMail}} checked{{end}}> Your failed builds</label>
+      <label><input type="checkbox" name="workspace_mail" value="on"{{if .WorkspaceMail}} checked{{end}}> Credits, payments and expiring certificates of workspaces that you manage</label>
+      <button class="ghost small" type="submit">Save</button>
+    </form>
+    {{end}}
+    {{if .Pending}}
+    <form class="create" method="post" action="/workspace/email/confirm#email">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      <label>Code sent to {{.Pending}} <input name="code" required maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false"></label>
+      <button class="primary" type="submit">Confirm</button>
+    </form>
+    {{end}}
+    <form class="create" method="post" action="/workspace/email#email">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      <label>{{if .Address}}New email address{{else}}Email address for notifications{{end}} <input type="email" name="address" value="{{$form.Value "email" "address" .Pending}}" required maxlength="254" autocomplete="email"></label>
+      <button class="{{if .Pending}}ghost{{else}}primary{{end}}" type="submit">Send code</button>
     </form>
   </section>
 </div>

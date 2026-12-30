@@ -400,13 +400,20 @@ func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
 	if len(subscriptions) > 1 {
 		slog.Error("a customer has several subscriptions", "workspace", workspace.ID)
 	}
+	failed := state.PastDue && !workspace.PlanPastDue
+	if failed {
+		// Before the plan, so that Stripe sends the event again when this fails, and the workspace is not past due yet.
+		if err := s.queuePaymentMessage(ctx, workspace, next); err != nil {
+			return err
+		}
+	}
 	if err := s.store.SetSubscriptionPlan(ctx, workspace.ID, next.ID, state.PastDue, state.EndsAt); err != nil {
 		return err
 	}
 	if next.ID != workspace.Plan {
 		s.auditWorkspace(ctx, workspace.ID, "stripe", "plan_changed", next.ID)
 	}
-	if state.PastDue && !workspace.PlanPastDue {
+	if failed {
 		s.auditWorkspace(ctx, workspace.ID, "stripe", "payment_failed", next.ID)
 	}
 	return nil

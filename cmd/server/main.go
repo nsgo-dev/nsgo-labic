@@ -23,6 +23,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/mail"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -326,6 +327,14 @@ func run() error {
 			}
 			app.UseStripe(payments)
 		}
+		if cfg.Builds.Mail != (config.BuildsMail{}) {
+			sender, err := newMail(cfg.Builds.Mail)
+			if err != nil {
+				return err
+			}
+			app.UseMail(sender)
+		}
+		go app.RunOutbox(ctx)
 	}
 	go app.RunMaintenance(ctx, 0)
 	if cfg.Runners.Enabled() {
@@ -604,4 +613,8 @@ func runPlatformAgentRevoke(args []string) error {
 		}
 	}
 	return fmt.Errorf("platform agent %d not found", *id)
+}
+
+func newMail(cfg config.BuildsMail) (*mail.SMTP, error) {
+	return mail.New(mail.Options{Address: cfg.Address, Username: cfg.Username, Password: cfg.Password, From: cfg.From})
 }

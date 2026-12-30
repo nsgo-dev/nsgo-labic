@@ -33,6 +33,8 @@ It cannot change code, settings, issues or workflows. GitHub tells it about push
 | Signing credentials | Encrypted, until you delete them |
 | Audit log | As long as the workspace exists |
 | Names and push addresses of your signed-in devices | Until you sign them out, or 90 days after their last use |
+| Your email address, if you enter one | Until you remove it |
+| Messages sent to you | Text until it is sent, and a note that it was sent for 90 days |
 
 Logs can quote source code, for example in compiler errors. Only members of the
 workspace can read them.

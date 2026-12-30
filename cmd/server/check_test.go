@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -189,6 +190,26 @@ func TestCheckStripe(t *testing.T) {
 		"FAIL  Stripe webhook: missing event charge.refunded")
 	if !strings.Contains(out.String(), "LABIC_STRIPE_PRICE_CREDITS: stripe") || strings.Contains(out.String(), "hidden") {
 		t.Fatalf("output:\n%s", out)
+	}
+}
+
+func TestCheckMail(t *testing.T) {
+	check := func(cfg config.BuildsMail) (*report, *strings.Builder) {
+		out := &strings.Builder{}
+		r := &report{out: out}
+		checkMail(t.Context(), r, cfg)
+		return r, out
+	}
+	r, out := check(config.BuildsMail{})
+	expect(t, r, out, 0, "warn  mail: LABIC_SMTP_ADDRESS is not set, so nobody gets notifications")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener.Close() // Nothing answers there now.
+	r, out = check(config.BuildsMail{Address: listener.Addr().String(), Username: "user", Password: "mail-password", From: "cloud@example.com"})
+	if text := out.String(); r.failed != 1 || !strings.Contains(text, "FAIL  mail: connect to the mail server") || strings.Contains(text, "mail-password") {
+		t.Fatalf("mail check:\n%s", text)
 	}
 }
 

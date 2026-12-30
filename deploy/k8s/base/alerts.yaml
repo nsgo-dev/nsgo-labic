@@ -44,6 +44,13 @@ groups:
         annotations:
           summary: Queued builds, cleanup and retention stand still.
           runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicOutboxFailing
+        expr: sum(count_over_time({container="labic-server"} |= "outbox failed" [10m])) > 2
+        labels:
+          severity: critical
+        annotations:
+          summary: Builds on push, commit statuses or mail stand still.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#pushes-start-no-builds
       - alert: LabicPackagesNotStored
         expr: sum(count_over_time({container="labic-server"} |~ "store package failed|delete expired package failed" [15m])) > 0
         labels:

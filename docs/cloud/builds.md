@@ -38,9 +38,12 @@ Under **Builds → Build on push**, choose a repository, a branch or tag, and a
 target. A star matches any text without a slash: `v*` matches the tag `v1.2.0`.
 
 - Each matching push starts a build and uses the plan's credits.
-- A trigger acts for the member who made it. It stops when that person leaves the
-  workspace or loses access to the repository.
-- The workspace's audit log says why a push did not start a build.
+- A trigger acts for the member who made it. It stops when that person leaves the workspace or loses access to the repository.
+- **Pushes without a build**, on the same page, says why a push did not start a build.
+
+## Results on GitHub
+
+GitHub shows the result of a build next to its commit if the person who started it, or who made its trigger, can push to the repository. A person who is an admin both of the workspace and of the repository on GitHub can allow it for everyone's builds under **Workspace → Repositories**.
 
 ## Variables and files
 

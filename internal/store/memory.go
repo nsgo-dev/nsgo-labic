@@ -40,6 +40,8 @@ type Memory struct {
 	ignoredJobs       map[int64]*IgnoredJob
 	machines          map[int64]*Machine
 	builds            memoryBuilds
+	events            memoryEvents
+	mail              memoryMail
 	workspaces        memoryWorkspaces
 	access            map[int64]AccessGrant
 	apiTokens         memoryTokens
