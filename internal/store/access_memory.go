@@ -3,6 +3,7 @@ package store
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"time"
 )
@@ -33,11 +34,17 @@ func (m *Memory) RevokeAccess(_ context.Context, githubID int64, login string, n
 	}
 	grant.Login, grant.RevokedAt = login, &now
 	m.access[githubID] = grant
+	theirs := func(userID int64) bool {
+		user, ok := m.users[userID]
+		return ok && user.GitHubID == githubID
+	}
 	for hash, session := range m.sessions {
-		if user, ok := m.users[session.UserID]; ok && user.GitHubID == githubID {
+		if theirs(session.UserID) {
 			delete(m.sessions, hash)
 		}
 	}
+	m.dropAPITokensLocked(func(t APIToken) bool { return theirs(t.UserID) })
+	maps.DeleteFunc(m.apiTokens.codes, func(_ string, code APICode) bool { return theirs(code.UserID) })
 	return nil
 }
 

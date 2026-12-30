@@ -31,8 +31,12 @@ func (p *Postgres) RevokeAccess(ctx context.Context, githubID int64, login strin
 			on conflict (github_id) do update set login = excluded.login, revoked_at = excluded.revoked_at`, githubID, login, now); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `delete from sessions where user_id in (select id from users where github_id = $1)`, githubID)
-		return err
+		for _, table := range []string{"sessions", "api_tokens", "api_codes"} {
+			if _, err := tx.Exec(ctx, `delete from `+table+` where user_id in (select id from users where github_id = $1)`, githubID); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

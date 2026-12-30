@@ -247,11 +247,11 @@ labic-server allow --login <github-login> --revoke
 labic-server allow              # lists who was allowed or revoked
 ```
 
-A revocation signs the account out and outranks everything in the list above, in both editions. Another `allow` undoes it. The command asks GitHub for the account's id, so a login that someone else takes later gets no access. The other accounts see the address in `LABIC_SUPPORT_EMAIL`.
+The rules hold for every request, so whoever loses access is signed out at once, in the browser and in apps and tools. A revocation outranks everything in the list above, in both editions. Another `allow` lifts it, and the person signs in again. The command asks GitHub for the account's id, so a login that someone else takes later gets no access. The other accounts see the address in `LABIC_SUPPORT_EMAIL`.
 
 ### Security model
 
-- Sessions use random 256-bit tokens; only the SHA-256 hash is stored.
+- Sessions and the [API](docs/cloud-api.md) use random 256-bit tokens; only the SHA-256 hash is stored.
 - GitHub access and refresh tokens are encrypted with AES-256-GCM before they reach the database and are never returned by an API. An access token that ends within five minutes is refreshed first. When GitHub refuses, the person authorizes the App again, and the answer must come from the same GitHub account.
 - A person sees the repositories that GitHub lists for their own token, read at sign-in, after an installation and on **Refresh repositories**. Webhooks only remove and rename them.
 - Every store query is scoped by user id, so installations, repositories and

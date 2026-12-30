@@ -243,6 +243,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	cfg.Version = version
 	if cfg.Builds.Enabled {
 		if err := preparePackages(cfg.Builds); err != nil {
 			return err

@@ -9,6 +9,7 @@ on:
       - internal/buildhost/**
       - internal/buildrunner/**
       - internal/e2e/**
+      - internal/githubstub/**
       - internal/server/build*.go
       - cmd/build-runner/**
       - deploy/versions.env

@@ -44,6 +44,11 @@ func (s *Server) admit(ctx context.Context, account githubclient.User) error {
 	return refused
 }
 
+// stillAdmitted asks admit about a person who signed in before. Sessions, tokens and codes need it each time, so people who lose access are out with their next request.
+func (s *Server) stillAdmitted(ctx context.Context, user store.User) error {
+	return s.admit(ctx, githubclient.User{ID: user.GitHubID, Login: user.Login})
+}
+
 func (s *Server) refuseSignIn(w http.ResponseWriter, r *http.Request, err error) {
 	var refused *cloudapi.Error
 	if !errors.As(err, &refused) {

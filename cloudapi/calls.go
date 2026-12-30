@@ -44,7 +44,7 @@ func (c *Client) Tokens(ctx context.Context) (Page[TokenInfo], error) {
 	return get[Page[TokenInfo]](ctx, c, nil, "me", "tokens")
 }
 
-// CurrentToken names the token of the request in RevokeToken, so signing out needs no list first.
+// CurrentToken names the token of the request in RevokeToken, so signing out needs no list first. Any token may end itself, whatever its scopes.
 const CurrentToken = "current"
 
 // RevokeToken ends a token at once.

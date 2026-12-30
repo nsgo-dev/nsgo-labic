@@ -301,9 +301,26 @@ func TestEveryRefusalHasACode(t *testing.T) {
 			return c.host("mac")
 		}},
 		{"another host", "enterprise", cloudapi.CodeNotFound, "", func(_ *testing.T, c *refusalCase) error { return c.app.revokeBuildHost(c.ctx, c.user, c.in, "9") }},
+		{"wrong pairing code", "", cloudapi.CodeUnauthenticated, "", func(_ *testing.T, c *refusalCase) error {
+			_, err := c.app.pair(c.ctx, cloudapi.PairRequest{Code: "x", Client: cloudapi.ClientApp})
+			return err
+		}},
+		{"token without the scope", "", cloudapi.CodeForbiddenScope, "", func(_ *testing.T, c *refusalCase) error {
+			return requireScope(store.APIToken{Scopes: []string{"read"}}, cloudapi.ScopeAccount)
+		}},
+		{"another sign-in", "", cloudapi.CodeNotFound, "", func(_ *testing.T, c *refusalCase) error { return c.app.endSignIn(c.ctx, c.user, "9") }},
+		{"many requests", "", cloudapi.CodeRateLimited, "", func(t *testing.T, c *refusalCase) error {
+			limiter := newRateLimiter(1, 1, 1)
+			c.must(t, allowed(limiter, "x"))
+			return allowed(limiter, "x")
+		}},
+		{"a fault of the server", "", cloudapi.CodeInternal, "", func(*testing.T, *refusalCase) error {
+			refused := apiRefusal(errors.New("database unavailable"))
+			return &refused
+		}},
 	}
-	// Only the runner API answers with these. Its own tests check them.
-	covered := map[cloudapi.Code]bool{cloudapi.CodeUnauthenticated: true, cloudapi.CodeClientOutdated: true, cloudapi.CodeInternal: true}
+	// Only the runner API answers with this. Its own tests check it.
+	covered := map[cloudapi.Code]bool{cloudapi.CodeClientOutdated: true}
 	for _, tc := range cases {
 		covered[tc.code] = true
 		t.Run(tc.name, func(t *testing.T) {
@@ -420,7 +437,7 @@ func (c *refusalCase) host(name string) error {
 
 // TestOperationsAnswerWithRefusals keeps handlers of builds and workspaces from refusing with a page alone, which an API could not pass on.
 func TestOperationsAnswerWithRefusals(t *testing.T) {
-	for _, name := range []string{"build_handlers.go", "build_operations.go", "build_hosts.go", "build_signing.go", "build_triggers.go", "workspaces.go", "workspace_operations.go"} {
+	for _, name := range []string{"build_handlers.go", "build_operations.go", "build_hosts.go", "build_signing.go", "build_triggers.go", "workspaces.go", "workspace_operations.go", "sign_in_operations.go"} {
 		inspect(t, name, func(function string, call *ast.CallExpr) {
 			// buildUser answers before an operation: a form that expired, or too many of them.
 			if selector, ok := call.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "fail" && function != "buildUser" {

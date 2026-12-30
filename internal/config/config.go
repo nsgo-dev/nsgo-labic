@@ -63,6 +63,8 @@ func DefaultAgentLimits() AgentLimits {
 }
 
 type Config struct {
+	// Version is the program's, which the API tells its clients. It does not come from the environment.
+	Version          string
 	Edition          Edition
 	Brand            string
 	Listen           string

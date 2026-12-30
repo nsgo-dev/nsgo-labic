@@ -221,6 +221,12 @@ func TestRoleScopeAndVersion(t *testing.T) {
 	reader := cloudapi.New(server.URL, cloudapi.Options{Token: cloud.Token(cloudapi.ScopeRead)})
 	_, err = reader.StartBuild(t.Context(), "w1", start, "k2")
 	wantCode(t, err, cloudapi.CodeForbiddenScope)
+	wantCode(t, reader.RevokeToken(t.Context(), "1"), cloudapi.CodeForbiddenScope)
+	if err := reader.RevokeToken(t.Context(), cloudapi.CurrentToken); err != nil {
+		t.Errorf("a token could not end itself: %v", err)
+	}
+	_, err = reader.Me(t.Context())
+	wantCode(t, err, cloudapi.CodeUnauthenticated)
 
 	cloud.Meta.MinimumClients = map[string]string{"ios": "1.10.0"}
 	_, err = signedIn(cloud, server).Me(t.Context())

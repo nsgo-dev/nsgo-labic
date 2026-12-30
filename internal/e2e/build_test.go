@@ -8,18 +8,13 @@
 package e2e
 
 import (
-	"archive/tar"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
-	"fmt"
 	"io"
-	"io/fs"
 	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
@@ -31,7 +26,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -41,6 +35,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/githubstub"
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
@@ -52,137 +47,10 @@ const (
 	repoName = "acme/private-app"
 	// olderRepoName requires an earlier NSGo and does not declare its tool.
 	olderRepoName = "acme/older-app"
-	sha           = "0123456789abcdef0123456789abcdef01234567"
 	secret        = "e2e-signing-password"
 )
 
 var repoIDs = map[string]string{repoName: "101", olderRepoName: "102"}
-
-// github serves private repositories. A source token works until revoked.
-type github struct {
-	// apps maps the names of repositories to their directories.
-	apps   map[string]string
-	mu     sync.Mutex
-	live   map[string]bool
-	served int
-	next   int
-}
-
-func (g *github) authorized(r *http.Request) (string, bool) {
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	return token, g.live[token]
-}
-
-func (g *github) handler(t *testing.T) http.Handler {
-	reply := func(w http.ResponseWriter, status int, body any) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		json.NewEncoder(w).Encode(body)
-	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]string{"access_token": "user-token"})
-	})
-	mux.HandleFunc("GET /user", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]any{"id": 1, "login": "alice", "name": "Alice", "created_at": "2020-01-01T00:00:00Z"})
-	})
-	mux.HandleFunc("GET /user/installations", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, 200, map[string]any{"installations": []any{map[string]any{"id": 10, "account": map[string]string{"login": "acme"}}}})
-	})
-	mux.HandleFunc("GET /user/installations/10/repositories", func(w http.ResponseWriter, r *http.Request) {
-		repositories := []any{}
-		for name := range g.apps {
-			repositories = append(repositories, map[string]any{"id": json.Number(repoIDs[name]), "full_name": name, "private": true})
-		}
-		reply(w, 200, map[string]any{"repositories": repositories})
-	})
-	mux.HandleFunc("POST /app/installations/10/access_tokens", func(w http.ResponseWriter, r *http.Request) {
-		g.mu.Lock()
-		g.next++
-		token := fmt.Sprintf("source-token-%d", g.next)
-		g.live[token] = true
-		g.mu.Unlock()
-		reply(w, 201, map[string]string{"token": token})
-	})
-	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) {
-		token, ok := g.authorized(r)
-		if !ok {
-			w.WriteHeader(401)
-			return
-		}
-		g.mu.Lock()
-		delete(g.live, token)
-		g.mu.Unlock()
-		w.WriteHeader(204)
-	})
-	mux.HandleFunc("GET /repos/acme/{repo}/commits/{ref}", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := g.authorized(r); !ok {
-			w.WriteHeader(404)
-			return
-		}
-		io.WriteString(w, sha)
-	})
-	mux.HandleFunc("GET /repos/acme/{repo}/contents/{file}", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := g.authorized(r); !ok || r.URL.Query().Get("ref") != sha {
-			w.WriteHeader(404)
-			return
-		}
-		http.ServeFile(w, r, filepath.Join(g.apps["acme/"+r.PathValue("repo")], r.PathValue("file")))
-	})
-	mux.HandleFunc("GET /repos/acme/{repo}/git/ref/heads/main", func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := g.authorized(r); !ok {
-			w.WriteHeader(404)
-			return
-		}
-		io.WriteString(w, `{"ref": "refs/heads/main", "object": {"type": "commit", "sha": "`+sha+`"}}`)
-	})
-	mux.HandleFunc("GET /repos/acme/{repo}/tarball/"+sha, func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := g.authorized(r); !ok {
-			w.WriteHeader(404)
-			return
-		}
-		g.mu.Lock()
-		g.served++
-		g.mu.Unlock()
-		if err := writeTarball(w, g.apps["acme/"+r.PathValue("repo")]); err != nil {
-			t.Errorf("serve the source: %v", err)
-		}
-	})
-	return mux
-}
-
-func writeTarball(w io.Writer, dir string) error {
-	gz := gzip.NewWriter(w)
-	tw := tar.NewWriter(gz)
-	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || !entry.Type().IsRegular() {
-			return err
-		}
-		body, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		name, err := filepath.Rel(dir, path)
-		if err != nil {
-			return err
-		}
-		header := &tar.Header{Name: "acme-app-0123456/" + filepath.ToSlash(name), Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}
-		if err := tw.WriteHeader(header); err != nil {
-			return err
-		}
-		_, err = tw.Write(body)
-		return err
-	})
-	if err != nil {
-		return err
-	}
-	if err := tw.Close(); err != nil {
-		return err
-	}
-	return gz.Close()
-}
 
 type browser struct {
 	t      *testing.T
@@ -266,14 +134,20 @@ func (b *browser) follow(resp *http.Response) (*http.Response, string) {
 	return resp, string(raw)
 }
 
-func (b *browser) state(path string) string {
+// throughGitHub follows a page to GitHub and back.
+func (b *browser) throughGitHub(path string) {
 	b.t.Helper()
 	resp, _ := b.do("GET", path, nil)
-	location, err := resp.Location()
-	if err != nil {
-		b.t.Fatalf("%s = %d: %v", path, resp.StatusCode, err)
+	for range 2 {
+		location, err := resp.Location()
+		if err != nil {
+			b.t.Fatalf("%s leads nowhere: %d: %v", path, resp.StatusCode, err)
+		}
+		if resp, err = b.client.Get(location.String()); err != nil {
+			b.t.Fatal(err)
+		}
+		resp.Body.Close()
 	}
-	return url.QueryEscape(location.Query().Get("state"))
 }
 
 func env(t *testing.T, name string) string {
@@ -319,7 +193,7 @@ func (b build) name() string {
 
 func TestPrivateRepositoryToDownload(t *testing.T) {
 	ctx := context.Background()
-	gh := &github{apps: map[string]string{repoName: env(t, "E2E_APP_DIR")}, live: map[string]bool{}}
+	repositories := []githubstub.Repository{{ID: 101, Name: "private-app", Private: true, Dir: env(t, "E2E_APP_DIR")}}
 	builds := []build{}
 	for _, target := range strings.Fields(env(t, "E2E_TARGETS")) {
 		target, channel, _ := strings.Cut(target, "/")
@@ -327,11 +201,15 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 	versions := map[string]string{repoName: env(t, "E2E_NSGO_VERSION")}
 	if older := os.Getenv("E2E_OLDER_APP_DIR"); older != "" {
-		gh.apps[olderRepoName] = older
+		repositories = append(repositories, githubstub.Repository{ID: 102, Name: "older-app", Private: true, Dir: older})
 		versions[olderRepoName] = env(t, "E2E_OLDER_NSGO_VERSION")
 		builds = append(builds, build{olderRepoName, builds[0].target, ""})
 	}
-	ghServer := httptest.NewServer(gh.handler(t))
+	// The listener comes first, because GitHub and the runner need the final address.
+	control := httptest.NewUnstartedServer(nil)
+	base := "http://" + control.Listener.Addr().String()
+	gh := githubstub.New(base, repositories, func(err error) { t.Error(err) })
+	ghServer := httptest.NewServer(gh)
 	defer ghServer.Close()
 
 	// E2E_RUNNER is the runner executable for a build host on this computer.
@@ -352,9 +230,6 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The listener comes first, because the runner needs the final address.
-	control := httptest.NewUnstartedServer(nil)
-	base := "http://" + control.Listener.Addr().String()
 	settings := map[string]string{
 		"LABIC_SECRET_KEY":           strings.Repeat("session-key-", 4),
 		"LABIC_BASE_URL":             base,
@@ -384,7 +259,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := githubclient.New(1, "client", "secret", "labic", ghServer.URL, ghServer.URL+"/oauth", key, nil)
+	client := githubclient.New(1, "client", "secret", "labic", ghServer.URL, ghServer.URL+githubstub.OAuthPath, key, nil)
 	// Containers send their packages to a bucket. A build host keeps them in a directory of the control plane.
 	var machines launcher.Launcher
 	var packages *blob.S3
@@ -452,8 +327,8 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 
 	jar, _ := cookiejar.New(nil)
 	b := &browser{t: t, base: base, client: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	b.do("GET", "/auth/callback?code=c&state="+b.state("/auth/start"), nil)
-	b.do("GET", "/setup?installation_id=10&state="+b.state("/install"), nil)
+	b.throughGitHub("/auth/start")
+	b.throughGitHub("/install")
 	if resp, body := b.do("GET", "/builds", nil); resp.StatusCode != 200 || !strings.Contains(body, repoName+" (private)") {
 		t.Fatalf("the private repository is not connected: %d", resp.StatusCode)
 	}
@@ -641,10 +516,8 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if !disposed {
 		t.Fatal("a build machine still exists")
 	}
-	gh.mu.Lock()
-	defer gh.mu.Unlock()
 	// One answer to a claim was lost with its token, which ends by itself after an hour.
-	if gh.served != len(builds) || len(gh.live) != 1 {
-		t.Fatalf("source served %d times, live tokens %v", gh.served, gh.live)
+	if served, live := gh.Served(), gh.LiveTokens(); served != len(builds) || live != 1 {
+		t.Fatalf("source served %d times, %d live tokens", served, live)
 	}
 }

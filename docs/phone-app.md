@@ -2,7 +2,7 @@
 
 NSGo Cloud on iOS and Android, in [`app/`](../app): follow builds, read their logs, start, cancel and repeat them, and install packages on Android. It is a module of its own on NSGo v0.8.0, with the app ID `dev.nsgo.cloud`.
 
-**The server does not answer the API yet.** The app speaks the contract in [`cloud-api.md`](cloud-api.md) and runs against `cloudapi/sandbox`, a server in memory, in its tests and in its demo. Signing in to a real server fails until the routes exist.
+**The server answers only the sign-in yet.** The app speaks the contract in [`cloud-api.md`](cloud-api.md) and runs against `cloudapi/sandbox`, a server in memory, in its tests and in its demo. On a real server it signs in, through the browser or with a code from the **Devices** page, and then finds no builds.
 
 ## Running it
 
@@ -18,6 +18,14 @@ go tool nsgo test
 **Try a demo** on the first page needs no server, account or network. Builds started there run through their states in half a minute.
 
 Run on a phone or emulator, `TestScreenshots` saves the main screens in both languages, light and dark, to `.nsgo/test/screenshots/`. On Android with NSGo 0.8.0 it stops at the builds list: presses in a list under the system header land one header too high there. Without a device it checks the same walk and saves nothing. After a change of `locales/*.yaml`, `go tool nsgo i18n` writes the catalog again.
+
+### Against a server on the local network
+
+`scripts/cloud-dev.sh [ADDRESS [APP_DIR]]` runs the control plane with a temporary PostgreSQL and a stand-in for GitHub that signs everyone in as Alice. It needs Go, OpenSSL, and PostgreSQL's `initdb` or Docker. It serves only a private IPv4 address and refuses any other.
+
+1. Start it and open the address that it prints on the computer.
+2. Sign in, open **Devices** and create a code.
+3. In a development build of the app, enter the address of the server, choose **Use a code**, and type it.
 
 ## Files
 

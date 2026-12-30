@@ -35,7 +35,22 @@ func testAccess(t *testing.T, st Store) {
 		_, err := st.CreateSession(ctx, user.ID, hash, now.Add(24*time.Hour))
 		must(err)
 	}
+	for name, user := range map[string]User{"ac-alice": alice, "ac-bob": bob} {
+		_, err := st.CreateAPIToken(ctx, name+"-token", APIToken{UserID: user.ID, Name: "Phone", Client: "app", Scopes: []string{"read"}, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(24 * time.Hour)})
+		must(err)
+		must(st.SaveAPICode(ctx, name+"-code", APICode{Kind: CodePairing, UserID: user.ID, Scopes: []string{"read"}, ExpiresAt: now.Add(24 * time.Hour)}, now))
+	}
 	must(st.RevokeAccess(ctx, 3301, "ac-alice", now.Add(time.Hour)))
+	_, tokenErr := st.APITokenByHash(ctx, "ac-alice-token", now)
+	_, codeErr := st.TakeAPICode(ctx, "ac-alice-code", CodePairing, now)
+	if !errors.Is(tokenErr, ErrNotFound) || !errors.Is(codeErr, ErrNotFound) {
+		t.Fatalf("token and code of a revoked account = %v, %v", tokenErr, codeErr)
+	}
+	_, tokenErr = st.APITokenByHash(ctx, "ac-bob-token", now)
+	_, codeErr = st.TakeAPICode(ctx, "ac-bob-code", CodePairing, now)
+	if tokenErr != nil || codeErr != nil {
+		t.Fatalf("token and code of another account = %v, %v", tokenErr, codeErr)
+	}
 	if grant, err := st.AccessGrant(ctx, 3301); err != nil || grant.RevokedAt == nil || !grant.RevokedAt.Equal(now.Add(time.Hour)) || grant.Note != "asked on Monday" {
 		t.Fatalf("revoked grant = %+v, %v", grant, err)
 	}

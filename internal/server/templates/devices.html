@@ -1,0 +1,48 @@
+{{define "content"}}
+{{$page := .DevicesPage}}
+<section class="head">
+  <div>
+    <h1>Devices</h1>
+  </div>
+</section>
+
+<div class="tray">
+  <section class="card" id="connect">
+    <h2>Connect a phone</h2>
+    {{if $page.Code}}
+    <p>In the NSGo Cloud app, choose Use a code and enter:</p>
+    <p class="pair-code">{{$page.Code}}</p>
+    <p>Or paste this address there:</p>
+    <pre class="logs">{{$page.Link}}</pre>
+    <p class="muted">It works once, for {{$page.Minutes}} minutes. Give it to nobody: whoever has it can sign in as you.</p>
+    {{else}}
+    <p class="card-desc">Signs the NSGo Cloud app in without GitHub on the phone.</p>
+    {{end}}
+    <form method="post" action="/devices/pair">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="{{if $page.Code}}ghost{{else}}primary{{end}}" type="submit">{{if $page.Code}}Create a new code{{else}}Create a code{{end}}</button>
+    </form>
+  </section>
+</div>
+
+<div class="tray">
+  <section class="card" id="signed-in">
+    <h2>Signed-in apps and tools</h2>
+    {{if $page.Devices}}
+    <ul class="list">
+      {{range $page.Devices}}
+      <li>
+        <span>{{.Name}} <span class="muted">{{.Kind}}, last used {{.LastUsedAt.Format "2006-01-02 15:04"}} UTC</span></span>
+        <form method="post" action="/devices/{{.ID}}/revoke">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <button class="ghost small" type="submit" aria-label="Sign out {{.Name}}">Sign out</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="muted">None yet.</p>
+    {{end}}
+  </section>
+</div>
+{{end}}
