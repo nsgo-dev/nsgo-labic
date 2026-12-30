@@ -78,6 +78,9 @@ func TestLaunchWindowsRunner(t *testing.T) {
 	if client.spec.Metadata["startup-script"] != "" || client.spec.Metadata["disable-account-manager"] != "true" {
 		t.Fatalf("metadata = %+v", client.spec.Metadata)
 	}
+	if !client.spec.Display {
+		t.Error("the desktop has no virtual display")
+	}
 	for _, want := range []string{"$sudo = 'true' -eq 'true'", "$interactive = 'true' -eq 'true'", "'" + runnerRequest().JITConfig + "'", "169.254.169.254"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("the script lacks %s", want)

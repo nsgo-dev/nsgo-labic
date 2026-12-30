@@ -81,7 +81,7 @@ Without a public address, a wrong firewall rule alone exposes no machine to the 
 An image needs the guest agent of Google Cloud, which runs startup scripts, as all public images have it. The runner is downloaded from GitHub at each start and compared with GitHub's checksum. That takes a moment, and an image can have the unpacked runner in `/opt/actions-runner` or `C:\actions-runner` instead. GitHub refuses runners that are too old, so renew such an image every month.
 
 - **Linux** needs `systemd`, `iptables`, `curl` and `tar`. Jobs run as the user `runner`, which the startup script creates when the image has none, with a login shell and `XDG_RUNTIME_DIR`.
-- **Windows** jobs run as the user `runner` in a scheduled task without a desktop. With `interactive`, they run on the desktop of that user instead. The image must then create the user as an administrator and log it on automatically, and `sudo` must be `true`.
+- **Windows** jobs run as the user `runner` in a scheduled task without a desktop. With `interactive`, they run on the desktop of that user instead. The image must then create the user as an administrator and log it on automatically, and `sudo` must be `true`. The machine gets a virtual display, and the desktop has 1024 by 768 pixels, as on GitHub's own machines, when the image has [its driver](https://cloud.google.com/compute/docs/instances/enable-instance-virtual-display), which the public images have.
 
 A machine that an image shuts down counts as lost and is deleted.
 

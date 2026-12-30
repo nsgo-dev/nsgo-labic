@@ -68,7 +68,7 @@ func LaunchRunner(ctx context.Context, client gcp.Client, class config.RunnerCla
 	return create(ctx, client, class.Credentials, gcp.Spec{
 		Project: class.Project, Zone: req.Zone, MachineType: req.MachineType, Image: class.Image, Name: req.Name,
 		Network: class.Network, Subnet: class.Subnet, PublicAddress: class.PublicAddress, DiskGB: class.DiskGB, DiskType: class.DiskType,
-		Spot: class.Spot, NestedVirtualization: class.NestedVirtualization,
+		Spot: class.Spot, NestedVirtualization: class.NestedVirtualization, Display: class.Interactive,
 		Metadata: metadata, Labels: RunnerLabels(req.Deployment),
 		MaxRunSeconds: int64(RunnerLifetime(class) / time.Second),
 	})
