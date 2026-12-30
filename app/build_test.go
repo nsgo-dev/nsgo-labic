@@ -52,11 +52,19 @@ func TestCancelBuild(t *testing.T) {
 	if n := h.net.count(http.MethodPost, "/cancel"); n != 0 {
 		t.Fatalf("%d requests although the user kept the build", n)
 	}
+	sameWidth := func(other string) {
+		t.Helper()
+		if log, w := h.Find("id:open-log").Frame.Size.Width, h.Find(other).Frame.Size.Width; log != w {
+			t.Errorf("the log's button is %v wide and %s %v", log, other, w)
+		}
+	}
+	sameWidth("id:cancel")
 	choice = 1
 	h.Press("id:cancel")
 	h.says("id:status", "Cancelled")
 	h.gone("id:cancel")
 	h.wait("id:again")
+	sameWidth("id:again")
 	h.Back()
 	h.wait("text:Cancelled · #4 ·")
 }

@@ -189,7 +189,7 @@ func (b *buildList) header(cx *core.Scope) core.Node {
 		for i, w := range all {
 			items[i] = ui.MenuItem{Text: w.Name, TestID: "workspace-" + w.ID, Checked: func() bool { return w.ID == b.h.workspace.ID }, OnSelect: func() { b.h.choose(w.ID) }}
 		}
-		chips = append(chips, ui.Menu{Label: m.Workspace(), TestID: "workspace", Children: items, Trigger: ui.Button{Text: b.h.workspace.Name, Icon: lucide.ChevronsUpDown, Variant: ui.ButtonSecondary, Label: m.WorkspaceNamed(b.h.workspace.Name)}})
+		chips = append(chips, ui.Menu{Label: m.WorkspaceNamed(b.h.workspace.Name), TestID: "workspace", Children: items, Trigger: ui.Button{Text: b.h.workspace.Name, Icon: lucide.ChevronsUpDown, Variant: ui.ButtonSecondary}})
 	}
 	chips = append(chips, core.Show{When: func() bool { return len(b.h.repos.get().value) > 1 }, Then: func(cx *core.Scope) core.Node { return b.repositoryMenu(cx) }})
 	return core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Bottom: 8}}, Children: []core.Node{
@@ -220,7 +220,7 @@ func (b *buildList) repositoryMenu(cx *core.Scope) core.Node {
 		}
 		return m.AllRepositories()
 	}
-	return ui.Menu{Label: m.Repository(), TestID: "repository", Children: items, MaxHeight: 420, Trigger: ui.Button{TextFunc: name, Icon: lucide.ListFilter, Variant: ui.ButtonSecondary}}
+	return ui.Menu{LabelFunc: func() string { return m.RepositoryNamed(name()) }, TestID: "repository", Children: items, MaxHeight: 420, Trigger: ui.Button{TextFunc: name, Icon: lucide.ListFilter, Variant: ui.ButtonSecondary}}
 }
 
 // empty is the list without rows: still loading, not loaded, or with nothing to list.
