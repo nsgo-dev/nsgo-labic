@@ -28,20 +28,23 @@ func TestCreateSpotInstance(t *testing.T) {
 		return schedule
 	}
 	schedule := create()
-	if schedule["instanceTerminationAction"] != "DELETE" || schedule["provisioningModel"] != nil || body["advancedMachineFeatures"] != nil {
+	if schedule["instanceTerminationAction"] != "DELETE" || schedule["provisioningModel"] != nil || body["advancedMachineFeatures"] != nil || body["displayDevice"] != nil {
 		t.Fatalf("plain machine = %+v", body)
 	}
 	// Without a service account, nothing on the machine can get a token.
 	if body["serviceAccounts"] != nil {
 		t.Fatalf("the machine got a service account: %+v", body["serviceAccounts"])
 	}
-	spec.Spot, spec.NestedVirtualization = true, true
+	spec.Spot, spec.NestedVirtualization, spec.Display = true, true, true
 	schedule = create()
 	if schedule["provisioningModel"] != "SPOT" || schedule["onHostMaintenance"] != "TERMINATE" || schedule["automaticRestart"] != false || schedule["instanceTerminationAction"] != "DELETE" || schedule["maxRunDuration"].(map[string]any)["seconds"] != "900" {
 		t.Fatalf("spot schedule = %+v", schedule)
 	}
 	if features, _ := body["advancedMachineFeatures"].(map[string]any); features["enableNestedVirtualization"] != true {
 		t.Fatalf("features = %+v", body["advancedMachineFeatures"])
+	}
+	if display, _ := body["displayDevice"].(map[string]any); display["enableDisplay"] != true {
+		t.Fatalf("display = %+v", body["displayDevice"])
 	}
 }
 

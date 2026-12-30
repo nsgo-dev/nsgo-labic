@@ -44,6 +44,8 @@ type Spec struct {
 	Spot bool
 	// NestedVirtualization lets the instance run virtual machines of its own.
 	NestedVirtualization bool
+	// Display gives the instance a virtual display. Without one, the desktop of Windows has 640 by 480 pixels and no other mode.
+	Display bool
 }
 
 // Instance is one machine of ListInstances.
@@ -209,6 +211,7 @@ type instanceRequest struct {
 	Labels            map[string]string `json:"labels,omitempty"`
 	Scheduling        *instanceSchedule `json:"scheduling,omitempty"`
 	Features          *instanceFeatures `json:"advancedMachineFeatures,omitempty"`
+	Display           *instanceDisplay  `json:"displayDevice,omitempty"`
 }
 
 type instanceSchedule struct {
@@ -221,6 +224,10 @@ type instanceSchedule struct {
 
 type instanceFeatures struct {
 	EnableNestedVirtualization bool `json:"enableNestedVirtualization"`
+}
+
+type instanceDisplay struct {
+	EnableDisplay bool `json:"enableDisplay"`
 }
 
 type instanceDuration struct {
@@ -319,6 +326,9 @@ func (c *HTTPClient) CreateInstance(ctx context.Context, credentials []byte, spe
 	}
 	if spec.NestedVirtualization {
 		body.Features = &instanceFeatures{EnableNestedVirtualization: true}
+	}
+	if spec.Display {
+		body.Display = &instanceDisplay{EnableDisplay: true}
 	}
 	var operation struct {
 		Name string `json:"name"`

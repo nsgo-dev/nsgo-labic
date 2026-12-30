@@ -52,8 +52,42 @@ Set-Content -Path "$state\start.ps1" -Encoding ASCII -Value @'
 $env:ACTIONS_RUNNER_INPUT_JITCONFIG = Get-Content -Raw -Path C:\labic\jitconfig
 Remove-Item C:\labic\jitconfig
 Set-Location C:\actions-runner
+if (Test-Path C:\labic\display.ps1) { try { & C:\labic\display.ps1 } catch { } }
 & .\run.cmd
 '@
+if ($interactive) {
+  # A desktop as large as on GitHub's own Windows machines. The mode belongs to the session, so the user sets it before the runner starts. An image without the driver of the virtual display keeps its mode.
+  Set-Content -Path "$state\display.ps1" -Encoding ASCII -Value @'
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class LabicDisplay {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct DevMode {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+    public short SpecVersion, DriverVersion, Size, DriverExtra;
+    public int Fields, PositionX, PositionY, DisplayOrientation, DisplayFixedOutput;
+    public short Color, Duplex, YResolution, TTOption, Collate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string FormName;
+    public short LogPixels;
+    public int BitsPerPel, PelsWidth, PelsHeight, DisplayFlags, DisplayFrequency, ICMMethod, ICMIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
+  }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string device, int mode, ref DevMode dm);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref DevMode dm, int flags);
+  public static int Set(int width, int height) {
+    DevMode dm = new DevMode();
+    dm.Size = (short)Marshal.SizeOf(dm);
+    if (!EnumDisplaySettings(null, -1, ref dm)) return -1;
+    dm.PelsWidth = width;
+    dm.PelsHeight = height;
+    dm.Fields = 0x80000 | 0x100000;
+    return ChangeDisplaySettings(ref dm, 0);
+  }
+}
+"@
+[LabicDisplay]::Set(1024, 768) | Out-Null
+'@
+}
 
 $task = @{
   TaskName = 'labic-runner'
