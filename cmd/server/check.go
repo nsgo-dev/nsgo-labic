@@ -340,6 +340,10 @@ func checkMachines(ctx context.Context, r *report, cfg config.Builds, client gcp
 		r.ok(subject, "build hosts ask for work")
 		return
 	}
+	if err := checkImageProtocol(cfg.GCP.Image); err != nil {
+		r.fail(subject, err.Error())
+		return
+	}
 	credentials, err := os.ReadFile(cfg.GCP.CredentialsFile)
 	if err != nil {
 		r.fail(subject, err.Error())

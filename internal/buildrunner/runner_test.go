@@ -1,69 +1,11 @@
 package buildrunner
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-func archiveOf(t *testing.T, headers ...tar.Header) *bytes.Buffer {
-	t.Helper()
-	var buf bytes.Buffer
-	gz := gzip.NewWriter(&buf)
-	tw := tar.NewWriter(gz)
-	for _, header := range headers {
-		body := "body"
-		if header.Typeflag == tar.TypeReg {
-			header.Size = int64(len(body))
-		}
-		header.Mode = 0o644
-		if err := tw.WriteHeader(&header); err != nil {
-			t.Fatal(err)
-		}
-		if header.Typeflag == tar.TypeReg {
-			tw.Write([]byte(body))
-		}
-	}
-	tw.Close()
-	gz.Close()
-	return &buf
-}
-
-func TestUnpackStaysInside(t *testing.T) {
-	parent := t.TempDir()
-	dir := filepath.Join(parent, "source")
-	if err := os.Mkdir(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := unpack(archiveOf(t,
-		tar.Header{Name: "top/", Typeflag: tar.TypeDir},
-		tar.Header{Name: "top/a/b.txt", Typeflag: tar.TypeReg},
-		tar.Header{Name: "top/link", Typeflag: tar.TypeSymlink, Linkname: "a/b.txt"},
-	), dir); err != nil {
-		t.Fatal(err)
-	}
-	if body, err := os.ReadFile(filepath.Join(dir, "link")); err != nil || string(body) != "body" {
-		t.Fatalf("link = %q, %v", body, err)
-	}
-	for name, headers := range map[string][]tar.Header{
-		"parent path": {{Name: "top/../../escape", Typeflag: tar.TypeReg}},
-		"through link": {
-			{Name: "top/out", Typeflag: tar.TypeSymlink, Linkname: ".."},
-			{Name: "top/out/escape", Typeflag: tar.TypeReg},
-		},
-	} {
-		if err := unpack(archiveOf(t, headers...), dir); err == nil {
-			t.Errorf("%s was accepted", name)
-		}
-		if _, err := os.Stat(filepath.Join(parent, "escape")); err == nil {
-			t.Fatalf("%s wrote outside the source", name)
-		}
-	}
-}
 
 func TestSecretFileCannotFollowLink(t *testing.T) {
 	parent := t.TempDir()

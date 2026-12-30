@@ -1,0 +1,68 @@
+name: Runner image
+
+# Makes the image of the build machines on Compute Engine, tries it and publishes it. It starts by hand or from a release tag, and never from a pull request, because it signs in to the cloud. Without its repository variables it does nothing. docs/builds.md explains them.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Two runs at once would delete each other's images as old ones.
+concurrency:
+  group: runner-image
+
+env:
+  PROJECT: ${{ vars.LABIC_IMAGE_GCP_PROJECT }}
+  ZONE: ${{ vars.LABIC_IMAGE_GCP_ZONE }}
+  PROVIDER: ${{ vars.LABIC_IMAGE_WORKLOAD_PROVIDER }}
+  ACCOUNT: ${{ vars.LABIC_IMAGE_SERVICE_ACCOUNT }}
+
+jobs:
+  settings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      complete: ${{ steps.look.outputs.complete }}
+    steps:
+      - name: Look for the settings
+        id: look
+        run: |
+          if [ -n "$PROJECT" ] && [ -n "$ZONE" ] && [ -n "$PROVIDER" ] && [ -n "$ACCOUNT" ]; then
+            echo complete=true >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=No image was made::This repository has no cloud project for images. Set the repository variables LABIC_IMAGE_GCP_PROJECT, LABIC_IMAGE_GCP_ZONE, LABIC_IMAGE_WORKLOAD_PROVIDER and LABIC_IMAGE_SERVICE_ACCOUNT as docs/builds.md explains." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  publish:
+    needs: settings
+    if: needs.settings.outputs.complete == 'true'
+    # A machine of GitHub's own: jobs of other workflows never ran on it.
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a commit of main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Sign in with workload identity
+        # Pinned to v3.1.0, because it handles the token of this workflow.
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77
+        with:
+          workload_identity_provider: ${{ env.PROVIDER }}
+          service_account: ${{ env.ACCOUNT }}
+          project_id: ${{ env.PROJECT }}
+      - name: Build, try and publish the image
+        # This shell sets pipefail, so a failure of the script fails the step.
+        shell: bash
+        run: ./scripts/gcp-publish-image.sh "$PROJECT" "$ZONE" | tee "$RUNNER_TEMP/image.txt"
+      - name: Summary
+        if: always()
+        run: |
+          [ ! -s "$RUNNER_TEMP/image.txt" ] || { echo '```'; cat "$RUNNER_TEMP/image.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"

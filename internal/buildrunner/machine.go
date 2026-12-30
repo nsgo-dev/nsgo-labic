@@ -8,7 +8,11 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
+
+// containerEvents is there in a container only: the root group of a machine has no such file.
+const containerEvents = "/sys/fs/cgroup/memory.events"
 
 // machineState describes the free disk space around dir and, on Linux, the free
 // memory.
@@ -55,12 +59,30 @@ func sentBytes(dir string) int64 {
 	return total
 }
 
+func seconds(d time.Duration) string { return fmt.Sprintf("%.1f s", d.Seconds()) }
+
+// inContainer reports whether this is a Linux container, which shows the numbers of its machine as its own.
+func inContainer() bool {
+	_, err := os.Stat(containerEvents)
+	return err == nil
+}
+
+// sinceBoot ends a line with the time since the machine started. It is empty where the runner did not get a new machine.
+func sinceBoot() string {
+	data, err := os.ReadFile("/proc/uptime")
+	uptime, _, _ := strings.Cut(string(data), " ")
+	up, parseErr := strconv.ParseFloat(uptime, 64)
+	if err != nil || parseErr != nil || inContainer() {
+		return ""
+	}
+	return fmt.Sprintf(", %.1f s after the machine started", up)
+}
+
 // memoryKills counts the processes that Linux has killed for lack of memory: in
 // this container, or on the whole machine outside of one.
 func memoryKills() uint64 {
-	const container = "/sys/fs/cgroup/memory.events"
-	if _, err := os.Stat(container); err == nil {
-		return kernelValue(container, "oom_kill")
+	if inContainer() {
+		return kernelValue(containerEvents, "oom_kill")
 	}
 	return kernelValue("/proc/vmstat", "oom_kill")
 }

@@ -28,6 +28,7 @@ type memoryWorkspaces struct {
 	invitations []Invitation
 	repos       []WorkspaceRepository
 	rules       []memorySigningRule
+	sources     []SourceRepository
 	events      []WorkspaceEvent
 }
 
@@ -392,6 +393,9 @@ func (m *Memory) DeleteWorkspaceRepository(_ context.Context, workspaceID, githu
 		}
 		m.builds.secrets = secrets
 		m.deleteSigningRulesLocked(workspaceID, githubID)
+		m.workspaces.sources = slices.DeleteFunc(m.workspaces.sources, func(s SourceRepository) bool {
+			return s.WorkspaceID == workspaceID && s.RepositoryGitHubID == githubID
+		})
 		m.builds.triggers = slices.DeleteFunc(m.builds.triggers, func(t BuildTrigger) bool {
 			return t.WorkspaceID == workspaceID && t.RepositoryGitHubID == githubID
 		})

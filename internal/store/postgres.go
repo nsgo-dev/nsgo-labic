@@ -246,8 +246,11 @@ func (p *Postgres) UpdateRepository(ctx context.Context, githubID int64, fullNam
 		update repositories set full_name = $2, private = $3 where github_id = $1`, githubID, fullName, private); err != nil {
 		return err
 	}
-	_, err := p.pool.Exec(ctx, `
-		update workspace_repositories set full_name = $2, private = $3 where repository_github_id = $1`, githubID, fullName, private)
+	if _, err := p.pool.Exec(ctx, `
+		update workspace_repositories set full_name = $2, private = $3 where repository_github_id = $1`, githubID, fullName, private); err != nil {
+		return err
+	}
+	_, err := p.pool.Exec(ctx, `update source_repositories set full_name = $2 where source_github_id = $1`, githubID, fullName)
 	return err
 }
 

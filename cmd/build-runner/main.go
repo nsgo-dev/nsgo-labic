@@ -4,6 +4,8 @@ package main
 
 import (
 	"context"
+	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,7 +15,19 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 )
 
+// version is the commit of the build machine image, which its recipe sets.
+var version = "dev"
+
+// imageCaches is where deploy/runner-image.sh puts the caches of a build machine image.
+const imageCaches = "/opt/labic/cache"
+
 func main() {
+	showVersion := flag.Bool("version", false, "print the version and the protocol, and exit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Printf("%s, protocol %d\n", version, buildrunner.Protocol)
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	work, err := os.MkdirTemp("", "labic-build-")
@@ -28,6 +42,10 @@ func main() {
 		Command:     "nsgo",
 		Go:          "go",
 		Security:    "/usr/bin/security",
+		Version:     version,
+	}
+	if info, err := os.Stat(imageCaches); err == nil && info.IsDir() {
+		runner.Caches = imageCaches
 	}
 	err = runner.Run(ctx)
 	os.RemoveAll(work)

@@ -1,0 +1,38 @@
+{{define "source-repositories"}}
+{{$page := .WorkspacePage}}{{$sources := $page.Sources}}{{$form := $page.Form}}
+{{if and $page.CanManage (or $sources.Allowed $sources.Source (eq $form.Section "sources"))}}
+<div class="tray">
+  <section class="card" id="sources">
+    <h2>Private code from other repositories</h2>
+    {{if eq $form.Section "sources"}}{{template "refusal" $form}}{{end}}
+    <p class="card-desc">For Go modules and submodules. Everyone whose code runs in a build can read what the build reads.</p>
+    {{if $sources.Allowed}}
+    <ul class="list">
+      {{range $sources.Allowed}}
+      <li>
+        <span>{{.Repository}} reads {{.FullName}} <span class="muted">allowed by {{.Login}}</span></span>
+        <form method="post" action="/workspace/source-repositories/delete#sources">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="workspace" value="{{$page.Current.ID}}">
+          <input type="hidden" name="repository" value="{{.RepositoryGitHubID}}">
+          <input type="hidden" name="source" value="{{.GitHubID}}">
+          <button class="ghost small" type="submit" aria-label="Stop builds of {{.Repository}} from reading {{.FullName}}">Remove</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{end}}
+    {{if $sources.Source}}
+    <form class="create" method="post" action="/workspace/source-repositories#sources">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$page.Current.ID}}">
+      {{$repository := $form.Value "allow" "repository" $sources.Repository}}{{$source := $form.Value "allow" "source" $sources.Source}}
+      <label>Builds of <select name="repository">{{range $sources.Repositories}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
+      <label>may read <select name="source">{{range $sources.Private}}<option value="{{.ID}}"{{if eq .ID $source}} selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
+      <button class="primary" type="submit">Allow</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{end}}
+{{end}}

@@ -4,7 +4,7 @@
 # Needs Docker, Go and nsgo on PATH. Packages and pages go to $1.
 set -eu
 . ./deploy/versions.env
-older=v0.7.0
+older=v$NSGO_EARLIER_VERSION
 out=${1:?usage: ci-e2e.sh OUTPUT_DIR}
 mkdir -p "$out"
 out=$(cd "$out" && pwd)

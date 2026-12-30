@@ -38,6 +38,7 @@ The clients run their tests and the demo against `cloudapi/sandbox`, a server in
 | `invalid_field`, `target_unavailable`, `ref_not_found` | 400 | The request is wrong; `field` names the part |
 | `already_ended`, `approval_mismatch`, `idempotency_conflict` | 409 | It changed in the meantime |
 | `signing_required` | 409 | The packages could not be signed. The message says what is missing. `"signing": "optional"` in `StartBuild` builds without |
+| `nsgo_outdated` | 400 | The app's `go.mod` requires a version of NSGo that is too old |
 | `ref_ambiguous` | 409 | A branch and a tag have the name in `ref`. Send `refs/heads/<name>` or `refs/tags/<name>` |
 | `already_exists` | 409 | The member or trigger is there already |
 | `limit_reached` | 409 | The workspace has the most of these that the server allows on any plan |

@@ -90,11 +90,13 @@ type Client interface {
 	WebhookDeliveries(ctx context.Context, since time.Time, pages int) ([]WebhookDelivery, error)
 	// RedeliverWebhook asks GitHub to send a delivery again, which it does after its answer. ErrGone means that it cannot send this one.
 	RedeliverWebhook(ctx context.Context, id int64) error
-	SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error)
+	SourceToken(ctx context.Context, installationID int64, repositoryIDs ...int64) (string, error)
 	// ResolveRef finds the commit of the branch or tag with that name. An empty kind looks for both, returns ErrAmbiguousRef when both exist, and takes the name as a commit when neither does.
 	ResolveRef(ctx context.Context, installationID, repositoryID int64, fullName, kind, name string) (Ref, error)
 	// HasFile reports whether a commit holds a file, by its path from the top of the repository.
 	HasFile(ctx context.Context, installationID, repositoryID int64, fullName, commit, file string) (bool, error)
+	// FirstFile returns the first of the files that a commit holds, or an empty name without one.
+	FirstFile(ctx context.Context, installationID, repositoryID int64, fullName, commit string, files []string) (name string, content []byte, err error)
 	// Access and SetCommitStatus return ErrRefused when another try is useless.
 	Access(ctx context.Context, installationID, repositoryID int64, fullName string, user User) (Access, error)
 	SetCommitStatus(ctx context.Context, installationID, repositoryID int64, fullName, sha string, status CommitStatus) error

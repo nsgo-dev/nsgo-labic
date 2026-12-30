@@ -45,6 +45,12 @@ jobs:
             echo "$KUSTOMIZE_SHA256  $RUNNER_TEMP/kustomize.tar.gz" | sha256sum --check
             sudo tar -xzf "$RUNNER_TEMP/kustomize.tar.gz" -C /usr/local/bin kustomize
           fi
+          if ! command -v git-lfs >/dev/null; then
+            . ./deploy/versions.env
+            curl -fsSL -o "$RUNNER_TEMP/git-lfs.tar.gz" "https://github.com/git-lfs/git-lfs/releases/download/v$GIT_LFS_VERSION/git-lfs-linux-amd64-v$GIT_LFS_VERSION.tar.gz"
+            echo "$GIT_LFS_SHA256_LINUX_AMD64  $RUNNER_TEMP/git-lfs.tar.gz" | sha256sum --check
+            sudo tar -xzf "$RUNNER_TEMP/git-lfs.tar.gz" -C /usr/local/bin --strip-components 1 "git-lfs-$GIT_LFS_VERSION/git-lfs"
+          fi
       - name: Go checks
         run: make test
       - name: Sign a Windows program with jsign
@@ -62,7 +68,7 @@ jobs:
     # Builds a new NSGo app from a private repository stand-in in disposable containers.
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ${{ vars.LABIC_LINUX_RUNNER || 'ubuntu-latest' }}
-    timeout-minutes: 50
+    timeout-minutes: 70
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,7 +85,16 @@ jobs:
         with:
           version: v${{ steps.versions.outputs.NSGO_VERSION }}
       - name: Build the runner image
-        run: docker build -f deploy/build-runner.Dockerfile -t labic-build-runner .
+        run: docker build -f deploy/build-runner.Dockerfile --build-arg "VERSION=$GITHUB_SHA" -t labic-build-runner .
+      - name: Try the image with and without its caches
+        # An image for Compute Engine has to pass the same builds before it is published.
+        env:
+          NSGO_VERSION: ${{ steps.versions.outputs.NSGO_VERSION }}
+        run: |
+          try() { docker run --rm --entrypoint /usr/local/share/labic/try-builds.sh labic-build-runner "$@"; }
+          try "$NSGO_VERSION" linux_x64 windows_x64 android_arm64 > "$RUNNER_TEMP/trials.txt"
+          try -cold "$NSGO_VERSION" linux_x64 >> "$RUNNER_TEMP/trials.txt"
+          grep TRIAL-BUILT "$RUNNER_TEMP/trials.txt" | sed 's/^/- /' | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Private repository to downloaded packages
         env:
           E2E_CHROME: /usr/bin/google-chrome

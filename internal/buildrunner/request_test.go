@@ -1,8 +1,6 @@
 package buildrunner
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -91,81 +89,24 @@ func TestUnknownProtocolIsNamed(t *testing.T) {
 	}
 }
 
-// stuckReader gives the first bytes and then nothing until its request ends.
-type stuckReader struct {
-	io.Reader
-	ctx context.Context
-}
-
-func (s stuckReader) Read(p []byte) (int, error) {
-	if n, err := s.Reader.Read(p); err == nil {
-		return n, nil
-	}
-	<-s.ctx.Done()
-	return 0, s.ctx.Err()
-}
-
-func TestSourceIsDownloadedAgain(t *testing.T) {
-	archive := archiveOf(t, tar.Header{Name: "top/main.go", Typeflag: tar.TypeReg}).Bytes()
-	old := archiveOf(t, tar.Header{Name: "top/old.go", Typeflag: tar.TypeReg}).Bytes()
-	for name, tc := range map[string]struct {
-		first func(*http.Request) (*http.Response, error)
-		tries int
-		fails string
-	}{
-		"no connection": {func(*http.Request) (*http.Response, error) { return nil, errors.New("connection refused") }, 2, ""},
-		"fault":         {func(*http.Request) (*http.Response, error) { return text(http.StatusBadGateway, "") }, 2, ""},
-		"broken connection": {func(*http.Request) (*http.Response, error) {
-			return answer(http.StatusOK, io.MultiReader(bytes.NewReader(old[:len(old)-20]), errReader{io.ErrUnexpectedEOF})), nil
-		}, 2, ""},
-		"stuck connection": {func(r *http.Request) (*http.Response, error) {
-			return answer(http.StatusOK, stuckReader{bytes.NewReader(old[:len(old)-20]), r.Context()}), nil
-		}, 2, ""},
-		"not found":      {func(*http.Request) (*http.Response, error) { return text(http.StatusNotFound, "") }, 1, "GitHub answered"},
-		"broken archive": {func(*http.Request) (*http.Response, error) { return text(http.StatusOK, "no archive") }, 1, "read the source archive"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				downloads, revokes := 0, 0
-				client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
-					if r.Method == http.MethodDelete {
-						// The answer of the first try is lost.
-						if revokes++; revokes == 1 {
-							return nil, errors.New("connection reset")
-						}
-						return text(http.StatusUnauthorized, "")
-					}
-					if downloads++; downloads == 1 {
-						return tc.first(r)
-					}
-					return answer(http.StatusOK, bytes.NewReader(archive)), nil
-				})}
-				dir := filepath.Join(t.TempDir(), "source")
-				start := time.Now()
-				err := fetchSource(context.Background(), client, Spec{GitHubAPI: "http://github.test", Repository: "acme/one", CommitSHA: "sha", SourceToken: "source-token"}, dir)
-				if downloads != tc.tries || revokes != 2 || time.Since(start) > 2*time.Minute {
-					t.Fatalf("%d downloads and %d revocations in %s: %v", downloads, revokes, time.Since(start), err)
-				}
-				if tc.fails != "" {
-					if err == nil || !strings.Contains(err.Error(), tc.fails) {
-						t.Fatal(err)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 || entries[0].Name() != "main.go" {
-					t.Fatalf("source = %v, %v", entries, err)
-				}
-			})
+func TestTokenIsRevokedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		revokes := 0
+		client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			// The answer of the first try is lost.
+			if revokes++; revokes == 1 {
+				return nil, errors.New("connection reset")
+			}
+			return text(http.StatusUnauthorized, "")
+		})}
+		err := retry(t.Context(), claimTime, func() error {
+			return revoke(t.Context(), client, Spec{GitHubAPI: "http://github.test", SourceToken: sourceToken})
 		})
-	}
+		if err != nil || revokes != 2 {
+			t.Fatalf("%d tries: %v", revokes, err)
+		}
+	})
 }
-
-type errReader struct{ err error }
-
-func (e errReader) Read([]byte) (int, error) { return 0, e.err }
 
 func TestUploadsThatStop(t *testing.T) {
 	const bucket = "http://secret-name.bucket.test/key"

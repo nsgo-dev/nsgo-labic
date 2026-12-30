@@ -1,55 +1,78 @@
 package buildrunner
 
 import (
-	"archive/tar"
-	"bytes"
-	"compress/gzip"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/githubstub"
 )
 
 const nsgoInstalled = "v0.8.0"
 
-// runBuild runs one build of the files with stand-ins for the control plane,
-// GitHub and nsgo. The stand-in for nsgo runs script for "nsgo build", with the
-// output directory in $out. It returns the result and the log.
-func runBuild(t *testing.T, files map[string]string, script string) (Finish, string) {
+// fixture is one build with stand-ins for the control plane, GitHub and nsgo.
+type fixture struct {
+	// source is that of the private repository acme/one, and others are private repositories by name. public ones need no token.
+	source         githubstub.Source
+	others, public map[string]githubstub.Source
+	// allowed are the names of others that the token opens too.
+	allowed []string
+	secrets []Secret
+	caches  string
+	proxy   string
+	// github sees every request to GitHub before it is answered, and answers it itself when it returns true.
+	github func(w http.ResponseWriter, r *http.Request) bool
+	// script runs in the stand-in for "nsgo build", with the output directory in $out.
+	script string
+}
+
+const sourceToken = "source-token"
+
+// run returns the result and the log.
+func (f fixture) run(t *testing.T) (Finish, string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the nsgo stand-in is a shell script")
 	}
-	var archive bytes.Buffer
-	gz := gzip.NewWriter(&archive)
-	tw := tar.NewWriter(gz)
-	for name, body := range files {
-		if err := tw.WriteHeader(&tar.Header{Name: "top/" + name, Mode: 0o644, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
-			t.Fatal(err)
-		}
-		tw.Write([]byte(body))
-	}
-	tw.Close()
-	gz.Close()
-
 	var (
 		server *httptest.Server
 		result Finish
 		lines  []string
+		gone   atomic.Bool
 	)
+	git, err := githubstub.NewGit(func(token, name string) bool {
+		_, public := f.public[name]
+		return public || token == sourceToken && !gone.Load() && (name == "acme/one" || slices.Contains(f.allowed, name))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer git.Close()
+	for _, sources := range []map[string]githubstub.Source{f.public, f.others, {"acme/one": f.source}} {
+		for _, name := range slices.Sorted(maps.Keys(sources)) {
+			if err := git.Add(name, sources[name]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+ClaimPath, func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(Spec{Protocol: Protocol, GitHubAPI: server.URL, Repository: "acme/one", CommitSHA: "sha", AppDir: ".", Target: "linux_x64", SourceToken: "source-token", MaxMinutes: 5})
+		json.NewEncoder(w).Encode(Spec{Protocol: Protocol, GitHubAPI: server.URL, GitHub: server.URL, Repository: "acme/one", Repositories: f.allowed, CommitSHA: git.Head("acme/one"), AppDir: ".", Target: "linux_x64", SourceToken: sourceToken, MaxMinutes: 5, Secrets: f.secrets})
 	})
 	mux.HandleFunc("POST "+LogsPath, func(w http.ResponseWriter, r *http.Request) {
 		var logs Logs
@@ -61,14 +84,23 @@ func runBuild(t *testing.T, files map[string]string, script string) (Finish, str
 	mux.HandleFunc("PUT "+ArtifactPath, func(w http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body) })
 	mux.HandleFunc("POST "+CommitPath, func(w http.ResponseWriter, r *http.Request) {})
 	mux.HandleFunc("POST "+FinishPath, func(w http.ResponseWriter, r *http.Request) { json.NewDecoder(r.Body).Decode(&result) })
-	mux.HandleFunc("GET /repos/acme/one/tarball/sha", func(w http.ResponseWriter, r *http.Request) { w.Write(archive.Bytes()) })
-	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) {
+		gone.Store(true)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if f.github == nil || !f.github(w, r) {
+			git.ServeHTTP(w, r)
+		}
+	})
 	server = httptest.NewServer(mux)
 	defer server.Close()
 
+	// Without modules of its own, a test downloads none.
+	t.Setenv("GOPROXY", cmp.Or(f.proxy, "off"))
 	tools := t.TempDir()
 	nsgo := filepath.Join(tools, "nsgo")
-	body := "#!/bin/sh\nif [ $1 = version ]; then echo 'nsgo " + nsgoInstalled + "'; exit; fi\nout=$5\n" + script
+	body := "#!/bin/sh\nif [ $1 = version ]; then echo 'nsgo " + nsgoInstalled + "'; exit; fi\nout=$5\n" + f.script
 	if err := os.WriteFile(nsgo, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -82,11 +114,20 @@ func runBuild(t *testing.T, files map[string]string, script string) (Finish, str
 	if err := os.WriteFile(goCommand, []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runner := &Runner{URL: server.URL, WorkDir: filepath.Join(t.TempDir(), "work"), Command: nsgo, Go: goCommand, HTTP: server.Client()}
+	runner := &Runner{URL: server.URL, WorkDir: filepath.Join(t.TempDir(), "work"), Command: nsgo, Go: goCommand, Caches: f.caches, Version: "image-of-a-commit", HTTP: server.Client()}
 	if err := runner.Run(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	if !gone.Load() {
+		t.Error("the source token is still valid")
+	}
 	return result, strings.Join(lines, "\n")
+}
+
+// runBuild runs a build of files that need no download.
+func runBuild(t *testing.T, files map[string]string, script string) (Finish, string) {
+	t.Helper()
+	return fixture{source: githubstub.Source{Files: files}, script: script}.run(t)
 }
 
 const makePackage = "mkdir -p \"$out/releases\"; echo deb >\"$out/releases/app.deb\"\n"
@@ -131,42 +172,6 @@ func TestBuildLeavesNoTelemetry(t *testing.T) {
 	result, log := runBuild(t, appFiles("require "+nsgoModule+" v0.8.0\n"), "echo telemetry=$(go telemetry)\n"+makePackage)
 	if !result.Succeeded || !strings.Contains(log, "telemetry=off") {
 		t.Fatalf("result = %+v\n%s", result, log)
-	}
-}
-
-func TestSourceHasAnOriginWithoutToken(t *testing.T) {
-	files := appFiles("require " + nsgoModule + " v0.8.0\n")
-	result, log := runBuild(t, files, "echo origin=$(git remote get-url origin); grep -r source-token . && exit 1\n"+makePackage)
-	if !result.Succeeded || !strings.Contains(log, "origin=https://github.com/acme/one.git") {
-		t.Fatalf("result = %+v\n%s", result, log)
-	}
-}
-
-func TestIncompleteSourceStopsTheBuild(t *testing.T) {
-	const pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393\nsize 12345\n"
-	for name, tc := range map[string]struct {
-		files  map[string]string
-		reason string
-	}{
-		"one pointer":  {map[string]string{"assets/logo.png": pointer}, "assets/logo.png: stored in Git LFS"},
-		"two pointers": {map[string]string{"assets/a.png": pointer, "assets/b.png": pointer}, "assets/a.png and 1 more: stored in Git LFS"},
-		"submodule":    {map[string]string{".gitmodules": "[submodule \"lib\"]\n\tpath = lib\n\turl = https://github.com/acme/lib\n"}, "Git submodules"},
-		// A file about Git LFS, and what stays after the last submodule was removed.
-		"neither": {map[string]string{"docs/lfs.md": "Pointers start with:\n" + pointer, ".gitmodules": "\n"}, ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			files := appFiles("require " + nsgoModule + " v0.8.0\n")
-			for path, body := range tc.files {
-				files[path] = body
-			}
-			result, log := runBuild(t, files, makePackage)
-			if result.Succeeded != (tc.reason == "") || !strings.Contains(result.Reason, tc.reason) {
-				t.Fatalf("result = %+v\n%s", result, log)
-			}
-			if tc.reason != "" && strings.Contains(log, "Running nsgo") {
-				t.Fatalf("nsgo ran:\n%s", log)
-			}
-		})
 	}
 }
 

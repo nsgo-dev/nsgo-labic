@@ -70,7 +70,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_GCP_CREDENTIALS_FILE` | - | Service account key that creates instances |
 | `LABIC_BUILD_GCP_PROJECT` | - | Where instances run |
 | `LABIC_BUILD_GCP_ZONE` | - | One zone, or several with spaces between them. The next one is tried when a zone has no room |
-| `LABIC_BUILD_GCP_IMAGE` | - | `projects/<project>/global/images/<name>` |
+| `LABIC_BUILD_GCP_IMAGE` | - | `projects/<project>/global/images/family/nsgo-runner-p<protocol>` for the newest [published image](#image) of this release's runner protocol, or `projects/<project>/global/images/<name>` for one image. A family for another protocol is refused at the start |
 | `LABIC_BUILD_GCP_MACHINE_TYPE` | `e2-standard-4` | Machine type |
 | `LABIC_BUILD_GCP_NETWORK`, `LABIC_BUILD_GCP_SUBNET` | - | The network that [`deploy/gcp-network.sh`](#network) made. The default network is refused |
 | `LABIC_BUILD_GCP_DISK_GB`, `LABIC_BUILD_GCP_DISK_TYPE` | `60`, `pd-balanced` | Disk of each machine; source, module and build caches and packages share it |
@@ -210,21 +210,52 @@ Runners must reach the control plane at a public address on port 443.
 
 ### Image
 
-`deploy/versions.env` holds the versions of Go, NSGo, jsign and its Java runtime, and the checksums of the last three, for both images and for CI. For a new release, change it there, and change the base image of the Dockerfile when Go changes, then build new images.
+`deploy/runner-image.sh` is the one recipe of a build machine. The Dockerfile runs it, and so does a new Debian machine on Compute Engine. `deploy/versions.env` holds the versions of Go, NSGo, jsign, its Java runtime and git-lfs with their checksums, and CI reads it too. For a new version, change it there, and change the base image of the Dockerfile when Go changes. The recipe also builds new apps for Linux, Windows, Android and web with two versions of NSGo, so the image has the Go modules, compiled packages and downloads that most builds need.
 
 ```bash
-gcloud compute instances create image-builder --zone=<zone> \
-  --network=nsgo-builds --subnet=nsgo-builds --no-address \
-  --machine-type=e2-standard-4 --image-family=debian-12 --image-project=debian-cloud \
-  --boot-disk-size=20GB --no-boot-disk-auto-delete --no-service-account --no-scopes \
-  --metadata-from-file=startup-script=deploy/gcp-runner-image.sh
-# When the serial console says IMAGE-BUILD-OK and the machine has stopped:
-gcloud compute images create <name> --source-disk=image-builder --source-disk-zone=<zone>
-gcloud compute instances delete image-builder --zone=<zone> --delete-disks=all
+scripts/gcp-publish-image.sh <project> <zone>
 ```
 
-The launcher's service account needs `roles/compute.instanceAdmin.v1` and nothing
-else.
+The script publishes the commit that is checked out, which has to be on GitHub:
+
+1. A machine without a service account makes the disk with `deploy/gcp-runner-image.sh`, and stops. Its disk becomes an image without a family. The labels of the image name the commit, the protocol, the versions and the Debian image it began with.
+2. A machine from the image starts as the launcher starts it. It builds Linux, Windows and Android packages with NSGo's current version and a Linux package with the earlier one, and one more without the caches for comparison.
+3. `scripts/gcp-probe.sh` [checks the isolation](#check-the-isolation).
+4. Only then the image joins the family `nsgo-runner-p<protocol>`, and the next build uses it. The family keeps three images.
+
+When a step fails, the script deletes what it made and the family stays as it is. The Actions workflow **Runner image** does the same for a release tag, or when you start it by hand on `main`. It never runs for pull requests, and does nothing until these repository variables exist:
+
+| Variable | Value |
+|----------|-------|
+| `LABIC_IMAGE_GCP_PROJECT`, `LABIC_IMAGE_GCP_ZONE` | Where the machines and images are |
+| `LABIC_IMAGE_WORKLOAD_PROVIDER` | `projects/<number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>` |
+| `LABIC_IMAGE_SERVICE_ACCOUNT` | A service account of its own with `roles/compute.instanceAdmin.v1` in that project, and no key |
+
+GitHub signs in with [workload identity](https://github.com/google-github-actions/auth#workload-identity-federation-through-a-service-account), so no key is stored. The provider's condition must name this repository by its id and allow `main` and version tags only, such as `assertion.repository_id == '<id>' && (assertion.ref == 'refs/heads/main' || assertion.ref.startsWith('refs/tags/v'))`. In a project of its own, this account cannot reach the machines that run builds. The service account of the launcher then also needs `roles/compute.imageUser` there. It needs `roles/compute.instanceAdmin.v1` where the builds run, and nothing else.
+
+To go back to the previous image, take the newest one out of its family. Builds that already run are not affected:
+
+```bash
+gcloud compute images list --no-standard-images --filter="family=nsgo-runner-p<protocol>" --sort-by=~creationTimestamp
+gcloud compute images deprecate <newest> --state=DEPRECATED
+```
+
+The log of each build names the commit of its image.
+
+### Time to a package
+
+The build log says how long the source, the modules and `nsgo` took, and on Compute Engine how many seconds after the start of the machine the packages were ready. For all builds, the database has the times from the request for a machine on:
+
+```sql
+select b.nsgo_version, b.target, count(*),
+  percentile_cont(0.5) within group (order by extract(epoch from b.claimed_at - m.created_at)) as seconds_to_claim,
+  percentile_cont(0.5) within group (order by extract(epoch from b.finished_at - m.created_at)) as seconds_to_packages
+from builds b join build_machines m on m.build_id = b.id
+where b.status = 'succeeded' and b.created_at > now() - interval '7 days'
+group by 1, 2 order by 1, 2;
+```
+
+`scripts/gcp-publish-image.sh` prints the seconds of its trial builds with and without the caches, and CI does the same for the container. No numbers from Compute Engine exist yet for an image with caches.
 
 ### Check the isolation
 
@@ -444,8 +475,8 @@ The [runbook](runbook.md#replace-a-key) has the steps for the other keys.
 - **Package for: App store** runs `nsgo build -channel store`. Web has no store
   package.
 - A build that finds no free machine within 6 hours ends without a charge.
-- Private Go modules are not fetched. A build whose repository has Git submodules, or files in Git LFS that GitHub's source archive holds as pointers, stops with a message. Files marked `export-ignore` are missing without one.
-- The machine runs the NSGo version that the app's `go.mod` requires. It compiles that version during the build when the image has another one. NSGo 0.6.0 is the oldest supported version, the first with `nsgo sign`.
+- A build gets its commit with Git, with submodules and files in Git LFS, up to 8 GiB together with Git's own copy. It reads other private repositories only when an [admin allowed them](cloud/security.md#private-code-from-other-repositories), up to 20 for each repository. Repositories on other servers than GitHub are read only when they are public and use https.
+- The machine runs the NSGo version that the app's `go.mod` requires. When the image has another one, the build compiles it first, from the caches of the image if that is `NSGO_EARLIER_VERSION` of `deploy/versions.env`. NSGo 0.6.0 is the oldest supported version, the first with `nsgo sign`, and the control plane refuses a build with an older one.
 - A build may upload 50 files of up to 1 GiB each, and 1 GiB in total on the free plan or 5 GiB on a paid one. The packages of a workspace and their downloads have [limits](#package-storage) too.
 - The control plane and the build runner speak one version of their protocol. A runner of another version is refused with a message, so [update both together](deploy.md#upgrade).
 - The newest 20,000 log lines are kept.
@@ -453,4 +484,4 @@ The [runbook](runbook.md#replace-a-key) has the steps for the other keys.
 
 ## Test
 
-`scripts/ci-e2e.sh OUTPUT_DIR` creates an NSGo app, serves it from a stand-in for a private GitHub repository, builds it for Linux, Windows and Android in disposable containers, and downloads and checks the packages and their signers. A second app requires an earlier NSGo. The control plane restarts while the machine claims the build, uploads, and reports the end, and the build must succeed and be charged once. The packages go to a stand-in for the bucket. CI runs it as `build-e2e` and keeps the packages and build pages as an artifact.
+`scripts/ci-e2e.sh OUTPUT_DIR` creates an NSGo app, serves it from a stand-in for a private GitHub repository, builds it for Linux, Windows and Android in disposable containers, and downloads and checks the packages and their signers. The app needs a private Go module, a private submodule and a Go file in Git LFS. A second app requires an earlier NSGo, and a third one fails because nobody allowed its private submodule. The control plane restarts while the machine claims the build, uploads, and reports the end, and the build must succeed and be charged once. The packages go to a stand-in for the bucket. Tests with files in Git LFS need `git-lfs` and are skipped without it, except in CI. CI runs the script as `build-e2e` and keeps the packages and build pages as an artifact.

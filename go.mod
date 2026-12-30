@@ -9,6 +9,7 @@ require (
 	github.com/smallstep/pkcs7 v0.3.0
 	github.com/wneessen/go-mail v0.8.2
 	github.com/yuin/goldmark v1.8.8
+	golang.org/x/mod v0.44.0
 	rsc.io/qr v0.2.0
 	software.sslmate.com/src/go-pkcs12 v0.8.0
 )

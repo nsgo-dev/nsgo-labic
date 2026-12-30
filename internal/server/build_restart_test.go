@@ -128,7 +128,7 @@ const controlHost = "runner.test"
 func newPlatform(t *testing.T, bucket bool) *platform {
 	t.Helper()
 	source := newSourceServer(t, map[string]string{"go.mod": "module example.com/one\n", "nsgo.yaml": "name: One\n"})
-	p := &platform{buildHarness: newBuildHarness(t, source.URL, "starter"), network: &network{hosts: map[string]http.Handler{}}, source: source}
+	p := &platform{buildHarness: newSourceHarness(t, source, "starter"), network: &network{hosts: map[string]http.Handler{}}, source: source}
 	p.hosts[strings.TrimPrefix(source.URL, "http://")] = source.Config.Handler
 	if bucket {
 		p.bucket, p.packages = newTestBucket(t, &http.Client{Transport: p.network})

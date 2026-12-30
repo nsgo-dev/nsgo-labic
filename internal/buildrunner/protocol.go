@@ -39,17 +39,21 @@ type Claim struct {
 
 // Spec is everything the runner needs for its build.
 type Spec struct {
-	Protocol    int      `json:"protocol"`
-	BuildID     int64    `json:"build_id"`
-	GitHubAPI   string   `json:"github_api"`
-	Repository  string   `json:"repository"`
-	CommitSHA   string   `json:"commit_sha"`
-	SourceToken string   `json:"source_token"`
-	AppDir      string   `json:"app_dir"`
-	Target      string   `json:"target"`
-	Channel     string   `json:"channel"`
-	MaxMinutes  int64    `json:"max_minutes"`
-	Secrets     []Secret `json:"secrets"`
+	Protocol  int    `json:"protocol"`
+	BuildID   int64  `json:"build_id"`
+	GitHubAPI string `json:"github_api"`
+	// GitHub is where Git reads repositories. An empty one means https://github.com.
+	GitHub     string `json:"github"`
+	Repository string `json:"repository"`
+	// Repositories are more names that the source token opens.
+	Repositories []string `json:"repositories"`
+	CommitSHA    string   `json:"commit_sha"`
+	SourceToken  string   `json:"source_token"`
+	AppDir       string   `json:"app_dir"`
+	Target       string   `json:"target"`
+	Channel      string   `json:"channel"`
+	MaxMinutes   int64    `json:"max_minutes"`
+	Secrets      []Secret `json:"secrets"`
 	// Signing holds the credentials that this target needs.
 	Signing []signing.Credential `json:"signing"`
 	// Notes are written to the start of the log.

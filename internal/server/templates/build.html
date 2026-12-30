@@ -19,6 +19,7 @@
       {{if or (eq $build.Status "failed") (eq $build.Status "error")}}{{with .Support.Mail (printf "Build #%d" $build.Number)}}<p class="card-desc"><a href="{{.}}">Contact support</a></p>{{end}}{{end}}
       <ul class="list">
         <li><span class="muted">Commit</span><span class="mono">{{printf "%.12s" $build.CommitSHA}}</span></li>
+        {{with $machine.NSGoVersion}}<li><span class="muted">NSGo</span><span class="mono">{{.}}</span></li>{{end}}
         <li><span class="muted">App directory</span><span class="mono">{{$machine.AppDir}}</span></li>
         <li><span class="muted">Started by</span><span>{{$build.CreatedBy}}{{if $build.OnPush}}, by a push{{end}}</span></li>
         {{if $build.Signing}}<li><span class="muted">Signing</span><span>{{range $i, $label := $build.Detail.SignedWith}}{{if $i}}<br>{{end}}{{$label}}{{else}}{{or $build.UnsignedText $build.SigningText}}{{end}}</span></li>{{end}}

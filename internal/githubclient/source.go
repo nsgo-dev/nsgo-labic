@@ -57,19 +57,23 @@ func unexpected(what string, resp *http.Response) error {
 	return &answerError{what: what, status: resp.Status, passes: passes}
 }
 
-// SourceToken mints a token that can only read the contents of one repository. ErrGone means that the installation has no such repository.
-func (c *HTTPClient) SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error) {
-	return c.repositoryToken(ctx, installationID, repositoryID, "contents", "read")
+// SourceToken mints a token that can only read the contents of these repositories. ErrGone means that the installation does not have all of them.
+func (c *HTTPClient) SourceToken(ctx context.Context, installationID int64, repositoryIDs ...int64) (string, error) {
+	return c.repositoryToken(ctx, installationID, repositoryIDs, "contents", "read")
 }
 
-// repositoryToken mints a token with one permission on one repository.
-func (c *HTTPClient) repositoryToken(ctx context.Context, installationID, repositoryID int64, permission, level string) (string, error) {
+// repositoryToken mints a token with one permission on some repositories.
+func (c *HTTPClient) repositoryToken(ctx context.Context, installationID int64, repositoryIDs []int64, permission, level string) (string, error) {
+	// GitHub gives a token for everything when none is named.
+	if len(repositoryIDs) == 0 {
+		return "", errors.New("github token: no repository")
+	}
 	jwt, err := c.appJWT(time.Now())
 	if err != nil {
 		return "", err
 	}
 	body, err := json.Marshal(map[string]any{
-		"repository_ids": []int64{repositoryID},
+		"repository_ids": repositoryIDs,
 		"permissions":    map[string]string{permission: level},
 	})
 	if err != nil {
@@ -102,7 +106,7 @@ func (c *HTTPClient) repositoryToken(ctx context.Context, installationID, reposi
 
 // withToken runs work with a token of its own and revokes the token after it.
 func (c *HTTPClient) withToken(ctx context.Context, installationID, repositoryID int64, permission, level string, work func(token string) error) error {
-	token, err := c.repositoryToken(ctx, installationID, repositoryID, permission, level)
+	token, err := c.repositoryToken(ctx, installationID, []int64{repositoryID}, permission, level)
 	if err != nil {
 		return err
 	}
@@ -334,20 +338,31 @@ func escapeSegments(path string) string {
 }
 
 func (c *HTTPClient) HasFile(ctx context.Context, installationID, repositoryID int64, fullName, commit, file string) (bool, error) {
-	found := false
-	err := c.withToken(ctx, installationID, repositoryID, "contents", "read", func(token string) error {
-		resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/contents/"+escapeSegments(file)+"?ref="+url.QueryEscape(commit), token, "application/vnd.github.raw+json", nil)
-		if err != nil {
-			return err
+	name, _, err := c.FirstFile(ctx, installationID, repositoryID, fullName, commit, []string{file})
+	return name != "", err
+}
+
+func (c *HTTPClient) FirstFile(ctx context.Context, installationID, repositoryID int64, fullName, commit string, files []string) (name string, content []byte, err error) {
+	err = c.withToken(ctx, installationID, repositoryID, "contents", "read", func(token string) error {
+		for _, file := range files {
+			resp, err := c.send(ctx, http.MethodGet, repoPath(fullName)+"/contents/"+escapeSegments(file)+"?ref="+url.QueryEscape(commit), token, "application/vnd.github.raw+json", nil)
+			if err != nil {
+				return err
+			}
+			defer resp.Body.Close()
+			switch resp.StatusCode {
+			case http.StatusOK:
+				name = file
+				content, err = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+				return err
+			case http.StatusNotFound:
+			default:
+				return fmt.Errorf("github look up file: %s", resp.Status)
+			}
 		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
-			return fmt.Errorf("github look up file: %s", resp.Status)
-		}
-		found = resp.StatusCode == http.StatusOK
 		return nil
 	})
-	return found, err
+	return name, content, err
 }
 
 func (c *HTTPClient) send(ctx context.Context, method, path, token, accept string, body []byte) (*http.Response, error) {

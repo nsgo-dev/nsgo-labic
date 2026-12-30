@@ -6,12 +6,15 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 )
 
@@ -71,4 +74,28 @@ func TestBuildVault(t *testing.T) {
 	}
 	// The account does not exist, and neither starting nor old credentials need an answer of the service.
 	opens(withKMS)
+}
+
+func TestImageOfAnotherProtocol(t *testing.T) {
+	credentials := filepath.Join(t.TempDir(), "gcp.json")
+	if err := os.WriteFile(credentials, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	images := "projects/p/global/images/"
+	for image, want := range map[string]bool{
+		fmt.Sprintf("%sfamily/nsgo-runner-p%d", images, buildrunner.Protocol):   true,
+		fmt.Sprintf("%sfamily/nsgo-runner-p%d", images, buildrunner.Protocol+1): false,
+		fmt.Sprintf("%sfamily/nsgo-runner-p%d", images, buildrunner.Protocol-1): false,
+		images + "family/our-own-runner":                                        true,
+		images + "nsgo-runner-p1":                                               true,
+	} {
+		cfg := config.Builds{Launcher: "gcp", GCP: config.BuildsGCP{CredentialsFile: credentials, Image: image}}
+		_, err := newLauncher(cfg, gcp.New("", "", nil))
+		if want != (err == nil) {
+			t.Errorf("%s: %v", image, err)
+		}
+		if !want && !strings.Contains(err.Error(), "LABIC_BUILD_GCP_IMAGE") {
+			t.Errorf("%s: the refusal does not name the setting: %v", image, err)
+		}
+	}
 }

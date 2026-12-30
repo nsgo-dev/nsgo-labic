@@ -43,8 +43,10 @@ type Build struct {
 	// RefKind is RefBranch or RefTag, or empty for a commit id.
 	RefKind   string
 	CommitSHA string
-	AppDir    string
-	Target    string
+	// NSGoVersion is the version in the go.mod of the commit, or empty when it was not read before the build.
+	NSGoVersion string
+	AppDir      string
+	Target      string
 	// Channel is "store" for packages meant for an app store.
 	Channel string
 	// HostOS is the system the build needs: OSLinux or OSMacOS.

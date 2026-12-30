@@ -24,9 +24,17 @@ What a package contains, such as its name, icon and version, comes from your
 
 ## NSGo version
 
-A build uses the NSGo version that your `go.mod` requires, and the log names it. NSGo 0.6.0 is the oldest supported version. The machines have one release installed. Another version is compiled during the build, which takes some of your build minutes.
+A build uses the NSGo version that your `go.mod` requires, and the log names it. NSGo 0.6.0 is the oldest supported version. A build with an older one is refused before it starts. The machines have the newest release installed and most of the one before it compiled. Another version is compiled during the build, which takes some of your build minutes. A build's page shows the version.
 
 If `go.mod` replaces `github.com/nsgo-dev/nsgo`, declare its tool, so that the build runs the version you replaced it with: `go get -tool github.com/nsgo-dev/nsgo/cmd/nsgo@<version>`, with the version that `go.mod` requires.
+
+## Source and private code
+
+The build gets its commit with Git, as a new clone has it: with submodules, files in Git LFS, and the files that GitHub's archives leave out. Hooks and filters of the repository do not run.
+
+Public Go modules and submodules need nothing. A Go module or submodule in another private repository needs an admin, who allows it under **Workspace → Private code from other repositories**. The [rules](security.md#private-code-from-other-repositories) say which repositories that can be. Submodules can keep an address such as `git@github.com:acme/shared.git`.
+
+All modules in `go.mod` are downloaded before your code runs, because access to private code ends then. Tools and modules that a build gets later, by itself, have to be public. For code that NSGo Cloud cannot read, for example on another Git server, run `go mod vendor` and commit the `vendor` directory: the build then uses it and downloads no modules.
 
 ## Find and repeat a build
 
@@ -71,10 +79,11 @@ A build can upload 50 files of up to 1 GiB each, and 1 GiB in total on the free 
 A build does not start when its commit has no `nsgo.yaml` in the app directory. The form names the file it looked for: correct the directory, or commit the file.
 
 - **A module is missing**: run `go mod tidy` and commit `go.sum`.
-- **A private module cannot be fetched**: private Go modules are not supported yet.
-- **The repository has Git submodules**: they are not downloaded, so the build stops. Put the files into the repository, or use a Go module.
-- **A file is stored in Git LFS**: GitHub's source archive holds only a pointer to it, so the build stops. Turn on **Include Git LFS objects in archives** in the repository's settings on GitHub, or store the file in Git.
-- **A file is missing**: files that `.gitattributes` marks `export-ignore` are not in the source.
+- **"does not exist, or is private and not open to builds of this repository"**: a Go module or submodule is in another private repository, or its address is wrong. An admin can [allow it](#source-and-private-code). When the log says that a build cannot read a repository that was allowed before, the person who allowed it has lost access to it, or is no admin any more: another admin allows it again.
+- **"has no recognized license text"**: NSGo packages a Go module only with a license it knows, and private modules often have none. Name the module in `nsgo.yaml` under `licenses`, as in `allow: [github.com/acme/lib]`.
+- **"transport not allowed"**: a submodule has an address that is not on GitHub and not https. Change it in `.gitmodules`, or put the files into the repository.
+- **A file in Git LFS is missing**: check that it was pushed with `git lfs push --all origin`, and that the account on GitHub has Git LFS bandwidth left. `.lfsconfig` is ignored: the files come from the repository's own storage on GitHub.
+- **The source is too large**: submodules, files in Git LFS and Git's own copy count, and may take 8 GiB together.
 - **The machine ran out of disk space or memory**: the reason says so, and the log shows what was free at the start and at the end.
 - **It works on your computer**: build from a new clone. The machine sees only
   committed files.

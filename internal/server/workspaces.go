@@ -38,6 +38,7 @@ type workspaceView struct {
 	Events       cloudapi.Page[cloudapi.Event]
 	Roles        []store.Role
 	Hosts        []cloudapi.Host
+	Sources      sourcesView
 	// Email is nil when the deployment sends no mail.
 	Email *store.UserEmail
 	// NewHostToken is shown once, right after a host was added.
@@ -157,6 +158,7 @@ func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user st
 	load(func() (e error) { view.Hosts, e = s.workspaceHosts(ctx, workspace); return })
 	if view.CanManage {
 		load(func() (e error) { view.Invitations, e = s.sentInvitations(ctx, workspace); return })
+		load(func() (e error) { view.Sources, e = s.sourcesOf(ctx, user, workspace); return })
 		load(func() (e error) {
 			view.Events, e = s.workspaceEvents(ctx, workspace, r.URL.Query().Get("before"))
 			return

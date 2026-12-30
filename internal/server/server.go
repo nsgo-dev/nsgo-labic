@@ -150,7 +150,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		}()
 	}
 	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "authorize", "devices", "pair", "error"} {
-		page, err := template.ParseFS(assets, "templates/layout.html", "templates/support.html", "templates/"+name+".html")
+		page, err := template.ParseFS(assets, "templates/layout.html", "templates/support.html", "templates/source_repositories.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
 		}
@@ -253,6 +253,8 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /workspace/invitations/{id}/delete", s.handleDeleteInvitation)
 		mux.HandleFunc("POST /workspace/repositories/{id}/delete", s.handleDeleteWorkspaceRepository)
 		mux.HandleFunc("POST /workspace/repositories/{id}/commit-statuses", s.handleCommitStatuses)
+		mux.HandleFunc("POST /workspace/source-repositories", s.handleAllowSource)
+		mux.HandleFunc("POST /workspace/source-repositories/delete", s.handleDisallowSource)
 		mux.HandleFunc("POST /workspace/email", s.handleSetEmail)
 		mux.HandleFunc("POST /workspace/email/confirm", s.handleConfirmEmail)
 		mux.HandleFunc("POST /workspace/email/choices", s.handleMailChoices)

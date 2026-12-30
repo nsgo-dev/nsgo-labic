@@ -63,6 +63,9 @@ func TestManifestSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := checkImageProtocol(cfg.Builds.GCP.Image); err != nil {
+		t.Error(err)
+	}
 	if cfg.JobsEnabled || !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || cfg.Builds.KMSKey == "" || len(cfg.TrustedProxies) == 0 {
 		t.Fatalf("the example is not complete: %+v", cfg)
 	}
