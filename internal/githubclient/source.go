@@ -30,7 +30,7 @@ type Ref struct {
 	CommitSHA string
 }
 
-// SourceToken mints a token that can only read the contents of one repository.
+// SourceToken mints a token that can only read the contents of one repository. ErrGone means that the installation has no such repository.
 func (c *HTTPClient) SourceToken(ctx context.Context, installationID, repositoryID int64) (string, error) {
 	return c.repositoryToken(ctx, installationID, repositoryID, "contents", "read")
 }
@@ -54,7 +54,12 @@ func (c *HTTPClient) repositoryToken(ctx context.Context, installationID, reposi
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
-		return "", fmt.Errorf("github %s token: %s", permission, resp.Status)
+		err := fmt.Errorf("github %s token: %s", permission, resp.Status)
+		// The installation is gone, or it has no access to the repository any more.
+		if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity {
+			err = fmt.Errorf("%w: %w", ErrGone, err)
+		}
+		return "", err
 	}
 	var payload struct {
 		Token string `json:"token"`

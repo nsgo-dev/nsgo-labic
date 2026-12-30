@@ -8,7 +8,7 @@ runs each one in a new disposable machine. Use build hosts for:
   no credits.
 
 The host only makes outgoing HTTPS requests. It needs no open port, holds no
-platform credentials, and gets one single-use token per build.
+platform credentials, and gets one token per build, which works only for the first machine that uses it.
 
 ## Add a host
 
@@ -69,8 +69,7 @@ needs. Then install, inside the machine:
 
 1. Go, and `nsgo`, at the versions in `deploy/versions.env`, both on the login shell's `PATH`
 2. The Xcode platforms you offer: iOS, tvOS, watchOS
-3. `labic-build-runner` from `cmd/build-runner` at
-   `/usr/local/bin/labic-build-runner`
+3. `labic-build-runner` from `cmd/build-runner` at `/usr/local/bin/labic-build-runner`, of the same release as the control plane. One that speaks another version of the runner protocol is [refused](deploy.md#upgrade)
 4. `export GOFLAGS=-modcacherw` in `~/.zprofile`, so the runner can delete its
    module cache
 

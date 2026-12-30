@@ -50,7 +50,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_ALLOW_LOCAL_KEY` | `false` | `true` lets the `gcp` launcher run without a KMS key |
 | `LABIC_BUILD_SECRETS_KEY` | - | 32 or more characters, different from `LABIC_SECRET_KEY`. Not needed with a KMS key, except for credentials from before it |
 | `LABIC_BUILD_SECRETS_OLD_KEYS` | - | Earlier keys, during a [rotation](#rotate-the-encryption-key) |
-| `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages, or for uploads in progress with [object storage](#package-storage) |
+| `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages. Required, but unused, with [object storage](#package-storage) |
 | `LABIC_BUILD_SITE` | - | `preview` or `public` shows the [product site](#product-site) |
 | `LABIC_BUILD_APPLE` | `waitlist` | Whether you build for Apple systems: `off`, `waitlist` or `on`, see [Apple targets](#apple-targets) |
 | `LABIC_BUILD_DEMO` | `false` | `true` lets a `preview` site run with the docker launcher, over http, or without support address, terms and privacy policy |
@@ -58,6 +58,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts. A machine counts until it is gone |
+| `LABIC_BUILD_DRAIN_TIMEOUT` | `60s` | How long a control plane that stops waits for packages on their way. Keep it 20 seconds below the pod's grace period |
 | `LABIC_BUILD_LAUNCHER` | - | `docker`, `gcp`, or `hosts` when only [build hosts](build-hosts.md) run builds |
 | `LABIC_BUILD_DOCKER_IMAGE` | - | Runner image |
 | `LABIC_BUILD_DOCKER_NETWORK` | - | Docker network |
@@ -93,32 +94,43 @@ built; start that build by hand or redeliver the event in the App's settings.
 
 ## Package storage
 
-Packages are kept in `LABIC_BUILD_ARTIFACT_DIR` unless a bucket is set. For a
-public service, use a private bucket of any store with the S3 API:
+Packages are kept in `LABIC_BUILD_ARTIFACT_DIR` unless a bucket is set. For a public service, use a private bucket of any store with the S3 API:
 
 | Variable | Purpose |
 |----------|---------|
 | `LABIC_BUILD_S3_BUCKET_URL` | Address of the bucket: `https://<bucket>.s3.<region>.amazonaws.com` or `https://<host>/<bucket>` |
 | `LABIC_BUILD_S3_REGION` | Signing region; `auto` for stores without regions |
-| `LABIC_BUILD_S3_ACCESS_KEY_ID`, `LABIC_BUILD_S3_SECRET_ACCESS_KEY` | A key that can only put, get and delete objects of this bucket |
+| `LABIC_BUILD_S3_ACCESS_KEY_ID`, `LABIC_BUILD_S3_SECRET_ACCESS_KEY` | A key that can only put, get, delete and list objects of this bucket. Without the right to list, S3 answers 403 for a file that is missing |
 
-A runner uploads to the control plane, which checks the SHA-256 and moves the
-package to the bucket. Runners never get storage credentials. A download checks
-membership, records the event and redirects to an address that works for five
-minutes. Anyone who has that address can use it during that time.
+Build machines send packages to the bucket themselves, so no proxy in front of the control plane limits their size, and a restart of the control plane does not stop them:
+
+1. The machine announces the name, size and SHA-256 of a package.
+2. The control plane reserves its place in the plan's limits and answers signed headers for one `PUT` of one key with that size and SHA-256. They work for 15 minutes. The machine never gets the key of the bucket.
+3. After the upload, the machine asks the control plane to check it. The package can be downloaded once the check has passed.
+
+| Checked | By |
+|---------|----|
+| Key, size and SHA-256 are the signed ones | The bucket, if it follows the S3 API |
+| The package exists and has the announced size | The control plane, always |
+| The content has the announced SHA-256 | The control plane reads the package back and hashes it, unless the bucket refuses wrong content itself. It tries that once after each start, with a file whose signed SHA-256 is wrong |
+
+Until its headers expire, a machine can send a package again. A bucket that checks the SHA-256 takes only the same content. In one that does not, a build could replace its own package after the check, and the page would show the SHA-256 of the first one. `labic-server check` warns about such a bucket.
+
+Without a bucket, packages go through the control plane, which hashes them on arrival.
+
+A package that cannot be stored because of the bucket or the disk is a fault of the platform: the machine tries again for 10 minutes, and a build that fails after such a fault is not charged. A bucket that sends nothing for a minute during a check counts as one. Wrong content, or an upload that the machine stops, is the build's own failure.
+
+A download checks membership, records the event and redirects to an address that works for five minutes. Anyone who has that address can use it during that time.
 
 - Block public access, and turn on encryption at rest.
-- Packages are deleted when the plan's retention ends. Add a lifecycle rule that
-  deletes objects after 400 days, and incomplete uploads after one day, for
-  objects that a crash left behind.
+- Packages are deleted when the plan's retention ends, and those that were announced and never finished after one day. Add a lifecycle rule that deletes objects after 400 days, for objects that a crash left behind.
 - Changing the store does not move existing packages.
 
-The signing is tested against the example in the S3 documentation and a
-stand-in bucket, not against a real one yet.
+The signing is tested against the example in the S3 documentation and a stand-in bucket that checks signatures, not against a real one yet. Whether Cloudflare R2 refuses content without the signed SHA-256 is not tested either, which is why the control plane finds out by itself.
 
 ## GCP launcher
 
-Each build gets an instance with no service account and no public address. The control plane deletes it when the build ends, and Compute Engine itself 15 minutes after the build's limit. A machine never shuts itself down, because Compute Engine drops that time limit when an instance stops. The image needs what `deploy/build-runner.Dockerfile` installs, `iptables`, the runner at `/usr/local/bin/labic-build-runner` and a `builder` user.
+Each build gets an instance with no service account and no public address. The control plane deletes it when the build ends, and Compute Engine itself 30 minutes after the build's limit, which leaves time to boot and to wait for a control plane that restarts. A machine never shuts itself down, because Compute Engine drops that time limit when an instance stops. The image needs what `deploy/build-runner.Dockerfile` installs, `iptables`, the runner at `/usr/local/bin/labic-build-runner` and a `builder` user.
 
 ### When a machine does not start
 
@@ -130,6 +142,9 @@ A build does not end because Google Cloud refuses a machine or does not answer. 
 | All zones refuse, or Google Cloud does not answer | The build returns to the queue, and no build starts for one minute, then two, four and at most five, until a launch works |
 | A machine starts but does not claim its build within 10 minutes | The build gets another machine after a minute or two, and ends without a charge after the third |
 | The control plane restarts during a launch | The build returns to the queue about a minute after the restart |
+| The control plane is away, or cannot prepare the build, when the machine asks for it | The machine asks again for 5 minutes |
+
+A build belongs to the first machine that asks for it. That machine can ask again and gets the same build, and no other one can. The clock starts when the machine has everything it needs, and until then nothing is charged. A machine that was given up on is refused.
 
 The table `build_machines` has every machine with its zone, type and times. A machine counts as gone only when Compute Engine says that it does not exist. When a launch got no answer, the machine can appear late, so it keeps its slot for 10 minutes even if it does not exist. Every 5 minutes the control plane also lists the instances with its labels, and deletes those that no build needs. It never touches [on-demand machines](on-demand-runners.md), which have other labels, nor those of another deployment, so all of them can share a project.
 
@@ -368,10 +383,11 @@ Without KMS:
 - A build that finds no free machine within 6 hours ends without a charge.
 - Private Go modules are not fetched. A build whose repository has Git submodules, or files in Git LFS that GitHub's source archive holds as pointers, stops with a message. Files marked `export-ignore` are missing without one.
 - The machine runs the NSGo version that the app's `go.mod` requires. It compiles that version during the build when the image has another one. NSGo 0.6.0 is the oldest supported version, the first with `nsgo sign`.
-- A build may upload 50 files of up to 1 GiB each.
+- A build may upload 50 files of up to 1 GiB each, and 1 GiB in total on the free plan or 5 GiB on a paid one.
+- The control plane and the build runner speak one version of their protocol. A runner of another version is refused with a message, so [update both together](deploy.md#upgrade).
 - The newest 20,000 log lines are kept.
 - Plans follow calendar months in UTC.
 
 ## Test
 
-`scripts/ci-e2e.sh OUTPUT_DIR` creates an NSGo app, serves it from a stand-in for a private GitHub repository, builds it for Linux, Windows and Android in disposable containers, and downloads and checks the packages and their signers. A second app requires an earlier NSGo. CI runs it as `build-e2e` and keeps the packages and build pages as an artifact.
+`scripts/ci-e2e.sh OUTPUT_DIR` creates an NSGo app, serves it from a stand-in for a private GitHub repository, builds it for Linux, Windows and Android in disposable containers, and downloads and checks the packages and their signers. A second app requires an earlier NSGo. The control plane restarts while the machine claims the build, uploads, and reports the end, and the build must succeed and be charged once. The packages go to a stand-in for the bucket. CI runs it as `build-e2e` and keeps the packages and build pages as an artifact.

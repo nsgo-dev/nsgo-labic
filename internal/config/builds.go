@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
 )
@@ -24,7 +25,7 @@ type Builds struct {
 	KMSKey string
 	// OldKMSKeys can still open secrets until they are rotated.
 	OldKMSKeys []string
-	// ArtifactDir holds packages, or only uploads in progress when S3 is set.
+	// ArtifactDir holds packages when S3 is not set.
 	ArtifactDir string
 	S3          BuildsS3
 	// RunnerURL is the control plane address that runners use.
@@ -37,6 +38,8 @@ type Builds struct {
 	CommitStatus bool
 	// FreeAccountDays is how old a GitHub account must be for free builds.
 	FreeAccountDays int
+	// DrainTimeout is how long a control plane that stops waits for packages on their way.
+	DrainTimeout time.Duration
 	// MaxRunners caps machines across all accounts, which caps spending.
 	MaxRunners int
 	// Deployment names this control plane on its machines, so two of them in one project can tell their machines apart.
@@ -122,6 +125,7 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		CommitStatus:    getenv("LABIC_BUILD_COMMIT_STATUS") == "true" || getenv("LABIC_BUILD_COMMIT_STATUS") == "1",
 		MaxRunners:      10,
 		FreeAccountDays: 30,
+		DrainTimeout:    time.Minute,
 		Deployment:      getenv("LABIC_BUILD_DEPLOYMENT"),
 		Launcher:        getenv("LABIC_BUILD_LAUNCHER"),
 		DockerImage:     getenv("LABIC_BUILD_DOCKER_IMAGE"),
@@ -205,6 +209,13 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_FREE_ACCOUNT_DAYS must be zero or a positive integer")
 		}
 		b.FreeAccountDays = days
+	}
+	if value := getenv("LABIC_BUILD_DRAIN_TIMEOUT"); value != "" {
+		timeout, err := time.ParseDuration(value)
+		if err != nil || timeout < 0 {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_DRAIN_TIMEOUT must be a duration such as 60s, or 0")
+		}
+		b.DrainTimeout = timeout
 	}
 	b.StripeKey = getenv("LABIC_STRIPE_KEY")
 	if b.StripeKey != "" {

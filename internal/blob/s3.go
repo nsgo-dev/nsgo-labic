@@ -36,6 +36,8 @@ type S3 struct {
 	secretKey string
 	http      *http.Client
 	now       func() time.Time
+
+	digests digestCheck
 }
 
 // NewS3 returns a store for the bucket at an address such as
@@ -109,20 +111,32 @@ func (s *S3) Link(key, name string, now time.Time) string {
 	}, linkLife, now)
 }
 
+// sign returns the headers that authorize one request with exactly this body.
+func (s *S3) sign(method string, address *url.URL, size int64, digest string, at time.Time) map[string]string {
+	at = at.UTC()
+	headers := [][2]string{{"host", address.Host}, {"x-amz-content-sha256", digest}, {"x-amz-date", at.Format(amzTime)}}
+	if method == http.MethodPut {
+		headers = append([][2]string{{"content-length", strconv.FormatInt(size, 10)}}, headers...)
+	}
+	// The store checks the body against the signed digest.
+	signed, signature := s.signature(method, address, headers, digest, at)
+	return map[string]string{
+		"X-Amz-Content-Sha256": digest,
+		"X-Amz-Date":           at.Format(amzTime),
+		"Authorization":        fmt.Sprintf("%s Credential=%s/%s, SignedHeaders=%s, Signature=%s", algorithm, s.keyID, s.scope(at), signed, signature),
+	}
+}
+
 func (s *S3) do(ctx context.Context, method, key string, body io.Reader, size int64, digest string, accept ...int) (*http.Response, error) {
-	address, at := s.address(key), s.now().UTC()
+	address := s.address(key)
 	req, err := http.NewRequestWithContext(ctx, method, address.String(), body)
 	if err != nil {
 		return nil, err
 	}
 	req.ContentLength = size
-	// The store checks the body against the signed digest.
-	signed, signature := s.signature(method, address, [][2]string{
-		{"host", address.Host}, {"x-amz-content-sha256", digest}, {"x-amz-date", at.Format(amzTime)},
-	}, digest, at)
-	req.Header.Set("X-Amz-Content-Sha256", digest)
-	req.Header.Set("X-Amz-Date", at.Format(amzTime))
-	req.Header.Set("Authorization", fmt.Sprintf("%s Credential=%s/%s, SignedHeaders=%s, Signature=%s", algorithm, s.keyID, s.scope(at), signed, signature))
+	for name, value := range s.sign(method, address, size, digest, s.now()) {
+		req.Header.Set(name, value)
+	}
 	resp, err := s.http.Do(req)
 	if err != nil {
 		return nil, err

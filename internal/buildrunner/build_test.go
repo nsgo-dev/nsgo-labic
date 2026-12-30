@@ -49,14 +49,17 @@ func runBuild(t *testing.T, files map[string]string, script string) (Finish, str
 	)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST "+ClaimPath, func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(Spec{SessionToken: "session", GitHubAPI: server.URL, Repository: "acme/one", CommitSHA: "sha", AppDir: ".", Target: "linux_x64", SourceToken: "source-token", MaxMinutes: 5})
+		json.NewEncoder(w).Encode(Spec{Protocol: Protocol, GitHubAPI: server.URL, Repository: "acme/one", CommitSHA: "sha", AppDir: ".", Target: "linux_x64", SourceToken: "source-token", MaxMinutes: 5})
 	})
 	mux.HandleFunc("POST "+LogsPath, func(w http.ResponseWriter, r *http.Request) {
 		var logs Logs
 		json.NewDecoder(r.Body).Decode(&logs)
 		lines = append(lines, logs.Lines...)
 	})
+	mux.HandleFunc("POST "+StartPath, func(w http.ResponseWriter, r *http.Request) {})
+	mux.HandleFunc("POST "+UploadPath, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "{}") })
 	mux.HandleFunc("PUT "+ArtifactPath, func(w http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body) })
+	mux.HandleFunc("POST "+CommitPath, func(w http.ResponseWriter, r *http.Request) {})
 	mux.HandleFunc("POST "+FinishPath, func(w http.ResponseWriter, r *http.Request) { json.NewDecoder(r.Body).Decode(&result) })
 	mux.HandleFunc("GET /repos/acme/one/tarball/sha", func(w http.ResponseWriter, r *http.Request) { w.Write(archive.Bytes()) })
 	mux.HandleFunc("DELETE /installation/token", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })

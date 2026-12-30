@@ -38,7 +38,7 @@ func (m *Memory) buildUsageLocked(workspaceID int64, periodStart time.Time) Buil
 			continue
 		}
 		if !b.CreatedAt.Before(periodStart) && b.CreatedAt.Before(periodStart.AddDate(0, 1, 0)) {
-			if b.Status != BuildError || b.ClaimedAt != nil {
+			if b.Status != BuildError {
 				u.Builds++
 			}
 			u.Credits += b.BilledCredits
@@ -198,7 +198,7 @@ func (m *Memory) RequeueBuild(_ context.Context, id int64, runnerID string, notB
 		if b.ID != id || b.RunnerID != runnerID || b.Status != BuildLaunching {
 			continue
 		}
-		b.Status, b.launchHash, b.LaunchedAt, b.HostID, b.RunnerID, b.NotBefore = BuildQueued, "", nil, 0, "", &notBefore
+		b.Status, b.launchHash, b.sessionHash, b.LaunchedAt, b.HostID, b.RunnerID, b.NotBefore = BuildQueued, "", "", nil, 0, "", &notBefore
 		if counted {
 			b.LaunchAttempts++
 		}
@@ -207,17 +207,36 @@ func (m *Memory) RequeueBuild(_ context.Context, id int64, runnerID string, notB
 	return Build{}, ErrNotFound
 }
 
+func (m *Memory) offerLocked(launchTokenHash, sessionTokenHash string) (*buildRow, error) {
+	for _, b := range m.builds.builds {
+		if b.Status == BuildLaunching && b.launchHash == launchTokenHash && (b.sessionHash == "" || b.sessionHash == sessionTokenHash) {
+			b.sessionHash = sessionTokenHash
+			return b, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (m *Memory) OfferBuild(_ context.Context, launchTokenHash, sessionTokenHash string) (Build, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b, err := m.offerLocked(launchTokenHash, sessionTokenHash)
+	if err != nil {
+		return Build{}, err
+	}
+	return b.Build, nil
+}
+
 func (m *Memory) ClaimBuild(_ context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	for _, b := range m.builds.builds {
-		if b.Status == BuildLaunching && b.launchHash == launchTokenHash {
-			b.Status, b.launchHash, b.sessionHash = BuildRunning, "", sessionTokenHash
-			b.ClaimedAt, b.LastSeenAt = &now, &now
-			return b.Build, nil
-		}
+	b, err := m.offerLocked(launchTokenHash, sessionTokenHash)
+	if err != nil {
+		return Build{}, err
 	}
-	return Build{}, ErrNotFound
+	b.Status, b.launchHash = BuildRunning, ""
+	b.ClaimedAt, b.LastSeenAt = &now, &now
+	return b.Build, nil
 }
 
 func (m *Memory) TouchBuild(_ context.Context, sessionTokenHash string, now time.Time) (Build, error) {
@@ -241,6 +260,9 @@ func (m *Memory) FinishBuild(_ context.Context, id int64, status BuildStatus, re
 		}
 		if b.Status.Terminal() {
 			return b.Build, false, nil
+		}
+		if status == BuildFailed && b.PlatformFault {
+			status, reason = BuildError, faultReason
 		}
 		minutes := buildCharge(b.Build, status, now)
 		prepaid := prepaidShare(b.Build, minutes*b.CreditsPerMinute, m.buildUsageLocked(b.WorkspaceID, MonthStart(b.CreatedAt)))
@@ -356,17 +378,78 @@ func (m *Memory) PruneBuildLogs(_ context.Context, now time.Time) error {
 	return nil
 }
 
-func (m *Memory) AddBuildArtifact(_ context.Context, a BuildArtifact) (BuildArtifact, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, other := range m.builds.artifacts {
-		if other.BuildID == a.BuildID && other.Name == a.Name {
-			return BuildArtifact{}, ErrConflict
+func (m *Memory) runningLocked(buildID int64) *buildRow {
+	for _, b := range m.builds.builds {
+		if b.ID == buildID && b.Status == BuildRunning {
+			return b
 		}
 	}
-	a.ID = m.id()
-	m.builds.artifacts = append(m.builds.artifacts, a)
-	return a, nil
+	return nil
+}
+
+func (m *Memory) ReserveBuildArtifact(_ context.Context, a BuildArtifact, limits ArtifactLimits) (BuildArtifact, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.runningLocked(a.BuildID) == nil {
+		return BuildArtifact{}, ErrNotFound
+	}
+	packages := []BuildArtifact{}
+	for _, other := range m.builds.artifacts {
+		if other.BuildID == a.BuildID {
+			packages = append(packages, other)
+		}
+	}
+	existing, err := limits.reserve(a, packages)
+	if err != nil {
+		return BuildArtifact{}, err
+	}
+	if existing == nil {
+		a.ID, a.Pending = m.id(), true
+		m.builds.artifacts = append(m.builds.artifacts, a)
+		return a, nil
+	}
+	for i := range m.builds.artifacts {
+		if stored := &m.builds.artifacts[i]; stored.ID == existing.ID && stored.Pending {
+			stored.ExpiresAt = a.ExpiresAt
+			return *stored, nil
+		}
+	}
+	return *existing, nil
+}
+
+func (m *Memory) BuildArtifact(_ context.Context, buildID int64, name string) (BuildArtifact, error) {
+	found := m.selectArtifacts(func(a BuildArtifact) bool { return a.BuildID == buildID && a.Name == name })
+	if len(found) == 0 {
+		return BuildArtifact{}, ErrNotFound
+	}
+	return found[0], nil
+}
+
+func (m *Memory) CommitBuildArtifact(_ context.Context, id int64, expiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.builds.artifacts {
+		a := &m.builds.artifacts[i]
+		if a.ID != id {
+			continue
+		}
+		b := m.runningLocked(a.BuildID)
+		if b == nil {
+			break
+		}
+		a.Pending, a.ExpiresAt, b.PlatformFault = false, expiresAt, false
+		return nil
+	}
+	return ErrNotFound
+}
+
+func (m *Memory) SetBuildFault(_ context.Context, buildID int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if b := m.runningLocked(buildID); b != nil {
+		b.PlatformFault = true
+	}
+	return nil
 }
 
 func (m *Memory) selectArtifacts(match func(BuildArtifact) bool) []BuildArtifact {
@@ -383,7 +466,7 @@ func (m *Memory) selectArtifacts(match func(BuildArtifact) bool) []BuildArtifact
 }
 
 func (m *Memory) BuildArtifacts(_ context.Context, buildID int64) ([]BuildArtifact, error) {
-	return m.selectArtifacts(func(a BuildArtifact) bool { return a.BuildID == buildID }), nil
+	return m.selectArtifacts(func(a BuildArtifact) bool { return a.BuildID == buildID && !a.Pending }), nil
 }
 
 func (m *Memory) ExpiredBuildArtifacts(_ context.Context, now time.Time) ([]BuildArtifact, error) {

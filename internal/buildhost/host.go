@@ -26,9 +26,9 @@ type Driver interface {
 	Clean(ctx context.Context) error
 }
 
-// machineOverhead is the time a machine gets on top of its build, to boot and to
-// be destroyed.
-const machineOverhead = 15 * time.Minute
+// machineOverhead is the time a machine gets on top of its build, to boot, to be
+// destroyed and to wait for a control plane that restarts.
+const machineOverhead = 30 * time.Minute
 
 // machinePrefix starts the name of every machine. Clean removes only these.
 const machinePrefix = "labic-build-"

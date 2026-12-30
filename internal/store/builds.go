@@ -77,6 +77,8 @@ type Build struct {
 	ClaimedAt  *time.Time
 	LastSeenAt *time.Time
 	FinishedAt *time.Time
+	// PlatformFault is set while the last package that the build sent could not be stored.
+	PlatformFault bool
 }
 
 // BuildPool says whose machines run a build.
@@ -128,7 +130,38 @@ type BuildArtifact struct {
 	SHA256     string
 	StorageKey string
 	ExpiresAt  time.Time
+	// Pending marks a package that is announced and not stored yet.
+	Pending bool
 }
+
+// ArtifactLimits bound the packages of one build.
+type ArtifactLimits struct {
+	Bytes int64
+	Files int
+}
+
+// reserve finds the package with the same name in packages, the ones of its build, or checks that there is room for another.
+func (l ArtifactLimits) reserve(a BuildArtifact, packages []BuildArtifact) (*BuildArtifact, error) {
+	total := a.Size
+	for i, p := range packages {
+		if p.Name == a.Name {
+			if p.Size != a.Size || p.SHA256 != a.SHA256 {
+				return nil, ErrConflict
+			}
+			return &packages[i], nil
+		}
+		total += p.Size
+	}
+	if len(packages) >= l.Files {
+		return nil, &QuotaError{Code: cloudapi.CodeLimitReached, Reason: fmt.Sprintf("A build can have %d packages.", l.Files)}
+	}
+	if total > l.Bytes {
+		return nil, &QuotaError{Code: cloudapi.CodeLimitReached, Reason: fmt.Sprintf("The packages of a build can have %s in total on your plan. With %s they would have %s.", megabytes(l.Bytes), a.Name, megabytes(total))}
+	}
+	return nil, nil
+}
+
+func megabytes(bytes int64) string { return fmt.Sprintf("%d MB", (bytes+1<<20-1)>>20) }
 
 type BuildLogLine struct {
 	ID   int64
@@ -216,6 +249,9 @@ type BuildFilter struct {
 // LostAfter is how long a runner may stay silent before it counts as lost.
 const LostAfter = 3 * time.Minute
 
+// faultReason ends a build that failed because of a PlatformFault.
+const faultReason = "A package could not be stored. No credits were charged."
+
 // buildCharge returns the minutes to bill for a build that ends at now. Time
 // counts from the claim, rounds up to a minute and never exceeds the deadline
 // that was reserved. A lost runner is charged until its last contact; a success is
@@ -264,11 +300,13 @@ type BuildStore interface {
 	RevokeBuildHost(ctx context.Context, workspaceID, id int64, now time.Time) (BuildHost, error)
 	// RequeueBuild puts a launching build back into the queue, so that its machine cannot claim it any more. It returns ErrNotFound when the build ended, was claimed or has another machine by now. A counted launch is one more of LaunchAttempts.
 	RequeueBuild(ctx context.Context, id int64, runnerID string, notBefore time.Time, counted bool) (Build, error)
-	// ClaimBuild exchanges a launch token for a session token exactly once.
+	// OfferBuild returns the launching build of a launch token and binds it to the session token, so that only the runner that asked first can ask again and claim the build.
+	OfferBuild(ctx context.Context, launchTokenHash, sessionTokenHash string) (Build, error)
+	// ClaimBuild starts the build and its clock, and ends the use of the launch token. It returns ErrNotFound when another session token was offered the build.
 	ClaimBuild(ctx context.Context, launchTokenHash, sessionTokenHash string, now time.Time) (Build, error)
 	// TouchBuild returns the running build of a session and records contact.
 	TouchBuild(ctx context.Context, sessionTokenHash string, now time.Time) (Build, error)
-	// FinishBuild ends a build and charges it. The second result is false when
+	// FinishBuild ends a build and charges it. A build that failed with a PlatformFault ends as BuildError. The second result is false when
 	// the build had already ended.
 	FinishBuild(ctx context.Context, id int64, status BuildStatus, reason string, now time.Time) (Build, bool, error)
 	BuildByID(ctx context.Context, workspaceID, id int64) (Build, error)
@@ -301,8 +339,17 @@ type BuildStore interface {
 	// PruneBuildLogs deletes logs of builds past their retention.
 	PruneBuildLogs(ctx context.Context, now time.Time) error
 
-	AddBuildArtifact(ctx context.Context, artifact BuildArtifact) (BuildArtifact, error)
+	// ReserveBuildArtifact announces a package of a running build. The same package again returns the first record with a new expiry, and another one of its name ErrConflict. It returns ErrNotFound when the build is not running.
+	ReserveBuildArtifact(ctx context.Context, artifact BuildArtifact, limits ArtifactLimits) (BuildArtifact, error)
+	// BuildArtifact returns a package of a build by its name, also a pending one.
+	BuildArtifact(ctx context.Context, buildID int64, name string) (BuildArtifact, error)
+	// CommitBuildArtifact records that a pending package is stored, and removes the build's PlatformFault. It returns ErrNotFound when the build is not running.
+	CommitBuildArtifact(ctx context.Context, id int64, expiresAt time.Time) error
+	// SetBuildFault sets the PlatformFault of a running build.
+	SetBuildFault(ctx context.Context, buildID int64) error
+	// BuildArtifacts returns the stored packages.
 	BuildArtifacts(ctx context.Context, buildID int64) ([]BuildArtifact, error)
+	// ExpiredBuildArtifacts returns also pending packages.
 	ExpiredBuildArtifacts(ctx context.Context, now time.Time) ([]BuildArtifact, error)
 	DeleteBuildArtifact(ctx context.Context, id int64) error
 

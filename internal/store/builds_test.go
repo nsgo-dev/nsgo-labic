@@ -146,11 +146,8 @@ func testBuilds(t *testing.T, st Store) {
 	}
 
 	artifact := BuildArtifact{BuildID: first.ID, Name: "app.deb", Size: 3, SHA256: "x", StorageKey: "k1", ExpiresAt: now.Add(time.Hour)}
-	artifact, err = st.AddBuildArtifact(ctx, artifact)
+	artifact, err = st.ReserveBuildArtifact(ctx, artifact, ArtifactLimits{Bytes: 3, Files: 1})
 	must(err)
-	if _, err := st.AddBuildArtifact(ctx, BuildArtifact{BuildID: first.ID, Name: "app.deb", StorageKey: "k2", ExpiresAt: now}); !errors.Is(err, ErrConflict) {
-		t.Fatalf("duplicate artifact: %v", err)
-	}
 	if expired, _ := st.ExpiredBuildArtifacts(ctx, now); len(expired) != 0 {
 		t.Fatalf("expired early: %+v", expired)
 	}

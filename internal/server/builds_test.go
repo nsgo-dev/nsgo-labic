@@ -5,9 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -389,21 +387,7 @@ func TestPackagesInABucket(t *testing.T) {
 	if _, err := h.store.ClaimBuild(context.Background(), hashToken(h.machines.last(t).LaunchToken), hashToken("session"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	upload := func(name, digest string) int {
-		req, _ := http.NewRequest(http.MethodPut, h.server.URL+buildrunner.ArtifactPath+"?name="+name, strings.NewReader("package"))
-		req.Header.Set("Authorization", "Bearer session")
-		req.Header.Set(buildrunner.SHA256Header, digest)
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		return resp.StatusCode
-	}
-	if got := upload("app.deb", hashToken("other")); got != http.StatusBadRequest || len(bucket.files) != 0 {
-		t.Fatalf("wrong checksum = %d, stored %v", got, bucket.files)
-	}
-	if got := upload("app.deb", hashToken("package")); got != http.StatusNoContent || len(bucket.files) != 1 {
+	if got := h.sendPackage(t, "app.deb", "package"); got != http.StatusNoContent || len(bucket.files) != 1 {
 		t.Fatalf("upload = %d, stored %v", got, bucket.files)
 	}
 	if entries, _ := os.ReadDir(h.cfg.Builds.ArtifactDir); len(entries) != 0 {
@@ -546,8 +530,10 @@ func TestBuildAccessAndInput(t *testing.T) {
 	if len(h.machines.launched) != 0 {
 		t.Fatalf("launched = %v", h.machines.launched)
 	}
-	for _, path := range []string{buildrunner.ClaimPath, buildrunner.LogsPath, buildrunner.FinishPath} {
-		if got := h.runnerPost(t, path, "guess", "{}"); got != http.StatusUnauthorized {
+	for path, body := range map[string]string{
+		buildrunner.ClaimPath: claimBody("a"), buildrunner.StartPath: claimBody("a"), buildrunner.LogsPath: "{}", buildrunner.UploadPath: "{}", buildrunner.CommitPath: "{}", buildrunner.FinishPath: "{}",
+	} {
+		if got := h.runnerPost(t, path, "guess", body); got != http.StatusUnauthorized {
 			t.Errorf("%s = %d", path, got)
 		}
 	}
@@ -619,6 +605,14 @@ func TestRestartDoesNotLoseBuilds(t *testing.T) {
 	if status, _, overdue := overdueBuild(build, store.BuildPause{}, now.Add(-time.Hour), now); !overdue || status != store.BuildFailed {
 		t.Fatalf("a silent build = %s", status)
 	}
+	// A build that ended in the meantime still has to say so.
+	build.LastSeenAt, build.MaxMinutes = &now, 5
+	if _, _, overdue := overdueBuild(build, store.BuildPause{}, now.Add(-4*time.Minute), now); overdue {
+		t.Fatal("a build reached its limit right after the start")
+	}
+	if status, _, overdue := overdueBuild(build, store.BuildPause{}, now.Add(-6*time.Minute), now); !overdue || status != store.BuildFailed {
+		t.Fatalf("a build over its limit = %s", status)
+	}
 }
 
 // brokenStore is a package store that is down.
@@ -635,17 +629,8 @@ func TestUnstoredPackageIsNotCharged(t *testing.T) {
 	if _, err := h.store.ClaimBuild(context.Background(), hashToken(h.machines.last(t).LaunchToken), hashToken("session"), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	req, _ := http.NewRequest(http.MethodPut, h.server.URL+buildrunner.ArtifactPath+"?name=app.deb", strings.NewReader("package"))
-	req.Header.Set("Authorization", "Bearer session")
-	digest := sha256.Sum256([]byte("package"))
-	req.Header.Set(buildrunner.SHA256Header, hex.EncodeToString(digest[:]))
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusInternalServerError {
-		t.Fatalf("upload = %d", resp.StatusCode)
+	if got := h.sendPackage(t, "app.deb", "package"); got != http.StatusInternalServerError {
+		t.Fatalf("upload = %d", got)
 	}
 	if got := h.runnerPost(t, buildrunner.FinishPath, "session", `{"reason":"upload app.deb"}`); got != http.StatusNoContent {
 		t.Fatalf("finish = %d", got)

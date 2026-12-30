@@ -49,7 +49,7 @@ func TestPostgresDeleteCustomer(t *testing.T) {
 		must(err)
 		_, _, err = db.FinishBuild(ctx, build.ID, store.BuildSucceeded, "", now)
 		must(err)
-		_, err = db.AddBuildArtifact(ctx, store.BuildArtifact{BuildID: build.ID, Name: "app.zip", Size: 1, SHA256: strings.Repeat("0", 64), StorageKey: workspace.Name, ExpiresAt: now.Add(time.Hour)})
+		_, err = conn.Exec(ctx, `insert into build_artifacts (build_id, name, size, sha256, storage_key, expires_at) values ($1, 'app.zip', 1, $2, $3, $4)`, build.ID, strings.Repeat("0", 64), workspace.Name, now.Add(time.Hour))
 		must(err)
 	}
 

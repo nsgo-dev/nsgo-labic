@@ -352,15 +352,30 @@ func run() error {
 		}
 		return err
 	case <-ctx.Done():
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		err := srv.Shutdown(shutdown)
-		if errors.Is(err, context.DeadlineExceeded) {
-			slog.Warn("ended open requests to stop in time")
-			return srv.Close()
-		}
-		return err
+		return stopServer(srv, app, cfg.Builds)
 	}
+}
+
+// stopServer ends the open requests, some of which never end by themselves. Packages of builds get more time, because a build machine would have to send them again.
+func stopServer(srv *http.Server, app *server.Server, builds config.Builds) error {
+	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if builds.Enabled {
+		app.StopLaunches()
+	}
+	err := srv.Shutdown(shutdown)
+	if builds.Enabled {
+		drain, cancel := context.WithTimeout(context.Background(), builds.DrainTimeout)
+		defer cancel()
+		if !app.WaitIdle(drain) {
+			slog.Warn("stopped before every package was stored; build machines send them again", "waited", builds.DrainTimeout)
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		slog.Warn("ended open requests to stop in time")
+		return srv.Close()
+	}
+	return err
 }
 
 // lockServer waits until no other control plane uses the database.

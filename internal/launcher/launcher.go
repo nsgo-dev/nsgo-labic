@@ -148,8 +148,8 @@ func (g GCP) Launch(ctx context.Context, req Request) error {
 		Network: g.Network, Subnet: g.Subnet, DiskGB: g.DiskGB, DiskType: g.DiskType, Name: req.RunnerID,
 		Metadata: map[string]string{"startup-script": script, "block-project-ssh-keys": "true"},
 		Labels:   buildLabels(g.Deployment),
-		// Boot and teardown get fifteen minutes on top of the build itself.
-		MaxRunSeconds: (req.MaxMinutes + 15) * 60,
+		// Boot and teardown, and waiting for a control plane that restarts, get thirty minutes on top of the build itself.
+		MaxRunSeconds: (req.MaxMinutes + 30) * 60,
 	})
 }
 

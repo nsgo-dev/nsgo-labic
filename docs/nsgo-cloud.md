@@ -43,6 +43,7 @@ on a Linux host, so a Windows package normally costs the Linux rate.
 | Concurrent builds | 1 | 2 | 5 | 20, adjustable |
 | Longest build | 15 min | 30 min | 60 min | 120 min |
 | Signing secrets | no | yes | yes | yes |
+| Packages per build | 1 GiB | 5 GiB | 5 GiB | 5 GiB |
 | Package and log retention | 7 days | 30 days | 90 days | 365 days |
 | Runners | shared pool | shared pool | shared pool | self-hosted option |
 
@@ -126,7 +127,7 @@ members. Team workspaces have members with one role each:
 | One customer's build reads another's source or secrets | One disposable machine per build; it is never reused |
 | A build script steals platform credentials | The machine holds none: no cloud service account, database access or platform key |
 | A build attacks another machine, or sends mail | GCP machines have no public address, and firewall rules leave them only the web ports of the internet; see [`builds.md`](builds.md#network) |
-| A stolen runner token starts or reads another build | The launch token is single use and bound to one build; its replacement stops working when the build ends |
+| A stolen runner token starts or reads another build | The launch token is bound to one build, works only for the machine that used it first, and stops before customer code runs. The session token that replaces it stops working when the build ends |
 | A repository token leaks | It is limited to one repository and `contents: read`, expires within an hour, and is revoked before customer code runs |
 | A database leak exposes certificates | AES-256-GCM encryption with a data key for each credential, which a key in Cloud KMS wraps |
 | A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine. A runner that goes silent is charged until its last contact, so stopping it does not make a build free |
@@ -143,20 +144,19 @@ them. None may until an admin names it.
 
 1. The control plane checks access, resolves the ref to a commit, reserves
    credits and queues the build.
-2. The launcher creates a machine with a single-use launch token.
-3. The runner exchanges that token for the build specification. The response
-   holds a session token, a repository token and this build's secrets. The
-   metering clock starts.
+2. The launcher creates a machine with a launch token for this build.
+3. The runner makes up a session token and claims the build with both. The answer holds a repository token and this build's secrets. From then on the launch token works only together with that session token, so the runner can ask again when an answer is lost, and nobody else can. The runner then starts the build, which ends the launch token and starts the metering clock.
 4. The runner downloads the commit **directly from GitHub** and revokes the
    repository token. Source never passes through the control plane.
 5. The runner writes the signing material and runs `nsgo build`. The build gets
    a clean environment without runner credentials.
-6. Packages and masked logs are uploaded. The control plane verifies each
-   SHA-256.
+6. Masked logs go to the control plane, and packages directly to the bucket, with a grant for one key, size and SHA-256 each. The control plane [checks each package](builds.md#package-storage) before anyone can download it.
 7. The build finishes, the runner deletes its workspace, and the control plane
    destroys the machine. Destruction is retried until the cloud says that the
    machine does not exist, leftovers are found by their labels, and the cloud
    provider enforces its own maximum lifetime as a backstop.
+
+Every request of the runner can be repeated. The runner does so for 5 minutes while it claims the build and for 10 minutes afterwards, so a restart of the control plane does not end a build or charge it twice.
 
 ### What is kept
 
@@ -182,8 +182,7 @@ the account and follow the same retention as packages.
 - A build gets only the credentials that its target needs, and only when a rule of the repository names its branch or tag. Without a rule nothing signs. A rule is for branches or for tags, and the build records which of them its ref was when it started. A commit id is neither: GitHub also finds the commits of forks by id, and their authors may not push.
 - Each credential has a random data key, which a key in Google Cloud KMS wraps. The account, repository and secret name are authenticated with both, so a row copied to another repository does not decrypt. The row names its KMS key, and only keys in the settings are used.
 - A deployment without KMS encrypts with `LABIC_BUILD_SECRETS_KEY`, separate from the session key. The gcp launcher refuses that unless the operator allows it.
-- Values are delivered once, when the runner claims the build, and masked in
-  logs.
+- Values are delivered to one machine, when it claims the build and before it starts, and masked in logs.
 - An operator can [rotate the key or move to KMS](builds.md#move-to-kms) without losing credentials.
 
 ### Audit
@@ -203,7 +202,7 @@ operated service, not the code. The feature is off unless
 ```text
 Browser ── Labic control plane ── PostgreSQL
               │        │
-              │        └── package storage (directory or S3 bucket)
+              │        └── package storage (S3 bucket, or a directory)
               │ launcher (docker for demos, GCP for production),
               │ or build hosts that ask for work (macOS, self-hosted)
               ▼
@@ -260,7 +259,7 @@ not claim it; see [`builds.md`](builds.md#when-a-machine-does-not-start).
 
 `failed` is the customer's build failing, including running out of time, and is
 charged. `error` is a platform fault and costs no credits: three machines
-did not start, the build could not be prepared, or a package could not be stored.
+did not start, GitHub no longer gives access to the repository, or a package could not be stored.
 A runner that stops responding counts as `failed`, because the build runs as the same user
 and can stop it. After a real fault of the machine, an operator gives the credits
 back with `labic-server build-credits`.

@@ -35,6 +35,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/blob"
+	"github.com/nsgo-dev/nsgo-labic/internal/blob/blobtest"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildhost"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
@@ -246,6 +248,24 @@ func (b *browser) send(method, path, contentType string, body io.Reader) (*http.
 	return resp, string(raw)
 }
 
+// follow opens the address of the bucket that a download leads to.
+func (b *browser) follow(resp *http.Response) (*http.Response, string) {
+	b.t.Helper()
+	address, err := resp.Location()
+	if err != nil {
+		b.t.Fatalf("download = %d: %v", resp.StatusCode, err)
+	}
+	if resp, err = http.Get(address.String()); err != nil {
+		b.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return resp, string(raw)
+}
+
 func (b *browser) state(path string) string {
 	b.t.Helper()
 	resp, _ := b.do("GET", path, nil)
@@ -333,8 +353,8 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The listener comes first, because the runner needs the final address.
-	front := httptest.NewUnstartedServer(nil)
-	base := "http://" + front.Listener.Addr().String()
+	control := httptest.NewUnstartedServer(nil)
+	base := "http://" + control.Listener.Addr().String()
 	settings := map[string]string{
 		"LABIC_SECRET_KEY":           strings.Repeat("session-key-", 4),
 		"LABIC_BASE_URL":             base,
@@ -365,20 +385,36 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	client := githubclient.New(1, "client", "secret", "labic", ghServer.URL, ghServer.URL+"/oauth", key, nil)
-	app, err := server.New(cfg, db, client, gcp.New("", "", nil), box)
+	// Containers send their packages to a bucket. A build host keeps them in a directory of the control plane.
+	var machines launcher.Launcher
+	var packages *blob.S3
+	if runner == "" {
+		machines = launcher.Docker{Image: cfg.Builds.DockerImage, Network: cfg.Builds.DockerNetwork}
+		bucket := httptest.NewServer(blobtest.New(t.TempDir()))
+		defer bucket.Close()
+		if packages, err = blob.NewS3(bucket.URL+"/packages", blobtest.Region, blobtest.KeyID, blobtest.SecretKey, bucket.Client()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	front, err := newFront(func() (*server.Server, error) {
+		app, err := server.New(cfg, db, client, gcp.New("", "", nil), box)
+		if err != nil {
+			return nil, err
+		}
+		app.UseBuilds(machines, secretbox.NewVault(buildBox, nil))
+		if packages != nil {
+			app.UsePackageStore(packages)
+		}
+		return app, nil
+	}, packages != nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var machines launcher.Launcher
-	if runner == "" {
-		machines = launcher.Docker{Image: cfg.Builds.DockerImage, Network: cfg.Builds.DockerNetwork}
-	}
-	app.UseBuilds(machines, secretbox.NewVault(buildBox, nil))
-	front.Config.Handler = app.Handler()
+	control.Config.Handler = front
 	// The same deadlines as production, so large transfers are covered.
-	front.Config.ReadTimeout, front.Config.WriteTimeout = 15*time.Second, 30*time.Second
-	front.Start()
-	defer front.Close()
+	control.Config.ReadTimeout, control.Config.WriteTimeout = 15*time.Second, 30*time.Second
+	control.Start()
+	defer control.Close()
 	var hostID int64
 	if runner != "" {
 		token, hash, err := server.NewBuildHostToken()
@@ -465,22 +501,30 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		pages[build] = resp.Header.Get("Location")
 	}
 
+	close(front.ready)
+
 	deadline := time.Now().Add(30 * time.Minute)
 	for {
 		open, err := db.OpenBuilds(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(open) == 0 {
+		app := front.running(t)
+		if len(open) == 0 && app != nil {
 			break
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("builds did not end: %+v", open)
 		}
-		if err := app.MaintainBuilds(ctx); err != nil {
-			t.Fatal(err)
+		if app != nil {
+			if err := app.MaintainBuilds(ctx); err != nil {
+				t.Fatal(err)
+			}
 		}
 		time.Sleep(3 * time.Second)
+	}
+	if left := front.left(); len(left) != 0 {
+		t.Fatalf("the control plane never stopped during %v", left)
 	}
 
 	magic := map[string]struct{ suffix, prefix string }{
@@ -518,6 +562,9 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		found, scripts := false, false
 		for _, match := range link.FindAllStringSubmatch(body, -1) {
 			resp, raw := b.do("GET", match[1], nil)
+			if packages != nil {
+				resp, raw = b.follow(resp)
+			}
 			sum := sha256.Sum256([]byte(raw))
 			if resp.StatusCode != 200 || hex.EncodeToString(sum[:]) != match[3] {
 				t.Fatalf("download %s = %d, checksum differs", match[2], resp.StatusCode)
@@ -557,8 +604,16 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if usage.Builds != int64(len(builds)) || usage.Credits < int64(len(builds)) || usage.Reserved != 0 {
-		t.Fatalf("usage = %+v", usage)
+	ended, err := db.BuildsByWorkspace(ctx, workspace.ID, store.BuildFilter{Limit: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	charged := int64(0)
+	for _, build := range ended {
+		charged += build.BilledCredits
+	}
+	if len(ended) != len(builds) || usage.Builds != int64(len(builds)) || usage.Credits < int64(len(builds)) || usage.Credits != charged || usage.Reserved != 0 {
+		t.Fatalf("%d builds, usage = %+v, charged %d", len(ended), usage, charged)
 	}
 	t.Logf("usage: %+v", usage)
 	// The runner's answer and the disposal overlap briefly.
@@ -588,7 +643,8 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	}
 	gh.mu.Lock()
 	defer gh.mu.Unlock()
-	if gh.served != len(builds) || len(gh.live) != 0 {
+	// One answer to a claim was lost with its token, which ends by itself after an hour.
+	if gh.served != len(builds) || len(gh.live) != 1 {
 		t.Fatalf("source served %d times, live tokens %v", gh.served, gh.live)
 	}
 }

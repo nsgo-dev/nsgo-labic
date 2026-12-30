@@ -172,3 +172,19 @@ func TestAccessAndStatusUseNarrowTokens(t *testing.T) {
 		t.Fatalf("tokens = %v, live = %d", asked, live)
 	}
 }
+
+// Only a repository that is gone ends a build at once. Everything else may pass.
+func TestSourceTokenOfALostRepository(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for code, gone := range map[int]bool{404: true, 422: true, 401: false, 403: false, 429: false, 500: false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }))
+		client := New(1, "id", "secret", "app", server.URL, server.URL, key, nil)
+		if token, err := client.SourceToken(context.Background(), 10, 101); err == nil || token != "" || errors.Is(err, ErrGone) != gone {
+			t.Errorf("%d = %q, %v", code, token, err)
+		}
+		server.Close()
+	}
+}
