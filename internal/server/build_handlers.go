@@ -383,10 +383,18 @@ func (s *Server) handleBuildPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderBuild(w http.ResponseWriter, r *http.Request, user store.User, build store.Build, role store.Role, form formState) {
 	view := &buildView{buildRow: buildRow{apiBuild(build)}, Machine: build, Form: form}
+	pause := s.buildPause(r.Context())
 	var err error
 	if view.Detail, err = s.buildDetail(r.Context(), build, role); err != nil {
 		s.buildFailure(w, r, "Could not load the packages.", err)
 		return
+	}
+	// The page already shows a pause of all builds.
+	if build.Status == store.BuildQueued && pause == "" {
+		if view.Detail.Reason, err = s.waitReason(r.Context(), build); err != nil {
+			s.buildFailure(w, r, "Could not load the build.", err)
+			return
+		}
 	}
 	view.Packages = apiAll(view.Detail.Packages, func(p cloudapi.Package) packageView { return packageView{p} })
 	if view.Log, err = s.buildLog(r.Context(), build, "", maxBuildLogLines); err != nil {
@@ -398,7 +406,7 @@ func (s *Server) renderBuild(w http.ResponseWriter, r *http.Request, user store.
 	}
 	s.allowGitHubRedirect(w)
 	s.render(w, "build", pageData{
-		Status: form.status(), User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), Build: view, BuildPause: s.buildPause(r.Context()),
+		Status: form.status(), User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), Build: view, BuildPause: pause,
 	})
 }
 

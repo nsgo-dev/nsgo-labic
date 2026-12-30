@@ -263,6 +263,7 @@ const (
 	textErrorTarget
 	textErrorRef
 	textErrorSigning
+	textErrorRefAmbiguous
 	textErrorGitHub
 	textErrorAlreadyEnded
 	textErrorChanged
@@ -417,6 +418,7 @@ var keyOfText = [numTexts]string{
 	"errorTarget",
 	"errorRef",
 	"errorSigning",
+	"errorRefAmbiguous",
 	"errorGitHub",
 	"errorAlreadyEnded",
 	"errorChanged",
@@ -569,6 +571,7 @@ Your GitHub account is too new to start builds.
 No machine can build this target now.
 This branch or tag does not exist.
 The packages cannot be signed. An admin can set up signing on the web.
+A branch and a tag have this name. Enter refs/heads/ or refs/tags/ before it.
 GitHub did not confirm your access to the repository.
 The build has already ended.
 It changed in the meantime. Check it and try again.
@@ -721,6 +724,7 @@ NSGo Cloud
 目前没有构建机可用于此目标平台。
 此分支或标签不存在。
 无法为安装包签名。管理员可在网页上设置签名。
+有分支和标签同名。请在名称前加上 refs/heads/ 或 refs/tags/。
 GitHub 未确认您对此仓库的访问权限。
 此构建已经结束。
 内容已发生变化，请查看后重试。
@@ -2811,6 +2815,13 @@ func ErrorSigning(cx *core.Scope) string { return textFor(cx, textErrorSigning) 
 
 // ErrorSigning is the package's ErrorSigning in the language of msgs.
 func (msgs Messages) ErrorSigning() string { return msgs.text(textErrorSigning) }
+
+// ErrorRefAmbiguous says "A branch and a tag have this name. Enter refs/heads/ or refs/tags/ before it."
+// in the language the app shows under cx.
+func ErrorRefAmbiguous(cx *core.Scope) string { return textFor(cx, textErrorRefAmbiguous) }
+
+// ErrorRefAmbiguous is the package's ErrorRefAmbiguous in the language of msgs.
+func (msgs Messages) ErrorRefAmbiguous() string { return msgs.text(textErrorRefAmbiguous) }
 
 // ErrorGitHub says "GitHub did not confirm your access to the repository."
 // in the language the app shows under cx.

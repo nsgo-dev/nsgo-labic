@@ -137,6 +137,7 @@ members. Team workspaces have members with one role each:
 | A website signs its own app in as a visitor | The page that asks names the account, the device and the rights. It needs a click with a form token and cannot be framed |
 | Someone guesses or finds a pairing code | It has 60 random bits, works once within 5 minutes, and an address gets 10 attempts a minute |
 | A stolen phone keeps access | Its owner signs it out on the **Devices** page, which holds for its next request. Tokens are stored as hashes |
+| A stolen token operates the service | The scope is given only to the people in the settings, alone and for 12 hours, and each request checks the list again |
 | Someone mines or collects free credits | Account age, half of the capacity kept for paid plans, suspension; see [`builds.md`](builds.md#prevent-abuse) |
 | Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
 
@@ -301,9 +302,13 @@ and must not run builds from more than one customer.
 
 ## API and phone app
 
-Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. The server answers its sign-in, tokens and devices, and not yet its routes for builds and workspaces.
+Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. It exists only while builds are on. The operations check the member's role for the pages and the API alike, and the API checks the token's scope before them. Approvals and deleting an account are in the contract and not in the server yet.
 
-The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`](phone-app.md). Until the server answers the routes for builds, it shows them only in its demo and its tests.
+- **One build per key.** The row of an idempotency key is taken in one statement and gets its build in the transaction that creates it, so two servers that receive the same key at once start one build. A server that dies in between loses the key after a minute.
+- **Waiting for a log** is a query every half second and holds no database connection in between.
+- **The excerpt of a failure** is stored as the first and the last line id, so it is the masked text of the log and disappears with it.
+
+The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`](phone-app.md).
 
 ## Before charging money
 

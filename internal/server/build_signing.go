@@ -215,6 +215,18 @@ func (s *Server) handleSetSigningRules(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
 }
 
+func (s *Server) handlePauseSigning(w http.ResponseWriter, r *http.Request) {
+	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
+	if !ok {
+		return
+	}
+	if err := s.pauseSigning(r.Context(), user, workspace, r.PostFormValue("paused") == "true"); err != nil {
+		s.refuseSigning(w, r, user, workspace, "signing-pause", err)
+		return
+	}
+	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+}
+
 // setSigningRules replaces the branches and tags of a repository that may sign. Commas or spaces separate the names.
 func (s *Server) setSigningRules(ctx context.Context, user store.User, workspace store.Membership, repositoryID, branches, tags string) error {
 	repo, err := s.signingRepository(ctx, user, workspace, repositoryID)

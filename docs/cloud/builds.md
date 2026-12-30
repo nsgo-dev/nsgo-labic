@@ -82,9 +82,6 @@ A build does not start when its commit has no `nsgo.yaml` in the app directory. 
 - **It ran out of time**: the limit depends on the plan, and gets shorter when few
   credits are left.
 - **A download is refused**: Linux machines reach the internet on ports 80 and 443 only.
-- **It waits for a long time**: your plan's number of builds at one time is in
-  use, all machines are busy, or builds are paused, which the Builds page then
-  says. A build that finds no machine within 6 hours ends without a charge; a
-  pause does not count.
+- **It waits for a long time**: your plan's number of builds at one time is in use, all machines are busy, or builds are paused, which the Builds page then says. Builds that sign also wait while an admin [pauses signing](signing.md#pause-signing), and their page says so. A build that finds no machine within 6 hours ends without a charge; a pause does not count.
 - **It goes from `launching` back to `queued`**: its machine did not start. It gets
   another one by itself.

@@ -116,6 +116,13 @@ func (p *machinePool) waiting(key string, now time.Time) bool {
 	return now.Before(p.backoff[key].until)
 }
 
+// failures counts the launches that failed since the last one that worked.
+func (p *machinePool) failures(key string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.backoff[key].failures
+}
+
 func (p *machinePool) worked(keys ...string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

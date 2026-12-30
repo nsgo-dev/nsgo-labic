@@ -45,6 +45,7 @@ type Memory struct {
 	workspaces        memoryWorkspaces
 	access            map[int64]AccessGrant
 	apiTokens         memoryTokens
+	apiRequests       []APIRequest
 }
 
 func NewMemory() *Memory {

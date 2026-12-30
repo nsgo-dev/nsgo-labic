@@ -89,6 +89,8 @@ type Build struct {
 	// Signing is how the build signs, or empty until a machine asked for it. SignedWith describes the credentials.
 	Signing    cloudapi.SigningState
 	SignedWith []string
+	// APIRequestID is the APIRequest that CreateBuild ends with the build. Builds that were read leave it empty.
+	APIRequestID int64
 }
 
 // BuildPool says whose machines run a build.
@@ -130,6 +132,8 @@ type Launch struct {
 	PlatformMax  int
 	TokenHash    string
 	RunnerSuffix string
+	// Held are queued builds that wait although a slot is free.
+	Held []int64
 }
 
 type BuildArtifact struct {
@@ -288,9 +292,11 @@ func buildCharge(b Build, status BuildStatus, now time.Time) int64 {
 type BuildStore interface {
 	// CreateBuild checks the limits and inserts a queued build in one step, so
 	// concurrent requests cannot pass the same remaining allowance. It returns
-	// ErrConflict when the push of the build already ran its trigger.
+	// ErrConflict when the push of the build already ran its trigger, or its APIRequest no longer has its key.
 	CreateBuild(ctx context.Context, build Build, limits BuildLimits, periodStart, now time.Time) (Build, error)
 	BuildUsage(ctx context.Context, workspaceID int64, periodStart time.Time) (BuildUsage, error)
+	// BuildMinutesSince adds up the billed minutes of all workspaces.
+	BuildMinutesSince(ctx context.Context, since time.Time) (int64, error)
 	// LaunchNextBuild moves the workspace's oldest queued build for the launcher
 	// to launching and records its machine when the workspace and the platform
 	// have a free slot and builds are not paused, else ErrNotFound. A machine of
@@ -352,6 +358,13 @@ type BuildStore interface {
 
 	AppendBuildLogs(ctx context.Context, buildID int64, lines []string, maxLines int) error
 	BuildLogsAfter(ctx context.Context, buildID, afterID int64, limit int) ([]BuildLogLine, error)
+	// BuildLogState returns the status of a build and whether its log has a line after one. Readers that wait ask it again and again.
+	BuildLogState(ctx context.Context, buildID, afterID int64) (BuildStatus, bool, error)
+	// BuildLogsBefore returns the last lines before a line, oldest first. A zero beforeID starts at the end of the log.
+	BuildLogsBefore(ctx context.Context, buildID, beforeID int64, limit int) ([]BuildLogLine, error)
+	// SetBuildFailure marks the lines that show why a build failed, and BuildFailureLines returns those that are still kept.
+	SetBuildFailure(ctx context.Context, buildID, fromID, toID int64) error
+	BuildFailureLines(ctx context.Context, buildID int64) ([]BuildLogLine, error)
 	// PruneBuildLogs deletes logs of builds past their retention.
 	PruneBuildLogs(ctx context.Context, now time.Time) error
 

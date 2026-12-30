@@ -97,6 +97,7 @@ type Server struct {
 	mailer      mailer
 	codeLimiter *rateLimiter
 	outbox      outboxPasses
+	logWaits    logWaits
 	// background runs work that outlives a request. Tests run it inline.
 	background func(func())
 }
@@ -225,6 +226,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /builds/secrets", s.handleSetBuildSecret)
 		mux.HandleFunc("POST /builds/credentials", s.handleSetCredential)
 		mux.HandleFunc("POST /builds/signing-refs", s.handleSetSigningRules)
+		mux.HandleFunc("POST /builds/signing-pause", s.handlePauseSigning)
 		mux.HandleFunc("POST /builds/secrets/{id}/delete", s.handleDeleteBuildSecret)
 		mux.HandleFunc("POST /builds/secrets/{id}/targets", s.handleSetSecretScope)
 		mux.HandleFunc("POST "+buildhost.SyncPath, s.handleBuildHostSync)

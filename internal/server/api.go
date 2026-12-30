@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
@@ -25,21 +26,43 @@ type apiCaller struct {
 	token store.APIToken
 }
 
+// may reports whether the person gave the client a scope.
+func (c apiCaller) may(scope cloudapi.Scope) bool {
+	return slices.Contains(c.token.Scopes, string(scope))
+}
+
+// apiCreated is an answer with status 201.
+type apiCreated struct{ body any }
+
+// signedInRoute adds a route for people who are signed in with a scope.
+type signedInRoute func(pattern string, scope cloudapi.Scope, h func(*http.Request, apiCaller) (any, error))
+
 // routeAPI adds the routes of the contract in package cloudapi that this server answers. None of them looks at cookies, so a web page cannot make a browser call them for its user.
 func (s *Server) routeAPI(mux *http.ServeMux) {
 	route := func(pattern string, h func(*http.Request) (any, error)) {
 		method, path, _ := strings.Cut(pattern, " ")
 		mux.HandleFunc(method+" "+cloudapi.BasePath+path, func(w http.ResponseWriter, r *http.Request) {
 			r.Body = http.MaxBytesReader(w, r.Body, maxAPIBody)
-			answer, err := h(r)
+			var answer any
+			var err error
+			if path != "/meta" {
+				err = s.checkClient(r)
+			}
+			if err == nil {
+				answer, err = h(r)
+			}
 			if err != nil {
 				s.refuseAPI(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, answer)
+			status := http.StatusOK
+			if created, ok := answer.(apiCreated); ok {
+				status, answer = http.StatusCreated, created.body
+			}
+			writeJSON(w, status, answer)
 		})
 	}
-	signedIn := func(pattern string, scope cloudapi.Scope, h func(*http.Request, apiCaller) (any, error)) {
+	var signedIn signedInRoute = func(pattern string, scope cloudapi.Scope, h func(*http.Request, apiCaller) (any, error)) {
 		route(pattern, func(r *http.Request) (any, error) {
 			caller, err := s.apiCaller(r)
 			if err != nil {
@@ -61,23 +84,74 @@ func (s *Server) routeAPI(mux *http.ServeMux) {
 	signedIn("DELETE /me/tokens/"+cloudapi.CurrentToken, "", s.apiSignOut)
 	signedIn("PUT /me/devices/{id}", cloudapi.ScopeRead, s.apiPutDevice)
 	signedIn("DELETE /me/devices/{id}", cloudapi.ScopeRead, s.apiDeleteDevice)
+	s.routeWorkspaceAPI(signedIn)
+	s.routeBuildAPI(signedIn)
+	s.routeOperatorAPI(signedIn)
+	mux.HandleFunc("GET "+packageLinkPath, s.handlePackageLink)
 	mux.HandleFunc(cloudapi.BasePath+"/", func(w http.ResponseWriter, r *http.Request) {
-		s.refuseAPI(w, r, refuse(cloudapi.CodeNotFound, "This server has no such route."))
+		err := s.checkClient(r)
+		if err == nil {
+			err = refuse(cloudapi.CodeNotFound, "This server has no such route.")
+		}
+		s.refuseAPI(w, r, err)
 	})
 }
 
 func (s *Server) apiMeta() cloudapi.Meta {
-	return cloudapi.Meta{
-		ServerVersion: s.cfg.Version, MinimumClients: map[string]string{}, Features: []string{}, CreditRates: s.cfg.Billing.CreditsPerMinute,
+	oldest := map[string]string{}
+	maps.Copy(oldest, s.cfg.Builds.MinimumClients)
+	return cloudapi.Meta{ServerVersion: s.cfg.Version, MinimumClients: oldest, Features: []string{}, CreditRates: s.cfg.Billing.CreditsPerMinute}
+}
+
+// checkClient refuses a client that is too old for this server.
+func (s *Server) checkClient(r *http.Request) error {
+	if !s.apiMeta().Serves(r.Header.Get(cloudapi.ClientHeader)) {
+		return refuse(cloudapi.CodeClientOutdated, "Update the client.")
 	}
+	return nil
+}
+
+// apiMessages are the only texts of refusals that the API sends. The operations write theirs for pages, and those can quote a branch, a repository or what an operator wrote.
+var apiMessages = map[cloudapi.Code]string{
+	cloudapi.CodeUnauthenticated:     "Sign in again.",
+	cloudapi.CodeAccessRequired:      "This account has no access to the server.",
+	cloudapi.CodeForbiddenRole:       "The role in this workspace does not allow that.",
+	cloudapi.CodeForbiddenScope:      "This sign-in does not allow that.",
+	cloudapi.CodeNotFound:            "That does not exist, or not for this account.",
+	cloudapi.CodeInvalidField:        "A part of the request is not valid.",
+	cloudapi.CodeWorkspaceSuspended:  "Builds of this workspace are stopped.",
+	cloudapi.CodePlanRequired:        "The plan of the workspace does not include that.",
+	cloudapi.CodeApplePlanRequired:   "The plan of the workspace does not include Apple targets.",
+	cloudapi.CodePrivatePlanRequired: "The plan of the workspace does not include private repositories.",
+	cloudapi.CodeCreditsExhausted:    "The build credits are used or reserved.",
+	cloudapi.CodeBuildsExhausted:     "The builds of this month are used.",
+	cloudapi.CodeAccountTooNew:       "The GitHub account is too new for free builds.",
+	cloudapi.CodeTargetUnavailable:   "That target is not available.",
+	cloudapi.CodeRefNotFound:         "That branch, tag or commit does not exist.",
+	cloudapi.CodeSigningRequired:     "The packages cannot be signed.",
+	cloudapi.CodeRefAmbiguous:        "A branch and a tag have that name. Send refs/heads/<name> or refs/tags/<name>.",
+	cloudapi.CodeGitHubUnconfirmed:   "GitHub did not confirm that. Try again.",
+	cloudapi.CodeMailUnsent:          "The mail server did not take the message.",
+	cloudapi.CodeAlreadyEnded:        "The build has already ended.",
+	cloudapi.CodeIdempotencyConflict: "The idempotency key belongs to another request.",
+	cloudapi.CodeAlreadyExists:       "That is there already.",
+	cloudapi.CodeLimitReached:        "The workspace has the most of these allowed.",
+	cloudapi.CodeLastOwner:           "A workspace needs an owner.",
+	cloudapi.CodePersonalWorkspace:   "A personal workspace has no other members.",
+	cloudapi.CodeRateLimited:         "Too many requests. Wait a moment and try again.",
+	cloudapi.CodeClientOutdated:      "Update the client.",
+	cloudapi.CodeInternal:            "The server had a problem.",
 }
 
 // apiRefusal returns what the API answers for an error of an operation.
 func apiRefusal(err error) cloudapi.Error {
-	if refused, ok := errors.AsType[*cloudapi.Error](err); ok {
-		return *refused
+	refused, ok := errors.AsType[*cloudapi.Error](err)
+	if !ok {
+		refused = refuse(cloudapi.CodeInternal, "")
 	}
-	return *refuse(cloudapi.CodeInternal, "The server had a problem.")
+	answer := *refused
+	answer.Message = apiMessages[answer.Code]
+	return answer
 }
 
 func (s *Server) refuseAPI(w http.ResponseWriter, r *http.Request, err error) {
@@ -85,7 +159,8 @@ func (s *Server) refuseAPI(w http.ResponseWriter, r *http.Request, err error) {
 	rand.Read(id) // It never fails.
 	refused := apiRefusal(err)
 	refused.RequestID = hex.EncodeToString(id)
-	if refused.Code == cloudapi.CodeInternal {
+	// A client that went away, such as from a log that it waited for, is no problem of the server.
+	if refused.Code == cloudapi.CodeInternal && r.Context().Err() == nil {
 		slog.Error("api request failed", "route", r.Pattern, "request", refused.RequestID, "error", err)
 	}
 	if refused.RetryAfter > 0 {
@@ -136,8 +211,8 @@ func unauthenticated() error {
 	return refuse(cloudapi.CodeUnauthenticated, "Sign in again.")
 }
 
-// apiCaller authenticates a request by its token alone. It reads the token and the person every time, so a revoked token ends at once.
-func (s *Server) apiCaller(r *http.Request) (apiCaller, error) {
+// signedInCaller authenticates a request by its token alone. It reads the token and the person every time, so a revoked token ends at once.
+func (s *Server) signedInCaller(r *http.Request) (apiCaller, error) {
 	var caller apiCaller
 	value, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || !strings.HasPrefix(value, apiTokenPrefix) {
@@ -155,9 +230,16 @@ func (s *Server) apiCaller(r *http.Request) (apiCaller, error) {
 	if errors.Is(err, store.ErrNotFound) || cloudapi.CodeOf(err) == cloudapi.CodeAccessRequired {
 		return caller, unauthenticated()
 	}
+	return caller, err
+}
+
+// apiCaller authenticates and counts a request, and extends its token.
+func (s *Server) apiCaller(r *http.Request) (apiCaller, error) {
+	caller, err := s.signedInCaller(r)
 	if err != nil {
 		return caller, err
 	}
+	now := s.now()
 	if r.Method == http.MethodGet {
 		err = allowed(s.apiReadLimiter, strconv.FormatInt(caller.token.ID, 10))
 	} else {
@@ -168,7 +250,11 @@ func (s *Server) apiCaller(r *http.Request) (apiCaller, error) {
 		return caller, err
 	}
 	if now.Sub(caller.token.LastUsedAt) >= tokenUseInterval {
-		err = s.store.UseAPIToken(ctx, caller.token.ID, now, now.Add(apiTokenTTL))
+		expires := now.Add(apiTokenTTL)
+		if caller.may(cloudapi.ScopeOperator) {
+			expires = caller.token.ExpiresAt
+		}
+		err = s.store.UseAPIToken(r.Context(), caller.token.ID, now, expires)
 	}
 	return caller, err
 }
@@ -185,6 +271,8 @@ const (
 	// apiTokenPrefix lets people and secret scanners recognize a token.
 	apiTokenPrefix = "nsgocloud_"
 	apiTokenTTL    = 90 * 24 * time.Hour
+	// operatorTokenTTL is not extended by use.
+	operatorTokenTTL = 12 * time.Hour
 	// tokenUseInterval is how exact the last use of a token is. It saves a write for every request.
 	tokenUseInterval = time.Minute
 )

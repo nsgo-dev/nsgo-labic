@@ -136,6 +136,9 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	if err := linkBuild(ctx, tx, created.ID, b, now); err != nil {
 		return Build{}, err
 	}
+	if err := endAPIRequest(ctx, tx, b.APIRequestID, created.ID); err != nil {
+		return Build{}, err
+	}
 	return created, tx.Commit(ctx)
 }
 
@@ -152,13 +155,13 @@ func (p *Postgres) launch(ctx context.Context, workspaceID int64, hostID *int64,
 		update builds set status = 'launching', launch_token_hash = $4, launched_at = $6, host_id = $7,
 			runner_id = 'labic-build-' || id || '-' || $5::text
 		where id = (select id from builds where workspace_id = $1 and status = 'queued' and host_os = $8 and pool = $9
-			and (not_before is null or not_before <= $6) order by id limit 1)
+			and (not_before is null or not_before <= $6) and not id = any(coalesce($10::bigint[], '{}')) order by id limit 1)
 		  and status = 'queued' -- Checked again after waiting for a cancellation of the same build.
 		  and (select count(*) from builds where workspace_id = $1 and status in ('launching', 'running')) < $2
 		  and ($9 = 'self' or (select count(*) from builds where pool = 'platform' and host_id is not null and status in ('launching', 'running'))
 			+ (select count(*) from build_machines where deleted_at is null) < $3)
 		  and not exists (select 1 from build_pause where reason <> '')
-		returning `+buildColumns, workspaceID, l.WorkspaceMax, l.PlatformMax, l.TokenHash, l.RunnerSuffix, now, hostID, os, string(pool)))
+		returning `+buildColumns, workspaceID, l.WorkspaceMax, l.PlatformMax, l.TokenHash, l.RunnerSuffix, now, hostID, os, string(pool), l.Held))
 	if err != nil {
 		return Build{}, err
 	}
@@ -374,8 +377,12 @@ func (p *Postgres) AppendBuildLogs(ctx context.Context, buildID int64, lines []s
 }
 
 func (p *Postgres) BuildLogsAfter(ctx context.Context, buildID, afterID int64, limit int) ([]BuildLogLine, error) {
-	rows, err := p.pool.Query(ctx, `
+	return p.queryLogLines(ctx, `
 		select id, line from build_logs where build_id = $1 and id > $2 order by id limit $3`, buildID, afterID, limit)
+}
+
+func (p *Postgres) queryLogLines(ctx context.Context, query string, args ...any) ([]BuildLogLine, error) {
+	rows, err := p.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

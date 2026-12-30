@@ -325,39 +325,56 @@ func validRef(ref string) bool {
 }
 
 func (s *Server) createBuild(ctx context.Context, user store.User, workspace store.Membership, in cloudapi.StartBuild) (cloudapi.BuildDetail, error) {
-	if err := requireRole(workspace.Role, store.RoleDeveloper); err != nil {
-		return cloudapi.BuildDetail{}, err
-	}
-	if idOf(in.RepositoryID) <= 0 {
-		return cloudapi.BuildDetail{}, refuseField(cloudapi.CodeInvalidField, fieldRepository, "Choose a repository.")
-	}
-	build, err := buildRequest(in)
+	build, err := newBuild(workspace, in)
 	if err != nil {
 		return cloudapi.BuildDetail{}, err
 	}
-	if !validRef(in.Ref) {
-		return cloudapi.BuildDetail{}, refuseField(cloudapi.CodeInvalidField, "ref", "Enter a branch, tag or commit.")
-	}
-	build.Ref = in.Ref
 	return s.startMemberBuild(ctx, user, workspace, idOf(in.RepositoryID), build)
 }
 
-// retryBuild builds again what an earlier build built: the same commit, or what its ref points at now. Everything else is checked again, because access and plan can have changed.
+// newBuild checks who asks for a build and what for. startMemberBuild checks the rest.
+func newBuild(workspace store.Membership, in cloudapi.StartBuild) (store.Build, error) {
+	if err := requireRole(workspace.Role, store.RoleDeveloper); err != nil {
+		return store.Build{}, err
+	}
+	if idOf(in.RepositoryID) <= 0 {
+		return store.Build{}, refuseField(cloudapi.CodeInvalidField, fieldRepository, "Choose a repository.")
+	}
+	build, err := buildRequest(in)
+	if err != nil {
+		return store.Build{}, err
+	}
+	if !validRef(in.Ref) {
+		return store.Build{}, refuseField(cloudapi.CodeInvalidField, "ref", "Enter a branch, tag or commit.")
+	}
+	build.Ref = in.Ref
+	return build, nil
+}
+
+// retryBuild builds again what an earlier build built.
 func (s *Server) retryBuild(ctx context.Context, user store.User, id string, in cloudapi.RetryBuild) (cloudapi.BuildDetail, error) {
+	workspace, repositoryID, build, err := s.repeatedBuild(ctx, user, id, in)
+	if err != nil {
+		return cloudapi.BuildDetail{}, err
+	}
+	return s.startMemberBuild(ctx, user, workspace, repositoryID, build)
+}
+
+// repeatedBuild returns what an earlier build built: the same commit, or what its ref points at now. startMemberBuild checks everything else again, because access and plan can have changed.
+func (s *Server) repeatedBuild(ctx context.Context, user store.User, id string, in cloudapi.RetryBuild) (workspace store.Membership, repositoryID int64, build store.Build, err error) {
 	earlier, _, err := s.memberBuild(ctx, user, id, store.RoleDeveloper)
 	if err != nil {
-		return cloudapi.BuildDetail{}, err
+		return workspace, 0, build, err
 	}
-	workspace, err := s.store.WorkspaceMember(ctx, earlier.WorkspaceID, user.ID)
-	if err != nil {
-		return cloudapi.BuildDetail{}, err
+	if workspace, err = s.store.WorkspaceMember(ctx, earlier.WorkspaceID, user.ID); err != nil {
+		return workspace, 0, build, err
 	}
 	// The stored kind says what the ref was on GitHub, and decides about signing. Without it, a build of a branch would count as one of a commit id.
-	build := store.Build{Ref: earlier.Ref, RefKind: earlier.RefKind, Target: earlier.Target, Channel: earlier.Channel, Pool: earlier.Pool, AppDir: earlier.AppDir, SigningPolicy: earlier.SigningPolicy}
+	build = store.Build{Ref: earlier.Ref, RefKind: earlier.RefKind, Target: earlier.Target, Channel: earlier.Channel, Pool: earlier.Pool, AppDir: earlier.AppDir, SigningPolicy: earlier.SigningPolicy}
 	if in.SameCommit {
 		build.CommitSHA = earlier.CommitSHA
 	}
-	return s.startMemberBuild(ctx, user, workspace, earlier.RepositoryGitHubID, build)
+	return workspace, earlier.RepositoryGitHubID, build, nil
 }
 
 // startMemberBuild starts a build for a member who can read the repository now.

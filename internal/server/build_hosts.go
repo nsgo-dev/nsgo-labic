@@ -174,12 +174,16 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 		if host.WorkspaceID != 0 && !plan.SelfHosted {
 			continue
 		}
+		held, err := s.heldBuilds(ctx, id)
+		if err != nil {
+			return resp, err
+		}
 		token, err := randomToken()
 		if err != nil {
 			return resp, err
 		}
 		build, err := s.store.LaunchHostBuild(ctx, id, host, store.Launch{
-			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
+			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4), Held: held,
 		}, s.now())
 		if errors.Is(err, store.ErrNotFound) {
 			continue
@@ -196,7 +200,12 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 
 // workspaceHosts lists the workspace's own build hosts.
 func (s *Server) workspaceHosts(ctx context.Context, workspace store.Membership) ([]cloudapi.Host, error) {
-	hosts, err := s.store.BuildHosts(ctx, workspace.ID)
+	return s.buildHosts(ctx, workspace.ID)
+}
+
+// buildHosts lists the hosts of a workspace, or those of the platform for a zero id.
+func (s *Server) buildHosts(ctx context.Context, workspaceID int64) ([]cloudapi.Host, error) {
+	hosts, err := s.store.BuildHosts(ctx, workspaceID)
 	if err != nil || len(hosts) == 0 {
 		return []cloudapi.Host{}, err
 	}

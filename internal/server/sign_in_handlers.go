@@ -25,11 +25,12 @@ type consentView struct {
 
 // scopeWords says what a scope lets a client do.
 var scopeWords = map[cloudapi.Scope]string{
-	cloudapi.ScopeRead:    "See your workspaces, builds, logs and packages",
-	cloudapi.ScopeBuild:   "Start, repeat and cancel builds",
-	cloudapi.ScopeApprove: "Approve builds",
-	cloudapi.ScopeManage:  "Manage members and signing",
-	cloudapi.ScopeAccount: "Manage your account and signed-in devices",
+	cloudapi.ScopeRead:     "See your workspaces, builds, logs and packages",
+	cloudapi.ScopeBuild:    "Start, repeat and cancel builds",
+	cloudapi.ScopeApprove:  "Approve builds",
+	cloudapi.ScopeManage:   "Manage members and signing",
+	cloudapi.ScopeAccount:  "Manage your account and signed-in devices",
+	cloudapi.ScopeOperator: "Operate this server: see its machines, stop builds and suspend workspaces, for 12 hours",
 }
 
 func scopeTexts(scopes []cloudapi.Scope) []string {
@@ -45,6 +46,10 @@ func (s *Server) handleAuthorizePage(w http.ResponseWriter, r *http.Request) {
 	user, ok := s.currentUser(r)
 	if !ok {
 		s.startSignIn(w, r, in.query())
+		return
+	}
+	if err := s.mayGrant(user, in.Scopes); err != nil {
+		s.buildFailure(w, r, "Could not read the sign-in request.", err)
 		return
 	}
 	// The answer of the form leads to the client, and form-action covers that too.

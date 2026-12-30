@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -163,6 +164,18 @@ func TestEveryRefusalHasACode(t *testing.T) {
 			c.must(t, err)
 			_, err = c.app.cancelBuild(c.ctx, c.user, id)
 			return err
+		}},
+		{"a key for another request", "starter", cloudapi.CodeIdempotencyConflict, "", func(t *testing.T, c *refusalCase) error {
+			start := func(ref string) error {
+				r := httptest.NewRequest(http.MethodPost, "/", nil)
+				r.Header.Set(cloudapi.IdempotencyHeader, "key")
+				_, err := c.app.startOnce(r, apiCaller{user: c.user}, ref, func(ctx context.Context, request int64) (cloudapi.BuildDetail, error) {
+					return c.app.startMemberBuild(ctx, c.user, c.in, 101, store.Build{Ref: ref, Target: "linux_x64", Pool: store.PoolPlatform, AppDir: ".", APIRequestID: request})
+				})
+				return err
+			}
+			c.must(t, start("main"))
+			return start("next")
 		}},
 		{"another package", "starter", cloudapi.CodeNotFound, "", func(t *testing.T, c *refusalCase) error {
 			_, err := c.app.buildPackage(c.ctx, c.used(t, 1, 1), "1")
@@ -420,6 +433,7 @@ func TestOperationsCheckTheRole(t *testing.T) {
 		}},
 		"set signing refs": {store.RoleDeveloper, func(in store.Membership) error { return c.app.setSigningRules(c.ctx, bob, in, "101", "main", "") }},
 		"narrow a secret":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.setSecretScope(c.ctx, bob, in, "9", signing.Scope{}) }},
+		"pause signing":    {store.RoleDeveloper, func(in store.Membership) error { return c.app.pauseSigning(c.ctx, bob, in, true) }},
 		"delete a secret":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.deleteBuildSecret(c.ctx, bob, in, "9") }},
 		"add a host": {store.RoleDeveloper, func(in store.Membership) error {
 			_, err := c.app.addBuildHost(c.ctx, bob, in, "mac", store.OSMacOS)

@@ -53,6 +53,13 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(map[string]string{"LABIC_BUILD_APPLE": "on", "LABIC_JOBS_ENABLED": "false"}); err != nil || cfg.Builds.Apple != AppleOn || cfg.JobsEnabled {
 		t.Fatalf("packages only = %+v, %v", cfg.Builds, err)
 	}
+	if cfg, err := load(map[string]string{"LABIC_OPERATOR_GITHUB_IDS": "7  12", "LABIC_BUILD_MINIMUM_CLIENTS": "ios/1.2.0 android/3"}); err != nil ||
+		!slices.Equal(cfg.Builds.Operators, []int64{7, 12}) || !maps.Equal(cfg.Builds.MinimumClients, map[string]string{"ios": "1.2.0", "android": "3"}) {
+		t.Fatalf("operators and clients = %+v, %v", cfg.Builds, err)
+	}
+	if len(cfg.Builds.Operators) != 0 || len(cfg.Builds.MinimumClients) != 0 {
+		t.Fatalf("operators %v and clients %v by default", cfg.Builds.Operators, cfg.Builds.MinimumClients)
+	}
 	if cfg.Builds.DrainTimeout != time.Minute {
 		t.Fatalf("drain timeout = %s", cfg.Builds.DrainTimeout)
 	}
@@ -102,6 +109,8 @@ func TestBuildsConfig(t *testing.T) {
 		"http terms":               {"LABIC_TERMS_URL": "http://example.com/terms"},
 		"privacy without a host":   {"LABIC_PRIVACY_URL": "https:///privacy"},
 		"unknown Apple state":      {"LABIC_BUILD_APPLE": "yes"},
+		"operator by name":         {"LABIC_OPERATOR_GITHUB_IDS": "7 alice"},
+		"client without a version": {"LABIC_BUILD_MINIMUM_CLIENTS": "ios"},
 		"unknown jobs state":       {"LABIC_JOBS_ENABLED": "no"},
 		"neither jobs nor builds":  {"LABIC_JOBS_ENABLED": "false", "LABIC_BUILDS_ENABLED": "false"},
 		"cloud hosts without jobs": {"LABIC_JOBS_ENABLED": "false", "LABIC_CLOUD_ENABLED": "true"},

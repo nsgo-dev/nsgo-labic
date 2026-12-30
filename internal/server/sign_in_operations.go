@@ -74,9 +74,8 @@ func readSignIn(q url.Values) (signInRequest, error) {
 		return invalid("code_challenge", "This sign-in request has no S256 code challenge.")
 	}
 	for scope := range strings.FieldsSeq(q.Get("scope")) {
-		// The operator scope waits for the routes that need it.
-		if !slices.Contains(cloudapi.AppScopes, cloudapi.Scope(scope)) {
-			return invalid("scope", "This sign-in request asks for a permission that this server does not give.")
+		if !slices.Contains(cloudapi.AppScopes, cloudapi.Scope(scope)) && cloudapi.Scope(scope) != cloudapi.ScopeOperator {
+			return invalid("scope", noSuchPermission)
 		}
 		if !slices.Contains(in.Scopes, cloudapi.Scope(scope)) {
 			in.Scopes = append(in.Scopes, cloudapi.Scope(scope))
@@ -85,10 +84,23 @@ func readSignIn(q url.Values) (signInRequest, error) {
 	if len(in.Scopes) == 0 {
 		return invalid("scope", "This sign-in request asks for no permission.")
 	}
+	if len(in.Scopes) > 1 && slices.Contains(in.Scopes, cloudapi.ScopeOperator) {
+		return invalid("scope", "This sign-in request asks for the operator permission together with others.")
+	}
 	if in.Device == "" {
 		in.Device = clientName(in.Client)
 	}
 	return in, nil
+}
+
+const noSuchPermission = "This sign-in request asks for a permission that this server does not give."
+
+// mayGrant refuses the operator permission to everyone else, in the words for a permission that does not exist.
+func (s *Server) mayGrant(user store.User, scopes []cloudapi.Scope) error {
+	if slices.Contains(scopes, cloudapi.ScopeOperator) && !s.isOperator(user) {
+		return refuseField(cloudapi.CodeInvalidField, "scope", noSuchPermission)
+	}
+	return nil
 }
 
 // query writes the request as readSignIn reads it.
@@ -135,6 +147,9 @@ func cleanName(name string) string {
 
 // grantSignIn returns the code that lets a client in, after the person agreed.
 func (s *Server) grantSignIn(ctx context.Context, user store.User, in signInRequest) (string, error) {
+	if err := s.mayGrant(user, in.Scopes); err != nil {
+		return "", err
+	}
 	code, err := randomToken()
 	if err != nil {
 		return "", err
@@ -229,9 +244,12 @@ func (s *Server) issueToken(ctx context.Context, code store.APICode) (cloudapi.T
 	if err != nil {
 		return cloudapi.Token{}, err
 	}
-	value, now := apiTokenPrefix+random, s.now()
+	value, now, life := apiTokenPrefix+random, s.now(), apiTokenTTL
+	if slices.Contains(code.Scopes, string(cloudapi.ScopeOperator)) {
+		life = operatorTokenTTL
+	}
 	token, err := s.store.CreateAPIToken(ctx, hashToken(value), store.APIToken{
-		UserID: user.ID, Name: code.Name, Client: code.Client, Scopes: code.Scopes, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(apiTokenTTL),
+		UserID: user.ID, Name: code.Name, Client: code.Client, Scopes: code.Scopes, CreatedAt: now, LastUsedAt: now, ExpiresAt: now.Add(life),
 	})
 	if err != nil {
 		return cloudapi.Token{}, err
@@ -248,7 +266,7 @@ func scopesOf(token store.APIToken) []cloudapi.Scope {
 
 // currentAccount is the person with their workspaces and invitations.
 func (s *Server) currentAccount(ctx context.Context, user store.User) (cloudapi.Me, error) {
-	me := cloudapi.Me{User: apiUser(user)}
+	me := cloudapi.Me{User: apiUser(user), Operator: s.isOperator(user)}
 	// Everyone has a personal workspace from their first visit, and a phone can be that.
 	if _, err := s.store.PersonalWorkspace(ctx, user.ID); err != nil {
 		return me, err

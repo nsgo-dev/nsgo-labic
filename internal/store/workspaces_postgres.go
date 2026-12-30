@@ -10,10 +10,10 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
-const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at, w.plan_past_due, w.plan_ends_at, w.suspended, w.plan_from_stripe, w.stripe_live`
+const workspaceColumns = `w.id, w.name, coalesce(w.personal_user_id, 0), w.plan, coalesce(w.stripe_customer_id, ''), w.created_at, w.plan_past_due, w.plan_ends_at, w.suspended, w.plan_from_stripe, w.stripe_live, w.signing_paused, w.signing_changed_at`
 
 func workspaceFields(w *Workspace) []any {
-	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt, &w.PlanPastDue, &w.PlanEndsAt, &w.Suspended, &w.PlanFromStripe, &w.StripeLive}
+	return []any{&w.ID, &w.Name, &w.PersonalUserID, &w.Plan, &w.StripeCustomer, &w.CreatedAt, &w.PlanPastDue, &w.PlanEndsAt, &w.Suspended, &w.PlanFromStripe, &w.StripeLive, &w.SigningPaused, &w.SigningChangedAt}
 }
 
 func notFound(err error) error {
@@ -135,6 +135,12 @@ func (p *Postgres) SetSubscriptionPlan(ctx context.Context, id int64, plan strin
 
 func (p *Postgres) SuspendWorkspace(ctx context.Context, id int64, reason string) error {
 	return p.execOne(ctx, `update workspaces set suspended = $2 where id = $1`, id, reason)
+}
+
+func (p *Postgres) SetSigningPause(ctx context.Context, id int64, paused bool, now time.Time) error {
+	return p.execOne(ctx, `
+		with ready as (update builds set not_before = null where workspace_id = $1 and status = 'queued' and not_before is not null and not $2)
+		update workspaces set signing_paused = $2, signing_changed_at = $3 where id = $1`, id, paused, now)
 }
 
 func (p *Postgres) SetStripeCustomer(ctx context.Context, id int64, customerID string, live bool) error {

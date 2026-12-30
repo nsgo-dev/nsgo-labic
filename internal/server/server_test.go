@@ -50,8 +50,9 @@ type fakeGitHub struct {
 	files        map[int64][]string
 	fileErr      error
 	fileDeadline time.Time
-	// head is the commit of every ref, when it is set.
+	// head is the commit of every ref, when it is set. onResolve runs before a ref is looked up.
 	head      string
+	onResolve func()
 	removeErr error
 	removed   []string
 	statuses  []string
@@ -165,6 +166,9 @@ func (f *fakeGitHub) HasFile(ctx context.Context, _, repositoryID int64, _, _, f
 
 // ResolveRef knows "both" as a branch and a tag, names that start with v as tags, pull requests and ids as commits, and other names as branches.
 func (f *fakeGitHub) ResolveRef(_ context.Context, _, _ int64, _, kind, name string) (githubclient.Ref, error) {
+	if f.onResolve != nil {
+		f.onResolve()
+	}
 	ref := githubclient.Ref{Kind: githubclient.Branch, CommitSHA: cmp.Or(f.head, strings.Repeat("a", 40))}
 	switch {
 	case name == "missing":
