@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"slices"
@@ -27,10 +28,12 @@ type startForm struct {
 	// sent and key are the last request whose outcome is not known. Sending the same again cannot start a second build.
 	sent cloudapi.StartBuild
 	key  string
+	// repository and branch are the last one that the form settled on, with its default branch.
+	repository, branch string
 }
 
 func (s *shell) startTab(cx *core.Scope) core.Node {
-	f := &startForm{owner: ownerOf(cx), h: s, choice: core.NewSignal(cx, cloudapi.StartBuild{Ref: "main"}), busy: core.NewSignal(cx, false),
+	f := &startForm{owner: ownerOf(cx), h: s, choice: core.NewSignal(cx, cloudapi.StartBuild{}), busy: core.NewSignal(cx, false),
 		failed: core.NewSignalFunc[error](cx, nil, func(_, _ error) bool { return false })}
 	if text := core.Untracked(cx, func() string { text, _ := cx.Storage().GetItem(f.memory()); return text }); text != "" {
 		var last cloudapi.StartBuild
@@ -50,13 +53,25 @@ func (f *startForm) memory() string { return cachePrefix + "start/" + f.h.worksp
 // settle keeps the choices among what the workspace offers now.
 func (f *startForm) settle() {
 	repos, targets, c := f.h.repos.get(), f.h.targets.get(), f.choice.Get()
-	if repos.known && len(repos.value) > 0 && !slices.ContainsFunc(repos.value, func(r cloudapi.Repository) bool { return r.ID == c.RepositoryID }) {
-		c.RepositoryID = repos.value[0].ID
+	if repos.known && len(repos.value) > 0 {
+		repository := repos.value[max(slices.IndexFunc(repos.value, func(r cloudapi.Repository) bool { return r.ID == c.RepositoryID }), 0)]
+		c.RepositoryID = repository.ID
+		// Only another repository changes the branch, and never one that the user typed: this runs for every letter.
+		if branch := cmp.Or(repository.DefaultBranch, "main"); repository.ID != f.repository || branch != f.branch {
+			if c.Ref == "" || c.Ref == f.branch {
+				c.Ref = branch
+			}
+			f.repository, f.branch = repository.ID, branch
+		}
 	}
 	if targets.known && len(targets.value) > 0 {
-		i := max(slices.IndexFunc(targets.value, func(t cloudapi.Target) bool { return t.ID == c.Target }), 0)
-		if c.Target = targets.value[i].ID; !targets.value[i].Store {
+		target := targets.value[max(slices.IndexFunc(targets.value, func(t cloudapi.Target) bool { return t.ID == c.Target }), 0)]
+		if c.Target = target.ID; !target.Store {
 			c.Channel = ""
+		}
+		// The workspace's own machines build what NSGo Cloud has none for.
+		if c.Pool = ""; !slices.Contains(target.Pools, cloudapi.PoolPlatform) {
+			c.Pool = cloudapi.PoolSelf
 		}
 	}
 	f.choice.Set(c)

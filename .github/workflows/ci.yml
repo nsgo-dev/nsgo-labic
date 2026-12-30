@@ -27,6 +27,9 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            app/go.sum
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -53,6 +56,10 @@ jobs:
           fi
       - name: Go checks
         run: make test
+      - name: Phone app with this server
+        # The app's other tests run in app.yml, only when it or the contract changes.
+        working-directory: app
+        run: go tool nsgo test -run WithTheServer
       - name: Sign a Windows program with jsign
         run: ./scripts/ci-jsign.sh
       - name: Site tests

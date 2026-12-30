@@ -190,7 +190,8 @@ func TestPairWithTypedCode(t *testing.T) {
 	h.Press("id:pair-submit")
 	h.wait("text:expired or was already used")
 	h.Clear("id:pair-code")
-	h.Type("id:pair-code", h.cloud.PairingCode())
+	// People write a code as they like.
+	h.Type("id:pair-code", strings.ToLower(strings.ReplaceAll(h.cloud.PairingCode(), "-", " ")))
 	h.Press("id:pair-submit")
 	h.wait("id:builds-page")
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -106,6 +107,11 @@ func TestPairing(t *testing.T) {
 	}
 	_, err = client.Pair(t.Context(), request)
 	wantCode(t, err, cloudapi.CodeUnauthenticated)
+
+	request.Code = " " + strings.ToLower(strings.ReplaceAll(cloud.PairingCode(), "-", " "))
+	if _, err := client.Pair(t.Context(), request); err != nil {
+		t.Errorf("a code as people type it: %v", err)
+	}
 
 	request.Code = cloud.PairingCode()
 	cloud.Now = func() time.Time { return time.Now().Add(6 * time.Minute) }

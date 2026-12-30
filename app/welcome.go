@@ -322,7 +322,7 @@ func (s *signIn) pairWith(text string, typed bool) {
 	case errors.Is(err, cloudapi.ErrPlainHTTP):
 		s.problem.Set(m.ServerNeedsHTTPS())
 		return
-	case err != nil && typed && text != "" && !strings.ContainsAny(text, ":/ "):
+	case err != nil && typed && text != "" && !strings.ContainsAny(text, ":/"):
 		server, code = s.a.server.GetUntracked(), text
 	case err != nil:
 		s.problem.Set(m.NotAPairingCode())
