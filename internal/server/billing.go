@@ -16,13 +16,6 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
 )
 
-// packCredits is how many build credits one pack holds. The Stripe price is for
-// one pack.
-const packCredits = 1000
-
-// packPrice is shown before Checkout and must match the Stripe price.
-const packPrice = "$15"
-
 const maxPacks = 50
 
 type billingView struct {
@@ -39,6 +32,18 @@ type billingView struct {
 	PackCredits int
 	PackPrice   string
 	MaxPacks    int
+	CreditTerms string
+	Packages    store.PackageUsage
+}
+
+func (*billingView) Size(bytes int64) string { return store.SizeText(bytes) }
+
+// creditTerms says what happens to prepaid credits without a paid plan. The page and Checkout show it before the payment.
+func creditTerms(workspace store.Workspace) string {
+	if workspace.Personal() {
+		return "Prepaid credits do not expire. Without a paid plan, they only pay for what the Free plan builds: public repositories, without signing. The rest waits until you have a paid plan again."
+	}
+	return "Prepaid credits do not expire. They need a paid plan: when this workspace has none, they wait until it has one again."
 }
 
 func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
@@ -50,10 +55,14 @@ func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
 	view := &billingView{
 		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All, Resets: period.AddDate(0, 1, 0),
 		Prices: s.cfg.Builds.StripePrices, Live: s.cfg.Builds.StripeLive, CanPay: workspace.Role == store.RoleOwner,
-		PackCredits: packCredits, PackPrice: packPrice, MaxPacks: maxPacks,
+		PackCredits: plans.PackCredits, PackPrice: plans.Dollars(plans.PackCents), MaxPacks: maxPacks, CreditTerms: creditTerms(workspace.Workspace),
 	}
 	var err error
 	if view.Usage, err = s.store.BuildUsage(r.Context(), workspace.ID, period); err != nil {
+		s.buildFailure(w, r, "Could not load your usage.", err)
+		return
+	}
+	if view.Packages, err = s.store.PackageUsage(r.Context(), workspace.ID, period); err != nil {
 		s.buildFailure(w, r, "Could not load your usage.", err)
 		return
 	}
@@ -175,8 +184,8 @@ func (s *Server) handleCreditCheckout(w http.ResponseWriter, r *http.Request) {
 		s.stripeFailure(w, r, err)
 		return
 	}
-	s.auditWorkspace(ctx, workspace.ID, user.Login, "checkout_opened", strconv.Itoa(packs*packCredits)+" credits")
-	target, err := s.stripe.CheckoutPacks(ctx, customer, s.cfg.Builds.StripePrices["credits"], packs, s.cfg.BaseURL+"/billing")
+	s.auditWorkspace(ctx, workspace.ID, user.Login, "checkout_opened", strconv.Itoa(packs*plans.PackCredits)+" credits")
+	target, err := s.stripe.CheckoutPacks(ctx, customer, s.cfg.Builds.StripePrices["credits"], packs, creditTerms(workspace.Workspace), s.cfg.BaseURL+"/billing")
 	if err != nil {
 		s.stripeFailure(w, r, err)
 		return
@@ -275,7 +284,7 @@ func (s *Server) syncPurchase(ctx context.Context, sessionID string) error {
 	if err != nil {
 		return err
 	}
-	credits := purchase.Packs * packCredits
+	credits := purchase.Packs * plans.PackCredits
 	added, err := s.store.SetBuildCredits(ctx, store.CreditEntry{
 		WorkspaceID: workspace.ID, Key: "checkout:" + sessionID, Credits: credits, Description: "Purchase",
 		PaymentIntent: purchase.PaymentIntent, CreatedAt: s.now(),

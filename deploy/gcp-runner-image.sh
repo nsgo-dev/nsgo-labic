@@ -1,11 +1,11 @@
 #!/bin/bash
-# Turns a new Debian 12 machine into the disk of the build runner image, with the same contents as build-runner.Dockerfile, and iptables for the startup script of the launcher. docs/builds.md explains how to use it as a startup script. It powers the machine off when it is done, and prints IMAGE-BUILD-OK or IMAGE-BUILD-FAILED on the serial console.
+# Turns a new Debian 12 machine into the disk of the build runner image, with the same contents as build-runner.Dockerfile, and iptables and iproute2 for the startup script of the launcher. docs/builds.md explains how to use it as a startup script. It powers the machine off when it is done, and prints IMAGE-BUILD-OK or IMAGE-BUILD-FAILED on the serial console.
 exec > >(tee /dev/ttyS0) 2>&1
 set -euxo pipefail
 trap 'echo IMAGE-BUILD-FAILED' ERR
 export DEBIAN_FRONTEND=noninteractive HOME=/root
 apt-get update
-apt-get install -y --no-install-recommends nsis iptables git curl ca-certificates gcc g++ libc6-dev make pkg-config unzip xz-utils
+apt-get install -y --no-install-recommends nsis iptables iproute2 git curl ca-certificates gcc g++ libc6-dev make pkg-config unzip xz-utils
 git clone --depth 1 https://github.com/nsgo-dev/nsgo-labic /tmp/src
 . /tmp/src/deploy/versions.env
 curl -fsSL -o /tmp/go.tgz https://go.dev/dl/go$GO_VERSION.linux-amd64.tar.gz

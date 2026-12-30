@@ -449,6 +449,23 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 	if repo.Private && !plan.Private {
 		return refused(refuseField(cloudapi.CodePrivatePlanRequired, fieldRepository, "Private repositories need a paid plan. The "+plan.Name+" plan builds public repositories."))
 	}
+	resumes, paused, err := s.freeBuildsPaused(ctx, plan)
+	if err != nil {
+		return store.Build{}, err
+	}
+	if paused {
+		return refused(refuse(cloudapi.CodeFreeBuildsPaused, fmt.Sprintf(
+			"Free builds are paused until %s (UTC), because the spending limit for them is reached. Paid plans build as usual.", resumes.Format(time.DateOnly))))
+	}
+	// A build that cannot store its package would only cost credits.
+	packages, err := s.store.PackageUsage(ctx, workspace.ID, buildPeriodStart(s.now()))
+	if err != nil {
+		return store.Build{}, err
+	}
+	var full *store.QuotaError
+	if errors.As(plan.Packages().Full(packages), &full) {
+		return refused(refuse(full.Code, full.Reason))
+	}
 	if build.CommitSHA == "" {
 		build, err = s.resolveBuildRef(ctx, repo, build)
 		if errors.Is(err, githubclient.ErrRefNotFound) {

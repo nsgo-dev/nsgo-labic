@@ -20,6 +20,9 @@ var (
 	errLaunchToken     = refuse(cloudapi.CodeUnauthenticated, "launch token is not valid")
 )
 
+// maxSentBytes is more than a machine can send at full speed until its time limit.
+const maxSentBytes = 1 << 40
+
 func refuseRunner(w http.ResponseWriter, refused *cloudapi.Error) {
 	writeJSON(w, refused.Status, cloudapi.ErrorBody{Error: refused})
 }
@@ -234,6 +237,12 @@ func (s *Server) handleBuildFinish(w http.ResponseWriter, r *http.Request) {
 	ctx := context.WithoutCancel(r.Context())
 	if status == store.BuildFailed {
 		s.markFailure(ctx, build.ID)
+	}
+	// The number is the runner's word, and only reports show it.
+	if req.SentBytes > 0 && req.SentBytes <= maxSentBytes {
+		if err := s.store.SetBuildSent(ctx, build.ID, req.SentBytes); err != nil {
+			slog.Error("record what a machine sent failed", "build", build.ID, "error", err)
+		}
 	}
 	ended, changed, err := s.store.FinishBuild(ctx, build.ID, status, reason, s.now())
 	if err != nil {

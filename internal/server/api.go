@@ -125,6 +125,8 @@ var apiMessages = map[cloudapi.Code]string{
 	cloudapi.CodePrivatePlanRequired: "The plan of the workspace does not include private repositories.",
 	cloudapi.CodeCreditsExhausted:    "The build credits are used or reserved.",
 	cloudapi.CodeBuildsExhausted:     "The builds of this month are used.",
+	cloudapi.CodePackagesExhausted:   "The workspace cannot store more packages.",
+	cloudapi.CodeFreeBuildsPaused:    "Free builds are paused.",
 	cloudapi.CodeAccountTooNew:       "The GitHub account is too new for free builds.",
 	cloudapi.CodeTargetUnavailable:   "That target is not available.",
 	cloudapi.CodeRefNotFound:         "That branch, tag or commit does not exist.",

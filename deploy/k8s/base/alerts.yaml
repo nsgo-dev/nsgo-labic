@@ -51,6 +51,13 @@ groups:
         annotations:
           summary: Builds on push, commit statuses or mail stand still.
           runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#pushes-start-no-builds
+      - alert: LabicBuildBudget
+        expr: sum(count_over_time({container="labic-server"} |~ "80 percent of the build budget is used|the build budget is used up, so free builds stopped" [15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Build machines have used most of the budget of the day or month, or all of it.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-build-budget-is-used-up
       - alert: LabicPackagesNotStored
         expr: sum(count_over_time({container="labic-server"} |~ "store package failed|delete expired package failed" [15m])) > 0
         labels:

@@ -91,6 +91,8 @@ type Build struct {
 	SignedWith []string
 	// APIRequestID is the APIRequest that CreateBuild ends with the build. Builds that were read leave it empty.
 	APIRequestID int64
+	// SentBytes is what the runner says that the build's machine has sent, or zero.
+	SentBytes int64
 }
 
 // BuildPool says whose machines run a build.
@@ -134,6 +136,8 @@ type Launch struct {
 	RunnerSuffix string
 	// Held are queued builds that wait although a slot is free.
 	Held []int64
+	// Budget holds back a build on the launcher's machines that does not fit into it. Zero values mean no limit.
+	Budget MachineTime
 }
 
 type BuildArtifact struct {
@@ -151,10 +155,13 @@ type BuildArtifact struct {
 	SignerSHA256 string
 }
 
-// ArtifactLimits bound the packages of one build.
+// ArtifactLimits bound the packages of one build, and with Packages those of its workspace.
 type ArtifactLimits struct {
-	Bytes int64
-	Files int
+	Bytes    int64
+	Files    int
+	Packages PackageLimits
+	// PeriodStart is the month whose downloads count.
+	PeriodStart time.Time
 }
 
 // reserve finds the package with the same name in packages, the ones of its build, or checks that there is room for another.
@@ -368,7 +375,7 @@ type BuildStore interface {
 	// PruneBuildLogs deletes logs of builds past their retention.
 	PruneBuildLogs(ctx context.Context, now time.Time) error
 
-	// ReserveBuildArtifact announces a package of a running build. The same package again returns the first record with a new expiry, and another one of its name ErrConflict. It returns ErrNotFound when the build is not running.
+	// ReserveBuildArtifact announces a package of a running build, and holds its size of the workspace's storage until the package is deleted or the build ends without it. The same package again returns the first record with a new expiry, and another one of its name ErrConflict. It returns ErrNotFound when the build is not running.
 	ReserveBuildArtifact(ctx context.Context, artifact BuildArtifact, limits ArtifactLimits) (BuildArtifact, error)
 	// BuildArtifact returns a package of a build by its name, also a pending one.
 	BuildArtifact(ctx context.Context, buildID int64, name string) (BuildArtifact, error)

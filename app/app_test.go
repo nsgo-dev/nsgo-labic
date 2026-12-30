@@ -205,6 +205,7 @@ func addTeam(cloud *sandbox.Server, role cloudapi.Role) {
 // tab selects a tab of the system's bar.
 func (h *harness) tab(index int) {
 	h.t.Helper()
+	h.wait("id:tab-bar")
 	h.SelectTab("id:tab-bar", index)
 }
 

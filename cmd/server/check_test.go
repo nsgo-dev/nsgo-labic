@@ -171,10 +171,20 @@ func TestCheckStripe(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/prices/{id}", func(w http.ResponseWriter, r *http.Request) {
 		switch r.PathValue("id") {
-		case "price_starter", "price_team":
-			io.WriteString(w, `{"active":true,"type":"recurring"}`)
+		case "price_starter":
+			io.WriteString(w, `{"active":true,"type":"recurring","unit_amount":1900,"currency":"usd","recurring":{"interval":"month","interval_count":1}}`)
+		case "price_team":
+			io.WriteString(w, `{"active":true,"type":"recurring","unit_amount":14900,"currency":"usd","recurring":{"interval":"month","interval_count":1}}`)
 		case "price_credits":
-			io.WriteString(w, `{"active":true,"type":"one_time"}`)
+			io.WriteString(w, `{"active":true,"type":"one_time","unit_amount":1500,"currency":"usd","recurring":null}`)
+		case "price_changed":
+			io.WriteString(w, `{"active":true,"type":"recurring","unit_amount":2050,"currency":"usd","recurring":{"interval":"month","interval_count":1}}`)
+		case "price_yearly":
+			io.WriteString(w, `{"active":true,"type":"recurring","unit_amount":14900,"currency":"usd","recurring":{"interval":"year","interval_count":1}}`)
+		case "price_euro":
+			io.WriteString(w, `{"active":true,"type":"one_time","unit_amount":1500,"currency":"eur"}`)
+		case "price_tiers":
+			io.WriteString(w, `{"active":true,"type":"one_time","unit_amount":null,"currency":"usd"}`)
 		case "price_archived":
 			io.WriteString(w, `{"active":false,"type":"recurring"}`)
 		default:
@@ -196,11 +206,26 @@ func TestCheckStripe(t *testing.T) {
 	out := &strings.Builder{}
 	r := &report{out: out}
 	checkStripe(context.Background(), r, cfg, client)
-	expect(t, r, out, 0, "ok    Stripe prices: on sale", "ok    Stripe webhook: sends the events it needs")
+	expect(t, r, out, 0, "ok    Stripe prices: on sale, for what the pages say", "ok    Stripe webhook: sends the events it needs")
+
+	// The pages would show another price than Stripe charges.
+	cfg.Builds.StripePrices = map[string]string{"starter": "price_changed", "team": "price_yearly", "credits": "price_euro"}
+	out.Reset()
+	checkStripe(context.Background(), r, cfg, client)
+	expect(t, r, out, 3,
+		"FAIL  Stripe prices: LABIC_STRIPE_PRICE_STARTER charges $20.50 for a month of Starter, but the pages show $19",
+		"FAIL  Stripe prices: LABIC_STRIPE_PRICE_TEAM must be paid every month",
+		`FAIL  Stripe prices: LABIC_STRIPE_PRICE_CREDITS is in "eur", but the pages show US dollars`)
+	cfg.Builds.StripePrices = map[string]string{"starter": "price_starter", "team": "price_team", "credits": "price_tiers"}
+	out.Reset()
+	r = &report{out: out}
+	checkStripe(context.Background(), r, cfg, client)
+	expect(t, r, out, 1, "FAIL  Stripe prices: LABIC_STRIPE_PRICE_CREDITS has no fixed amount")
 
 	cfg.Builds.StripePrices = map[string]string{"starter": "price_archived", "team": "price_credits", "credits": "price_unknown"}
 	events = `"invoice.paid"`
 	out.Reset()
+	r = &report{out: out}
 	checkStripe(context.Background(), r, cfg, client)
 	expect(t, r, out, 3+len(stripe.WebhookEvents)-1,
 		"FAIL  Stripe prices: LABIC_STRIPE_PRICE_STARTER is archived",

@@ -91,6 +91,8 @@ type Server struct {
 	// outage belongs to the maintenance loop of builds. It is set while the database does not answer, and recovered is when it answered again.
 	outage    bool
 	recovered time.Time
+	// budgetSaid belongs to the same loop.
+	budgetSaid budgetLevels
 	// redeliveries belongs to the maintenance loop.
 	redeliveries redeliveries
 	// mailer is nil when the deployment sends no mail.

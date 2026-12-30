@@ -61,6 +61,8 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_MINIMUM_CLIENTS` | - | Oldest clients that the [API](cloud-api.md) serves, such as `ios/1.2.0 android/1.2.0`. Older ones are told to update |
 | `LABIC_OPERATOR_GITHUB_IDS` | - | GitHub ids, with spaces between them, of the people who may use the [operator routes](cloud-api.md#routes) of the API |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts. A machine counts until it is gone |
+| `LABIC_BUILD_DAILY_BUDGET_USD`, `LABIC_BUILD_MONTHLY_BUDGET_USD` | - | What build machines may cost in a day and a month before [free builds stop](#limit-what-machines-cost). Without them, nothing stops |
+| `LABIC_BUILD_MACHINE_HOUR_USD` | `0.15` | What a machine costs in an hour, with its disk and network. The default fits `e2-standard-4` |
 | `LABIC_BUILD_DRAIN_TIMEOUT` | `60s` | How long a control plane that stops waits for packages on their way. Keep it 20 seconds below the pod's grace period |
 | `LABIC_BUILD_LAUNCHER` | - | `docker`, `gcp`, or `hosts` when only [build hosts](build-hosts.md) run builds |
 | `LABIC_BUILD_DOCKER_IMAGE` | - | Runner image |
@@ -131,7 +133,7 @@ Packages are kept in `LABIC_BUILD_ARTIFACT_DIR` unless a bucket is set. For a pu
 Build machines send packages to the bucket themselves, so no proxy in front of the control plane limits their size, and a restart of the control plane does not stop them:
 
 1. The machine announces the name, size and SHA-256 of a package.
-2. The control plane reserves its place in the plan's limits and answers signed headers for one `PUT` of one key with that size and SHA-256. They work for 15 minutes. The machine never gets the key of the bucket.
+2. The control plane reserves its place in the plan's limits for the build and the workspace, and answers signed headers for one `PUT` of one key with that size and SHA-256. They work for 15 minutes. The machine never gets the key of the bucket.
 3. After the upload, the machine asks the control plane to check it. The package can be downloaded once the check has passed.
 
 | Checked | By |
@@ -148,6 +150,12 @@ A package that cannot be stored because of the bucket or the disk is a fault of 
 
 A download checks membership, records the event and redirects to an address that works for five minutes. Anyone who has that address can use it during that time.
 
+The plan limits what the packages of a workspace take and how much of them is downloaded in a month. Both limits refuse new packages only.
+
+- The place of a package is reserved before the upload, one build after another, so two uploads at the same time cannot both take the last bytes. A repeated announcement reserves nothing more. The place is free again when the package is deleted, or when the build ends without having stored it. What such a build has already sent to the bucket stays there for up to a day, and does not count.
+- A download through the control plane counts the bytes that it sent. A link to the bucket counts the size of the package once, because the control plane does not see what the bucket sends. A link that is used twice costs twice and counts once; one that nobody opens counts as well.
+- For exact numbers, use the reports of the bucket's provider.
+
 - Block public access, and turn on encryption at rest.
 - Packages are deleted when the plan's retention ends, and those that were announced and never finished after one day. Add a lifecycle rule that deletes objects after 400 days, for objects that a crash left behind.
 - Changing the store does not move existing packages.
@@ -156,7 +164,7 @@ The signing is tested against the example in the S3 documentation and a stand-in
 
 ## GCP launcher
 
-Each build gets an instance with no service account and no public address. The control plane deletes it when the build ends, and Compute Engine itself 30 minutes after the build's limit, which leaves time to boot and to wait for a control plane that restarts. A machine never shuts itself down, because Compute Engine drops that time limit when an instance stops. The image needs what `deploy/build-runner.Dockerfile` installs, `iptables`, the runner at `/usr/local/bin/labic-build-runner` and a `builder` user.
+Each build gets an instance with no service account and no public address. The control plane deletes it when the build ends, and Compute Engine itself 30 minutes after the build's limit, which leaves time to boot and to wait for a control plane that restarts. A machine never shuts itself down, because Compute Engine drops that time limit when an instance stops. The image needs what `deploy/build-runner.Dockerfile` installs, `iptables`, `iproute2`, the runner at `/usr/local/bin/labic-build-runner` and a `builder` user.
 
 ### When a machine does not start
 
@@ -194,6 +202,8 @@ The script makes a network with one subnet, both named `nsgo-builds`, and prints
 | To any other port, mail included | Blocked |
 | To the metadata server of Compute Engine | Name resolution only, for every user but root |
 
+The startup script also limits what a machine sends: 200 Mbit/s, and 1 Mbit/s after 2 GiB for a free build or 10 GiB for a paid one. That is enough to report the end of the build. It counts everything that leaves the machine, packages included. A machine whose limit cannot be set starts no build. What a machine receives is not limited, and Cloud NAT charges for it. Containers of the docker launcher and machines of [build hosts](build-hosts.md) have no such limit.
+
 Firewall rules of a network never apply to the metadata server. The machine's startup script closes it before the build starts, and starts no build when that fails. Flow logs keep a sample of the connections, with machine names. Cloud NAT and flow logs cost extra, by traffic.
 
 Runners must reach the control plane at a public address on port 443.
@@ -222,13 +232,13 @@ else.
 scripts/gcp-probe.sh <project> <zone> projects/<project>/global/images/<name>
 ```
 
-It starts two machines as the launcher does, and tries from one of them to reach the metadata server, the other machine and mail ports. It exits with an error when one of them answers, or when name resolution, the module proxy or the larger disk is missing. It deletes both machines. Run it after every change of the image or the network, and before the first customer.
+It starts two machines as the launcher does, and tries from one of them to reach the metadata server, the other machine and mail ports. It exits with an error when one of them answers, or when the limit on what the machine sends, name resolution, the module proxy or the larger disk is missing. It deletes both machines. Run it after every change of the image or the network, and before the first customer.
 
 ### What was tested
 
 The launcher was tested in a real project in December 2026 with a stand-in for GitHub: Linux, Windows and Android builds of a small app, up to three at once. A machine took about 50 seconds from creation until it claimed its build. It had no service account token, and could not reach the control plane's internal address or a mail port.
 
-That test came before the present network, disk and startup script. `deploy/gcp-network.sh` and `scripts/gcp-probe.sh` are checked with a stand-in for `gcloud` only and have not run against a real project yet.
+That test came before the present network, disk and startup script, and before the limit on what a machine sends. `deploy/gcp-network.sh` and `scripts/gcp-probe.sh` are checked with a stand-in for `gcloud` only and have not run against a real project yet.
 
 ## Payments through Stripe
 
@@ -266,7 +276,9 @@ invoices in Stripe's customer portal.
 | `LABIC_STRIPE_TAX` | `true` lets Stripe Tax add tax, and collects addresses and tax ids |
 | `LABIC_STRIPE_LIVE` | `true` accepts a restricted live key and charges real cards. Leave it unset until launch |
 
-**Go live.** The first start with `LABIC_STRIPE_LIVE=true` removes the customers,
+`labic-server check` fails when a price charges another amount, currency or period than the pages show, which take the numbers from `internal/plans`. It is the only place that compares them, so run it after every change of a price and before going live.
+
+**Go live.** Run `labic-server check` with the live settings first. The first start with `LABIC_STRIPE_LIVE=true` removes the customers,
 plans and credits that came from test mode. Plans and credits that an operator gave
 stay. After that, the control plane refuses to start with a test key on the same
 database. Events take turns inside the control plane, which is one reason why only one process can [use a database](deploy.md#one-process).
@@ -307,6 +319,8 @@ stand-in only.
 | Machines | Apple targets need a paid plan, because Macs cost the most |
 | Time | Every build has a hard limit; free builds end after 15 minutes |
 | Request rate | A person can send 60 forms per minute |
+| Traffic | A machine slows down after what the plan lets it [send](#network), and downloads of packages have a monthly limit |
+| Spending | A [budget](#limit-what-machines-cost) stops free builds first |
 | Disputed payment | Suspends the workspace automatically |
 | Suspension | Stops new, queued and running builds. Members can still read builds and download packages |
 
@@ -318,6 +332,28 @@ labic-server suspend --workspace <id> --lift
 
 Look at `build-activity` daily while the free plan is open. Many failed builds
 that use all their minutes are typical of mining. On GCP, the [network](#network) blocks mail ports and other internal hosts.
+
+## Limit what machines cost
+
+Set `LABIC_BUILD_DAILY_BUDGET_USD`, `LABIC_BUILD_MONTHLY_BUDGET_USD` or both. The control plane multiplies the time of its machines by `LABIC_BUILD_MACHINE_HOUR_USD`. The time of all machines counts, those of paid builds too, and only free builds stop:
+
+| State | Result |
+|-------|--------|
+| 80% of a budget is used | The log says so once for the day or month, and the example alerts pick it up |
+| Another free build could go over it | New free builds are refused and queued ones wait, and the message names the day when they start again |
+| Machines that still run may need the rest | Free builds wait in the queue, with the reason on their page. One that waits 6 hours ends without a charge |
+
+- A free build starts only if its longest possible time fits beside the longest possible time of every machine that exists. The check and the launch are one step, so parallel launches cannot go over the budget together. Paid builds can. Time after midnight counts for the next day, so machines that run into it can take part of that day's budget, or in the worst case more than a very small one.
+- Builds of a workspace without a paid plan are free builds here, also when prepaid credits pay for them.
+- Days and months are in UTC.
+- The budget covers machine time only: not packages, traffic, Macs of [build hosts](build-hosts.md) or the control plane. Set a budget with alerts at the provider as well.
+- A machine counts from the moment that the control plane asks for it until it is seen to be gone.
+
+```bash
+labic-server cost --month 2026-12    # by plan, target and workspace
+```
+
+`cost` adds packages and traffic, with prices that its options change; `-h` lists them. It counts a workspace under the plan that it has now. Stored packages are estimated from their size and retention, and traffic as [described](nsgo-cloud.md#usage-beside-credits). What Cloud NAT charges for each GiB is not included.
 
 ## Pause all builds
 
@@ -410,7 +446,7 @@ The [runbook](runbook.md#replace-a-key) has the steps for the other keys.
 - A build that finds no free machine within 6 hours ends without a charge.
 - Private Go modules are not fetched. A build whose repository has Git submodules, or files in Git LFS that GitHub's source archive holds as pointers, stops with a message. Files marked `export-ignore` are missing without one.
 - The machine runs the NSGo version that the app's `go.mod` requires. It compiles that version during the build when the image has another one. NSGo 0.6.0 is the oldest supported version, the first with `nsgo sign`.
-- A build may upload 50 files of up to 1 GiB each, and 1 GiB in total on the free plan or 5 GiB on a paid one.
+- A build may upload 50 files of up to 1 GiB each, and 1 GiB in total on the free plan or 5 GiB on a paid one. The packages of a workspace and their downloads have [limits](#package-storage) too.
 - The control plane and the build runner speak one version of their protocol. A runner of another version is refused with a message, so [update both together](deploy.md#upgrade).
 - The newest 20,000 log lines are kept.
 - Plans follow calendar months in UTC.

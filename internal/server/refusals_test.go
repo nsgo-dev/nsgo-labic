@@ -154,6 +154,15 @@ func TestEveryRefusalHasACode(t *testing.T) {
 		}},
 		{"no credits left", "starter", cloudapi.CodeCreditsExhausted, "", func(t *testing.T, c *refusalCase) error { c.used(t, 1, 100_000); return c.request(nil) }},
 		{"no builds left", "starter", cloudapi.CodeBuildsExhausted, "", func(t *testing.T, c *refusalCase) error { c.used(t, 150, 0); return c.request(nil) }},
+		{"no downloads left", "starter", cloudapi.CodePackagesExhausted, "", func(t *testing.T, c *refusalCase) error {
+			c.must(t, c.store.AddPackageDownload(c.ctx, c.in.ID, buildPeriodStart(c.app.now()), 1<<50, 0))
+			return c.request(nil)
+		}},
+		{"no budget left", "", cloudapi.CodeFreeBuildsPaused, "", func(_ *testing.T, c *refusalCase) error {
+			c.github.repos["alice-token"][10][0].Private = false
+			c.app.cfg.Builds.MachineHourUSD, c.app.cfg.Builds.DailyBudgetUSD = 1, 0.01
+			return c.request(nil)
+		}},
 		{"another build", "starter", cloudapi.CodeNotFound, "", func(_ *testing.T, c *refusalCase) error {
 			_, err := c.app.retryBuild(c.ctx, c.user, "999", cloudapi.RetryBuild{})
 			return err

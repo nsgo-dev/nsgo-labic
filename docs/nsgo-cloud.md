@@ -44,14 +44,15 @@ on a Linux host, so a Windows package normally costs the Linux rate.
 | Longest build | 15 min | 30 min | 60 min | 120 min |
 | Signing secrets | no | yes | yes | yes |
 | Packages per build | 1 GiB | 5 GiB | 5 GiB | 5 GiB |
+| Packages stored at one time | 2 GiB | 25 GiB | 250 GiB | 1,024 GiB |
+| Package downloads per month | 5 GiB | 50 GiB | 400 GiB | 2,048 GiB |
+| Full-speed egress per build machine | 2 GiB | 10 GiB | 10 GiB | 10 GiB |
 | Package and log retention | 7 days | 30 days | 90 days | 365 days |
 | Runners | shared pool | shared pool | shared pool | self-hosted option |
 
-Credits reset on the first day of each UTC month and do not roll over. When
-they run out, new builds are refused; there is no surprise bill. Starter and Team
-can buy prepaid credits at **$15 for 1,000** ($0.09 per macOS minute). They are
-used after the plan's credits, do not expire, and lift the monthly number of
-builds while some are left.
+`internal/plans` holds these numbers, and the pages and `labic-server check` use them from there. A test compares this table with it. Storage, downloads and egress are first values from the cost model below, not from measurements.
+
+Credits reset on the first day of each UTC month and do not roll over. When they run out, new builds are refused; there is no surprise bill. Starter and Team can buy prepaid credits at **$15 for 1,000** ($0.09 per macOS minute). They are used after the plan's credits, do not expire, and lift the monthly number of builds while some are left. Without a paid plan they wait: a team cannot build at all, and a personal workspace can use them only for what the free plan builds. The Billing page and Checkout say so before the payment.
 
 For comparison: Expo EAS charges $19 and $199 per month plus usage, and
 Codemagic charges $0.095 per macOS minute and $0.045 per Linux or Windows
@@ -66,6 +67,7 @@ Figures are in US dollars. *Published* prices were read in December 2026;
 |-------|-------|------|
 | GCP `e2-standard-4`, us-central1, on demand | $0.134/hour, $0.0022/min | third-party price list |
 | GCP internet egress, premium tier | $0.12/GiB | published |
+| Package storage | $0.02/GiB a month | assumed: a standard bucket; the store is not chosen yet |
 | Build of a small app on that machine | $0.005 in total, for 127 seconds of machine time | measured: 6 builds in December 2026, list prices, without egress |
 | Fully loaded Linux minute | $0.005 | assumed: VM price doubled for boot, teardown, disk and package egress, then rounded up |
 | macOS host | $1.00/hour | assumed; no provider quote yet |
@@ -89,6 +91,18 @@ once hosts are contracted, with a waiting list instead of idle machines. [`LABIC
 
 Sponsored CI minutes that the NSGo open-source projects receive are for those
 projects. They never run customer builds and are not counted in this model.
+
+### Usage beside credits
+
+| What | How it is known | What it limits |
+|------|-----------------|----------------|
+| Stored packages | Exact: sizes in the database, with the places that running builds have reserved | New packages |
+| Downloads through the control plane | Measured: the bytes it handed to the connection | New packages |
+| Downloads from the bucket | Estimated: the size of the package for each link. A link works for five minutes and can be used often, in part or never | New packages |
+| What a machine sends | Counted on GCP machines by the kernel, which slows the machine down after the plan's number. The number that a report shows comes from the runner, which runs as the same user as the build, and is missing when a machine was lost or cancelled | The speed of the machine |
+| Machine time | Measured by the control plane, from the request for a machine until it is gone | Free builds, with a [budget](builds.md#limit-what-machines-cost) |
+
+A limit never stops a download and never deletes a package. `labic-server cost` puts prices on these numbers; the invoices of the providers decide.
 
 GitHub-hosted Actions runners are not used for customer builds either. GitHub's
 terms do not allow Actions to be used to provide a commercial service that
@@ -139,7 +153,7 @@ members. Team workspaces have members with one role each:
 | A stolen phone keeps access | Its owner signs it out on the **Devices** page, which holds for its next request. Tokens are stored as hashes |
 | A stolen token operates the service | The scope is given only to the people in the settings, alone and for 12 hours, and each request checks the list again |
 | Someone mines or collects free credits | Account age, half of the capacity kept for paid plans, suspension; see [`builds.md`](builds.md#prevent-abuse) |
-| Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
+| Costs run away | Limits per plan, also for stored packages, downloads and what a machine sends; a cap on all active runners; a hard deadline for each build; and a [budget](builds.md#limit-what-machines-cost) for machines that stops free builds first |
 
 A customer's own build code can read that customer's own signing secrets, as in
 any CI system. Anyone who can push to a branch or tag that may sign is trusted with
@@ -290,6 +304,7 @@ Included:
 - Encrypted signing credentials per repository, notarization, refs that may sign, and the signer of each package
 - Builds on push of a branch or tag, and commit statuses
 - Email about failed builds, used credits, failed payments and expiring signing credentials
+- Limits on package storage, downloads and egress, and a budget for build machines
 - Metering, plan limits, concurrency, retention, cancellation and audit
 - Plans, prepaid credits, invoices, tax, refunds and disputes through Stripe. Live
   payments need a separate switch, which is off

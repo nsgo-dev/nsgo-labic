@@ -89,7 +89,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	stopStream()
 	<-streamDone
-	result := Finish{Succeeded: buildErr == nil}
+	result := Finish{Succeeded: buildErr == nil, SentBytes: sentBytes("/sys/class/net")}
 	if buildErr != nil {
 		result.Reason = logs.mask.text(buildErr.Error())
 		fmt.Fprintln(logs, "error:", result.Reason)

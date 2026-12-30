@@ -22,9 +22,9 @@ import (
 // packageLinkPath serves packages of the package directory to whoever has a signed address. A bucket serves its own.
 const packageLinkPath = "/package-links/{build}/{package}"
 
-func (s *Server) packageSignature(build, artifact, expires int64) []byte {
+func (s *Server) packageSignature(workspace, build, artifact, expires int64) []byte {
 	mac := hmac.New(sha256.New, s.cfg.SecretKey)
-	fmt.Fprintf(mac, "package-link:%d:%d:%d", build, artifact, expires)
+	fmt.Fprintf(mac, "package-link:%d:%d:%d:%d", workspace, build, artifact, expires)
 	return mac.Sum(nil)
 }
 
@@ -41,8 +41,13 @@ func (s *Server) packageLink(ctx context.Context, user store.User, buildID, id s
 	now := s.now()
 	expires := now.Add(blob.LinkLife).UTC().Truncate(time.Second)
 	address := s.packages.Link(artifact.StorageKey, artifact.Name, now)
-	if address == "" {
-		query := url.Values{"expires": {strconv.FormatInt(expires.Unix(), 10)}, "signature": {hex.EncodeToString(s.packageSignature(build.ID, artifact.ID, expires.Unix()))}}
+	if address != "" {
+		s.countLink(ctx, build, artifact)
+	} else {
+		query := url.Values{
+			"workspace": {apiID(build.WorkspaceID)}, "expires": {strconv.FormatInt(expires.Unix(), 10)},
+			"signature": {hex.EncodeToString(s.packageSignature(build.WorkspaceID, build.ID, artifact.ID, expires.Unix()))},
+		}
 		address = fmt.Sprintf("%s/package-links/%d/%d?%s", s.cfg.BaseURL, build.ID, artifact.ID, query.Encode())
 	}
 	s.auditWorkspace(ctx, build.WorkspaceID, user.Login, "build_package_downloaded", buildSubject(build.ID)+" "+artifact.Name)
@@ -51,21 +56,24 @@ func (s *Server) packageLink(ctx context.Context, user store.User, buildID, id s
 
 // handlePackageLink sends a package for a signed address. Like a bucket, it refuses a request with a token, which a client must not send here.
 func (s *Server) handlePackageLink(w http.ResponseWriter, r *http.Request) {
-	build, id := idOf(r.PathValue("build")), idOf(r.PathValue("package"))
-	expires := idOf(r.URL.Query().Get("expires"))
+	// The signature covers the workspace, whose downloads count.
+	build := store.Build{ID: idOf(r.PathValue("build")), WorkspaceID: idOf(r.URL.Query().Get("workspace"))}
+	id, expires := idOf(r.PathValue("package")), idOf(r.URL.Query().Get("expires"))
 	signature, err := hex.DecodeString(r.URL.Query().Get("signature"))
 	w.Header().Set("Cache-Control", "private, no-store")
-	if err != nil || !hmac.Equal(signature, s.packageSignature(build, id, expires)) || s.now().Unix() >= expires || r.Header.Get("Authorization") != "" {
+	if err != nil || !hmac.Equal(signature, s.packageSignature(build.WorkspaceID, build.ID, id, expires)) || s.now().Unix() >= expires || r.Header.Get("Authorization") != "" {
 		http.Error(w, "This link does not work any more.", http.StatusNotFound)
 		return
 	}
-	artifact, err := s.buildPackage(r.Context(), store.Build{ID: build}, apiID(id))
+	artifact, err := s.buildPackage(r.Context(), build, apiID(id))
 	if cloudapi.CodeOf(err) == cloudapi.CodeNotFound {
 		http.Error(w, "This package does not exist any more.", http.StatusNotFound)
 		return
 	}
 	if err == nil {
-		err = s.sendPackage(w, r, artifact)
+		sent := &countingWriter{ResponseWriter: w}
+		err = s.sendPackage(sent, r, artifact)
+		s.countServed(r.Context(), build, sent.bytes)
 	}
 	if err != nil {
 		slog.Error("send package failed", "artifact", id, "error", err)

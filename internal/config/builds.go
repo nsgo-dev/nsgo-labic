@@ -49,6 +49,11 @@ type Builds struct {
 	DrainTimeout time.Duration
 	// MaxRunners caps machines across all accounts, which caps spending.
 	MaxRunners int
+	// DailyBudgetUSD and MonthlyBudgetUSD are what the launcher's machines may cost before free builds stop. Zero means no limit.
+	DailyBudgetUSD   float64
+	MonthlyBudgetUSD float64
+	// MachineHourUSD is what a machine of the launcher costs in an hour.
+	MachineHourUSD float64
 	// Deployment names this control plane on its machines, so two of them in one project can tell their machines apart.
 	Deployment    string
 	Launcher      string
@@ -126,6 +131,23 @@ var deploymentName = regexp.MustCompile(`^[a-z0-9_-]{1,63}$`)
 
 // kmsKeyName is a key of Google Cloud KMS without a version.
 var kmsKeyName = regexp.MustCompile(`^projects/[^/\s]+/locations/[^/\s]+/keyRings/[^/\s]+/cryptoKeys/[^/\s]+$`)
+
+// MachineHourUSD is what an hour of a build machine costs. The default is an e2-standard-4 with its disk and its share of Cloud NAT, at list prices.
+func MachineHourUSD(getenv func(string) string) (float64, error) {
+	return dollars(getenv, "LABIC_BUILD_MACHINE_HOUR_USD", 0.15)
+}
+
+func dollars(getenv func(string) string, name string, unset float64) (float64, error) {
+	value := getenv(name)
+	if value == "" {
+		return unset, nil
+	}
+	amount, err := strconv.ParseFloat(value, 64)
+	if err != nil || !(amount > 0 && amount <= 1e6) {
+		return 0, fmt.Errorf("%s must be a positive number of US dollars, such as 25 or 0.15", name)
+	}
+	return amount, nil
+}
 
 func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	b := Builds{
@@ -241,6 +263,19 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		}
 		b.MaxRunners = limit
 	}
+	hour, err := MachineHourUSD(getenv)
+	if err != nil {
+		return Builds{}, err
+	}
+	b.MachineHourUSD = hour
+	for name, into := range map[string]*float64{"LABIC_BUILD_DAILY_BUDGET_USD": &b.DailyBudgetUSD, "LABIC_BUILD_MONTHLY_BUDGET_USD": &b.MonthlyBudgetUSD} {
+		if *into, err = dollars(getenv, name, 0); err != nil {
+			return Builds{}, err
+		}
+		if *into > 0 && *into < b.MachineHourUSD {
+			return Builds{}, fmt.Errorf("%s must cover an hour of a build machine, or no free build ever starts", name)
+		}
+	}
 	if value := getenv("LABIC_BUILD_FREE_ACCOUNT_DAYS"); value != "" {
 		days, err := strconv.Atoi(value)
 		if err != nil || days < 0 {
@@ -343,6 +378,9 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		}
 	case "hosts":
 		// Build hosts ask for work themselves.
+		if b.DailyBudgetUSD > 0 || b.MonthlyBudgetUSD > 0 {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_DAILY_BUDGET_USD and _MONTHLY_BUDGET_USD count machines of the gcp and docker launchers, so they have no effect with LABIC_BUILD_LAUNCHER=hosts")
+		}
 	default:
 		return Builds{}, fmt.Errorf("LABIC_BUILD_LAUNCHER must be docker, gcp or hosts")
 	}

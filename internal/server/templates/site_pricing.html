@@ -20,6 +20,9 @@
       <tr><th scope="row">Longest build</th>{{range $site.Plans}}<td>{{.MaxMinutes}} minutes</td>{{end}}</tr>
       <tr><th scope="row">Signing</th>{{range $site.Plans}}<td>{{if .Signing}}yes{{else}}no{{end}}</td>{{end}}</tr>
       <tr><th scope="row">Members</th>{{range $site.Plans}}<td>{{if lt .Members 0}}no fixed limit{{else if eq .Members 1}}only you{{else}}{{.Members}}{{end}}</td>{{end}}</tr>
+      <tr><th scope="row">Packages per build</th>{{range $site.Plans}}<td>{{$site.Size .PackageBytes}}</td>{{end}}</tr>
+      <tr><th scope="row">Packages stored at one time</th>{{range $site.Plans}}<td>{{$site.Size .StorageBytes}}</td>{{end}}</tr>
+      <tr><th scope="row">Package downloads per month</th>{{range $site.Plans}}<td>{{$site.Size .DownloadBytes}}</td>{{end}}</tr>
       <tr><th scope="row">Packages and logs kept</th>{{range $site.Plans}}<td>{{.RetentionDays}} days</td>{{end}}</tr>
       <tr><th scope="row">Your own build machines</th>{{range $site.Plans}}<td>{{if .SelfHosted}}yes{{else}}no{{end}}</td>{{end}}</tr>
     </tbody>
@@ -36,6 +39,8 @@
   <h2 id="questions">Questions</h2>
   <dl class="facts">
     <div><dt>What if I run out of credits?</dt><dd>New builds are refused, and nothing is charged automatically. On Starter and Team you can buy {{$site.PackCredits}} prepaid credits for {{$site.PackPrice}}. They stay until you use them.</dd></div>
+    <div><dt>What happens to prepaid credits when a plan ends?</dt><dd>They wait until the workspace has a paid plan again. In a personal workspace they also pay for what the Free plan builds.</dd></div>
+    <div><dt>What if my packages reach the limit?</dt><dd>New packages are refused until older ones expire, or until next month for downloads. You keep the packages you have and can download them, and nothing is charged automatically.</dd></div>
     <div><dt>What is not charged?</dt><dd>Waiting time, and builds that end because of a fault of NSGo Cloud.</dd></div>
     <div><dt>Can a team use the free plan?</dt><dd>No. The free allowance is for one person. A team workspace needs a paid plan.</dd></div>
     <div><dt>Which certificates can sign?</dt><dd>Your own: {{if ne .Apple "off"}}Apple certificates, {{end}}Android keystores, and for Windows a .pfx file or Azure Artifact Signing. Windows certificates on a USB token do not work. <a href="/docs/signing#which-windows-certificates-work">What to upload</a></dd></div>

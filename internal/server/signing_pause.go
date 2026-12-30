@@ -100,15 +100,20 @@ func (s *Server) waitReason(ctx context.Context, build store.Build) (string, err
 		return pause.Reason, err
 	}
 	workspace, err := s.store.WorkspaceByID(ctx, build.WorkspaceID)
-	if errors.Is(err, store.ErrNotFound) || err == nil && !workspace.SigningPaused {
+	if errors.Is(err, store.ErrNotFound) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	waits, err := s.signs(ctx, workspace, build)
-	if !waits {
+	if workspace.SigningPaused {
+		if waits, err := s.signs(ctx, workspace, build); waits || err != nil {
+			return signingPaused, err
+		}
+	}
+	wait, err := s.budgetWait(ctx, build)
+	if wait == "" {
 		return "", err
 	}
-	return signingPaused, nil
+	return "This build waits, because " + wait + ".", nil
 }

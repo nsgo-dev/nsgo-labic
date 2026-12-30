@@ -64,7 +64,7 @@ Your `nsgo.yaml` can read values that do not belong in the repository. An admin 
 Packages and logs are deleted when your plan's retention ends. Keep a copy of
 every package that you release.
 
-A build can upload 50 files of up to 1 GiB each, and 1 GiB in total on the free plan or 5 GiB on a paid one.
+A build can upload 50 files of up to 1 GiB each, and 1 GiB in total on the free plan or 5 GiB on a paid one. The plan also limits what [all packages of a workspace](billing.md#packages) take and how much of them is downloaded in a month.
 
 ## When a build fails
 
@@ -79,9 +79,11 @@ A build does not start when its commit has no `nsgo.yaml` in the app directory. 
 - **It works on your computer**: build from a new clone. The machine sees only
   committed files.
 - **The packages are too large**: the reason names the limit. Leave out what users do not need.
+- **The workspace has no room for the package**: see [Packages](billing.md#packages).
+- **An upload is very slow at the end**: a machine that has sent more than 2 GiB on the free plan, or 10 GiB on a paid one, goes on at 1 Mbit/s. Do not upload from your build.
 - **It ran out of time**: the limit depends on the plan, and gets shorter when few
   credits are left.
 - **A download is refused**: Linux machines reach the internet on ports 80 and 443 only.
-- **It waits for a long time**: your plan's number of builds at one time is in use, all machines are busy, or builds are paused, which the Builds page then says. Builds that sign also wait while an admin [pauses signing](signing.md#pause-signing), and their page says so. A build that finds no machine within 6 hours ends without a charge; a pause does not count.
+- **It waits for a long time**: your plan's number of builds at one time is in use, all machines are busy, or builds are paused, which the Builds page then says. Builds that sign also wait while an admin [pauses signing](signing.md#pause-signing), and free builds when NSGo Cloud has reached its spending limit for them; the page of the build then says so. A build that finds no machine within 6 hours ends without a charge; a pause does not count.
 - **It goes from `launching` back to `queued`**: its machine did not start. It gets
   another one by itself.

@@ -28,6 +28,7 @@ type memoryBuilds struct {
 	credits   []CreditEntry
 	machines  []*BuildMachine
 	pause     BuildPause
+	downloads map[downloadKey]PackageUsage
 }
 
 func (m *Memory) buildUsageLocked(workspaceID int64, periodStart time.Time) BuildUsage {
@@ -111,6 +112,9 @@ func (m *Memory) launchLocked(workspaceID, hostID int64, os string, pool BuildPo
 		}
 	}
 	if m.builds.pause.Reason != "" || next == nil || own >= l.WorkspaceMax || (pool == PoolPlatform && platform >= l.PlatformMax) {
+		return Build{}, ErrNotFound
+	}
+	if hostID == 0 && !l.Budget.Admits(m.machineUseLocked(now).Reserved, next.MaxMinutes, now) {
 		return Build{}, ErrNotFound
 	}
 	next.Status, next.launchHash, next.LaunchedAt, next.HostID = BuildLaunching, l.TokenHash, &now, hostID
@@ -408,7 +412,8 @@ func (m *Memory) runningLocked(buildID int64) *buildRow {
 func (m *Memory) ReserveBuildArtifact(_ context.Context, a BuildArtifact, limits ArtifactLimits) (BuildArtifact, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.runningLocked(a.BuildID) == nil {
+	build := m.runningLocked(a.BuildID)
+	if build == nil {
 		return BuildArtifact{}, ErrNotFound
 	}
 	packages := []BuildArtifact{}
@@ -422,6 +427,9 @@ func (m *Memory) ReserveBuildArtifact(_ context.Context, a BuildArtifact, limits
 		return BuildArtifact{}, err
 	}
 	if existing == nil {
+		if err := limits.Packages.admit(a, m.packageUsageLocked(build.WorkspaceID, limits.PeriodStart)); err != nil {
+			return BuildArtifact{}, err
+		}
 		a.ID, a.Pending = m.id(), true
 		m.builds.artifacts = append(m.builds.artifacts, a)
 		return a, nil

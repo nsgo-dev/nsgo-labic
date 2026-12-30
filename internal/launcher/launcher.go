@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
@@ -20,7 +21,9 @@ type Request struct {
 	URL         string
 	LaunchToken string
 	MaxMinutes  int64
-	Place       Place
+	// SendBytes is what the machine may send at full speed. Only GCP machines have this limit.
+	SendBytes int64
+	Place     Place
 }
 
 // Machine is one machine that a launcher found.
@@ -105,13 +108,13 @@ func (d Docker) List(ctx context.Context) ([]Machine, error) {
 	return machines, nil
 }
 
-// gcpStartup is the startup script of a machine, with places for the URL and the launch token.
+// gcpStartup is the startup script of a machine, with places for the URL, the launch token and SendBytes.
 //
 //go:embed gcp-startup.sh
 var gcpStartup string
 
 // GCP creates one Compute Engine instance per build. The image must hold the
-// runner at /usr/local/bin/labic-build-runner, iptables and a "builder" user.
+// runner at /usr/local/bin/labic-build-runner, iptables, iproute2 and a "builder" user.
 // Instances get no service account and no public address, so the network needs
 // Cloud NAT.
 type GCP struct {
@@ -142,7 +145,7 @@ func (g GCP) Launch(ctx context.Context, req Request) error {
 	if strings.ContainsAny(req.URL+req.LaunchToken, "'\n") {
 		return errors.New("launcher: invalid character in the runner settings")
 	}
-	script := strings.NewReplacer("@LABIC_URL@", req.URL, "@LABIC_LAUNCH_TOKEN@", req.LaunchToken).Replace(gcpStartup)
+	script := strings.NewReplacer("@LABIC_URL@", req.URL, "@LABIC_LAUNCH_TOKEN@", req.LaunchToken, "@LABIC_SEND_BYTES@", strconv.FormatInt(req.SendBytes, 10)).Replace(gcpStartup)
 	return create(ctx, g.Client, g.Credentials, gcp.Spec{
 		Project: g.Project, Zone: req.Place.Zone, MachineType: req.Place.MachineType, Image: g.Image,
 		Network: g.Network, Subnet: g.Subnet, DiskGB: g.DiskGB, DiskType: g.DiskType, Name: req.RunnerID,

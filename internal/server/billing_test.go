@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
 	"github.com/nsgo-dev/nsgo-labic/internal/stripe"
 )
 
@@ -204,11 +205,15 @@ func TestPrepaidCredits(t *testing.T) {
 			t.Fatalf("%s packs = %d", packs, resp.StatusCode)
 		}
 	}
+	if _, page := h.get(t, "/billing"); !strings.Contains(page, creditTerms(store.Workspace{PersonalUserID: 1})) || !strings.Contains(page, "costs $15 before tax") {
+		t.Fatal("the page does not say what happens to credits without a plan")
+	}
 	if resp := buy("2"); resp.Header.Get("Location") != "https://checkout.stripe.com/c/1" {
 		t.Fatalf("checkout = %d", resp.StatusCode)
 	}
 	form := fake.checkouts[0]
 	if form.Get("mode") != "payment" || form.Get("line_items[0][price]") != "price_credits" || form.Get("line_items[0][quantity]") != "2" ||
+		!strings.Contains(form.Get("custom_text[submit][message]"), "public repositories, without signing") ||
 		form.Get("invoice_creation[enabled]") != "true" || form.Get("automatic_tax[enabled]") != "true" || form.Get("customer_update[address]") != "auto" {
 		t.Fatalf("checkout = %v", form)
 	}

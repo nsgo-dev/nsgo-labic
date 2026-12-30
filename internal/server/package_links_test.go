@@ -35,6 +35,10 @@ func TestPackageLinkIsLimited(t *testing.T) {
 		t.Fatalf("download = %d %q %v", status, body, header)
 	}
 
+	if usage, err := h.store.PackageUsage(t.Context(), h.team.ID, buildPeriodStart(h.clock)); err != nil || usage.Served != int64(len("first package")) || usage.Linked != 0 {
+		t.Fatalf("usage = %+v %v", usage, err)
+	}
+
 	address, err := url.Parse(link.URL)
 	h.must(t, err)
 	change := func(path string, query map[string]string) string {
@@ -50,6 +54,7 @@ func TestPackageLinkIsLimited(t *testing.T) {
 		"another package":  change("/package-links/"+apiID(build.ID)+"/"+apiID(two.ID), nil),
 		"another build":    change("/package-links/9/"+apiID(one.ID), nil),
 		"a later end":      change(address.Path, map[string]string{"expires": apiID(h.clock.Add(24 * time.Hour).Unix())}),
+		"another account":  change(address.Path, map[string]string{"workspace": "9"}),
 		"another mark":     change(address.Path, map[string]string{"signature": strings.Repeat("0", 64)}),
 		"no mark":          change(address.Path, map[string]string{"signature": ""}),
 		"a mark that isnt": change(address.Path, map[string]string{"signature": "xyz"}),
@@ -80,5 +85,8 @@ func TestPackageLinkOfABucket(t *testing.T) {
 	link, err := h.client(t, h.alice, cloudapi.ScopeRead).PackageLink(t.Context(), apiID(build.ID), apiID(artifact.ID), cloudapi.LinkDownload)
 	if err != nil || !strings.HasPrefix(link.URL, "https://bucket.test/") {
 		t.Fatalf("link = %+v, %v", link, err)
+	}
+	if usage, err := h.store.PackageUsage(t.Context(), h.team.ID, buildPeriodStart(h.clock)); err != nil || usage.Linked != artifact.Size || usage.Served != 0 {
+		t.Fatalf("usage = %+v %v", usage, err)
 	}
 }

@@ -25,6 +25,8 @@ const (
 	CodePrivatePlanRequired Code = "private_plan_required"
 	CodeCreditsExhausted    Code = "credits_exhausted"
 	CodeBuildsExhausted     Code = "builds_exhausted"
+	CodePackagesExhausted   Code = "packages_exhausted"
+	CodeFreeBuildsPaused    Code = "free_builds_paused"
 	CodeAccountTooNew       Code = "account_too_new"
 	CodeTargetUnavailable   Code = "target_unavailable"
 	CodeRefNotFound         Code = "ref_not_found"

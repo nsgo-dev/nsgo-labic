@@ -223,6 +223,7 @@ type Store interface {
 	MailStore
 	SealedStore
 	BuildCreditStore
+	UsageStore
 	APITokenStore
 	APIRequestStore
 
