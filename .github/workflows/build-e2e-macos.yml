@@ -27,7 +27,7 @@ concurrency:
 jobs:
   build-e2e-macos:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    runs-on: macos-15
+    runs-on: blacksmith-6vcpu-macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
