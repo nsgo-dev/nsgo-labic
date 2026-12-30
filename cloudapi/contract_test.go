@@ -181,9 +181,9 @@ func TestStartBuildOnce(t *testing.T) {
 	}{
 		{cloudapi.StartBuild{RepositoryID: "r1", Ref: "main", Target: "web", Channel: cloudapi.ChannelStore}, cloudapi.CodeInvalidField, "channel"},
 		{cloudapi.StartBuild{RepositoryID: "r1", Ref: "main", Target: "web", AppDir: "../other"}, cloudapi.CodeInvalidField, "app_dir"},
-		{cloudapi.StartBuild{RepositoryID: "r1", Ref: "main", Target: "web", Pool: cloudapi.PoolSelf}, cloudapi.CodeTargetUnavailable, ""},
-		{cloudapi.StartBuild{RepositoryID: "r1", Ref: "missing", Target: "web"}, cloudapi.CodeRefNotFound, ""},
-		{cloudapi.StartBuild{RepositoryID: "r9", Ref: "main", Target: "web"}, cloudapi.CodeNotFound, ""},
+		{cloudapi.StartBuild{RepositoryID: "r1", Ref: "main", Target: "web", Pool: cloudapi.PoolSelf}, cloudapi.CodeTargetUnavailable, "target"},
+		{cloudapi.StartBuild{RepositoryID: "r1", Ref: "missing", Target: "web"}, cloudapi.CodeRefNotFound, "ref"},
+		{cloudapi.StartBuild{RepositoryID: "r9", Ref: "main", Target: "web"}, cloudapi.CodeNotFound, "repository_id"},
 	} {
 		_, err := client.StartBuild(t.Context(), "w1", c.request, cloudapi.NewIdempotencyKey())
 		wantCode(t, err, c.code)

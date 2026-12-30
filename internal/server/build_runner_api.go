@@ -123,6 +123,17 @@ func (s *Server) handleBuildClaim(w http.ResponseWriter, r *http.Request) {
 		refuseRunner(w, &cloudapi.Error{Code: cloudapi.CodeInternal, Message: "the build could not be prepared yet", Status: http.StatusServiceUnavailable})
 		return
 	}
+	if len(used) > 0 {
+		held, err := s.holdSigningBuild(r.Context(), build)
+		if err != nil {
+			s.runnerFailure(w, build.ID, "check whether the build may sign", err)
+			return
+		}
+		if held {
+			refuseRunner(w, errLaunchToken)
+			return
+		}
+	}
 	for _, label := range used {
 		s.auditWorkspace(r.Context(), build.WorkspaceID, platformActor, "build_secret_used", buildSubject(build.ID)+" "+label)
 	}
@@ -221,6 +232,9 @@ func (s *Server) handleBuildFinish(w http.ResponseWriter, r *http.Request) {
 		reason = sanitizeLogLine(strings.ReplaceAll(req.Reason, "\x00", ""))
 	}
 	ctx := context.WithoutCancel(r.Context())
+	if status == store.BuildFailed {
+		s.markFailure(ctx, build.ID)
+	}
 	ended, changed, err := s.store.FinishBuild(ctx, build.ID, status, reason, s.now())
 	if err != nil {
 		s.runnerFailure(w, build.ID, "save the result", err)

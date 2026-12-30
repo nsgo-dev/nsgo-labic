@@ -56,6 +56,9 @@ type Workspace struct {
 	CreatedAt  time.Time
 	// Suspended says why the workspace may not build. Empty means it may.
 	Suspended string
+	// SigningPaused keeps builds that would sign waiting. SigningChangedAt is when that changed last.
+	SigningPaused    bool
+	SigningChangedAt *time.Time
 }
 
 func (w Workspace) Personal() bool { return w.PersonalUserID != 0 }
@@ -131,6 +134,8 @@ type WorkspaceStore interface {
 	SetSubscriptionPlan(ctx context.Context, id int64, plan string, pastDue bool, endsAt *time.Time) error
 	// SuspendWorkspace stops builds for a reason. An empty reason allows them.
 	SuspendWorkspace(ctx context.Context, id int64, reason string) error
+	// SetSigningPause pauses or resumes signing. Resuming also ends the delays of queued builds, such as one whose machine was refused the credentials.
+	SetSigningPause(ctx context.Context, id int64, paused bool, now time.Time) error
 	SetStripeCustomer(ctx context.Context, id int64, customerID string, live bool) error
 	WorkspaceByStripeCustomer(ctx context.Context, customerID string) (Workspace, error)
 

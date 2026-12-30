@@ -61,6 +61,7 @@ func (s *Server) workspaceDetail(ctx context.Context, workspace store.Membership
 	manage := workspace.Role.AtLeast(store.RoleAdmin)
 	return cloudapi.Workspace{
 		WorkspaceRef: workspaceRef(workspace), Plan: cloudapi.Plan{ID: plan.ID, Name: plan.Name}, Suspended: workspace.Suspended,
+		SigningPaused: workspace.SigningPaused,
 		Usage: cloudapi.Usage{
 			Builds: usage.Builds, IncludedBuilds: limitOf(plan.Builds), Credits: usage.Credits, IncludedCredits: limitOf(plan.Credits),
 			Reserved: usage.Reserved, Balance: usage.Balance, ResetsAt: period.AddDate(0, 1, 0),
@@ -334,8 +335,13 @@ func (s *Server) removeRepository(ctx context.Context, user store.User, workspac
 	return nil
 }
 
-// workspaceEvents returns a page of the audit log.
+// workspaceEvents returns a page of the audit log as long as the web pages show it.
 func (s *Server) workspaceEvents(ctx context.Context, workspace store.Membership, before string) (cloudapi.Page[cloudapi.Event], error) {
+	return s.eventPage(ctx, workspace, before, auditPageSize)
+}
+
+// eventPage returns a page of the audit log.
+func (s *Server) eventPage(ctx context.Context, workspace store.Membership, before string, limit int) (cloudapi.Page[cloudapi.Event], error) {
 	page := cloudapi.Page[cloudapi.Event]{Items: []cloudapi.Event{}}
 	if err := requireRole(workspace.Role, store.RoleAdmin); err != nil {
 		return page, err
@@ -344,13 +350,13 @@ func (s *Server) workspaceEvents(ctx context.Context, workspace store.Membership
 	if err != nil {
 		return page, err
 	}
-	events, err := s.store.WorkspaceEvents(ctx, workspace.ID, cursor, auditPageSize+1)
+	events, err := s.store.WorkspaceEvents(ctx, workspace.ID, cursor, limit+1)
 	if err != nil {
 		return page, err
 	}
-	if len(events) > auditPageSize {
-		events = events[:auditPageSize]
-		page.Next = apiID(events[auditPageSize-1].ID)
+	if len(events) > limit {
+		events = events[:limit]
+		page.Next = apiID(events[limit-1].ID)
 	}
 	page.Items = apiAll(events, func(e store.WorkspaceEvent) cloudapi.Event {
 		return cloudapi.Event{ID: apiID(e.ID), Actor: e.Actor, Action: e.Action, Subject: e.Subject, CreatedAt: e.CreatedAt.UTC()}

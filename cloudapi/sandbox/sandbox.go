@@ -1,6 +1,6 @@
 // Package sandbox is an NSGo Cloud server in memory that speaks the contract of package cloudapi. The phone app's demo mode and the tests of clients run against it: it signs in without GitHub, keeps nothing and builds nothing.
 //
-// It serves sign-in, workspaces, builds, logs and packages. Routes for members, hosts, push, approval and operators answer not_found.
+// It serves sign-in, workspaces, builds, logs and packages. Routes for invitations, members, hosts, audit, signing, push, approval, operators and account deletion answer not_found.
 package sandbox
 
 import (
@@ -352,10 +352,14 @@ func refuse(status int, code cloudapi.Code) *cloudapi.Error {
 	return &cloudapi.Error{Status: status, Code: code, Message: "sandbox: " + strings.ReplaceAll(string(code), "_", " ")}
 }
 
-func invalid(field string) *cloudapi.Error {
-	err := refuse(http.StatusBadRequest, cloudapi.CodeInvalidField)
+func refuseField(status int, code cloudapi.Code, field string) *cloudapi.Error {
+	err := refuse(status, code)
 	err.Field = field
 	return err
+}
+
+func invalid(field string) *cloudapi.Error {
+	return refuseField(http.StatusBadRequest, cloudapi.CodeInvalidField, field)
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request, h func(*http.Request) (any, error)) {
@@ -518,9 +522,8 @@ func (s *Server) showWorkspace(r *http.Request, t *token) (any, error) {
 	out := w.Workspace
 	admin := w.Role == cloudapi.RoleOwner || w.Role == cloudapi.RoleAdmin
 	out.Rights = cloudapi.WorkspaceRights{
-		Build:   w.mayBuild() && slices.Contains(t.Scopes, cloudapi.ScopeBuild),
-		Approve: admin && slices.Contains(t.Scopes, cloudapi.ScopeApprove),
-		Manage:  admin && slices.Contains(t.Scopes, cloudapi.ScopeManage),
+		Build:  w.mayBuild() && slices.Contains(t.Scopes, cloudapi.ScopeBuild),
+		Manage: admin && slices.Contains(t.Scopes, cloudapi.ScopeManage),
 	}
 	return out, nil
 }
@@ -563,7 +566,7 @@ func (s *Server) listBuilds(r *http.Request, _ *token) (any, error) {
 	if id := q.Get("repository"); id != "" {
 		at := slices.IndexFunc(w.repositories, func(r cloudapi.Repository) bool { return r.ID == id })
 		if at < 0 {
-			return nil, refuse(http.StatusNotFound, cloudapi.CodeNotFound)
+			return cloudapi.Page[cloudapi.Build]{Items: []cloudapi.Build{}}, nil
 		}
 		repository = w.repositories[at].FullName
 	}
@@ -648,9 +651,9 @@ func (s *Server) start(r *http.Request, t *token) (any, error) {
 		case w.Suspended != "":
 			return nil, refuse(http.StatusForbidden, cloudapi.CodeWorkspaceSuspended)
 		case repository < 0:
-			return nil, refuse(http.StatusNotFound, cloudapi.CodeNotFound)
+			return nil, refuseField(http.StatusNotFound, cloudapi.CodeNotFound, "repository_id")
 		case target < 0 || !slices.Contains(w.targets[target].Pools, in.Pool):
-			return nil, refuse(http.StatusBadRequest, cloudapi.CodeTargetUnavailable)
+			return nil, refuseField(http.StatusBadRequest, cloudapi.CodeTargetUnavailable, "target")
 		case in.Channel != "" && (in.Channel != cloudapi.ChannelStore || !w.targets[target].Store):
 			return nil, invalid("channel")
 		case in.Ref == "" || strings.Contains(in.Ref, ".."):
@@ -658,7 +661,7 @@ func (s *Server) start(r *http.Request, t *token) (any, error) {
 		case strings.HasPrefix(in.AppDir, "/") || strings.Contains(in.AppDir, ".."):
 			return nil, invalid("app_dir")
 		case strings.HasPrefix(in.Ref, "missing"):
-			return nil, refuse(http.StatusBadRequest, cloudapi.CodeRefNotFound)
+			return nil, refuseField(http.StatusBadRequest, cloudapi.CodeRefNotFound, "ref")
 		case w.Usage.IncludedCredits != nil && w.Usage.Credits+w.Usage.Reserved >= *w.Usage.IncludedCredits+max(w.Usage.Balance, 0):
 			return nil, refuse(http.StatusPaymentRequired, cloudapi.CodeCreditsExhausted)
 		}

@@ -224,6 +224,7 @@ type Store interface {
 	SealedStore
 	BuildCreditStore
 	APITokenStore
+	APIRequestStore
 
 	Ping(ctx context.Context) error
 	Close()

@@ -1,0 +1,117 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
+)
+
+func (s *Server) routeWorkspaceAPI(signedIn signedInRoute) {
+	signedIn("POST /invitations/{id}/accept", cloudapi.ScopeAccount, s.apiAcceptInvitation)
+	signedIn("POST /invitations/{id}/decline", cloudapi.ScopeAccount, s.apiDeclineInvitation)
+	signedIn("GET /workspaces/{w}", cloudapi.ScopeRead, s.inWorkspace(s.apiWorkspace))
+	signedIn("GET /workspaces/{w}/repositories", cloudapi.ScopeRead, s.inWorkspace(s.apiRepositories))
+	signedIn("GET /workspaces/{w}/targets", cloudapi.ScopeRead, s.inWorkspace(s.apiTargets))
+	signedIn("GET /workspaces/{w}/members", cloudapi.ScopeRead, s.inWorkspace(s.apiMembers))
+	signedIn("PATCH /workspaces/{w}/members/{id}", cloudapi.ScopeManage, s.inWorkspace(s.apiSetMemberRole))
+	signedIn("DELETE /workspaces/{w}/members/{id}", cloudapi.ScopeManage, s.inWorkspace(s.apiRemoveMember))
+	signedIn("POST /workspaces/{w}/invitations", cloudapi.ScopeManage, s.inWorkspace(s.apiInvite))
+	signedIn("GET /workspaces/{w}/hosts", cloudapi.ScopeRead, s.inWorkspace(s.apiHosts))
+	signedIn("GET /workspaces/{w}/audit", cloudapi.ScopeRead, s.inWorkspace(s.apiAudit))
+	signedIn("PATCH /workspaces/{w}/signing", cloudapi.ScopeManage, s.inWorkspace(s.apiSetSigning))
+}
+
+// inWorkspace loads the workspace of a route. People who are not in it learn nothing about it.
+func (s *Server) inWorkspace(h func(*http.Request, apiCaller, store.Membership) (any, error)) func(*http.Request, apiCaller) (any, error) {
+	return func(r *http.Request, caller apiCaller) (any, error) {
+		workspace, err := s.store.WorkspaceMember(r.Context(), idOf(r.PathValue("w")), caller.user.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, refuse(cloudapi.CodeNotFound, "That workspace does not exist.")
+		}
+		if err != nil {
+			return nil, err
+		}
+		return h(r, caller, workspace)
+	}
+}
+
+// pageOf makes a list that has no further pages.
+func pageOf[T any](items []T, err error) (any, error) {
+	return cloudapi.Page[T]{Items: items}, err
+}
+
+func (s *Server) apiAcceptInvitation(r *http.Request, caller apiCaller) (any, error) {
+	return s.acceptInvitation(r.Context(), caller.user, r.PathValue("id"))
+}
+
+func (s *Server) apiDeclineInvitation(r *http.Request, caller apiCaller) (any, error) {
+	return struct{}{}, s.declineInvitation(r.Context(), caller.user, r.PathValue("id"))
+}
+
+func (s *Server) apiWorkspace(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
+	detail, err := s.workspaceDetail(r.Context(), workspace)
+	detail.Rights.Build = detail.Rights.Build && caller.may(cloudapi.ScopeBuild)
+	detail.Rights.Manage = detail.Rights.Manage && caller.may(cloudapi.ScopeManage)
+	return detail, err
+}
+
+func (s *Server) apiRepositories(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
+	repositories, err := s.buildRepositories(r.Context(), caller.user.ID, workspace.ID)
+	return pageOf(apiAll(repositories, apiRepository), err)
+}
+
+func (s *Server) apiTargets(r *http.Request, _ apiCaller, workspace store.Membership) (any, error) {
+	return pageOf(s.buildTargets(r.Context(), workspace))
+}
+
+func (s *Server) apiMembers(r *http.Request, _ apiCaller, workspace store.Membership) (any, error) {
+	return pageOf(s.workspaceMembers(r.Context(), workspace))
+}
+
+func (s *Server) apiSetMemberRole(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
+	in, err := readAPI[struct {
+		Role cloudapi.Role `json:"role"`
+	}](r)
+	if err != nil {
+		return nil, err
+	}
+	return s.setMemberRole(r.Context(), caller.user, workspace, r.PathValue("id"), in.Role)
+}
+
+func (s *Server) apiRemoveMember(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
+	return struct{}{}, s.removeMember(r.Context(), caller.user, workspace, r.PathValue("id"))
+}
+
+func (s *Server) apiInvite(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
+	in, err := readAPI[cloudapi.Invite](r)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	return s.invite(ctx, caller.user, workspace, in)
+}
+
+func (s *Server) apiHosts(r *http.Request, _ apiCaller, workspace store.Membership) (any, error) {
+	return pageOf(s.workspaceHosts(r.Context(), workspace))
+}
+
+func (s *Server) apiAudit(r *http.Request, _ apiCaller, workspace store.Membership) (any, error) {
+	limit, err := listLimit(r.URL.Query())
+	if err != nil {
+		return nil, err
+	}
+	return s.eventPage(r.Context(), workspace, r.URL.Query().Get("before"), limit)
+}
+
+func (s *Server) apiSetSigning(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
+	in, err := readAPI[cloudapi.Signing](r)
+	if err != nil {
+		return nil, err
+	}
+	return in, s.pauseSigning(r.Context(), caller.user, workspace, in.Paused)
+}

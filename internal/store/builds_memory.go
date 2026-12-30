@@ -20,6 +20,7 @@ type buildRow struct {
 type memoryBuilds struct {
 	builds    []*buildRow
 	logs      map[int64][]BuildLogLine
+	failures  map[int64]memoryFailure
 	artifacts []BuildArtifact
 	secrets   []BuildSecret
 	hosts     []*memoryHost
@@ -73,9 +74,16 @@ func (m *Memory) CreateBuild(_ context.Context, b Build, limits BuildLimits, per
 	if err != nil {
 		return Build{}, err
 	}
+	request, err := m.apiRequestLocked(b.APIRequestID)
+	if err != nil {
+		return Build{}, err
+	}
 	asked := b
-	b.DeliveryID, b.TriggerID, b.CommitStatus = "", 0, ""
+	b.DeliveryID, b.TriggerID, b.CommitStatus, b.APIRequestID = "", 0, "", 0
 	b.ID, b.Status, b.MaxMinutes, b.CreatedAt, b.IncludedCredits = m.id(), BuildQueued, minutes, now, limits.Credits
+	if request != nil {
+		request.BuildID = b.ID
+	}
 	m.builds.builds = append(m.builds.builds, &buildRow{Build: b})
 	m.linkBuildLocked(b.ID, asked, now)
 	return b, nil
@@ -93,7 +101,7 @@ func (m *Memory) launchLocked(workspaceID, hostID int64, os string, pool BuildPo
 				own++
 			}
 		}
-		if next == nil && b.WorkspaceID == workspaceID && b.Status == BuildQueued && b.HostOS == os && b.Pool == pool && (b.NotBefore == nil || !b.NotBefore.After(now)) {
+		if next == nil && b.WorkspaceID == workspaceID && b.Status == BuildQueued && b.HostOS == os && b.Pool == pool && (b.NotBefore == nil || !b.NotBefore.After(now)) && !slices.Contains(l.Held, b.ID) {
 			next = b
 		}
 	}

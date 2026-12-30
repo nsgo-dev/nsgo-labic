@@ -216,8 +216,10 @@ type Workspace struct {
 	Plan  Plan  `json:"plan"`
 	Usage Usage `json:"usage"`
 	// Suspended says why the workspace may not build. Empty means it may.
-	Suspended string          `json:"suspended"`
-	Rights    WorkspaceRights `json:"rights"`
+	Suspended string `json:"suspended"`
+	// SigningPaused is set while builds that need signing wait.
+	SigningPaused bool            `json:"signing_paused"`
+	Rights        WorkspaceRights `json:"rights"`
 }
 
 type Plan struct {
@@ -430,8 +432,6 @@ type OperatorQueue struct {
 // OperatorActivity is what the service ran since the start of the month.
 type OperatorActivity struct {
 	Minutes int64 `json:"minutes"`
-	// EstimatedCostCents is in US cents.
-	EstimatedCostCents int64 `json:"estimated_cost_cents"`
 }
 
 // Launches stops or resumes the launch of machines for everyone.

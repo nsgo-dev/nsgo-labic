@@ -58,6 +58,8 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_SMTP_ADDRESS`, `LABIC_SMTP_USERNAME`, `LABIC_SMTP_PASSWORD`, `LABIC_MAIL_FROM` | - | The mail server and the sender of [notifications](#notifications). All four or none |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
+| `LABIC_BUILD_MINIMUM_CLIENTS` | - | Oldest clients that the [API](cloud-api.md) serves, such as `ios/1.2.0 android/1.2.0`. Older ones are told to update |
+| `LABIC_OPERATOR_GITHUB_IDS` | - | GitHub ids, with spaces between them, of the people who may use the [operator routes](cloud-api.md#routes) of the API |
 | `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts. A machine counts until it is gone |
 | `LABIC_BUILD_DRAIN_TIMEOUT` | `60s` | How long a control plane that stops waits for packages on their way. Keep it 20 seconds below the pod's grace period |
 | `LABIC_BUILD_LAUNCHER` | - | `docker`, `gcp`, or `hosts` when only [build hosts](build-hosts.md) run builds |

@@ -2,7 +2,9 @@
 
 The contract between an NSGo Cloud server and its clients: the [phone app](phone-app.md), command line tools and other programs. The Go package [`cloudapi`](../cloudapi) holds its types, error codes and a client, on the standard library only.
 
-**The server answers only the first part so far:** `/meta`, `/auth/token`, `/auth/pair`, `GET /me`, `/me/tokens` and `/me/devices`, when it runs with builds. It answers every other route with `not_found`, does not give the scope `operator`, and serves every version of a client. The clients run their tests and the demo against `cloudapi/sandbox`, a server in memory that speaks this contract.
+The server answers it when it runs with builds, and has no such routes otherwise. **Two parts wait for the features behind them** and get `not_found` so far: `DELETE /me`, and `/builds/{id}/approve` and `/reject`. No build waits for approval yet, and `rights.approve` is always false.
+
+The clients run their tests and the demo against `cloudapi/sandbox`, a server in memory that speaks this contract for sign-in, workspaces, builds, logs and packages. One test runs the same steps against both.
 
 ## Rules
 
@@ -13,12 +15,12 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 | Rights | The smaller of the member's role and the token's scopes, checked per request |
 | Tokens | 90 days, extended by use, revocable at once, no refresh token |
 | Scopes | `read`, `build`, `approve`, `manage`, `account`, and `operator`, which is requested separately and lasts 12 hours |
-| Errors | `{"error": {"code", "message", "field"?, "details"?, "request_id"}}`. Clients branch on `code` and show their own words |
-| Lists | `?limit=30&before=<cursor>` returns `{"items", "next"}`, newest first. An empty `next` is the end. `limit` is at most 100 |
+| Errors | `{"error": {"code", "message", "field"?, "details"?, "request_id"}}`. Clients branch on `code` and show their own words. `message` is a fixed text per code and repeats nothing that somebody wrote |
+| Lists | `{"items", "next"}`. Builds and the audit log come newest first in pages, `?limit=30&before=<cursor>`, with `limit` at most 100. Other lists come whole. An empty `next` is the end |
 | Format | IDs are strings, times RFC 3339 in UTC, and a limit that does not apply is `null` |
-| Repeats | Starting a build, building again and approving need an `Idempotency-Key`. The server keeps a key for 24 hours per user. The same key and body return the build that the first request made, another body `idempotency_conflict`. A refused request leaves its key free |
-| Versions | `NSGo-Cloud-Client: ios/1.2.0` names the client. One that is too old gets status 426 and `client_outdated`, except from `/meta` |
-| Limits | Reads 120 a minute per token, changes 60 a minute per person, sign-in 10 a minute per IP address, and 2 waiting log requests per token. Beyond them, status 429 with `Retry-After` in seconds |
+| Repeats | Starting a build, building again and approving need an `Idempotency-Key`. It has up to 200 printable ASCII characters without spaces, and the server keeps it for 24 hours per person, whatever device it came from. The same key and body return the build that the first request made with status 201, another body `idempotency_conflict`. A repeat waits up to 10 seconds for a first request that still runs, and then gets status 503 with `Retry-After`. A refused request leaves its key free |
+| Versions | `NSGo-Cloud-Client: ios/1.2.0` names the client. One older than [`LABIC_BUILD_MINIMUM_CLIENTS`](builds.md#settings) gets status 426 and `client_outdated`, except from `/meta`. A client without a name is served |
+| Limits | Reads 120 a minute per token, changes 60 a minute per person, sign-in 10 a minute per IP address, and 2 waiting log requests per token. Beyond them, status 429 with `Retry-After` in seconds. When 200 log requests wait on one server, further ones are answered at once |
 
 ## Error codes
 
@@ -41,7 +43,7 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 | `personal_workspace` | 409 | Personal workspaces have no other members |
 | `client_outdated` | 426 | Update the client |
 | `rate_limited` | 429 | Wait for `Retry-After` |
-| `internal` | 500 | Report `request_id` |
+| `internal` | 500, 503 | Report `request_id`. With 503, try again after `Retry-After` |
 | `github_unconfirmed` | 502 | GitHub did not confirm access to the repository |
 | `mail_unsent` | 502 | The mail server did not take a message. Only the web pages send mail |
 
@@ -55,6 +57,8 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 **Pairing:** the page `/devices` of a signed-in person shows a code such as `7K3M-9QXA-T2VD` to type and the address `https://<server>/pair#code=<code>`, as a QR code to scan and as text to paste. It works once within 5 minutes, and a new code replaces it. `POST /auth/pair` exchanges it and ignores case, dashes and spaces. The code follows a `#`, so a browser that opens the address does not send it.
 
 The same page lists the signed-in devices and signs them out. A person keeps at most 50; one more signs out the one that was not used for the longest time. A token also stops while the server does not allow its person to sign in.
+
+**The scope `operator`** goes only to the people in [`LABIC_OPERATOR_GITHUB_IDS`](builds.md#settings), whose `Me.operator` is true. A client asks for it alone, in a sign-in of its own, so the token that runs the server cannot read builds, and one that reads builds cannot run the server. It ends after 12 hours whatever its use, and at once when its person leaves the list. Customers see `operator` in their audit log, never a name.
 
 ## Routes
 
@@ -82,12 +86,16 @@ The same page lists the signed-in devices and signs them out. A person keeps at 
 | `POST /workspaces/{w}/invitations` | admin, `manage` | `Invite` → `Invitation` |
 | `GET /workspaces/{w}/hosts` | viewer, `read` | `Host` list |
 | `GET /workspaces/{w}/audit` | admin, `read` | `Event` list |
-| `PATCH /workspaces/{w}/signing` | admin, `manage` | `Signing`; while paused, builds that sign wait |
+| `PATCH /workspaces/{w}/signing` | admin, `manage` | `Signing`. While paused, builds that sign wait in the queue, also one whose machine is on its way, and `Workspace.signing_paused` is true |
 | `GET /operator/health`, `/queue`, `/hosts`, `/activity` | `operator` | `OperatorHealth`, `OperatorQueue`, `Host` list, `OperatorActivity` |
 | `POST /operator/workspaces/{w}/suspend`, `/resume` | `operator` | `{"reason"}` |
 | `PUT /operator/launches` | `operator` | `Launches` |
 
-The types are in [`cloudapi/api.go`](../cloudapi/api.go).
+The types are in [`cloudapi/api.go`](../cloudapi/api.go). Three parts of `BuildDetail` need a word:
+
+- `rights` is what this token may do now, from the role, the scopes and the state of the build.
+- `reason` says why a build ended, or why it waits when something other than busy machines holds it.
+- `failure_excerpt` has up to 20 lines around the last error of a failed build, with the ids and the masked text of the log. It is empty for other builds and after the log is deleted.
 
 ## Logs
 
@@ -101,9 +109,11 @@ The types are in [`cloudapi/api.go`](../cloudapi/api.go).
 
 `next` is the `after` of the next request. `done` says that the build ended and no line follows.
 
+A page has at most 1,000 lines, 500 with `before`, and about 1 MB of text, so `tail` can return fewer lines than it asked for. A server that stops answers the waiting requests at once, with what it has.
+
 ## Package links
 
-A link's `url` needs no token, works for a few minutes and supports `Range`. Clients must not send the token to it, and check the file against `sha256` before using it.
+A link's `url` needs no token, works for 5 minutes for whoever has it, and supports `Range`. It leads to the package bucket, or to the server when packages are in a directory. Clients must not send the token to it, which both refuse, and check the file against `sha256` before using it. The audit log records that a member asked for a link.
 
 ## The Go client
 

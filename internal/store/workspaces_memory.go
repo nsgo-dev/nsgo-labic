@@ -154,6 +154,17 @@ func (m *Memory) SuspendWorkspace(_ context.Context, id int64, reason string) er
 	return m.editWorkspace(id, func(w *Workspace) { w.Suspended = reason })
 }
 
+func (m *Memory) SetSigningPause(_ context.Context, id int64, paused bool, now time.Time) error {
+	return m.editWorkspace(id, func(w *Workspace) {
+		w.SigningPaused, w.SigningChangedAt = paused, &now
+		for _, b := range m.builds.builds {
+			if !paused && b.WorkspaceID == id && b.Status == BuildQueued {
+				b.NotBefore = nil
+			}
+		}
+	})
+}
+
 func (m *Memory) SetStripeCustomer(_ context.Context, id int64, customerID string, live bool) error {
 	return m.editWorkspace(id, func(w *Workspace) { w.StripeCustomer, w.StripeLive = customerID, live })
 }

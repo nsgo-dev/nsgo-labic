@@ -17,8 +17,8 @@ import (
 	"time"
 )
 
-// linkLife is how long a download may take to start.
-const linkLife = 5 * time.Minute
+// LinkLife is how long a download may take to start.
+const LinkLife = 5 * time.Minute
 
 const (
 	algorithm       = "AWS4-HMAC-SHA256"
@@ -108,7 +108,7 @@ func (s *S3) Link(key, name string, now time.Time) string {
 	return s.link(key, url.Values{
 		"response-content-disposition": {mime.FormatMediaType("attachment", map[string]string{"filename": name})},
 		"response-content-type":        {"application/octet-stream"},
-	}, linkLife, now)
+	}, LinkLife, now)
 }
 
 // sign returns the headers that authorize one request with exactly this body.

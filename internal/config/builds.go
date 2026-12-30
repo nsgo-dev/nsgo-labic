@@ -39,6 +39,10 @@ type Builds struct {
 	Apple string
 	// CommitStatus shows results on GitHub commits.
 	CommitStatus bool
+	// Operators are the GitHub ids of the people who may use the operator routes of the API.
+	Operators []int64
+	// MinimumClients holds the oldest version of a client that the API serves, by platform.
+	MinimumClients map[string]string
 	// FreeAccountDays is how old a GitHub account must be for free builds.
 	FreeAccountDays int
 	// DrainTimeout is how long a control plane that stops waits for packages on their way.
@@ -111,6 +115,9 @@ const (
 	AppleWaitlist = "waitlist"
 	AppleOn       = "on"
 )
+
+// clientVersion is a client as cloudapi.ClientHeader names it.
+var clientVersion = regexp.MustCompile(`^([a-z]+)/(\d{1,6}(?:\.\d{1,6}){0,2})$`)
 
 var gcpZone = regexp.MustCompile(`^[a-z0-9-]+$`)
 
@@ -240,6 +247,23 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			return Builds{}, fmt.Errorf("LABIC_BUILD_FREE_ACCOUNT_DAYS must be zero or a positive integer")
 		}
 		b.FreeAccountDays = days
+	}
+	for _, value := range strings.Fields(getenv("LABIC_OPERATOR_GITHUB_IDS")) {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || id <= 0 {
+			return Builds{}, fmt.Errorf("LABIC_OPERATOR_GITHUB_IDS must be GitHub ids with spaces between them, not %q", value)
+		}
+		b.Operators = append(b.Operators, id)
+	}
+	for _, value := range strings.Fields(getenv("LABIC_BUILD_MINIMUM_CLIENTS")) {
+		client := clientVersion.FindStringSubmatch(value)
+		if client == nil {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_MINIMUM_CLIENTS must be clients such as ios/1.2.0 with spaces between them, not %q", value)
+		}
+		if b.MinimumClients == nil {
+			b.MinimumClients = map[string]string{}
+		}
+		b.MinimumClients[client[1]] = client[2]
 	}
 	if value := getenv("LABIC_BUILD_DRAIN_TIMEOUT"); value != "" {
 		timeout, err := time.ParseDuration(value)

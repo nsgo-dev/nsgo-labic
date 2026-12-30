@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -116,6 +117,11 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 		slog.Error("load plan failed", "workspace", workspaceID, "error", err)
 		return
 	}
+	held, err := s.heldBuilds(ctx, workspaceID)
+	if err != nil {
+		slog.Error("load builds that wait to sign failed", "workspace", workspaceID, "error", err)
+		return
+	}
 	for !s.stopping.Load() && !s.machines.waiting(buildLaunches, s.now()) {
 		token, err := randomToken()
 		if err != nil {
@@ -123,7 +129,7 @@ func (s *Server) dispatchBuilds(ctx context.Context, workspaceID int64) {
 			return
 		}
 		build, err := s.store.LaunchNextBuild(ctx, workspaceID, store.Launch{
-			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4),
+			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4), Held: held,
 		}, s.now())
 		if errors.Is(err, store.ErrNotFound) {
 			return
@@ -197,6 +203,9 @@ func (s *Server) relaunchBuild(ctx context.Context, build store.Build) {
 // endBuild finishes a build once and destroys its machine. It reports whether
 // this call ended the build.
 func (s *Server) endBuild(ctx context.Context, id int64, status store.BuildStatus, reason string) bool {
+	if status == store.BuildFailed {
+		s.markFailure(ctx, id)
+	}
 	build, changed, err := s.store.FinishBuild(ctx, id, status, reason, s.now())
 	if err != nil {
 		slog.Error("finish build failed", "build", id, "error", err)
@@ -331,7 +340,7 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 		return err
 	}
 	workspaces, seen := []int64{}, map[int64]bool{}
-	suspended := map[int64]bool{}
+	suspended, resumed, held := map[int64]bool{}, map[int64]*time.Time{}, []int64{}
 	for _, build := range open {
 		if _, known := suspended[build.WorkspaceID]; !known {
 			workspace, err := s.store.WorkspaceByID(ctx, build.WorkspaceID)
@@ -339,12 +348,18 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 				return err
 			}
 			suspended[build.WorkspaceID] = workspace.Suspended != ""
+			resumed[build.WorkspaceID] = workspace.SigningChangedAt
+			waiting, err := s.heldBuilds(ctx, build.WorkspaceID)
+			if err != nil {
+				return err
+			}
+			held = append(held, waiting...)
 		}
 		if suspended[build.WorkspaceID] {
 			s.endBuild(ctx, build.ID, store.BuildCancelled, "Builds of this workspace were stopped.")
 			continue
 		}
-		if status, reason, overdue := overdueBuild(build, pause, started, now); overdue {
+		if status, reason, overdue := overdueBuild(build, queuePause(pause, resumed[build.WorkspaceID], slices.Contains(held, build.ID)), started, now); overdue {
 			s.endBuild(ctx, build.ID, status, reason)
 		} else if build.Status == store.BuildLaunching {
 			s.checkLaunch(ctx, build, now)
@@ -380,6 +395,9 @@ func (s *Server) MaintainBuilds(ctx context.Context) error {
 		if err := s.store.DeleteBuildArtifact(ctx, artifact.ID); err != nil {
 			return err
 		}
+	}
+	if err := s.store.PruneAPIRequests(ctx, now); err != nil {
+		return err
 	}
 	return s.store.PruneBuildLogs(ctx, now)
 }

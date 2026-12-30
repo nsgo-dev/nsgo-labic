@@ -251,6 +251,16 @@
     <p class="card-desc">Use your own certificates. They are checked, encrypted, sent only to the build machine of a target that needs them, and never shown again. Anyone who can change the code of a ref that may sign can use them.</p>
     {{if eq $form.Section "signing"}}{{template "refusal" $form}}{{end}}
     {{if $plan.Signing}}
+    <form class="actions" id="signing-pause" method="post" action="/builds/signing-pause#signing">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
+      {{if $workspace.SigningPaused}}
+      <span>Signing is paused. Builds that sign wait in the queue.</span>
+      <button class="primary" type="submit" name="paused" value="false">Resume signing</button>
+      {{else}}
+      <button class="ghost small" type="submit" name="paused" value="true">Pause signing</button>
+      {{end}}
+    </form>
     <details{{if eq $form.ID "apple_certificate"}} open{{end}}>
       <summary>Apple certificate</summary>
       <p class="card-desc">A .p12 file with an Apple Distribution, Developer ID Application or Mac Installer Distribution certificate and its private key.</p>

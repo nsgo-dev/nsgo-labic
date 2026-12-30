@@ -92,6 +92,10 @@ Values from before this choice go to every target. The table shows **Every targe
 
 Variables that `nsgo` reads only to upload packages to a store, such as `NSGO_PLAY_SERVICE_ACCOUNT`, have no use in a build. The table marks them, so that you can delete them.
 
+## Pause signing
+
+When a branch, an account or a dependency may be compromised, choose **Pause signing** on the **Builds** page. No machine gets a credential from then on: builds that would sign wait in the queue, and other builds go on. A build whose machine already has the credentials goes on too, so cancel it if you do not trust it. **Resume signing** starts the waiting builds. The audit log shows both.
+
 ## How credentials are protected
 
 1. An upload is checked: the password must open the file, the certificate must have the right type and must not have expired. A build does not use an Apple or Windows certificate or a profile that has expired since.

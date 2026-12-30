@@ -92,7 +92,7 @@ func TestStartRefusals(t *testing.T) {
 	h.wait("id:start-channel")
 	for code, says := range map[cloudapi.Code]string{
 		cloudapi.CodeRefNotFound: "branch or tag does not exist", cloudapi.CodePlanRequired: "cannot build this", cloudapi.CodeBuildsExhausted: "no builds left this month",
-		cloudapi.CodeTargetUnavailable: "No machine can build this target", cloudapi.CodeGitHubUnconfirmed: "GitHub did not confirm",
+		cloudapi.CodeRefAmbiguous: "A branch and a tag have this name", cloudapi.CodeTargetUnavailable: "No machine can build this target", cloudapi.CodeGitHubUnconfirmed: "GitHub did not confirm",
 	} {
 		h.net.refuse("/builds", http.StatusConflict, code, "")
 		h.Press("id:start-build")

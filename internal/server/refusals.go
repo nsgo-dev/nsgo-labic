@@ -31,6 +31,7 @@ var refusalStatus = map[cloudapi.Code]int{
 	cloudapi.CodeAlreadyEnded:        http.StatusConflict,
 	cloudapi.CodeRefAmbiguous:        http.StatusConflict,
 	cloudapi.CodeSigningRequired:     http.StatusConflict,
+	cloudapi.CodeIdempotencyConflict: http.StatusConflict,
 	cloudapi.CodeAlreadyExists:       http.StatusConflict,
 	cloudapi.CodeLimitReached:        http.StatusConflict,
 	cloudapi.CodeLastOwner:           http.StatusConflict,
