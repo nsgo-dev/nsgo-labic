@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -153,5 +154,93 @@ func TestStartOffline(t *testing.T) {
 	h.wait("id:start-page >> id:stale")
 	if h.Enabled("id:start-build") {
 		t.Error("a build can start without a connection")
+	}
+}
+
+// TestStartProposesTheDefaultBranch changes the repository before and after the user types a branch.
+func TestStartProposesTheDefaultBranch(t *testing.T) {
+	cloud := team()
+	pools := []cloudapi.Pool{cloudapi.PoolPlatform}
+	cloud.AddWorkspace(cloudapi.Workspace{WorkspaceRef: cloudapi.WorkspaceRef{ID: "w2", Name: "branches", Role: cloudapi.RoleOwner}},
+		[]cloudapi.Repository{{ID: "r3", FullName: "branches/first", DefaultBranch: "develop"}, {ID: "r4", FullName: "branches/second", DefaultBranch: "trunk"}, {ID: "r5", FullName: "branches/third"}},
+		[]cloudapi.Target{{ID: "linux_x64", Name: "Linux", Pools: pools}})
+	h := start(t, setup{cloud: cloud, storage: map[string]string{cachePrefix + "of": cloud.User.ID + "@" + defaultServer, cachePrefix + "workspace": "w2"}})
+	proposes := func(branch string) {
+		t.Helper()
+		h.until("the form proposes "+branch, func() bool { return h.Find("id:start-ref").Text == branch })
+	}
+	h.wait("id:no-builds")
+	h.tab(1)
+	h.wait("id:start-ref")
+	proposes("develop")
+	for name, branch := range map[string]string{"second": "trunk", "third": "main"} {
+		h.Press("id:start-repository")
+		h.Press("text:branches/" + name)
+		proposes(branch)
+	}
+	h.Clear("id:start-ref")
+	h.Type("id:start-ref", "mine")
+	h.Press("id:start-repository")
+	h.Press("text:branches/first")
+	h.wait("id:start-repository >> text:branches/first")
+	proposes("mine")
+	// The branch of another repository's default is one like any other here.
+	h.Clear("id:start-ref")
+	h.Type("id:start-ref", "main")
+	proposes("main")
+}
+
+// TestStartRemembersTheBranch starts from the choices of the last build.
+func TestStartRemembersTheBranch(t *testing.T) {
+	for name, last := range map[string]string{"typed": "v1", "default": "develop"} {
+		t.Run(name, func(t *testing.T) {
+			cloud := team()
+			cloud.AddWorkspace(cloudapi.Workspace{WorkspaceRef: cloudapi.WorkspaceRef{ID: "w2", Name: "branches", Role: cloudapi.RoleOwner}},
+				[]cloudapi.Repository{{ID: "r3", FullName: "branches/first", DefaultBranch: "trunk"}, {ID: "r4", FullName: "branches/second", DefaultBranch: "develop"}},
+				[]cloudapi.Target{{ID: "linux_x64", Name: "Linux", Pools: []cloudapi.Pool{cloudapi.PoolPlatform}}})
+			h := start(t, setup{cloud: cloud, storage: map[string]string{cachePrefix + "of": cloud.User.ID + "@" + defaultServer, cachePrefix + "workspace": "w2",
+				cachePrefix + "start/w2": `{"repository_id":"r4","ref":"` + last + `","target":"linux_x64"}`}})
+			ref := func(want string) {
+				t.Helper()
+				h.until("the branch is "+want, func() bool { return h.Find("id:start-ref").Text == want })
+			}
+			h.wait("id:no-builds")
+			h.tab(1)
+			h.wait("id:start-repository >> text:branches/second")
+			ref(last)
+			if last == "develop" {
+				h.Press("id:start-repository")
+				h.Press("text:branches/first")
+				ref("trunk")
+				return
+			}
+			h.Clear("id:start-ref")
+			h.Type("id:start-ref", "v2")
+			ref("v2")
+		})
+	}
+}
+
+// TestStartOnOwnMachines builds a target that only the workspace's own machines offer. The server refuses it for the machines of NSGo Cloud.
+func TestStartOnOwnMachines(t *testing.T) {
+	cloud := team()
+	cloud.AddWorkspace(cloudapi.Workspace{WorkspaceRef: cloudapi.WorkspaceRef{ID: "w2", Name: "macs", Role: cloudapi.RoleOwner}}, []cloudapi.Repository{{ID: "r3", FullName: "macs/notes"}},
+		[]cloudapi.Target{{ID: "ios", Name: "iOS", Pools: []cloudapi.Pool{cloudapi.PoolSelf}}, {ID: "linux_x64", Name: "Linux", Pools: []cloudapi.Pool{cloudapi.PoolPlatform, cloudapi.PoolSelf}}})
+	h := start(t, setup{cloud: cloud, storage: map[string]string{cachePrefix + "of": cloud.User.ID + "@" + defaultServer, cachePrefix + "workspace": "w2"}})
+	sent := h.starts()
+	h.wait("id:no-builds")
+	for i, want := range []struct {
+		name string
+		pool cloudapi.Pool
+	}{{"iOS", cloudapi.PoolSelf}, {"Linux x64", ""}} {
+		h.tab(1)
+		h.Press("id:start-target")
+		h.Press(fmt.Sprintf("id:start-target-%d", i))
+		h.wait("id:start-target >> text:" + want.name)
+		h.Press("id:start-build")
+		h.wait("id:build-page >> text:Queued")
+		if len(*sent) != i+1 || (*sent)[i].Pool != want.pool {
+			t.Errorf("%s: sent %+v", want.name, *sent)
+		}
 	}
 }

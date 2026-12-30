@@ -117,6 +117,9 @@ type setup struct {
 	size    core.Size
 	// cloud is a team with a few builds when nil.
 	cloud *sandbox.Server
+	// next leads to another server than cloud, where the date is now.
+	next http.RoundTripper
+	now  time.Time
 	// signedOut starts at the welcome page.
 	signedOut bool
 	storage   map[string]string
@@ -140,11 +143,14 @@ func start(t *testing.T, s setup) *harness {
 	if s.cloud == nil {
 		s.cloud = team()
 	}
-	h := &harness{t: t, setup: s, cloud: s.cloud, net: &network{next: s.cloud.Transport(), answer: s.answer}}
+	if s.next == nil {
+		s.next, s.now = s.cloud.Transport(), today
+	}
+	h := &harness{t: t, setup: s, cloud: s.cloud, net: &network{next: s.next, answer: s.answer}}
 	if s.secrets == nil && !s.signedOut {
 		s.secrets = map[string]string{accountSecret: stored(s.cloud, defaultServer)}
 	}
-	opts := []nsgotest.Option{nsgotest.Environment(s.environment()), nsgotest.WallTime(today), nsgotest.Storage(s.storage), nsgotest.Secrets(s.secrets)}
+	opts := []nsgotest.Option{nsgotest.Environment(s.environment()), nsgotest.WallTime(s.now), nsgotest.Storage(s.storage), nsgotest.Secrets(s.secrets)}
 	if s.size.Width > 0 {
 		opts = append(opts, nsgotest.Size(s.size.Width, s.size.Height))
 	}

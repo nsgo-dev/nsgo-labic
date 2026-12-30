@@ -2,7 +2,7 @@
 
 NSGo Cloud on iOS and Android, in [`app/`](../app): follow builds, read their logs, start, cancel and repeat them, and install packages on Android. It is a module of its own on NSGo v0.8.0, with the app ID `dev.nsgo.cloud`.
 
-The app speaks the contract in [`cloud-api.md`](cloud-api.md), which a server with builds answers. Its tests and its demo run against `cloudapi/sandbox`, a server in memory. It signs in through the browser or with a code from the **Devices** page.
+The app speaks the contract in [`cloud-api.md`](cloud-api.md), which a server with builds answers. Its demo and most of its tests run against `cloudapi/sandbox`, a server in memory. `contract_test.go` runs it against the server and the build runner themselves, over HTTPS, with stand-ins only for GitHub, the build machine and `nsgo`. It signs in through the browser or with a code from the **Devices** page.
 
 ## Running it
 
@@ -18,6 +18,8 @@ go tool nsgo test
 **Try a demo** on the first page needs no server, account or network. Builds started there run through their states in half a minute.
 
 Run on a phone or emulator, `TestScreenshots` saves the main screens in both languages, light and dark, to `.nsgo/test/screenshots/`. On Android with NSGo 0.8.0 it stops at the builds list: presses in a list under the system header land one header too high there. Without a device it checks the same walk and saves nothing. After a change of `locales/*.yaml`, `go tool nsgo i18n` writes the catalog again.
+
+`contract_test.go` needs `git` and a shell, so it runs on macOS and Linux only. `go tool nsgo test -run WithTheServer` runs it alone, which CI does for every change of the server. It makes the server's modules part of `app/go.mod`, though not of the app: after a change of the root `go.mod`, run `go mod tidy` in `app/` too.
 
 ### Against a server on the local network
 
@@ -43,6 +45,7 @@ Run on a phone or emulator, `TestScreenshots` saves the main screens in both lan
 
 - The token is only in the system's secure store, together with its server, and never goes to another one.
 - A refusal shows in the app's own words by its code, never in the server's, and no page names a price or an offer, as store rules demand. A build's `reason` is the exception: it shows as the server wrote it, so the server must not write about plans or prices there.
+- A new build proposes the repository's default branch. It runs on NSGo Cloud's machines, and on the workspace's own only for a target NSGo Cloud does not offer.
 - Nothing is queued offline. Buttons that change something are off, and the last lists stay readable with their age.
 - When the answer to a new or repeated build is lost, every press sends the same `Idempotency-Key` until the server answers it, so a second build cannot start while the page is open.
 - What the app saves belongs to one account. Signing out erases it, and signing in as someone else does too. Logs stay in memory.
@@ -53,5 +56,5 @@ Run on a phone or emulator, `TestScreenshots` saves the main screens in both lan
 ## Missing
 
 - On Android with NSGo 0.8.0 the system tab bar follows the phone's light or dark mode, not the app's own setting.
-- App links to `cloud.nsgo.dev`, notifications and approvals wait for the server. The app has no pages yet for members, the audit log, the signing pause and operators, which the server answers.
+- App links to `cloud.nsgo.dev`, notifications and approvals wait for the server. The app has no pages yet for members, invitations, the audit log, the signing pause and operators, which the server answers.
 - `nsgo.yaml` asks for `REQUEST_INSTALL_PACKAGES`, which Google Play accepts only from apps whose purpose needs it. NSGo cannot leave a permission out of one store's build yet, so decide this before a Play release.

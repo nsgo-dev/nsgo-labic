@@ -120,8 +120,13 @@ func New(app string, repositories []Repository) (*Server, error) {
 			w.WriteHeader(http.StatusNotFound)
 		})
 	}
-	source("commits/{ref}", func(w http.ResponseWriter, _ *http.Request, repository Repository) {
-		io.WriteString(w, git.Head("acme/"+repository.Name))
+	source("commits/{ref}", func(w http.ResponseWriter, r *http.Request, repository Repository) {
+		head, ref := git.Head("acme/"+repository.Name), r.PathValue("ref")
+		if ref != head && ref != "main" && !slices.Contains(repository.Tags, ref) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		io.WriteString(w, head)
 	})
 	source("contents/{file...}", func(w http.ResponseWriter, r *http.Request, repository Repository) {
 		content, err := git.file("acme/"+repository.Name, r.PathValue("file"))

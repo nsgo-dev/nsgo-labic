@@ -4,7 +4,7 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 
 The server answers it when it runs with builds, and has no such routes otherwise. **Two parts wait for the features behind them** and get `not_found` so far: `DELETE /me`, and `/builds/{id}/approve` and `/reject`. No build waits for approval yet, and `rights.approve` is always false.
 
-The clients run their tests and the demo against `cloudapi/sandbox`, a server in memory that speaks this contract for sign-in, workspaces, builds, logs and packages. One test runs the same steps against both.
+The clients run their tests and the demo against `cloudapi/sandbox`, a server in memory that speaks this contract for sign-in, workspaces, builds, logs and packages. One test runs the same steps against both, and [`app/contract_test.go`](../app/contract_test.go) runs the phone app against the server.
 
 ## Rules
 

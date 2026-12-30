@@ -263,7 +263,7 @@ func (s *Server) PairingCode() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	value := "PAIR-" + s.nextID()
-	s.codes[value] = code{pairing: true, expires: s.now().Add(pairingLife), scopes: cloudapi.AppScopes}
+	s.codes[typedCode(value)] = code{pairing: true, expires: s.now().Add(pairingLife), scopes: cloudapi.AppScopes}
 	return value
 }
 
@@ -445,6 +445,11 @@ func (s *Server) exchange(r *http.Request) (any, error) {
 	return s.newToken(c.client, c.device, c.scopes), nil
 }
 
+// typedCode reads a pairing code as people type it.
+func typedCode(text string) string {
+	return strings.NewReplacer("-", "", " ", "").Replace(strings.ToUpper(text))
+}
+
 func (s *Server) pair(r *http.Request) (any, error) {
 	in, err := read[cloudapi.PairRequest](r)
 	if err != nil {
@@ -452,7 +457,7 @@ func (s *Server) pair(r *http.Request) (any, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	c, ok := s.useCode(in.Code, true)
+	c, ok := s.useCode(typedCode(in.Code), true)
 	if !ok {
 		return nil, refuse(http.StatusUnauthorized, cloudapi.CodeUnauthenticated)
 	}

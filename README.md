@@ -291,9 +291,8 @@ packages for download. Plans limit credits, builds, concurrency and access to
 private repositories. [`docs/builds.md`](docs/builds.md) is the operator guide
 and [`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) the design: plans, cost model,
 private build security and roadmap. [`docs/cloud-api.md`](docs/cloud-api.md) is
-the API contract for apps and tools, which no server route answers yet.
-[`docs/phone-app.md`](docs/phone-app.md) is about the iOS and Android app in
-[`app/`](app), which has only a demo until then.
+the API contract for apps and tools, and [`docs/phone-app.md`](docs/phone-app.md)
+is about the iOS and Android app in [`app/`](app).
 
 ### Run in production
 

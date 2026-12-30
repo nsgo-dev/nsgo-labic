@@ -3,6 +3,7 @@ package githubstub
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"errors"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -24,7 +25,7 @@ import (
 func TestSignInAndInstall(t *testing.T) {
 	front := httptest.NewUnstartedServer(nil)
 	base := "http://" + front.Listener.Addr().String()
-	stub, err := New(base, []Repository{{ID: 101, Name: "app", Private: true, Source: Source{Files: map[string]string{"nsgo.yaml": "name: App\n"}}}})
+	stub, err := New(base, []Repository{{ID: 101, Name: "app", Private: true, Source: Source{Files: map[string]string{"nsgo.yaml": "name: App\n"}, Tags: []string{"v1"}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +80,12 @@ func TestSignInAndInstall(t *testing.T) {
 	for login, want := range map[string]githubclient.Access{Login: githubclient.Admin, "bob": githubclient.NoAccess} {
 		if access, err := client.Access(t.Context(), 10, 101, "acme/app", githubclient.User{ID: 1, Login: login}); err != nil || access != want {
 			t.Errorf("access of %s = %v, %v", login, access, err)
+		}
+	}
+	head := stub.git.Head("acme/app")
+	for name, want := range map[string]string{"main": head, "v1": head, head: head, "missing": ""} {
+		if ref, err := client.ResolveRef(t.Context(), 10, 101, "acme/app", "", name); ref.CommitSHA != want || (want == "") != errors.Is(err, githubclient.ErrRefNotFound) {
+			t.Errorf("%s is %+v, %v", name, ref, err)
 		}
 	}
 }
