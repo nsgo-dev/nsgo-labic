@@ -35,6 +35,36 @@ func TestParseServer(t *testing.T) {
 	}
 }
 
+func TestValidRedirect(t *testing.T) {
+	for _, c := range []struct {
+		client, address string
+		want            bool
+	}{
+		{ClientApp, AppRedirect, true},
+		{ClientApp, AppRedirect + "/", false},
+		{ClientApp, "DEV.nsgo.cloud:/auth", false},
+		{ClientApp, "http://127.0.0.1:4711", false},
+		{ClientCLI, "http://127.0.0.1:4711", true},
+		{ClientCLI, "http://127.0.0.1:65535", true},
+		{ClientCLI, "http://127.0.0.1:65536", false},
+		{ClientCLI, "http://127.0.0.1:0", false},
+		{ClientCLI, "http://127.0.0.1", false},
+		{ClientCLI, "http://127.0.0.1:4711/", false},
+		{ClientCLI, "http://127.0.0.1:4711\n", false},
+		{ClientCLI, "http://127.0.0.1:4711@evil.example", false},
+		{ClientCLI, "http://127.0.0.1.evil.example:4711", false},
+		{ClientCLI, "http://localhost:4711", false},
+		{ClientCLI, "https://127.0.0.1:4711", false},
+		{ClientCLI, AppRedirect, false},
+		{"other", AppRedirect, false},
+		{"", "", false},
+	} {
+		if got := ValidRedirect(c.client, c.address); got != c.want {
+			t.Errorf("ValidRedirect(%q, %q) = %v", c.client, c.address, got)
+		}
+	}
+}
+
 func TestChallenge(t *testing.T) {
 	// The example of RFC 7636, appendix B.
 	if got := Challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"); got != "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM" {

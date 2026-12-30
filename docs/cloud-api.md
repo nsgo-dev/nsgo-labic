@@ -2,7 +2,7 @@
 
 The contract between an NSGo Cloud server and its clients: the [phone app](phone-app.md), command line tools and other programs. The Go package [`cloudapi`](../cloudapi) holds its types, error codes and a client, on the standard library only.
 
-**No server answers these routes yet.** The clients run against `cloudapi/sandbox`, a server in memory that speaks this contract.
+**The server answers only the first part so far:** `/meta`, `/auth/token`, `/auth/pair`, `GET /me`, `/me/tokens` and `/me/devices`, when it runs with builds. It answers every other route with `not_found`, does not give the scope `operator`, and serves every version of a client. The clients run their tests and the demo against `cloudapi/sandbox`, a server in memory that speaks this contract.
 
 ## Rules
 
@@ -47,10 +47,12 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 
 1. The client opens `/oauth/authorize` with `response_type=code`, `client_id` (`app` or `cli`), `redirect_uri`, `scope`, `state`, an S256 `code_challenge` and `device`, the name shown in the list of signed-in devices.
 2. The person signs in with GitHub if needed and agrees on a page that names the device and the scopes.
-3. The server redirects to `redirect_uri` with `state` and a code that works once within a minute, or with `error=access_denied`. Allowed are `dev.nsgo.cloud:/auth` and `http://127.0.0.1:<port>`.
-4. `POST /auth/token` exchanges the code and the PKCE verifier for a token.
+3. The server redirects to `redirect_uri` with `state` and a code that works once within a minute, or with `error=access_denied`. The address must be exactly `dev.nsgo.cloud:/auth` for `app` and `http://127.0.0.1:<port>` for `cli`. A request with anything wrong gets a page with the reason and leads nowhere.
+4. `POST /auth/token` exchanges the code and the PKCE verifier for a token. The first attempt uses the code up, whatever comes of it.
 
-**Pairing:** a signed-in web page shows a QR code with `https://<server>/pair#code=<code>`, which works once within 5 minutes. `POST /auth/pair` exchanges it. The code follows a `#`, so a camera app that opens the address in a browser does not send it.
+**Pairing:** the page `/devices` of a signed-in person shows a code such as `7K3M-9QXA-T2VD` to type and the address `https://<server>/pair#code=<code>` to paste, without a QR code. It works once within 5 minutes, and a new code replaces it. `POST /auth/pair` exchanges it and ignores case, dashes and spaces. The code follows a `#`, so a browser that opens the address does not send it.
+
+The same page lists the signed-in devices and signs them out. A person keeps at most 50; one more signs out the one that was not used for the longest time. A token also stops while the server does not allow its person to sign in.
 
 ## Routes
 
@@ -60,8 +62,8 @@ The contract between an NSGo Cloud server and its clients: the [phone app](phone
 | `POST /auth/token`, `/auth/pair` | none | `TokenRequest`, `PairRequest` → `Token` |
 | `GET /me` | `read` | `Me` |
 | `DELETE /me` | `account` | 409 while workspaces need a new owner; `details` lists them |
-| `GET /me/tokens`, `DELETE /me/tokens/{id}` | `account` | `TokenInfo` list. The id `current` is the token of the request |
-| `PUT`, `DELETE /me/devices/{id}` | `read` | `Device` |
+| `GET /me/tokens`, `DELETE /me/tokens/{id}` | `account` | `TokenInfo` list. The id `current` is the token of the request, which any scope may end |
+| `PUT`, `DELETE /me/devices/{id}` | `read` | `Device`. A token has one, and it ends with the token |
 | `POST /invitations/{id}/accept`, `/decline` | `account` | → `WorkspaceRef` |
 | `GET /workspaces/{w}` | viewer, `read` | `Workspace` |
 | `GET /workspaces/{w}/repositories`, `/targets` | viewer, `read` | `Repository`, `Target` lists |

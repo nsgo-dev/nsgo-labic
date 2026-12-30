@@ -1,0 +1,23 @@
+{{define "content"}}
+{{$consent := .Consent}}
+<div class="tray">
+  <section class="card center">
+    <p class="eyebrow">{{$consent.Client}}</p>
+    <h1>Sign in on {{$consent.Device}}?</h1>
+    <p class="lede">You are signed in as <strong>{{$consent.Login}}</strong>. This lets it:</p>
+    <ul class="list">
+      {{range $consent.Scopes}}
+      <li>{{.}}</li>
+      {{end}}
+    </ul>
+    <p class="note">{{if $consent.Local}}Continue only if you just started this sign-in in a terminal on this computer.{{else}}Continue only if you just started this sign-in in the app on this device.{{end}}</p>
+    <form class="actions" method="post" action="/oauth/authorize">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <input type="hidden" name="user" value="{{$consent.UserID}}">
+      <input type="hidden" name="request" value="{{$consent.Request}}">
+      <button class="primary" type="submit" name="answer" value="allow">Sign in</button>
+      <button class="ghost" type="submit" name="answer" value="deny">Cancel</button>
+    </form>
+  </section>
+</div>
+{{end}}

@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/blob"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildhost"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
@@ -43,6 +44,7 @@ const (
 	workspaceCookie    = "labic_workspace"
 	loginStateCookie   = "labic_login_state"
 	installStateCookie = "labic_install_state"
+	signInReturnCookie = "labic_sign_in_return"
 	stateTTL           = 10 * time.Minute
 )
 
@@ -61,6 +63,8 @@ type Server struct {
 	metricsLimiter   *rateLimiter
 	logsLimiter      *rateLimiter
 	formLimiter      *rateLimiter
+	apiReadLimiter   *rateLimiter
+	signInLimiter    *rateLimiter
 	assignAckTimeout time.Duration
 
 	// scheduleMu lets one scheduling pass run at a time. It is taken before jobMu.
@@ -121,6 +125,8 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		metricsLimiter:   newRateLimiter(limits.MetricsPerMinute, agentBurst(limits.MetricsPerMinute), 4096),
 		logsLimiter:      newRateLimiter(120, 20, 4096),
 		formLimiter:      newRateLimiter(60, 60, 16384),
+		apiReadLimiter:   newRateLimiter(120, 120, 16384),
+		signInLimiter:    newRateLimiter(10, 10, 16384),
 		assignAckTimeout: agentAssignAckTimeout,
 		allocations:      map[int64]map[string]int{},
 		capacityDeclined: map[int64]map[string]time.Time{},
@@ -134,7 +140,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 			work()
 		}()
 	}
-	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "error"} {
+	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "authorize", "devices", "pair", "error"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/support.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, fmt.Errorf("parse %s template: %w", name, err)
@@ -217,6 +223,13 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST "+buildhost.SyncPath, s.handleBuildHostSync)
 		mux.HandleFunc("POST /workspace/hosts", s.handleCreateBuildHost)
 		mux.HandleFunc("POST /workspace/hosts/{id}/revoke", s.handleRevokeBuildHost)
+		mux.HandleFunc("GET "+cloudapi.AuthorizePath, s.handleAuthorizePage)
+		mux.HandleFunc("POST "+cloudapi.AuthorizePath, s.handleAuthorize)
+		mux.HandleFunc("GET "+cloudapi.PairPath, s.handlePairPage)
+		mux.HandleFunc("GET /devices", s.handleDevicesPage)
+		mux.HandleFunc("POST /devices/pair", s.handleCreatePairingCode)
+		mux.HandleFunc("POST /devices/{id}/revoke", s.handleEndSignIn)
+		s.routeAPI(mux)
 		mux.HandleFunc("GET /billing", s.handleBillingPage)
 		mux.HandleFunc("GET /workspace", s.handleWorkspacePage)
 		mux.HandleFunc("GET /workspace/audit.csv", s.handleWorkspaceAuditCSV)
@@ -329,6 +342,8 @@ type pageData struct {
 	WorkspacePage    *workspaceView
 	BillingPage      *billingView
 	Site             *siteView
+	Consent          *consentView
+	DevicesPage      *devicesView
 	CloudFormMode    string
 	CloudEdit        *store.CloudAccount
 	OnPremAgents     []onPremAgent
@@ -501,7 +516,7 @@ func (s *Server) currentUser(r *http.Request) (store.User, bool) {
 		return store.User{}, false
 	}
 	user, err := s.store.UserByID(r.Context(), session.UserID)
-	if err != nil {
+	if err != nil || s.stillAdmitted(r.Context(), user) != nil {
 		return store.User{}, false
 	}
 	return user, true

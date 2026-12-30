@@ -132,7 +132,7 @@ Make sure that the request comes from the owner of the GitHub account, for examp
    select (select count(*) from builds where workspace_id in (<workspace-ids>) and (status in ('queued', 'launching', 'running') or runner_id <> '' and not runner_released))
      + (select count(*) from build_artifacts where build_id in (select id from builds where workspace_id in (<workspace-ids>)));
    ```
-6. Delete the rest. Builds, logs, signing credentials, credits, triggers and the audit log go with the workspaces, and sessions, GitHub tokens and the sign-in log with the account:
+6. Delete the rest. Builds, logs, signing credentials, credits, triggers and the audit log go with the workspaces, and sessions, signed-in devices, GitHub tokens and the sign-in log with the account:
 
    ```sql
    begin;

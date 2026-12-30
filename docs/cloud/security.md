@@ -32,6 +32,7 @@ It cannot change code, settings, issues or workflows. GitHub tells it about push
 | Packages and logs | Until your plan's retention ends |
 | Signing credentials | Encrypted, until you delete them |
 | Audit log | As long as the workspace exists |
+| Names and push addresses of your signed-in devices | Until you sign them out, or 90 days after their last use |
 
 Logs can quote source code, for example in compiler errors. Only members of the
 workspace can read them.
@@ -49,6 +50,7 @@ its own.
 - Remove NSGo Cloud from a repository at any time in your GitHub settings. New
   builds then stop.
 - Delete a credential on the **Builds** page. The next build no longer gets it.
+- Sign out a phone or a command line tool on the **Devices** page. It loses access at once, so do this when you lose a phone.
 
 ## Open source
 

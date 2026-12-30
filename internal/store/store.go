@@ -220,6 +220,7 @@ type Store interface {
 	BuildStore
 	BuildTriggerStore
 	BuildCreditStore
+	APITokenStore
 
 	Ping(ctx context.Context) error
 	Close()

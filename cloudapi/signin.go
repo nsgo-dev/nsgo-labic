@@ -6,15 +6,18 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"math"
 	"net/netip"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 )
 
 const (
 	// AuthorizePath is the page that asks a signed-in person to let a client in.
 	AuthorizePath = "/oauth/authorize"
-	// PairPath is the page behind a pairing code, for people whose camera opens it in a browser.
+	// PairPath is the page behind a pairing address, for people who open it in a browser.
 	PairPath = "/pair"
 
 	// ClientApp and ClientCLI are the clients the server knows.
@@ -24,6 +27,25 @@ const (
 	// AppRedirect is where the server sends the app's authorization code.
 	AppRedirect = "dev.nsgo.cloud:/auth"
 )
+
+// loopbackRedirect is where it sends that of a command line tool, which waits on a port of its own choice.
+var loopbackRedirect = regexp.MustCompile(`^http://127\.0\.0\.1:([1-9][0-9]{0,4})$`)
+
+// ValidRedirect reports whether a client may get its authorization code at an address. Nothing about the address may differ, a slash at the end included.
+func ValidRedirect(client, address string) bool {
+	switch client {
+	case ClientApp:
+		return address == AppRedirect
+	case ClientCLI:
+		match := loopbackRedirect.FindStringSubmatch(address)
+		if match == nil {
+			return false
+		}
+		port, err := strconv.Atoi(match[1])
+		return err == nil && port <= math.MaxUint16
+	}
+	return false
+}
 
 var (
 	// ErrServerAddress reports an address that is not that of a server.
@@ -124,12 +146,12 @@ func Challenge(verifier string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// PairingURL is the text of a pairing QR code. The code follows a "#", so a browser that opens the address does not send it.
+// PairingURL is a pairing code together with its server. The code follows a "#", so a browser that opens the address does not send it.
 func PairingURL(server, code string) string {
 	return server + PairPath + "#" + url.Values{"code": {code}}.Encode()
 }
 
-// ParsePairingURL reads the server and the code from a scanned pairing code. plainLocal is as for ParseServer.
+// ParsePairingURL reads the server and the code from a pairing address. plainLocal is as for ParseServer.
 func ParsePairingURL(text string, plainLocal bool) (server, code string, err error) {
 	u, err := url.Parse(strings.TrimSpace(text))
 	if err != nil || u.Path != PairPath || u.RawQuery != "" {

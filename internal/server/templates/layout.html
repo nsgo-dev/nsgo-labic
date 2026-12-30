@@ -32,6 +32,7 @@
     <a href="/dashboard#agents"{{if eq .ActiveNav "agents"}} aria-current="page"{{end}} data-mark="A"><span class="nav-label">Agents</span></a>
     <a href="/dashboard#queue" data-mark="Q"><span class="nav-label">Queue</span></a>
     <a href="/dashboard#groups" data-mark="G"><span class="nav-label">Groups</span></a>{{end}}
+    {{if .BuildsEnabled}}<a href="/devices"{{if eq .ActiveNav "devices"}} aria-current="page"{{end}} data-mark="S"><span class="nav-label">Devices</span></a>{{end}}
   </nav>
   <div class="side-foot">
     <div class="side-user">

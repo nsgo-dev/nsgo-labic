@@ -133,6 +133,10 @@ members. Team workspaces have members with one role each:
 | A customer tampers with metering | Time is measured by the control plane from claim to finish, and finishing destroys the machine. A runner that goes silent is charged until its last contact, so stopping it does not make a build free |
 | A former collaborator builds a repository they lost | Access is checked again with GitHub under the user's own authorization on each build |
 | A member learns the names of private repositories they cannot read | Each person's list comes from GitHub under their own authorization. Webhooks cover the whole installation, so they only remove and rename |
+| Another program catches the sign-in code of an app | The code goes only to the exact address of its client, lives a minute and needs the PKCE verifier. The first attempt uses it up |
+| A website signs its own app in as a visitor | The page that asks names the account, the device and the rights. It needs a click with a form token and cannot be framed |
+| Someone guesses or finds a pairing code | It has 60 random bits, works once within 5 minutes, and an address gets 10 attempts a minute |
+| A stolen phone keeps access | Its owner signs it out on the **Devices** page, which holds for its next request. Tokens are stored as hashes |
 | Someone mines or collects free credits | Account age, half of the capacity kept for paid plans, suspension; see [`builds.md`](builds.md#prevent-abuse) |
 | Costs run away | Limits per plan, a cap on all active runners, and a hard deadline for each build |
 
@@ -294,9 +298,9 @@ and must not run builds from more than one customer.
 
 ## API and phone app
 
-Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. The server does not answer its routes yet.
+Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. The server answers its sign-in, tokens and devices, and not yet its routes for builds and workspaces.
 
-The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`](phone-app.md). Until the routes exist, it works only in its demo and its tests.
+The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`](phone-app.md). Until the server answers the routes for builds, it shows them only in its demo and its tests.
 
 ## Before charging money
 

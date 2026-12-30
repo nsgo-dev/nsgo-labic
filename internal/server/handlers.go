@@ -56,6 +56,17 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 // handleAuthStart asks GitHub for an authorization. A signed-in user comes here
 // when the stored one no longer works.
 func (s *Server) handleAuthStart(w http.ResponseWriter, r *http.Request) {
+	s.startSignIn(w, r, "")
+}
+
+// startSignIn leads to GitHub. request is the sign-in of a client that waits for it, if any.
+func (s *Server) startSignIn(w http.ResponseWriter, r *http.Request, request string) {
+	if request != "" {
+		s.setCookie(w, signInReturnCookie, request, int(stateTTL.Seconds()), true)
+	} else if _, err := r.Cookie(signInReturnCookie); err == nil {
+		// A request that the person left must not come back after this sign-in.
+		s.clearCookie(w, signInReturnCookie)
+	}
 	state, err := s.newState()
 	if err != nil {
 		s.fail(w, r, http.StatusInternalServerError, "Could not start the sign-in flow.")
@@ -122,6 +133,7 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.syncAtSignIn(r.Context(), user.ID, token.Access)
+	waiting := s.signInReturn(w, r)
 	if signedIn {
 		if err := s.store.AddAudit(r.Context(), user.ID, "github_reauthorized", githubUser.Login); err != nil {
 			slog.Warn("audit authorization failed", "error", err)
@@ -130,6 +142,9 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		page := s.homePage()
 		if s.cfg.Builds.Enabled {
 			page = "/builds"
+		}
+		if waiting != "" {
+			page = waiting
 		}
 		http.Redirect(w, r, page, http.StatusFound)
 		return
@@ -142,7 +157,11 @@ func (s *Server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.AddAudit(r.Context(), user.ID, "login", githubUser.Login); err != nil {
 		slog.Warn("audit login failed", "error", err)
 	}
-	http.Redirect(w, r, s.firstPage(r.Context(), user), http.StatusFound)
+	page := waiting
+	if page == "" {
+		page = s.firstPage(r.Context(), user)
+	}
+	http.Redirect(w, r, page, http.StatusFound)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {

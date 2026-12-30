@@ -118,6 +118,7 @@ func New(login string) *Server {
 	signedIn("GET /me", cloudapi.ScopeRead, s.me)
 	signedIn("GET /me/tokens", cloudapi.ScopeAccount, s.listTokens)
 	signedIn("DELETE /me/tokens/{id}", cloudapi.ScopeAccount, s.revoke)
+	signedIn("DELETE /me/tokens/"+cloudapi.CurrentToken, "", s.revoke)
 	signedIn("GET /workspaces/{w}", cloudapi.ScopeRead, s.showWorkspace)
 	signedIn("GET /workspaces/{w}/repositories", cloudapi.ScopeRead, s.listRepositories)
 	signedIn("GET /workspaces/{w}/targets", cloudapi.ScopeRead, s.listTargets)
@@ -294,13 +295,10 @@ func (s *Server) Authorize(address string) (callback string, err error) {
 		return "", err
 	}
 	q := u.Query()
-	redirect, err := url.Parse(q.Get("redirect_uri"))
 	switch {
-	case err != nil:
-		return "", err
 	case u.Path != cloudapi.AuthorizePath || q.Get("response_type") != "code" || q.Get("state") == "" || q.Get("code_challenge") == "" || q.Get("code_challenge_method") != "S256":
 		return "", errors.New("sandbox: the authorization request is not complete")
-	case q.Get("redirect_uri") != cloudapi.AppRedirect && (redirect.Scheme != "http" || redirect.Hostname() != "127.0.0.1"):
+	case !cloudapi.ValidRedirect(q.Get("client_id"), q.Get("redirect_uri")):
 		return "", errors.New("sandbox: that redirect is not allowed")
 	}
 	var scopes []cloudapi.Scope
@@ -404,7 +402,7 @@ func (s *Server) authenticate(r *http.Request, scope cloudapi.Scope) (*token, er
 	if !ok || t == nil || !t.expires.After(s.now()) {
 		return nil, refuse(http.StatusUnauthorized, cloudapi.CodeUnauthenticated)
 	}
-	if !slices.Contains(t.Scopes, scope) {
+	if scope != "" && !slices.Contains(t.Scopes, scope) {
 		return nil, refuse(http.StatusForbidden, cloudapi.CodeForbiddenScope)
 	}
 	now := s.now()
@@ -491,7 +489,7 @@ func (s *Server) revoke(r *http.Request, current *token) (any, error) {
 	defer s.mu.Unlock()
 	id := r.PathValue("id")
 	for value, t := range s.tokens {
-		if t.ID == id || id == cloudapi.CurrentToken && t == current {
+		if t.ID == id || id == "" && t == current {
 			delete(s.tokens, value)
 			return struct{}{}, nil
 		}
