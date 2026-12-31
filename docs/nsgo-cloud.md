@@ -89,9 +89,6 @@ time. macOS utilisation is the largest risk: at 10%, a macOS minute costs $0.167
 and Starter used only for macOS falls to about 7%. macOS therefore opens only
 once hosts are contracted, with a waiting list instead of idle machines. [`LABIC_BUILD_APPLE`](builds.md#apple-targets) switches between the two.
 
-Sponsored CI minutes that the NSGo open-source projects receive are for those
-projects. They never run customer builds and are not counted in this model.
-
 ### Usage beside credits
 
 | What | How it is known | What it limits |
