@@ -214,11 +214,13 @@ A refused form is shown again on the page it is on, with what was typed. The pag
 
 **Small select** (`.pick`). A filter, or a value in a table that can be changed. The form of a filter has `data-auto` and applies at once. The form of a value has `data-save`, and its button appears when another value is chosen: arrow keys change a closed select on the way to the wanted one, so a change must not be stored by itself.
 
-**Composer** (`.composer`). A sentence that starts a build: "Build acme/notes at main for 3 targets". Its parts are a select, an input and a menu of targets, and it posts the same fields as the full form. It says how many credits it reserves. On phones the plus in the top bar takes its place.
+**Quick build** (`.composer`). Repository, ref and targets have persistent labels. The action shows the number of builds and the maximum reservation. More options posts the draft to the new build page without starting it. On phones Quick build expands above the filters and stays open after a refusal.
+
+**New build** (`.order`). The selected targets and their rates sit next to the form. At 1080px and below the action and maximum reservation stay at the bottom of the viewport while the form scrolls.
 
 **List of builds** (`.builds`). A table with a `tbody` for each commit, whose first cells span its rows. The commit is its tag or branch as a headline, with the repository and the short commit small beneath it. Lines between builds of one commit start at the target, those between commits go from edge to edge. Columns: commit, target with number and shield, state, duration, credits, start. A shield says that packages are signed, and words appear only when credentials are missing. A running build has its time so far, a queued one its place in the queue.
 
-**Filters** (`.bar`). States are links with their glyphs, Failed first. Repository and target are selects at the right. On phones the state is a select too.
+**Filters** (`.bar`). States are links with their glyphs, Failed first. Repository and target are selects at the right. On phones the state is a select too. Clear filters removes all three filters together.
 
 **Tabs** (`.tabs`). The siblings of a build (`.mates`, with tile, state and duration, and a soft red ground on the ones that failed), or the sections of a page, which stand below each other and are links to their ids. A 2px accent line under the current one. On phones they scroll sideways, fade at the edges, and start with the current one in view.
 
@@ -344,7 +346,7 @@ credits of the month   leads to Billing
 | `data-save` on a form that changes something | Shows the button only while the value is not the stored one |
 | `data-seconds` | Goes on counting a running time |
 | `data-branch-of` on a select | Proposes the default branch of the chosen repository in the input with that id |
-| `data-minutes` on a form with targets | Updates `data-count`, `data-start`, `data-row`, `data-reserved` and `data-reserves` from the chosen targets and their `data-rate` |
+| `data-minutes` on a form with targets | Updates the selection, action and reservation from the checked targets, their `data-rate` and the chosen host pool. Build forms also check host and store compatibility before submitting |
 
 ## Do
 

@@ -36,7 +36,7 @@
 {{define "targets"}}
 <ul class="matrix">{{$rates := .Rates}}
 {{range .Grid.Systems}}<li><span class="sys">{{tile .ID "l"}}{{.Name}}</span>
-{{if .Targets}}<span class="ticks">{{range .Targets}}<label class="tick"><input type="checkbox" name="target" value="{{.ID}}"{{if .Checked}} checked{{end}} data-rate="{{.Rate}}" aria-label="{{.Name}}">{{.Short}}</label>{{end}}</span>{{if $rates}}<span class="rate">{{if .Rate}}{{count .Rate "credit" "credits"}} a minute{{else}}your build hosts{{end}}</span>{{end}}
+{{if .Targets}}<span class="ticks">{{range .Targets}}<label class="tick"><input type="checkbox" name="target" value="{{.ID}}"{{if .Checked}} checked{{end}} data-rate="{{.Rate}}"{{if not .Store}} data-no-store{{end}}{{if not .Platform}} data-own-only{{end}}{{if not .Own}} data-cloud-only{{end}} aria-label="{{.Name}}">{{.Short}}</label>{{end}}</span>{{if $rates}}<span class="rate">{{if .Rate}}{{count .Rate "credit" "credits"}} a minute{{else}}your build hosts{{end}}</span>{{end}}
 {{else}}<span class="ticks rate">{{.Closed}}{{if .Fix.URL}} <a class="link" href="{{.Fix.URL}}">{{.Fix.Label}}</a>{{end}}</span>{{end}}</li>
 {{end}}</ul>
 {{end}}
