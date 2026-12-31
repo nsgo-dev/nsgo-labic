@@ -98,8 +98,8 @@ func longLog(cloud *sandbox.Server, lines, bad int) {
 func TestLongLog(t *testing.T) {
 	h := start(t, setup{})
 	longLog(h.cloud, 1000, 750)
-	h.wait("id:builds-list")
-	h.PullToRefresh("id:builds-list")
+	h.wait("id:builds-page-scroll")
+	h.PullToRefresh("id:builds-page-scroll")
 	h.openLog("5")
 	h.wait(`text:"line 1000"`)
 	if h.Exists(`text:"line 701"`) {
@@ -115,28 +115,25 @@ func TestLongLog(t *testing.T) {
 	})
 	h.gone("id:log-earlier")
 
-	h.Press("id:log-end")
+	h.choose("id:log-menu", "Go to the end")
 	h.wait(`text:"line 1000"`)
-	h.gone("id:log-end")
 
-	h.Press("id:log-menu")
-	h.Press("id:log-error")
+	h.choose("id:log-menu", "Go to the last error")
 	h.wait("text:error: line 750 broke")
 }
 
 func TestLogSearch(t *testing.T) {
 	h := start(t, setup{})
 	longLog(h.cloud, 200, 120)
-	h.wait("id:builds-list")
-	h.PullToRefresh("id:builds-list")
+	h.wait("id:builds-page-scroll")
+	h.PullToRefresh("id:builds-page-scroll")
 	h.openLog("5")
 	h.wait(`text:"line 200"`)
 	h.Type("id:log-search", "BROKE")
 	h.until("one line is found", func() bool { return len(h.Query("id:log-line")) == 1 })
 
 	// Copying takes what is found.
-	h.Press("id:log-menu")
-	h.Press("id:log-copy")
+	h.choose("id:log-menu", "Copy the lines")
 	h.until("the line is copied", func() bool { return h.Clipboard == "error: line 120 broke\n" })
 
 	// Pressing the line shows what stands around it.
@@ -149,6 +146,9 @@ func TestLogSearch(t *testing.T) {
 
 	h.Type("id:log-search", "nowhere")
 	h.wait("id:log-nothing")
+	h.choose("id:log-menu", "Go to the last error")
+	h.wait("text:error: line 120 broke")
+	h.wait(`text:"line 121"`)
 }
 
 func TestLogCopyAndWrap(t *testing.T) {
@@ -157,8 +157,7 @@ func TestLogCopyAndWrap(t *testing.T) {
 	h.wait(`text:"failed"`)
 	h.LongPress("text:sync.go:84")
 	h.until("the line is copied", func() bool { return h.Clipboard == "sync.go:84: error: undefined: conflictOf" })
-	h.Press("id:log-menu")
-	h.Press("id:log-wrap")
+	h.choose("id:log-menu", "Wrap lines")
 	h.until("the choice is kept", func() bool {
 		text, _ := h.Storage().GetItem("wrap")
 		return strings.Contains(text, "false")
@@ -185,6 +184,13 @@ func TestShortLogStartsAtTheTop(t *testing.T) {
 	if y := h.Find("text:checkout").WindowFrame().Origin.Y; y > 220 {
 		t.Errorf("the first line of a short log is at %v", y)
 	}
+	h.Press("id:log-menu")
+	for _, item := range h.PopupMenu {
+		if strings.HasPrefix(item.Label, "Go to") && !item.Disabled {
+			t.Errorf("%q can be chosen in a short log without an error", item.Label)
+		}
+	}
+	h.ClosePopup()
 
 	// It fills the page and goes on. The end stays in sight.
 	inSight := func(line string) {
@@ -206,8 +212,8 @@ func TestShortLogStartsAtTheTop(t *testing.T) {
 func TestLogSearchAboveTheKeyboard(t *testing.T) {
 	h := start(t, setup{size: core.Size{Width: 402, Height: 874}})
 	longLog(h.cloud, 200, 120)
-	h.wait("id:builds-list")
-	h.PullToRefresh("id:builds-list")
+	h.wait("id:builds-page-scroll")
+	h.PullToRefresh("id:builds-page-scroll")
 	h.openLog("5")
 	h.wait(`text:"line 200"`)
 	env := h.setup.environment()
@@ -233,4 +239,46 @@ func TestLogSearchAboveTheKeyboard(t *testing.T) {
 	near(`text:"line 1"`)
 	h.Clear("id:log-search")
 	h.wait(`text:"line 200"`)
+}
+
+// TestOneFollowerAtATime goes from a running build to its log and back. The phone follows the log once at any time.
+func TestOneFollowerAtATime(t *testing.T) {
+	h := start(t, setup{})
+	// asked counts the requests for the log so far, and open those that still wait for more of it.
+	asked := func() int { return h.net.count(http.MethodGet, "/logs") }
+	open := func(from int) int {
+		h.net.mu.Lock()
+		defer h.net.mu.Unlock()
+		n, i := 0, 0
+		for _, r := range h.net.requests {
+			if strings.HasSuffix(r.URL.Path, "/logs") {
+				if i++; i > from && r.Context().Err() == nil {
+					n++
+				}
+			}
+		}
+		return n
+	}
+	h.openBuild("4")
+	h.wait("id:live >> text:compile")
+	h.until("the page of the build follows the log", func() bool { return open(0) > 0 })
+	onBuild := asked()
+	h.Press("id:open-log")
+	h.wait("id:log-page >> text:compile")
+	h.until("only the page of the log follows it", func() bool { return open(0) > 0 && open(0) == open(onBuild) })
+	onLog := asked()
+	h.Back()
+	h.until("only the page of the build follows it", func() bool { return open(0) > 0 && open(0) == open(onLog) })
+	h.cloud.UpdateBuild("b4", nil, "link notes")
+	h.wait("id:live >> text:link notes")
+}
+
+// TestLogErrors says which lines went wrong.
+func TestLogErrors(t *testing.T) {
+	h := start(t, setup{})
+	h.openLog("3")
+	h.wait(`text:"failed"`)
+	if wrong, right := h.Find("text:sync.go:84").TextStyle.Color, h.Find(`text:"compile"`).TextStyle.Color; wrong == right {
+		t.Error("an error looks like any other line")
+	}
 }

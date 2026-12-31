@@ -19,6 +19,7 @@ updated:
   message: Updated {when}.
   description: "when is a relative time, such as 5 min. ago"
 openWeb: Open in browser
+open: Open
 nothingFound: Nothing found
 
 # Signing in
@@ -26,6 +27,8 @@ signInGitHub: Sign in with GitHub
 signIn: Sign in
 pairWithCode: Use a code
 tryDemo: Try a demo
+tagline: Builds, signs and packages NSGo apps
+pairTitle: Sign in with a code
 signingIn: Signing in…
 finishInBrowser: Finish in the browser.
 signInTimeout: Signing in took too long. Try again.
@@ -38,7 +41,9 @@ serverInvalid: Enter the address of a server, such as cloud.nsgo.dev.
 serverNeedsHTTPS: This server needs an address that starts with https.
 localNetworkDenied: Allow access to the local network in the system settings to use this server.
 useDefault: Use {name}
-pairHow: Sign in to {server} on another device and choose to connect a phone. It shows a code that works for 5 minutes.
+pairHow: On another device, open Devices on {server} and connect a phone.
+orType: or type it
+codeLasts: "Codes work once, for 5 minutes."
 scan: Scan the code
 scanFailed: The camera could not be used. Type the code instead.
 code: Code
@@ -56,15 +61,19 @@ savedBuilds: Saved builds, {when}
 builds: Builds
 build: Build
 buildNumber: "Build {number, number, ::group-off}"
-buildLabel: "{name}, {target}, {status}, {when}"
-workspaceNamed: "Workspace: {name}"
+buildLabel: "{name}, {target}, {ref}, {status}, {when}, {by}"
+workspace: Workspace
 noWorkspace: You are not in a workspace yet.
 filter: Show
 filterAll: All
 filterMine: Mine
 filterRunning: Active
 filterFailed: Failed
+active: Active
+today: Today
+yesterday: Yesterday
 allRepositories: All repositories
+onlyRepository: Show only {name}
 loadMore: Load more
 nothingFiltered: No matching builds
 showAll: Show all builds
@@ -130,23 +139,26 @@ waitingForMachine: Waiting for a machine
 noLog: There is no log.
 
 # Starting
-start: Start
+start: New build
 startBuild: Start build
 appFolder: App folder
 appFolderRoot: Root of the repository
 packagesFor: Packages for
 forDevices: Direct install
 forStore: App store
+noMachine: No build machine yet
+noMachineBody: Connect one on the web to build.
 safeToRepeat: Try again. It will not start a second build.
 
 # Usage
 usage: Usage
 plan: Plan
-creditsReserved: Reserved for active builds
 creditsExtra: Extra credits
 resetsOn: Resets on
 day: "{day, date, medium}"
-left: "{amount} left"
+left: Left
+used: Used
+reserved: Reserved
 
 # Settings
 settings: Settings

@@ -78,12 +78,17 @@ func newApp(cx *core.Scope, transport http.RoundTripper) *app {
 		server:     core.NewPersisted(cx, "server", defaultServer, core.PersistOptions{}),
 		appearance: core.NewPersisted(cx, "appearance", "", core.PersistOptions{}),
 		language:   core.NewPersisted(cx, "language", "", core.PersistOptions{}),
-		tab:        core.NewPersisted(cx, "tab", 0, core.PersistOptions{}),
+		// "tab" counted a tab for new builds too.
+		tab: core.NewPersisted(cx, "section", tabBuilds, core.PersistOptions{}),
 	}
 }
 
 func (a *app) view() core.Node {
 	ui.SetAdapt(a.cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
+	setTheme(a.cx)
+	if tag := a.language.Get(); tag != "" {
+		a.cx.SetLocale(tag)
+	}
 	a.cx.Effect(func() { a.cx.SetAppearance(appearances[a.appearance.Get()]) })
 	dir, yesterday := packageDir(a.cx), time.Now().Add(-24*time.Hour)
 	go cleanPackages(dir, yesterday)

@@ -78,32 +78,34 @@ func describe(m locales.Messages, err error) string {
 
 // statusLook is how a build's state shows.
 type statusLook struct {
-	icon  func() *core.SVG
-	word  string
-	color core.Color
+	// symbol and icon are the same sign, on Apple's platforms and elsewhere.
+	symbol string
+	icon   func() *core.SVG
+	color  core.Color
+	word   string
 }
 
 func lookOf(m locales.Messages, s cloudapi.BuildStatus) statusLook {
 	switch s {
 	case cloudapi.BuildAwaitingApproval:
-		return statusLook{lucide.Hand, m.StatusAwaitingApproval(), core.ColorWarning}
+		return statusLook{"hand.raised.circle.fill", lucide.Hand, core.ColorWarning, m.StatusAwaitingApproval()}
 	case cloudapi.BuildQueued:
-		return statusLook{lucide.Clock, m.StatusQueued(), core.ColorTextMuted}
+		return statusLook{"ellipsis.circle.fill", lucide.CircleEllipsis, core.ColorTextMuted, m.StatusQueued()}
 	case cloudapi.BuildLaunching:
-		return statusLook{lucide.LoaderCircle, m.StatusLaunching(), core.ColorAccent}
+		return statusLook{"arrow.triangle.2.circlepath.circle.fill", lucide.RefreshCw, core.ColorAccent, m.StatusLaunching()}
 	case cloudapi.BuildRunning:
-		return statusLook{lucide.LoaderCircle, m.StatusRunning(), core.ColorAccent}
+		return statusLook{"arrow.triangle.2.circlepath.circle.fill", lucide.RefreshCw, core.ColorAccent, m.StatusRunning()}
 	case cloudapi.BuildSucceeded:
-		return statusLook{lucide.CircleCheck, m.StatusSucceeded(), core.ColorSuccess}
+		return statusLook{"checkmark.circle.fill", lucide.CircleCheck, core.ColorSuccess, m.StatusSucceeded()}
 	case cloudapi.BuildFailed:
-		return statusLook{lucide.CircleX, m.StatusFailed(), core.ColorDanger}
+		return statusLook{"xmark.circle.fill", lucide.CircleX, core.ColorDanger, m.StatusFailed()}
 	case cloudapi.BuildCancelled:
-		return statusLook{lucide.Ban, m.StatusCancelled(), core.ColorTextMuted}
+		return statusLook{"minus.circle.fill", lucide.CircleMinus, core.ColorTextMuted, m.StatusCancelled()}
 	case cloudapi.BuildError:
-		return statusLook{lucide.TriangleAlert, m.StatusError(), core.ColorDanger}
+		return statusLook{"exclamationmark.triangle.fill", lucide.TriangleAlert, core.ColorDanger, m.StatusError()}
 	}
 	// A state of a newer server.
-	return statusLook{lucide.CircleDashed, string(s), core.ColorTextMuted}
+	return statusLook{"questionmark.circle.fill", lucide.CircleQuestionMark, core.ColorTextMuted, string(s)}
 }
 
 // repositoryName is the part of a full name after its owner, which the workspace already says.
@@ -132,6 +134,17 @@ func ago(cx *core.Scope, now, t time.Time) string {
 	value = math.Trunc(value)
 	return i18n.FormatRelativeTime(lang, value, unit, i18n.RelativeOptions{Named: true, Width: i18n.ShortWidth})
 }
+
+// since is ago for what has happened, which is never ahead of now, though the server's clock may be ahead of the device's.
+func since(cx *core.Scope, now, t time.Time) string {
+	if t.After(now) {
+		t = now
+	}
+	return ago(cx, now, t)
+}
+
+// facts joins short facts to a line with dots between them, which breaks after a dot, never before one.
+func facts(facts ...string) string { return strings.Join(facts, "\u00a0· ") }
 
 // lasted is a duration in minutes and seconds, such as "4:05".
 func lasted(d time.Duration) string {
@@ -166,7 +179,14 @@ func isError(text string) bool {
 }
 
 var (
-	rowTitle = core.Style{FontSize: 16, LineHeight: 21, FontWeight: ui.Semibold}
-	rowSub   = core.Style{FontSize: 13, LineHeight: 18, Color: core.ColorTextMuted}
-	logType  = core.Style{FontSize: 12, LineHeight: 17, FontFamily: ui.Mono}
+	rowSub  = core.Style{FontSize: 15, LineHeight: 20, Color: core.ColorTextMuted}
+	logType = core.Style{FontSize: 12, LineHeight: 17, FontFamily: ui.Mono}
 )
+
+// sentences joins two sentences. Chinese ones have no space between them.
+func sentences(first, second string) string {
+	if strings.HasSuffix(first, "。") {
+		return first + second
+	}
+	return first + " " + second
+}

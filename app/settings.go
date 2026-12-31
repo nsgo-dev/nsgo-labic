@@ -20,21 +20,28 @@ func (s *shell) settingsTab(cx *core.Scope) core.Node {
 			return s.devices(cx, func() { stack.Pop(1) })
 		}
 		m := locales.For(cx)
-		account := []core.Node{ui.FormRow{Icon: lucide.CircleUser, Title: s.s.User.Login, Detail: strings.TrimPrefix(s.s.Server, "https://"), TestID: "account"}}
+		name, server := s.s.User.Login, hostOf(s.s.Server)
 		if s.s.demo {
-			account = []core.Node{ui.FormRow{Icon: lucide.CircleUser, Title: m.Demo(), TestID: "account"}}
-		} else {
-			account = append(account, ui.FormRow{Icon: lucide.Smartphone, Title: m.Devices(), TestID: "devices", OnPress: func() { stack.Push(route{Page: pageDevices}) }},
-				ui.FormRow{Icon: lucide.ExternalLink, Title: m.OpenWeb(), TestID: "settings-web", OnPress: func() { s.browse("/") }})
+			name, server = m.Demo(), ""
 		}
 		leave := ui.FormRow{Title: m.SignOut(), Variant: ui.FormRowDanger, TestID: "sign-out", OnPress: s.confirmSignOut}
 		if s.s.demo {
 			leave.Title, leave.OnPress = m.LeaveDemo(), s.a.signOut
 		}
+		end := group(cx, leave)
+		end.Footer = version(m)
+		var links core.Node
+		if !s.s.demo {
+			links = group(cx,
+				ui.FormRow{Icon: lucide.Smartphone, Symbol: "iphone", IconVariant: ui.FormRowIconPlain, Title: m.Devices(), TestID: "devices", OnPress: func() { stack.Push(route{Page: pageDevices}) }},
+				ui.FormRow{Icon: lucide.Compass, Symbol: "safari", IconVariant: ui.FormRowIconPlain, Title: m.OpenWeb(), TestID: "settings-web", Accessory: ui.FormRowAccessoryExternal, OnPress: func() { s.browse("/") }},
+			)
+		}
 		return page{title: m.Settings(), testID: "settings-page"}.scrolling(cx, nil, nil,
-			ui.FormSection{Children: account},
-			ui.FormSection{Children: []core.Node{languageRow(cx, s.a), appearanceRow(cx, s.a)}},
-			ui.FormSection{Children: []core.Node{leave}, Footer: version(m)},
+			group(cx, ui.FormRow{Icon: lucide.CircleUserRound, Symbol: "person.crop.circle.fill", IconColor: core.ColorTextMuted, IconVariant: ui.FormRowIconPlain, Title: name, Detail: server, TestID: "account"}),
+			links,
+			group(cx, languageRow(cx, s.a), appearanceRow(cx, s.a)),
+			end,
 		)
 	})
 }
@@ -48,7 +55,7 @@ func version(m locales.Messages) string {
 
 func languageRow(cx *core.Scope, a *app) core.Node {
 	m := locales.For(cx)
-	return ui.FormRow{Icon: lucide.Languages, Title: m.Language(), Control: ui.Select[string]{Label: m.Language(), TestID: "language", Style: core.Style{Width: core.Pt(150)}, Value: a.language.Get,
+	return ui.FormRow{Icon: lucide.Globe, Symbol: "globe", IconVariant: ui.FormRowIconPlain, Title: m.Language(), Control: ui.Select[string]{Label: m.Language(), TestID: "language", Style: core.Style{MaxWidth: core.Pt(180)}, Value: a.language.Get,
 		Options: []ui.Option[string]{{Value: "", Label: m.FollowSystem(), TestID: "language-system"}, {Value: "en", Label: "English", TestID: "language-en"}, {Value: "zh-Hans", Label: "简体中文", TestID: "language-zh-Hans"}},
 		OnChange: func(tag string) {
 			set(a.language, tag)
@@ -58,7 +65,7 @@ func languageRow(cx *core.Scope, a *app) core.Node {
 
 func appearanceRow(cx *core.Scope, a *app) core.Node {
 	m := locales.For(cx)
-	return ui.FormRow{Icon: lucide.SunMoon, Title: m.Appearance(), Control: ui.Select[string]{Label: m.Appearance(), TestID: "appearance", Style: core.Style{Width: core.Pt(150)}, Value: a.appearance.Get,
+	return ui.FormRow{Icon: lucide.SunMoon, Symbol: "circle.lefthalf.filled", IconVariant: ui.FormRowIconPlain, Title: m.Appearance(), Control: ui.Select[string]{Label: m.Appearance(), TestID: "appearance", Style: core.Style{MaxWidth: core.Pt(180)}, Value: a.appearance.Get,
 		Options:  []ui.Option[string]{{Value: "", Label: m.FollowSystem(), TestID: "appearance-system"}, {Value: "light", Label: m.Light(), TestID: "appearance-light"}, {Value: "dark", Label: m.Dark(), TestID: "appearance-dark"}},
 		OnChange: func(name string) { set(a.appearance, name) }}}
 }
@@ -112,25 +119,35 @@ func (s *shell) devices(cx *core.Scope, back func()) base.NavPage {
 	}
 	return page{title: m.Devices(), testID: "devices-page", back: back}.scrolling(cx, nil, nil,
 		core.Show{When: func() bool { return problem.Get() != "" }, Then: func(*core.Scope) core.Node {
-			return notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "devices-problem", text: problem.Get}
+			return trouble("devices-problem", problem.Get)
 		}},
-		s.guarded(cx, tokens.stands, load, 3, func(cx *core.Scope) core.Node {
+		s.guarded(cx, tokens.stands, load, func(cx *core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
-				var rows []core.Node
+				// This device stands apart, as ending its sign-in leaves the app.
+				var current, others []core.Node
 				for _, t := range tokens.get().value {
-					row := ui.FormRow{Icon: lucide.Smartphone, Title: t.Name, TestID: "device-" + t.ID,
-						Control: ui.Button{Text: m.SignOut(), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "end-" + t.ID, Disabled: func() bool { return !s.online() }, OnPress: func() { end(t) }}}
+					r := ui.FormRow{Icon: lucide.Smartphone, Symbol: "iphone", IconVariant: ui.FormRowIconPlain, Title: t.Name, TestID: "device-" + t.ID,
+						Control: ui.Button{Text: m.SignOut(), Variant: ui.ButtonGhostDanger, Size: ui.SizeSmall, TestID: "end-" + t.ID, Disabled: func() bool { return !s.online() }, OnPress: func() { end(t) }}}
 					if t.Client != cloudapi.ClientApp {
-						row.Icon = lucide.Terminal
+						r.Icon, r.Symbol = lucide.Terminal, "terminal.fill"
 					}
 					if t.Current {
-						row.Detail = m.ThisDevice()
-					} else if t.LastUsedAt != nil {
-						row.DetailFunc = func() string { return m.LastUsed(ago(cx, s.clock.Get(), *t.LastUsedAt)) }
+						r.Detail = m.ThisDevice()
+						current = append(current, r)
+						continue
 					}
-					rows = append(rows, row)
+					if t.LastUsedAt != nil {
+						r.DetailFunc = func() string { return m.LastUsed(since(cx, s.clock.Get(), *t.LastUsedAt)) }
+					}
+					others = append(others, r)
 				}
-				return ui.FormSection{Children: rows}
+				var cards core.Group
+				for _, rows := range [][]core.Node{current, others} {
+					if len(rows) > 0 {
+						cards = append(cards, group(cx, rows...))
+					}
+				}
+				return cards
 			})
 		}))
 }
@@ -157,18 +174,18 @@ func outdated(cx *core.Scope, a *app, s *session) core.Node {
 	var rows []core.Node
 	for _, b := range saved.value.Items {
 		look := lookOf(m, b.Status)
-		rows = append(rows, ui.FormRow{Leading: icon(look.icon, 20, look.color), Title: repositoryName(b.Repository) + " · " + targetName(b.Target), Detail: look.word + " · " + b.Ref + " · " + ago(cx, now, b.CreatedAt)})
+		rows = append(rows, ui.FormRow{Icon: look.icon, Symbol: look.symbol, IconColor: look.color, IconVariant: ui.FormRowIconPlain,
+			Title: facts(repositoryName(b.Repository), targetName(b.Target)), Detail: facts(look.word, b.Ref, ago(cx, now, b.CreatedAt))})
 	}
-	content := []core.Node{message{icon: lucide.CircleArrowUp, title: m.UpdateTitle(), body: m.UpdateBody(), testID: "outdated"}}
+	content := []core.Node{message{symbol: "arrow.up.circle", icon: lucide.CircleArrowUp, title: m.UpdateTitle(), body: m.UpdateBody(), testID: "outdated"}}
 	if len(rows) > 0 {
-		content = append(content, ui.FormSection{Title: m.SavedBuilds(ago(cx, now, saved.at)), TestID: "saved-builds", Children: rows})
+		section := group(cx, rows...)
+		section.Title, section.TestID = m.SavedBuilds(since(cx, now, saved.at)), "saved-builds"
+		content = append(content, section)
 	}
+	leave := ui.FormRow{Title: m.Back(), Variant: ui.FormRowAccent, TestID: "outdated-back", OnPress: func() { a.phase.Set(phaseSignedOut) }}
 	if s != nil {
-		content = append(content, ui.Button{Text: m.SignOut(), Variant: ui.ButtonGhost, TestID: "sign-out", Style: core.Style{AlignSelf: core.AlignCenter}, OnPress: a.signOut})
-	} else {
-		content = append(content, ui.Button{Text: m.Back(), Variant: ui.ButtonGhost, TestID: "outdated-back", Style: core.Style{AlignSelf: core.AlignCenter}, OnPress: func() { a.phase.Set(phaseSignedOut) }})
+		leave = ui.FormRow{Title: m.SignOut(), Variant: ui.FormRowDanger, TestID: "sign-out", OnPress: a.signOut}
 	}
-	return core.Scroll{Style: core.Style{FlexGrow: 1}, StyleFunc: background(cx), Children: []core.Node{core.View{
-		Style: core.Style{Gap: 20, Padding: core.All(pad), PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}}, Children: content,
-	}}}
+	return alone(cx, page{title: m.AppName(), inline: true, testID: "outdated-page"}, append(content, group(cx, leave))...)
 }

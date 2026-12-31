@@ -20,7 +20,9 @@ import (
 // startForm asks for what to build. It remembers the last choices of the workspace.
 type startForm struct {
 	owner
-	h      *shell
+	h     *shell
+	stack *base.Nav[route]
+	// choice is what the form says now.
 	choice *core.Signal[cloudapi.StartBuild]
 	busy   *core.Signal[bool]
 	// failed is why the last build did not start.
@@ -32,20 +34,49 @@ type startForm struct {
 	repository, branch string
 }
 
-func (s *shell) startTab(cx *core.Scope) core.Node {
-	f := &startForm{owner: ownerOf(cx), h: s, choice: core.NewSignal(cx, cloudapi.StartBuild{}), busy: core.NewSignal(cx, false),
+// newStartForm is made once for a workspace, so a request outlives the sheet it started from.
+func newStartForm(cx *core.Scope, s *shell) *startForm {
+	f := &startForm{owner: ownerOf(cx), h: s, stack: base.NewNav(cx, route{}), choice: core.NewSignal(cx, cloudapi.StartBuild{}), busy: core.NewSignal(cx, false),
 		failed: core.NewSignalFunc[error](cx, nil, func(_, _ error) bool { return false })}
-	if text := core.Untracked(cx, func() string { text, _ := cx.Storage().GetItem(f.memory()); return text }); text != "" {
-		var last cloudapi.StartBuild
-		if json.Unmarshal([]byte(text), &last) == nil {
-			f.choice.Set(last)
+	s.whenOnline(cx, func() {
+		if s.starting.GetUntracked() {
+			s.loadTargets()
 		}
-	}
-	s.loadTargets()
-	s.whenOnline(cx, s.loadTargets)
+	})
 	cx.Effect(f.settle)
-	stack := base.NewNav(cx, route{})
-	return stack.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, _ route, _ func() int) base.NavPage { return f.view(cx) })
+	return f
+}
+
+// open shows the form with the last choices of the workspace, or with those of a build that may have started, which the next press asks for again.
+func (f *startForm) open() {
+	if !f.busy.GetUntracked() && !cloudapi.Unknown(f.failed.GetUntracked()) {
+		var last cloudapi.StartBuild
+		if text := core.Untracked(f.cx, func() string { text, _ := f.cx.Storage().GetItem(f.memory()); return text }); text != "" && json.Unmarshal([]byte(text), &last) != nil {
+			last = cloudapi.StartBuild{}
+		}
+		f.repository, f.branch = "", ""
+		f.failed.Set(nil)
+		f.choice.Set(last)
+	}
+	f.stack.SetRoutes(route{})
+	f.h.loadTargets()
+	f.h.starting.Set(true)
+}
+
+func (f *startForm) close() { f.h.starting.Set(false) }
+
+// sheet is the form over the page where the user was. Closing it while a build starts does not stop the request, which the list then shows.
+func (f *startForm) sheet(cx *core.Scope) core.Node {
+	return base.Dialog{Open: f.h.starting.Get, OnOpenChange: func(open bool, _ base.Reason) { f.h.starting.Set(open) }, NoAutoFocus: true, Presentation: core.ModalPageSheet, Label: locales.For(cx).Start(), TestID: "start-sheet",
+		PopupStyle: core.Style{FlexGrow: 1, AlignSelf: core.AlignStretch, Background: colorSheet}, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			onSheet.Provide(cx, true)
+			return f.stack.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, r route, _ func() int) base.NavPage {
+				if r.Page == pageRepository {
+					return f.repositories(cx)
+				}
+				return f.view(cx)
+			})
+		})}}
 }
 
 func (f *startForm) memory() string { return cachePrefix + "start/" + f.h.workspace.ID }
@@ -95,15 +126,45 @@ func (f *startForm) view(cx *core.Scope) base.NavPage {
 		}
 		return targets
 	}
-	return page{title: m.Start(), testID: "start-page"}.scrolling(cx, nil, nil, f.h.guarded(cx, stands, reload, 5, func(cx *core.Scope) core.Node {
-		return core.Show{When: func() bool { return len(f.h.repos.get().value) > 0 }, Then: f.fields, Else: func(*core.Scope) core.Node {
-			e := message{icon: lucide.GitBranch, title: m.NoRepository(), body: m.NoRepositoryBody(), testID: "start-no-repository"}
+	p := page{title: m.Start(), testID: "start-page", inline: true,
+		leading: []core.Node{ui.Button{Text: m.Cancel(), Variant: ui.ButtonTinted, TestID: "start-cancel", OnPress: f.close}}}
+	return p.scrolling(cx, nil, nil, f.h.guarded(cx, stands, reload, func(cx *core.Scope) core.Node {
+		return core.Show{When: func() bool { return len(f.h.repos.get().value) > 0 }, Then: f.fields, Else: func(cx *core.Scope) core.Node {
+			e := message{symbol: "folder.badge.plus", icon: lucide.FolderPlus, title: m.NoRepository(), body: m.NoRepositoryBody(), testID: "start-no-repository", room: pageRoom(cx, 0)}
 			if !f.h.s.demo {
-				e.action = ui.Button{Text: m.OpenWeb(), Icon: lucide.ExternalLink, Variant: ui.ButtonSecondary, OnPress: func() { f.h.browse("/builds") }}
+				e.action = ui.Button{Text: m.OpenWeb(), Variant: ui.ButtonTinted, OnPress: func() { f.h.browse("/builds") }}
 			}
 			return e
 		}}
 	}))
+}
+
+// problem says why the last build did not start.
+func (f *startForm) problem(m locales.Messages) string {
+	err := f.failed.Get()
+	switch {
+	case err == nil:
+		return ""
+	case cloudapi.Unknown(err):
+		return sentences(describe(m, err), m.SafeToRepeat())
+	}
+	return describe(m, err)
+}
+
+// last is the end of the form: what starts the build, and why it did not start.
+func (f *startForm) last(cx *core.Scope) core.Node {
+	m := locales.For(cx)
+	suspended := func() bool { return f.h.space.get().value.Suspended != "" }
+	return core.Group{
+		core.Show{When: suspended, Then: func(*core.Scope) core.Node { return trouble("start-suspended", m.ErrorSuspended) }},
+		core.Show{When: func() bool { return f.failed.Get() != nil }, Then: func(*core.Scope) core.Node {
+			return trouble("start-problem", func() string { return f.problem(m) })
+		}},
+		group(cx, ui.FormRow{Title: m.StartBuild(), Variant: ui.FormRowAccent, TestID: "start-build", OnPress: f.submit, Control: core.Show{When: f.busy.Get, Then: func(*core.Scope) core.Node { return busySign("") }}, Disabled: func() bool {
+			c := f.choice.Get()
+			return f.busy.Get() || !f.h.online() || suspended() || c.RepositoryID == "" || c.Target == "" || len(f.h.targets.get().value) == 0 || strings.TrimSpace(c.Ref) == ""
+		}}),
+	}
 }
 
 func (f *startForm) fields(cx *core.Scope) core.Node {
@@ -124,51 +185,115 @@ func (f *startForm) fields(cx *core.Scope) core.Node {
 			return ok && (refused.Field == field || slices.Contains(codes, refused.Code))
 		}
 	}
-	wide := core.Style{Width: core.Pct(100)}
+	// The fields' text looks like the menu's value above them, and the folder's placeholder is what counts while it is empty.
+	quiet := core.Style{Color: core.ColorTextMuted, PlaceholderColor: core.ColorTextMuted}
 	return core.Group{
-		field(m.Repository(), ui.Select[string]{Label: m.Repository(), TestID: "start-repository", Searchable: len(core.Untracked(cx, f.h.repos.get).value) > 8, SearchPlaceholder: m.Find(), Empty: m.NothingFound(), Style: wide, Disabled: f.busy.Get,
-			Invalid: invalid("repository_id", cloudapi.CodeGitHubUnconfirmed), Value: func() string { return f.choice.Get().RepositoryID }, OnChange: func(id string) { f.change(func(c *cloudapi.StartBuild) { c.RepositoryID = id }) },
-			OptionsFunc: func() []ui.Option[string] {
-				return options(f.h.repos.get().value, func(r cloudapi.Repository) (string, string) { return r.ID, r.FullName })
-			}}),
-		field(m.Ref(), ui.Input{Label: m.Ref(), TestID: "start-ref", Placeholder: "main", Style: wide, Disabled: f.busy.Get, Invalid: invalid("ref", cloudapi.CodeRefNotFound), AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true,
-			ReturnKeyType: core.ReturnKeyDone, MaxLength: 250, Value: func() string { return f.choice.Get().Ref }, OnChange: func(text string) { f.change(func(c *cloudapi.StartBuild) { c.Ref = text }) }}),
-		field(m.Target(), ui.Select[string]{Label: m.Target(), TestID: "start-target", Style: wide, Disabled: f.busy.Get, Invalid: invalid("target", cloudapi.CodeTargetUnavailable),
-			Value: func() string { return f.choice.Get().Target }, OnChange: func(id string) { f.change(func(c *cloudapi.StartBuild) { c.Target = id }) },
-			OptionsFunc: func() []ui.Option[string] {
-				return options(f.h.targets.get().value, func(t cloudapi.Target) (string, string) { return t.ID, targetName(t.ID) })
-			}}),
-		core.Show{When: func() bool { return target().Store }, Then: func(*core.Scope) core.Node {
-			return field(m.PackagesFor(), ui.Tabs[string]{Label: m.PackagesFor(), TestID: "start-channel", Equal: true, Value: func() string { return f.choice.Get().Channel }, OnChange: func(channel string) { f.change(func(c *cloudapi.StartBuild) { c.Channel = channel }) },
-				Options: []ui.Option[string]{{Value: "", Label: m.ForDevices(), TestID: "start-direct"}, {Value: cloudapi.ChannelStore, Label: m.ForStore(), TestID: "start-store"}}})
-		}},
-		field(m.AppFolder(), ui.Input{Label: m.AppFolder(), TestID: "start-folder", Placeholder: m.AppFolderRoot(), Style: wide, Disabled: f.busy.Get, Invalid: invalid("app_dir"), AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true,
-			ReturnKeyType: core.ReturnKeyDone, MaxLength: 200, Value: func() string { return f.choice.Get().AppDir }, OnChange: func(text string) { f.change(func(c *cloudapi.StartBuild) { c.AppDir = text }) }}),
-		core.Show{When: func() bool { return f.h.space.get().value.Suspended != "" }, Then: func(*core.Scope) core.Node {
-			return notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "start-suspended", text: m.ErrorSuspended}
-		}},
-		core.Show{When: func() bool { return f.failed.Get() != nil }, Then: func(*core.Scope) core.Node {
-			return notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "start-problem", text: func() string {
-				err := f.failed.Get()
-				if err == nil {
+		group(cx,
+			core.Show{When: func() bool { return len(f.h.repos.get().value) <= menuRows }, Then: func(cx *core.Scope) core.Node {
+				return ui.FormRow{Title: m.Repository(), Control: ui.Select[string]{Label: m.Repository(), TestID: "start-repository", Style: core.Style{MaxWidth: core.Pt(230)}, Disabled: f.busy.Get,
+					Invalid: invalid("repository_id", cloudapi.CodeGitHubUnconfirmed), Value: func() string { return f.choice.Get().RepositoryID }, OnChange: f.pick,
+					OptionsFunc: func() []ui.Option[string] {
+						return options(f.h.repos.get().value, func(r cloudapi.Repository) (string, string) { return r.ID, r.FullName })
+					}}}
+			}, Else: func(cx *core.Scope) core.Node {
+				name := func() string {
+					for _, r := range f.h.repos.get().value {
+						if r.ID == f.choice.Get().RepositoryID {
+							return r.FullName
+						}
+					}
 					return ""
 				}
-				if cloudapi.Unknown(err) {
-					return describe(m, err) + " " + m.SafeToRepeat()
-				}
-				return describe(m, err)
-			}}
+				return ui.FormRow{Title: m.Repository(), TestID: "start-repository", Disabled: f.busy.Get, OnPress: func() { f.stack.Push(route{Page: pageRepository}) }, Value: name, LabelFunc: func() string { return m.RepositoryNamed(name()) }}
+			}},
+			ui.FormField{Title: m.Ref(), Input: base.Input{TestID: "start-ref", Placeholder: "main", Style: quiet, Disabled: f.busy.Get, Invalid: invalid("ref", cloudapi.CodeRefNotFound), AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true,
+				ReturnKeyType: core.ReturnKeyDone, MaxLength: 250, Value: func() string { return f.choice.Get().Ref }, OnChange: func(text string) { f.change(func(c *cloudapi.StartBuild) { c.Ref = text }) }}},
+			ui.FormField{Title: m.AppFolder(), Input: base.Input{TestID: "start-folder", Placeholder: m.AppFolderRoot(), Style: quiet, Disabled: f.busy.Get, Invalid: invalid("app_dir"), AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true,
+				ReturnKeyType: core.ReturnKeyDone, MaxLength: 200, Value: func() string { return f.choice.Get().AppDir }, OnChange: func(text string) { f.change(func(c *cloudapi.StartBuild) { c.AppDir = text }) }}},
+		),
+		core.Show{When: func() bool { return len(f.h.targets.get().value) > 0 }, Then: func(cx *core.Scope) core.Node {
+			return f.targets(cx)
+		}, Else: f.noMachine},
+		core.Show{When: func() bool { return target().Store }, Then: func(cx *core.Scope) core.Node {
+			channel := func(c *cloudapi.StartBuild) *string { return &c.Channel }
+			section := group(cx, f.option("start-direct", m.ForDevices(), channel, ""), f.option("start-store", m.ForStore(), channel, cloudapi.ChannelStore))
+			section.Title, section.TestID = m.PackagesFor(), "start-channel"
+			return section
 		}},
-		ui.Button{Text: m.StartBuild(), Size: ui.SizeLarge, TestID: "start-build", Style: wide, Busy: f.busy.Get, OnPress: f.submit, Disabled: func() bool {
-			c := f.choice.Get()
-			return !f.h.online() || f.h.space.get().value.Suspended != "" || c.RepositoryID == "" || c.Target == "" || strings.TrimSpace(c.Ref) == ""
-		}},
+		f.last(cx),
 	}
 }
 
-// field is a control under its name.
-func field(name string, control core.Node) core.Node {
-	return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{core.Text{Content: name, Style: core.Style{FontSize: 13, LineHeight: 18, FontWeight: ui.Medium, Color: core.ColorTextMuted}}, control}}
+// targets lists what can be built, all in sight.
+func (f *startForm) targets(cx *core.Scope) core.Node {
+	m := locales.For(cx)
+	ids := core.NewMemoFunc(cx, func() []string {
+		all := f.h.targets.get().value
+		out := make([]string, len(all))
+		for i, t := range all {
+			out[i] = t.ID
+		}
+		return out
+	}, slices.Equal[[]string])
+	section := group(cx, core.Each(ids.Get, func(id string) string { return id }, func(cx *core.Scope, of func() string, _ func() int) core.Node {
+		id := core.Untracked(cx, of)
+		row := f.option("target-"+id, targetName(id), func(c *cloudapi.StartBuild) *string { return &c.Target }, id)
+		row.Symbol, row.Icon = platformOf(id)
+		row.IconVariant, row.IconColor = ui.FormRowIconPlain, core.ColorText
+		return row
+	}))
+	section.Title, section.TestID = m.Target(), "start-target"
+	return section
+}
+
+// option is a row that chooses value for a field of the form.
+func (f *startForm) option(testID, title string, field func(*cloudapi.StartBuild) *string, value string) ui.FormRow {
+	return ui.FormRow{Title: title, TestID: testID, Role: core.RoleRadio, Accessory: ui.FormRowAccessoryCheck, Disabled: f.busy.Get,
+		Checked: func() bool { c := f.choice.Get(); return *field(&c) == value },
+		OnPress: func() { f.change(func(c *cloudapi.StartBuild) { *field(c) = value }) }}
+}
+
+// noMachine stands in the place of the targets while nothing can build.
+func (f *startForm) noMachine(cx *core.Scope) core.Node {
+	m := locales.For(cx)
+	rows := []core.Node{ui.FormRow{Icon: lucide.MonitorX, Symbol: "desktopcomputer.trianglebadge.exclamationmark", IconColor: core.ColorWarning, IconVariant: ui.FormRowIconPlain, Title: m.NoMachine(), Detail: m.NoMachineBody()}}
+	if !f.h.s.demo {
+		rows = append(rows, ui.FormRow{Title: m.OpenWeb(), Accessory: ui.FormRowAccessoryExternal, TestID: "start-open-web", OnPress: func() { f.h.browse("/") }})
+	}
+	section := group(cx, rows...)
+	section.Title, section.TestID = m.Target(), "start-no-targets"
+	return section
+}
+
+// menuRows is how many repositories a menu lists. More have a page with a search field.
+const menuRows = 8
+
+func (f *startForm) pick(id string) { f.change(func(c *cloudapi.StartBuild) { c.RepositoryID = id }) }
+
+// repositories is the page that chooses among many.
+func (f *startForm) repositories(cx *core.Scope) base.NavPage {
+	m := locales.For(cx)
+	back := func() { f.stack.Pop(1) }
+	query := core.NewSignal(cx, "")
+	return page{title: m.Repository(), testID: "repository-page", back: back, search: &core.HeaderSearch{Placeholder: m.Find(), TextFunc: query.Get, OnChange: query.Set, TestID: "repository-search"}}.scrolling(cx, nil, nil,
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			var rows []core.Node
+			for _, r := range f.h.repos.get().value {
+				if !strings.Contains(strings.ToLower(r.FullName), strings.ToLower(strings.TrimSpace(query.Get()))) {
+					continue
+				}
+				chosen := func() bool { return f.choice.Get().RepositoryID == r.ID }
+				row := ui.FormRow{Title: r.FullName, TestID: "repository-" + r.ID, Role: core.RoleRadio, Accessory: ui.FormRowAccessoryCheck, Checked: chosen, OnPress: func() { f.pick(r.ID); back() }}
+				if r.Private {
+					row.Control = glyph("lock.fill", lucide.Lock, 13, core.ColorTextMuted)
+				}
+				rows = append(rows, row)
+			}
+			if len(rows) == 0 {
+				return message{symbol: "magnifyingglass", icon: lucide.Search, title: m.NothingFound(), testID: "repository-none", room: pageRoom(cx, 0)}
+			}
+			return group(cx, rows...)
+		}))
 }
 
 func options[T any](all []T, of func(T) (value, label string)) []ui.Option[string] {
@@ -204,6 +329,11 @@ func (f *startForm) submit() {
 		if err != nil {
 			f.failed.Set(err)
 			mobile.PlayHaptic(f.cx, core.HapticError)
+			if !f.h.starting.GetUntracked() {
+				// Whoever closed the sheet meanwhile would wait for a build that never comes.
+				m := locales.For(f.cx)
+				f.cx.ShowAlert(core.AlertConfig{Title: m.Start(), Message: core.Untracked(f.cx, func() string { return f.problem(m) })}, nil)
+			}
 			return
 		}
 		mobile.PlayHaptic(f.cx, core.HapticSuccess)
@@ -212,6 +342,10 @@ func (f *startForm) submit() {
 		}
 		f.h.builds.reload()
 		f.h.loadSpace()
-		f.h.open(d.ID)
+		// Whoever closed the sheet meanwhile stays where they are.
+		if f.h.starting.GetUntracked() {
+			f.close()
+			f.h.open(d.ID)
+		}
 	})
 }

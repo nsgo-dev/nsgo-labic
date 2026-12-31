@@ -15,8 +15,9 @@ sections: 分区
 loadFailed: 无法加载
 offline: 当前没有网络连接。
 offlineBody: 恢复连接后会重新显示构建。
-updated: 更新于{when}。
+updated: 上次更新：{when}。
 openWeb: 在浏览器中打开
+open: 打开
 nothingFound: 没有找到
 
 # Signing in
@@ -24,6 +25,8 @@ signInGitHub: 使用 GitHub 登录
 signIn: 登录
 pairWithCode: 使用配对码
 tryDemo: 试用演示
+tagline: 构建、签名和打包 NSGo 应用
+pairTitle: 使用配对码登录
 signingIn: 正在登录…
 finishInBrowser: 请在浏览器中完成登录。
 signInTimeout: 登录超时，请重试。
@@ -36,7 +39,9 @@ serverInvalid: 请输入服务器地址，例如 cloud.nsgo.dev。
 serverNeedsHTTPS: 此服务器的地址必须以 https 开头。
 localNetworkDenied: 请在系统设置中允许访问本地网络，才能使用此服务器。
 useDefault: 使用 {name}
-pairHow: 在另一台设备上登录 {server}，选择连接手机。页面会显示一个 5 分钟内有效的配对码。
+pairHow: 在另一台设备上打开 {server} 的“设备”页，选择连接手机。
+orType: 或手动输入
+codeLasts: 配对码 5 分钟内有效，只能使用一次。
 scan: 扫描二维码
 scanFailed: 无法使用相机，请手动输入配对码。
 code: 配对码
@@ -54,15 +59,19 @@ savedBuilds: 已保存的构建，{when}
 builds: 构建
 build: 构建
 buildNumber: "构建 {number, number, ::group-off}"
-buildLabel: "{name}，{target}，{status}，{when}"
-workspaceNamed: "工作区：{name}"
+buildLabel: "{name}，{target}，{ref}，{status}，{when}，{by}"
+workspace: 工作区
 noWorkspace: 您还没有加入工作区。
 filter: 显示
 filterAll: 全部
 filterMine: 我的
 filterRunning: 进行中
 filterFailed: 失败
+active: 进行中
+today: 今天
+yesterday: 昨天
 allRepositories: 全部仓库
+onlyRepository: 只看 {name}
 loadMore: 加载更多
 nothingFiltered: 没有符合条件的构建
 showAll: 显示全部构建
@@ -133,16 +142,19 @@ appFolderRoot: 仓库根目录
 packagesFor: 安装包用途
 forDevices: 直接安装
 forStore: 应用商店
+noMachine: 还没有可用的构建机
+noMachineBody: 请先在网页上连接一台。
 safeToRepeat: 可以重试，不会重复开始构建。
 
 # Usage
 usage: 用量
 plan: 方案
-creditsReserved: 进行中的构建预留
 creditsExtra: 额外额度
 resetsOn: 重置日期
 day: "{day, date, medium}"
-left: 剩余 {amount}
+left: 剩余
+used: 已用
+reserved: 预留
 
 # Settings
 settings: 设置

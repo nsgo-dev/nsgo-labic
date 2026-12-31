@@ -21,13 +21,15 @@ type home struct {
 	a *app
 	s *session
 	// clock is the time that ages and durations are shown against.
-	clock  *core.Signal[time.Time]
+	clock *core.Signal[time.Time]
+	// second is the clock of what runs, which goes on every second while something does.
+	second *core.Signal[time.Time]
 	me     *remote[cloudapi.Me]
 	chosen *core.Signal[string]
 }
 
 func showHome(cx *core.Scope, a *app, s *session) core.Node {
-	h := &home{owner: ownerOf(cx), a: a, s: s, clock: core.NewSignalFunc(cx, cx.WallTime(), time.Time.Equal), me: newRemote[cloudapi.Me](cx, a, s)}
+	h := &home{owner: ownerOf(cx), a: a, s: s, clock: core.NewSignalFunc(cx, cx.WallTime(), time.Time.Equal), second: core.NewSignalFunc(cx, cx.WallTime(), time.Time.Equal), me: newRemote[cloudapi.Me](cx, a, s)}
 	h.chosen = core.NewSignal(cx, core.Untracked(cx, func() string { id, _ := cx.Storage().GetItem(cachePrefix + "workspace"); return id }))
 	every(cx, 15*time.Second, func() bool { return true }, h.tick)
 	h.me.recall("me")
@@ -42,7 +44,12 @@ func showHome(cx *core.Scope, a *app, s *session) core.Node {
 	})
 }
 
-func (h *home) tick() { h.clock.Set(h.cx.WallTime()) }
+func (h *home) tick() {
+	h.clock.Set(h.cx.WallTime())
+	h.tickSecond()
+}
+
+func (h *home) tickSecond() { h.second.Set(h.cx.WallTime()) }
 
 func (h *home) online() bool { return h.cx.Env().Network().Online }
 
@@ -85,17 +92,14 @@ func (h *home) choose(id string) {
 // noWorkspace shows while the account loads or has nothing to show.
 func (h *home) noWorkspace(cx *core.Scope) core.Node {
 	m := locales.For(cx)
-	return core.View{Style: ui.FillRest, StyleFunc: background(cx), Children: []core.Node{core.View{
-		Style: core.Style{Padding: core.All(pad), PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea}, Gap: 12},
-		Children: []core.Node{
-			h.guarded(cx, h.me.stands, h.loadMe, 6, func(*core.Scope) core.Node {
-				return message{icon: lucide.Boxes, title: m.NoWorkspace(), testID: "no-workspace"}
-			}),
-			core.Show{When: func() bool { return !h.me.get().loading }, Then: func(*core.Scope) core.Node {
-				return ui.Button{Text: m.SignOut(), Variant: ui.ButtonGhost, TestID: "sign-out", Style: core.Style{AlignSelf: core.AlignCenter}, OnPress: h.a.signOut}
-			}},
-		},
-	}}}
+	return alone(cx, page{title: m.AppName(), inline: true, testID: "no-workspace-page"},
+		h.guarded(cx, h.me.stands, h.loadMe, func(cx *core.Scope) core.Node {
+			return message{symbol: "square.stack.3d.up.slash", icon: lucide.Boxes, title: m.NoWorkspace(), testID: "no-workspace", room: pageRoom(cx, 120)}
+		}),
+		core.Show{When: func() bool { return !h.me.get().loading }, Then: func(cx *core.Scope) core.Node {
+			return group(cx, ui.FormRow{Title: m.SignOut(), Variant: ui.FormRowDanger, TestID: "sign-out", OnPress: h.a.signOut})
+		}},
+	)
 }
 
 // route is a page of a tab's stack.
@@ -108,6 +112,8 @@ const (
 	pageBuild   = "build"
 	pageLog     = "log"
 	pageDevices = "devices"
+	// pageRepository chooses the repository to build.
+	pageRepository = "repository"
 )
 
 // shell is one workspace with its tabs.
@@ -121,13 +127,17 @@ type shell struct {
 	targets   *remote[[]cloudapi.Target]
 	builds    *buildList
 	stack     *base.Nav[route]
+	form      *startForm
+	// starting says that the sheet for a new build shows.
+	starting *core.Signal[bool]
 }
 
 func newShell(cx *core.Scope, h *home, w cloudapi.WorkspaceRef) *shell {
 	s := &shell{home: h, owner: ownerOf(cx), workspace: w, mayBuild: w.Role != cloudapi.RoleViewer,
 		space: newRemote[cloudapi.Workspace](cx, h.a, h.s), repos: newRemote[[]cloudapi.Repository](cx, h.a, h.s), targets: newRemote[[]cloudapi.Target](cx, h.a, h.s),
-		stack: base.NewNav(cx, route{})}
+		stack: base.NewNav(cx, route{}), starting: core.NewSignal(cx, false)}
 	s.builds = newBuildList(cx, s)
+	s.form = newStartForm(cx, s)
 	s.space.recall("workspace/" + w.ID)
 	s.repos.recall("repositories/" + w.ID)
 	s.loadSpace()
@@ -169,22 +179,60 @@ func (s *shell) loadTargets() {
 
 // open shows a build on the Builds tab.
 func (s *shell) open(id string) {
-	set(s.a.tab, 0)
+	set(s.a.tab, tabBuilds)
 	s.stack.SetRoutes(route{}, route{Page: pageBuild, ID: id})
 }
 
+// log shows the log of a build.
+func (s *shell) log(id string) { s.stack.Push(route{Page: pageLog, ID: id}) }
+
+// share offers the address of a build's page.
+func (s *shell) share(id string) {
+	s.a.cx.Share(core.ShareOptions{Text: s.s.Server + "/builds/" + id}, nil)
+}
+
+// on reports whether the page at the top of the first tab is this one, and in sight.
+func (s *shell) on(r route) bool {
+	routes := s.stack.Routes()
+	return s.a.tab.Get() == tabBuilds && routes[len(routes)-1] == r
+}
+
+const (
+	tabBuilds = iota
+	tabUsage
+	tabSettings
+	tabCount
+)
+
 func (s *shell) view(cx *core.Scope) core.Node {
 	m := locales.For(cx)
-	tabs := []ui.ShellTab{{Text: m.Builds(), SystemIcon: "hammer", Icon: lucide.Hammer, TestID: "tab-builds", SectionTestID: "builds", Content: s.buildsTab}}
-	if s.mayBuild {
-		tabs = append(tabs, ui.ShellTab{Text: m.Start(), SystemIcon: "plus.circle", Icon: lucide.CirclePlus, TestID: "tab-start", SectionTestID: "start", Content: s.startTab})
+	tabs := [tabCount]ui.ShellTab{
+		tabBuilds:   {Text: m.Builds(), SystemIcon: "hammer.fill", Icon: lucide.Hammer, TestID: "tab-builds", SectionTestID: "builds", Content: s.buildsTab},
+		tabUsage:    {Text: m.Usage(), SystemIcon: "gauge.with.needle.fill", Icon: lucide.Gauge, TestID: "tab-usage", SectionTestID: "usage", Content: s.usageTab},
+		tabSettings: {Text: m.Settings(), SystemIcon: "gearshape.fill", Icon: lucide.Settings, TestID: "tab-settings", SectionTestID: "settings", Content: s.settingsTab},
 	}
-	tabs = append(tabs,
-		ui.ShellTab{Text: m.Usage(), SystemIcon: "gauge.with.needle", Icon: lucide.Gauge, TestID: "tab-usage", SectionTestID: "usage", Content: s.usageTab},
-		ui.ShellTab{Text: m.Settings(), SystemIcon: "gearshape", Icon: lucide.Settings, TestID: "tab-settings", SectionTestID: "settings", Content: s.settingsTab})
-	return ui.TabShell{Label: m.Sections(), Tabs: tabs, TestID: "tabs", OnChange: func(i int) { set(s.a.tab, i) },
-		Selected: func() int { return min(max(s.a.tab.Get(), 0), len(tabs)-1) },
-		Widths:   []ui.TabShellWidth{{MinWidth: 600, Edge: mobile.TabBarLeading}, {MinWidth: 1000, Form: ui.TabShellSidebar}}}
+	return core.Group{
+		ui.TabShell{Label: m.Sections(), Tabs: tabs[:], TestID: "tabs", OnChange: func(i int) { set(s.a.tab, i) },
+			Selected: func() int { return min(max(s.a.tab.Get(), 0), tabCount-1) },
+			// A log takes the whole height.
+			BarHidden: func() bool {
+				routes := s.stack.Routes()
+				return s.a.tab.Get() == tabBuilds && routes[len(routes)-1].Page == pageLog
+			},
+			Widths: []ui.TabShellWidth{{MinWidth: 600, Edge: mobile.TabBarLeading}, {MinWidth: 1000, Form: ui.TabShellSidebar}}},
+		s.form.sheet(cx),
+	}
+}
+
+// workspaceMenu chooses the workspace, at the start of a page's header. Whoever has only one sees none.
+func (s *shell) workspaceMenu(cx *core.Scope, testID string) []core.Node {
+	m := locales.For(cx)
+	all := core.Untracked(cx, s.me.get).value.Workspaces
+	if len(all) < 2 {
+		return nil
+	}
+	return []core.Node{ui.Select[string]{Label: m.Workspace(), TestID: testID, Style: core.Style{MaxWidth: core.Pt(200)}, Value: func() string { return s.workspace.ID }, OnChange: s.choose,
+		Options: options(all, func(w cloudapi.WorkspaceRef) (string, string) { return w.ID, w.Name })}}
 }
 
 func (s *shell) buildsTab(*core.Scope) core.Node {

@@ -4,7 +4,6 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 
@@ -22,8 +21,8 @@ func (s *shell) usageTab(cx *core.Scope) core.Node {
 				pull.Set(false)
 			}
 		})
-		return page{title: m.Usage(), testID: "usage-page"}.scrolling(cx, func() { pull.Set(true); mobile.PlayHaptic(cx, core.HapticSelection); s.loadSpace() }, pull.Get,
-			s.guarded(cx, s.space.stands, s.loadSpace, 4, s.usage))
+		return page{title: m.Usage(), testID: "usage-page", leading: s.workspaceMenu(cx, "usage-workspace")}.scrolling(cx, func() { pull.Set(true); mobile.PlayHaptic(cx, core.HapticSelection); s.loadSpace() }, pull.Get,
+			s.guarded(cx, s.space.stands, s.loadSpace, s.usage))
 	})
 }
 
@@ -32,7 +31,7 @@ func (s *shell) usage(cx *core.Scope) core.Node {
 	number := func(n int64) string { return i18n.FormatInteger(cx.Env().Locale(), float64(n)) }
 	return core.Group{
 		core.Show{When: func() bool { return s.space.get().value.Suspended != "" }, Then: func(*core.Scope) core.Node {
-			return notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "usage-suspended", text: m.ErrorSuspended}
+			return trouble("usage-suspended", m.ErrorSuspended)
 		}},
 		s.amount(cx, "credits", m.Credits(), func() (int64, int64, *int64) {
 			u := s.space.get().value.Usage
@@ -42,16 +41,13 @@ func (s *shell) usage(cx *core.Scope) core.Node {
 			u := s.space.get().value.Usage
 			return u.Builds, 0, u.IncludedBuilds
 		}),
-		ui.FormSection{Children: []core.Node{
+		group(cx,
 			ui.FormRow{Title: m.Plan(), TestID: "plan", Value: func() string { return s.space.get().value.Plan.Name }},
-			core.Show{When: func() bool { return s.space.get().value.Usage.Reserved > 0 }, Then: func(*core.Scope) core.Node {
-				return ui.FormRow{Title: m.CreditsReserved(), TestID: "reserved", Value: func() string { return number(s.space.get().value.Usage.Reserved) }}
-			}},
-			core.Show{When: func() bool { return s.space.get().value.Usage.Balance != 0 }, Then: func(*core.Scope) core.Node {
+			core.Show{When: func() bool { return s.space.get().value.Usage.Balance != 0 }, Then: func(cx *core.Scope) core.Node {
 				return ui.FormRow{Title: m.CreditsExtra(), TestID: "balance", Value: func() string { return number(s.space.get().value.Usage.Balance) }}
 			}},
 			ui.FormRow{Title: m.ResetsOn(), TestID: "resets", Value: func() string { return m.Day(s.space.get().value.Usage.ResetsAt.Local()) }},
-		}},
+		),
 	}
 }
 
@@ -59,6 +55,7 @@ func (s *shell) usage(cx *core.Scope) core.Node {
 func (s *shell) amount(cx *core.Scope, id, title string, of func() (used, reserved int64, included *int64)) core.Node {
 	m := locales.For(cx)
 	number := func(n int64) string { return i18n.FormatInteger(cx.Env().Locale(), float64(n)) }
+	limited := func() bool { _, _, included := of(); return included != nil }
 	share := func() float64 {
 		used, reserved, included := of()
 		if included == nil || *included <= 0 {
@@ -66,24 +63,37 @@ func (s *shell) amount(cx *core.Scope, id, title string, of func() (used, reserv
 		}
 		return min(float64(used+reserved)/float64(*included), 1)
 	}
-	return core.View{TestID: "usage-" + id, Style: core.Style{Gap: 8}, Children: []core.Node{
-		core.Text{Content: title, Style: core.Style{FontSize: 13, LineHeight: 18, FontWeight: ui.Medium, Color: core.ColorTextMuted}},
-		core.Text{TestID: "used-" + id, Style: core.Style{FontSize: 28, LineHeight: 34, FontWeight: ui.Semibold, FontVariant: core.FontTabularNums}, SpansFunc: func() []core.Span {
+	nearly := core.NewMemo(cx, func() bool { return share() >= 0.9 })
+	section := group(cx,
+		ui.FormRow{Title: m.Used(), TestID: "used-" + id, Value: func() string {
 			used, _, included := of()
 			if included == nil {
-				return []core.Span{{Content: number(used)}}
+				return number(used)
 			}
-			return []core.Span{{Content: number(used)}, {Content: " / " + number(*included), Style: core.Style{FontSize: 17, FontWeight: ui.Regular, Color: core.ColorTextMuted}}}
+			return number(used) + " / " + number(*included)
 		}},
-		core.Show{When: func() bool { _, _, included := of(); return included != nil }, Then: func(*core.Scope) core.Node {
-			return core.Dynamic(func(*core.Scope) core.Node {
-				variant := ui.MeterAccent
-				if share() >= 0.9 {
-					variant = ui.MeterWarn
-				}
+		core.Show{When: limited, Then: func(cx *core.Scope) core.Node {
+			margin := ui.FormRowMargin(cx)
+			return core.View{StyleFunc: func() core.Style { return core.Style{Padding: core.Symmetric(16, margin())} }, Children: []core.Node{core.Show{When: nearly.Get, Then: func(*core.Scope) core.Node {
+				// Only the meter has the system's bar in another color. The rows around it say its numbers.
+				return core.View{TestID: "nearly-" + id, Children: []core.Node{ui.Meter{Value: share, Variant: ui.MeterWarn}}}
+			}, Else: func(*core.Scope) core.Node {
+				return ui.Progress{Label: title, TestID: "share-" + id, Value: func() float32 { return float32(100 * share()) }}
+			}}}}
+		}},
+		core.Show{When: func() bool { _, reserved, _ := of(); return limited() && reserved > 0 }, Then: func(*core.Scope) core.Node {
+			return ui.FormRow{Title: m.Reserved(), TestID: "reserved", Value: func() string { _, reserved, _ := of(); return number(reserved) }}
+		}},
+		core.Show{When: limited, Then: func(*core.Scope) core.Node {
+			return ui.FormRow{Title: m.Left(), TestID: "left-" + id, Value: func() string {
 				used, reserved, included := of()
-				return core.Group{ui.Meter{Value: share, Variant: variant}, core.Text{Style: rowSub, TestID: "left-" + id, Content: m.Left(number(max(*included-used-reserved, 0)))}}
-			})
+				if included == nil {
+					return ""
+				}
+				return number(max(*included-used-reserved, 0))
+			}}
 		}},
-	}}
+	)
+	section.Title, section.TestID = title, "usage-"+id
+	return section
 }

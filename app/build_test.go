@@ -5,11 +5,13 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
@@ -23,7 +25,7 @@ func TestFailedBuildShowsWhyFirst(t *testing.T) {
 	if log, about := h.Find("id:open-log"), h.wait("text:feature/sync"); excerpt.WindowFrame().Origin.Y >= log.WindowFrame().Origin.Y || excerpt.WindowFrame().Origin.Y >= about.WindowFrame().Origin.Y {
 		t.Error("the reason of the failure is below other things")
 	}
-	h.says("id:elapsed", "3:05")
+	h.says("id:status", "3:05")
 	h.Press("id:excerpt")
 	h.wait("id:log-page")
 	h.Back()
@@ -52,21 +54,13 @@ func TestCancelBuild(t *testing.T) {
 	if n := h.net.count(http.MethodPost, "/cancel"); n != 0 {
 		t.Fatalf("%d requests although the user kept the build", n)
 	}
-	sameWidth := func(other string) {
-		t.Helper()
-		if log, w := h.Find("id:open-log").Frame.Size.Width, h.Find(other).Frame.Size.Width; log != w {
-			t.Errorf("the log's button is %v wide and %s %v", log, other, w)
-		}
-	}
-	sameWidth("id:cancel")
 	choice = 1
 	h.Press("id:cancel")
 	h.says("id:status", "Cancelled")
 	h.gone("id:cancel")
 	h.wait("id:again")
-	sameWidth("id:again")
 	h.Back()
-	h.wait("text:Cancelled · #4 ·")
+	h.listed("4", "Cancelled")
 }
 
 // TestCancelOutlastsAnOlderAnswer holds the answer to an earlier request until the build is cancelled. It must not bring the old state back.
@@ -101,14 +95,16 @@ func TestCancelOutlastsAnOlderAnswer(t *testing.T) {
 	for range 20 {
 		time.Sleep(5 * time.Millisecond)
 		h.Advance(time.Millisecond)
-		if text := h.Find("id:status").Text; text != "Cancelled" {
-			t.Fatalf("the build is %q again", text)
+		if says := textsOf(h.Find("id:status")); says[0] != "Cancelled" {
+			t.Fatalf("the build is %q again", says)
 		}
 	}
 }
 
 func TestCancelTooLate(t *testing.T) {
 	h := start(t, setup{})
+	// The page would hear from the log that the build ended, and take the button away before the press.
+	h.net.lose("/logs", false)
 	h.openBuild("4")
 	h.wait("id:cancel")
 	h.OnAlert = func(core.AlertConfig) int { return 1 }
@@ -145,7 +141,7 @@ func TestBuildAgain(t *testing.T) {
 				t.Errorf("sent %+v", sent)
 			}
 			h.Back()
-			h.wait("text:Queued · #5 ·")
+			h.listed("5", "Queued")
 		})
 	}
 }
@@ -163,8 +159,8 @@ func TestBuildAgainOnce(t *testing.T) {
 	h.Press("id:again")
 	h.wait("id:build-page >> text:Queued")
 	h.Back()
-	h.wait("text:· #5 ·")
-	if h.Exists("text:· #6 ·") {
+	h.wait(`text:/ #5$/`)
+	if h.Exists(`text:/ #6$/`) {
 		t.Error("a second build was started")
 	}
 }
@@ -209,7 +205,7 @@ func TestBuildFollowsUntilTheEnd(t *testing.T) {
 
 func TestBuildGone(t *testing.T) {
 	h := start(t, setup{})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	h.net.refuse("/builds/b4", http.StatusNotFound, cloudapi.CodeNotFound, "")
 	h.openBuild("4")
 	h.wait("id:stale >> text:It no longer exists")
@@ -246,7 +242,7 @@ func TestInstallOnAndroid(t *testing.T) {
 	h.openBuild("2")
 	id := h.packageID(0)
 	h.wait("text:expired")
-	if h.Enabled("id:install-" + h.packageID(1)) {
+	if h.Exists("id:install-" + h.packageID(1)) {
 		t.Error("an expired package can be installed")
 	}
 
@@ -311,6 +307,12 @@ func TestInstallCancel(t *testing.T) {
 	})
 	h.Press("id:install-" + id)
 	h.wait("id:install-progress")
+	// The file is open by then, so nothing makes it once the test's directory goes.
+	h.until("the download asks for the package", func() bool {
+		h.net.mu.Lock()
+		defer h.net.mu.Unlock()
+		return slices.ContainsFunc(h.net.requests, func(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, "/files/") })
+	})
 	h.Press("id:install-cancel")
 	h.gone("id:install-progress")
 	if h.Exists("id:install-failed") || len(h.Installs) != 0 {
@@ -332,4 +334,35 @@ func TestStorePackageIsNotInstalled(t *testing.T) {
 	if h.Exists("id:install-" + pkg.ID) {
 		t.Error("a package for a store can be installed")
 	}
+}
+
+// TestLiveLogComesBack opens a running build whose log does not answer at first. The page says so, and shows the lines once they are there.
+func TestLiveLogComesBack(t *testing.T) {
+	h := start(t, setup{})
+	h.listed("4")
+	h.net.lose("/logs", false)
+	h.openBuild("4")
+	h.wait("id:live-waiting >> text:The server cannot be reached.")
+	h.net.set(nil)
+	h.Advance(detailEvery)
+	h.wait("id:live >> text:compile")
+}
+
+func TestFailureIsSpoken(t *testing.T) {
+	h := start(t, setup{})
+	h.openBuild("3")
+	if said := h.wait("id:excerpt").Props.Label; said != "sync.go:84: error: undefined: conflictOf" {
+		t.Errorf("assistive technology says %q", said)
+	}
+}
+
+// TestNumberOfANewBuild opens a build that the list does not have yet.
+func TestNumberOfANewBuild(t *testing.T) {
+	h := start(t, setup{os: core.OSAndroid})
+	h.openBuild("3")
+	h.OnAlert = func(core.AlertConfig) int { return 0 }
+	h.Press("id:again")
+	h.until("the new build's number is the title", func() bool {
+		return slices.ContainsFunc(h.Query("id:build-page"), func(v *nsgotest.View) bool { return v.Screen.Title == "Build 5" })
+	})
 }

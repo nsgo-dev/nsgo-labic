@@ -34,7 +34,7 @@ func TestSignInThroughTheBrowser(t *testing.T) {
 			return h.cloud.Authorize(s.URL)
 		}
 		h.Press("id:sign-in")
-		h.wait("text:· #4 ·")
+		h.wait(`text:/ #4$/`)
 		for _, key := range h.Storage().Keys() {
 			if value, _ := h.Storage().GetItem(key); strings.Contains(value, "sandbox-token") {
 				t.Errorf("the token is in the storage under %q", key)
@@ -231,7 +231,7 @@ func TestPairByScanning(t *testing.T) {
 
 func TestSessionOfTheLastRun(t *testing.T) {
 	h := start(t, setup{})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	if len(h.AuthSessions) != 0 {
 		t.Error("the browser opened again")
 	}
@@ -252,19 +252,19 @@ func TestSecretsThatFail(t *testing.T) {
 func TestDemoNeedsNoNetwork(t *testing.T) {
 	h := start(t, setup{signedOut: true, offline: false, storage: map[string]string{}})
 	h.Press("id:demo")
-	h.wait("text:· #1284 ·")
+	h.wait(`text:/ #1284$/`)
 	h.openBuild("1282")
 	h.wait("text:Notes-1.8.2-arm64.apk")
 	if h.Exists("id:share") || h.Exists("text:Open in browser") {
 		t.Error("the demo offers pages of a server")
 	}
 	h.Back()
-	h.tab(1)
+	h.newBuild()
 	h.wait("id:start-build")
 	h.Press("id:start-build")
 	h.wait("id:build-page >> id:status")
 	h.wait("text:Succeeded")
-	h.tab(3)
+	h.tab(settingsTab)
 	h.Press("id:sign-out")
 	h.wait("id:welcome")
 	if len(h.net.requests) != 0 {
