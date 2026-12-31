@@ -141,6 +141,9 @@ noLog: There is no log.
 # Starting
 start: New build
 startBuild: Start build
+runsOn: Runs on
+yourHosts: Your build hosts
+clearFilter: Clear filter
 appFolder: App folder
 appFolderRoot: Root of the repository
 packagesFor: Packages for

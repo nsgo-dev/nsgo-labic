@@ -85,31 +85,86 @@
     });
   }
 
-  // Counts the chosen targets and what they reserve. data-minutes is the longest build of the plan, and data-rate the credits of a minute.
+  const quick = document.querySelector(".quick-toggle");
+  if (quick) {
+    const composer = document.getElementById(quick.getAttribute("aria-controls"));
+    quick.hidden = false;
+    quick.setAttribute("aria-expanded", String(!!composer.parentElement.querySelector("#refused")));
+    quick.addEventListener("click", () => {
+      const expand = quick.getAttribute("aria-expanded") === "false";
+      quick.setAttribute("aria-expanded", String(expand));
+      if (expand) composer.querySelector("select").focus();
+    });
+  }
+
+  // Recompute from the actual controls, including after back/forward navigation.
   const number = new Intl.NumberFormat("en-US");
   for (const form of document.querySelectorAll("form[data-minutes]")) {
     const boxes = [...form.querySelectorAll('input[name="target"]')];
+    const clear = form.querySelector("[data-clear]");
+    const done = form.querySelector("[data-done]");
+    const menu = form.querySelector("details.menu");
+    const problem = form.querySelector("[data-target-error]");
+    let attempted = false;
     const sync = () => {
       const chosen = boxes.filter((box) => box.checked);
       const own = form.querySelector('input[name="pool"]:checked')?.value === "self";
+      const hint = form.querySelector("[data-cloud-hint]");
+      if (hint) hint.hidden = own;
+      for (const rate of form.querySelectorAll(".matrix .sys + .ticks + .rate")) rate.hidden = own;
+      const store = form.querySelector('input[name="channel"]:checked')?.value === "store";
       const reserved = own ? 0 : chosen.reduce((sum, box) => sum + Number(box.dataset.rate), 0) * Number(form.dataset.minutes);
+      const total = form.querySelector("[data-total]");
+      if (total) total.textContent = chosen.length + " selected";
+      if (clear) clear.hidden = chosen.length === 0;
       for (const out of form.querySelectorAll("[data-count]")) {
-        out.textContent = chosen.length === 1 ? boxes.length === 1 ? "1 target" : chosen[0].getAttribute("aria-label") : (chosen.length || "no") + " targets";
+        out.textContent = chosen.length === 1 ? chosen[0].getAttribute("aria-label") : chosen.length ? chosen.length + " targets" : "Choose targets";
       }
       for (const out of form.querySelectorAll("[data-start]")) {
         out.textContent = chosen.length > 1 ? "Start " + chosen.length + " builds" : "Start build";
       }
       for (const row of form.querySelectorAll("[data-row]")) {
         row.hidden = !chosen.some((box) => box.value === row.dataset.row);
+        row.querySelector("[data-price]").hidden = own;
       }
-      for (const out of form.querySelectorAll("[data-reserved]")) {
-        out.textContent = number.format(reserved);
-      }
-      for (const out of form.querySelectorAll("[data-reserves]")) {
-        out.hidden = reserved === 0;
-      }
+      for (const out of form.querySelectorAll("[data-selected]")) out.hidden = !chosen.length;
+      for (const out of form.querySelectorAll("[data-reserved]")) out.textContent = number.format(reserved);
+      for (const out of form.querySelectorAll("[data-reserves]")) out.hidden = reserved === 0;
+      if (!problem) return;
+      const incompatible = chosen.find((box) => box.hasAttribute(own ? "data-cloud-only" : "data-own-only"));
+      const unsupported = store && chosen.find((box) => box.hasAttribute("data-no-store"));
+      let message = "";
+      if (incompatible) message = incompatible.getAttribute("aria-label") + " requires " + (own ? "NSGo Cloud." : "your build hosts.");
+      else if (unsupported) message = unsupported.getAttribute("aria-label") + " has no app store package.";
+      else if (!chosen.length && attempted) message = "Choose at least one target.";
+      problem.textContent = message;
+      problem.hidden = !message;
     };
+    if (clear) clear.addEventListener("click", () => {
+      attempted = false;
+      for (const box of boxes) box.checked = false;
+      sync();
+      boxes[0]?.focus();
+    });
+    if (done) {
+      done.hidden = false;
+      done.addEventListener("click", () => {
+        menu.open = false;
+        menu.querySelector("summary").focus();
+      });
+    }
+    if (problem) form.addEventListener("submit", (event) => {
+      if (event.submitter?.formNoValidate) return;
+      attempted = true;
+      sync();
+      if (problem.hidden) return;
+      event.preventDefault();
+      if (menu) menu.open = true;
+      problem.focus();
+      problem.scrollIntoView({ block: "center" });
+    });
     form.addEventListener("change", sync);
+    addEventListener("pageshow", sync);
     sync();
   }
 })();

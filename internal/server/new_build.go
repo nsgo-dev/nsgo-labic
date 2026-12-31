@@ -202,8 +202,24 @@ func (s *Server) renderNewBuild(w http.ResponseWriter, r *http.Request, user sto
 		s.buildFailure(w, r, "Could not load your repositories.", err)
 		return
 	}
-	id := r.URL.Query().Get("commit_of")
-	if form.Refused != nil {
+	// More options posts the draft to this page without creating builds or putting the form's CSRF token in the URL.
+	if r.Method == http.MethodPost && form.Refused == nil {
+		draft := buildForm(r)
+		if !slices.ContainsFunc(view.Repos, func(repo cloudapi.Repository) bool { return repo.ID == draft.RepositoryID }) {
+			s.fail(w, r, http.StatusBadRequest, "Choose a repository.")
+			return
+		}
+		view.Repository, view.Ref = draft.RepositoryID, draft.Ref
+		for _, system := range view.Grid.Systems {
+			for i, target := range system.Targets {
+				system.Targets[i].Checked = slices.Contains(draft.Targets, target.ID)
+			}
+		}
+	}
+	id := ""
+	if r.Method == http.MethodGet {
+		id = r.URL.Query().Get("commit_of")
+	} else if form.Refused != nil {
 		id = form.values.Get("commit_of")
 	}
 	if id != "" {

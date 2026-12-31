@@ -264,6 +264,10 @@ func (b *buildList) view(cx *core.Scope) base.NavPage {
 				{Value: showRunning, Label: m.FilterRunning(), TestID: "filter-running"}, {Value: showFailed, Label: m.FilterFailed(), TestID: "filter-failed"},
 			}, OnChange: func(show string) { b.choose(filter{show: show, repository: b.filter.GetUntracked().repository}) }}
 		}},
+		core.Show{When: func() bool { return b.filter.Get().repository != "" }, Then: func(cx *core.Scope) core.Node {
+			return group(cx, ui.FormRow{TitleFunc: b.repositoryName, Symbol: "line.3.horizontal.decrease.circle.fill", Icon: lucide.ListFilter, IconVariant: ui.FormRowIconPlain, IconColor: core.ColorAccent,
+				Control: ui.Button{Text: m.ClearFilter(), Variant: ui.ButtonTinted, TestID: "clear-repository", OnPress: func() { b.pick("") }}})
+		}},
 		core.Show{When: func() bool { return b.h.space.get().value.Suspended != "" }, Then: func(*core.Scope) core.Node {
 			return trouble("suspended", m.ErrorSuspended)
 		}},

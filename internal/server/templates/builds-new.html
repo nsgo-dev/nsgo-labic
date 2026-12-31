@@ -23,7 +23,8 @@
 {{end}}
 <label class="field"><span>App directory</span><input class="mono" name="app_dir" value="{{$new.AppDir}}" maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "new-build" "app_dir"}}>{{with $form.At "new-build" "app_dir"}}{{template "field-error" .}}{{end}}</label>
 </div>
-<fieldset class="field"{{with $form.Invalid "new-build" "target"}} aria-describedby="refused"{{end}}><legend>Targets</legend>{{template "targets" (args "Grid" $new.Grid "Rates" true)}}{{with $form.At "new-build" "target"}}{{template "field-error" .}}{{end}}</fieldset>
+{{if not $new.Grid.Targets}}<p class="note">No build machines are available for this workspace.</p>{{end}}
+<fieldset class="field"{{with $form.Invalid "new-build" "target"}} aria-describedby="refused"{{end}}><legend class="target-heading"><span>Targets</span><span class="dim" data-total aria-live="polite"></span><button class="btn plain small" type="button" data-clear hidden>Clear selection</button></legend>{{template "targets" (args "Grid" $new.Grid "Rates" true)}}<p class="err" data-target-error aria-live="polite" tabindex="-1" hidden></p>{{with $form.At "new-build" "target"}}{{template "field-error" .}}{{end}}</fieldset>
 <div class="choices">
 <fieldset class="field"><legend>Package for</legend><div class="seg"><label><input type="radio" name="channel" value=""{{if not $new.Channel}} checked{{end}}>Direct download</label><label><input type="radio" name="channel" value="store"{{if eq $new.Channel "store"}} checked{{end}}>App store</label></div>{{with $form.At "new-build" "channel"}}{{template "field-error" .}}{{end}}</fieldset>
 <fieldset class="field"><legend>Signing</legend><div class="seg long"><label><input type="radio" name="signing" value=""{{if not $new.Signing}} checked{{end}}>Required for app stores</label><label><input type="radio" name="signing" value="required"{{if eq $new.Signing "required"}} checked{{end}}>Required</label><label><input type="radio" name="signing" value="optional"{{if eq $new.Signing "optional"}} checked{{end}}>Not required</label></div>{{with $form.At "new-build" "signing"}}{{template "field-error" .}}{{end}}</fieldset>
@@ -31,12 +32,12 @@
 </div>
 </div>
 <aside class="order" aria-label="Summary">
-<div data-reserves hidden><ul>{{range $system := $new.Grid.Systems}}{{range .Targets}}<li data-row="{{.ID}}"{{if not .Checked}} hidden{{end}}><span>{{tile .ID "s"}}{{.Name}}</span><span class="dim">{{if .Rate}}{{.Rate}} a minute{{else}}your hosts{{end}}</span></li>{{end}}{{end}}</ul></div>
-<div>
-<p class="sum" data-reserves hidden><span class="mid">Reserves up to</span><b><span data-reserved></span></b></p>
+<div data-selected hidden><h2>Selected targets</h2><ul>{{range $system := $new.Grid.Systems}}{{range .Targets}}<li data-row="{{.ID}}"{{if not .Checked}} hidden{{end}}><span>{{tile .ID "s"}}{{.Name}}</span><span class="dim" data-price>{{if .Rate}}{{.Rate}} / min{{else}}Your hosts{{end}}</span></li>{{end}}{{end}}</ul></div>
+<div class="estimate">
+<p class="sum" data-reserves hidden><span class="mid">Reserve up to</span><b><span data-reserved></span> <small>credits</small></b></p>
 {{if not .Shell.Credits.Unlimited}}<p class="sum left"><span>Credits left</span><b>{{commas .Shell.Credits.Available}}</b></p>{{end}}
-<p class="hint">A build runs for {{$new.MaxMinutes}} minutes at most. What it does not use comes back when it ends.</p></div>
-<div><button class="btn primary wide" type="submit"><span data-start>Start build</span></button></div>
+<p class="hint" data-cloud-hint>{{$new.MaxMinutes}} minutes max per build. Unused credits are returned.</p></div>
+<div class="checkout"><span class="compact-cost" data-reserves hidden>Up to <b data-reserved></b> credits</span><button class="btn primary wide" type="submit"{{if not $new.Grid.Targets}} disabled{{end}}><span data-start>Start build</span></button></div>
 </aside>
 </div>
 </form>

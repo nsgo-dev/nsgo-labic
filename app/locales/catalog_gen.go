@@ -235,6 +235,9 @@ const (
 	textNoLog
 	textStart
 	textStartBuild
+	textRunsOn
+	textYourHosts
+	textClearFilter
 	textAppFolder
 	textAppFolderRoot
 	textPackagesFor
@@ -417,6 +420,9 @@ var keyOfText = [numTexts]string{
 	"noLog",
 	"start",
 	"startBuild",
+	"runsOn",
+	"yourHosts",
+	"clearFilter",
 	"appFolder",
 	"appFolderRoot",
 	"packagesFor",
@@ -597,6 +603,9 @@ Waiting for a machine
 There is no log.
 New build
 Start build
+Runs on
+Your build hosts
+Clear filter
 App folder
 Root of the repository
 Packages for
@@ -777,6 +786,9 @@ NSGo Cloud
 没有日志。
 新构建
 开始构建
+构建主机
+自托管主机
+清除筛选
 应用目录
 仓库根目录
 安装包用途
@@ -2494,6 +2506,27 @@ func StartBuild(cx *core.Scope) string { return textFor(cx, textStartBuild) }
 
 // StartBuild is the package's StartBuild in the language of msgs.
 func (msgs Messages) StartBuild() string { return msgs.text(textStartBuild) }
+
+// RunsOn says "Runs on"
+// in the language the app shows under cx.
+func RunsOn(cx *core.Scope) string { return textFor(cx, textRunsOn) }
+
+// RunsOn is the package's RunsOn in the language of msgs.
+func (msgs Messages) RunsOn() string { return msgs.text(textRunsOn) }
+
+// YourHosts says "Your build hosts"
+// in the language the app shows under cx.
+func YourHosts(cx *core.Scope) string { return textFor(cx, textYourHosts) }
+
+// YourHosts is the package's YourHosts in the language of msgs.
+func (msgs Messages) YourHosts() string { return msgs.text(textYourHosts) }
+
+// ClearFilter says "Clear filter"
+// in the language the app shows under cx.
+func ClearFilter(cx *core.Scope) string { return textFor(cx, textClearFilter) }
+
+// ClearFilter is the package's ClearFilter in the language of msgs.
+func (msgs Messages) ClearFilter() string { return msgs.text(textClearFilter) }
 
 // AppFolder says "App folder"
 // in the language the app shows under cx.

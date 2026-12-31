@@ -54,6 +54,10 @@ func (f *startForm) open() {
 		if text := core.Untracked(f.cx, func() string { text, _ := f.cx.Storage().GetItem(f.memory()); return text }); text != "" && json.Unmarshal([]byte(text), &last) != nil {
 			last = cloudapi.StartBuild{}
 		}
+		// A different repository has its own default branch and app directory.
+		if repo := f.h.builds.filter.GetUntracked().repository; repo != "" && repo != last.RepositoryID {
+			last.RepositoryID, last.Ref, last.AppDir = repo, "", ""
+		}
 		f.repository, f.branch = "", ""
 		f.failed.Set(nil)
 		f.choice.Set(last)
@@ -100,9 +104,10 @@ func (f *startForm) settle() {
 		if c.Target = target.ID; !target.Store {
 			c.Channel = ""
 		}
-		// The workspace's own machines build what NSGo Cloud has none for.
-		if c.Pool = ""; !slices.Contains(target.Pools, cloudapi.PoolPlatform) {
+		if !slices.Contains(target.Pools, cloudapi.PoolPlatform) {
 			c.Pool = cloudapi.PoolSelf
+		} else if !slices.Contains(target.Pools, cloudapi.PoolSelf) {
+			c.Pool = ""
 		}
 	}
 	f.choice.Set(c)
@@ -110,7 +115,11 @@ func (f *startForm) settle() {
 
 func (f *startForm) change(edit func(*cloudapi.StartBuild)) {
 	c := f.choice.GetUntracked()
+	previous := c.Target
 	edit(&c)
+	if previous != c.Target {
+		c.Pool = ""
+	}
 	f.choice.Set(c)
 	f.failed.Set(nil)
 }
@@ -214,6 +223,15 @@ func (f *startForm) fields(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return len(f.h.targets.get().value) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return f.targets(cx)
 		}, Else: f.noMachine},
+		core.Show{When: func() bool { return slices.Contains(target().Pools, cloudapi.PoolSelf) }, Then: func(cx *core.Scope) core.Node {
+			return group(cx, core.Show{When: func() bool { return slices.Contains(target().Pools, cloudapi.PoolPlatform) }, Then: func(*core.Scope) core.Node {
+				return ui.FormRow{Title: m.RunsOn(), Control: ui.Select[cloudapi.Pool]{Label: m.RunsOn(), TestID: "start-pool", Disabled: f.busy.Get,
+					Value: func() cloudapi.Pool { return f.choice.Get().Pool }, OnChange: func(pool cloudapi.Pool) { f.change(func(c *cloudapi.StartBuild) { c.Pool = pool }) },
+					Options: []ui.Option[cloudapi.Pool]{{Value: "", Label: "NSGo Cloud"}, {Value: cloudapi.PoolSelf, Label: m.YourHosts()}}}}
+			}, Else: func(*core.Scope) core.Node {
+				return ui.FormRow{Title: m.RunsOn(), Value: m.YourHosts}
+			}})
+		}},
 		core.Show{When: func() bool { return target().Store }, Then: func(cx *core.Scope) core.Node {
 			channel := func(c *cloudapi.StartBuild) *string { return &c.Channel }
 			section := group(cx, f.option("start-direct", m.ForDevices(), channel, ""), f.option("start-store", m.ForStore(), channel, cloudapi.ChannelStore))
@@ -224,8 +242,24 @@ func (f *startForm) fields(cx *core.Scope) core.Node {
 	}
 }
 
-// targets lists what can be built, all in sight.
+// Keep a short list visible. A long list uses the system picker so the package and the submit action stay in reach.
 func (f *startForm) targets(cx *core.Scope) core.Node {
+	m := locales.For(cx)
+	return core.Show{When: func() bool { return len(f.h.targets.get().value) > 4 }, Then: func(cx *core.Scope) core.Node {
+		return group(cx, ui.FormRow{Title: m.Target(), Control: ui.Select[string]{Label: m.Target(), TestID: "start-platform", Disabled: f.busy.Get,
+			Value:    func() string { return f.choice.Get().Target },
+			OnChange: func(id string) { f.change(func(c *cloudapi.StartBuild) { c.Target = id }) },
+			OptionsFunc: func() []ui.Option[string] {
+				var choices []ui.Option[string]
+				for _, target := range f.h.targets.get().value {
+					choices = append(choices, ui.Option[string]{Value: target.ID, Label: targetName(target.ID), TestID: "target-" + target.ID})
+				}
+				return choices
+			}}})
+	}, Else: f.targetRows}
+}
+
+func (f *startForm) targetRows(cx *core.Scope) core.Node {
 	m := locales.For(cx)
 	ids := core.NewMemoFunc(cx, func() []string {
 		all := f.h.targets.get().value

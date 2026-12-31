@@ -137,6 +137,9 @@ noLog: 没有日志。
 # Starting
 start: 新构建
 startBuild: 开始构建
+runsOn: 构建主机
+yourHosts: 自托管主机
+clearFilter: 清除筛选
 appFolder: 应用目录
 appFolderRoot: 仓库根目录
 packagesFor: 安装包用途

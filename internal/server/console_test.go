@@ -55,6 +55,37 @@ func TestConsolePagesHaveTheirOwnRoutes(t *testing.T) {
 	}
 }
 
+func TestComposerOptionsKeepTheDraftWithoutStartingBuilds(t *testing.T) {
+	h := newBuildHarness(t, "", "starter")
+	h.start(t)
+	_, list := h.get(t, "/builds")
+	if !strings.Contains(list, `formaction="/builds/new"`) {
+		t.Fatal("the composer has no separate action for more options")
+	}
+	for _, targets := range [][]string{{"windows_x64", "web"}, {}} {
+		form := h.form(t, url.Values{"ref": {"release/a&b"}, "target": targets})
+		resp, page := h.postFormBody(t, "/builds/new", form)
+		if resp.StatusCode != http.StatusOK || pageHeading(t, page) != "New build" {
+			t.Fatalf("options returned %d", resp.StatusCode)
+		}
+		for _, want := range []string{`value="101" data-branch="main" selected`, `name="ref" value="release/a&amp;b"`, `name="app_dir" value="."`} {
+			if !strings.Contains(page, want) {
+				t.Errorf("missing %s", want)
+			}
+		}
+		for _, id := range []string{"linux_x64", "windows_x64", "web"} {
+			checked := strings.Contains(page, `name="target" value="`+id+`" checked`)
+			if checked != slices.Contains(targets, id) {
+				t.Errorf("%s checked = %v for %v", id, checked, targets)
+			}
+		}
+	}
+	builds, err := h.store.BuildsByWorkspace(t.Context(), h.workspaceID, store.BuildFilter{Limit: 2})
+	if err != nil || len(builds) != 1 {
+		t.Fatalf("after opening options: %d builds, %v", len(builds), err)
+	}
+}
+
 // Every form reports a refusal once, on the page that has it.
 func TestRefusalsAppearOnThePageOfTheirForm(t *testing.T) {
 	h := newBuildHarness(t, "", "starter")
