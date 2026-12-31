@@ -68,8 +68,8 @@ var Parameters = map[string][]string{
 	"OtherServerTitle":   {"server"},
 	"SavedBuilds":        {"when"},
 	"BuildNumber":        {"number"},
-	"BuildLabel":         {"name", "target", "status", "when"},
-	"WorkspaceNamed":     {"name"},
+	"BuildLabel":         {"name", "target", "ref", "status", "when", "by"},
+	"OnlyRepository":     {"name"},
 	"RepositoryNamed":    {"name"},
 	"TargetForStore":     {"target"},
 	"OnPush":             {"name"},
@@ -77,7 +77,6 @@ var Parameters = map[string][]string{
 	"LatestOf":           {"ref"},
 	"PackageExpires":     {"when"},
 	"Day":                {"day"},
-	"Left":               {"amount"},
 	"Version":            {"version"},
 	"LastUsed":           {"when"},
 	"EndSessionTitle":    {"name"},
@@ -98,8 +97,8 @@ type Translation struct {
 	OtherServerTitle   func(server string) string
 	SavedBuilds        func(when string) string
 	BuildNumber        func(number int) string
-	BuildLabel         func(name string, target string, status string, when string) string
-	WorkspaceNamed     func(name string) string
+	BuildLabel         func(name string, target string, ref string, status string, when string, by string) string
+	OnlyRepository     func(name string) string
 	RepositoryNamed    func(name string) string
 	TargetForStore     func(target string) string
 	OnPush             func(name string) string
@@ -107,7 +106,6 @@ type Translation struct {
 	LatestOf           func(ref string) string
 	PackageExpires     func(when string) string
 	Day                func(hc string, day time.Time) string
-	Left               func(amount string) string
 	Version            func(version string) string
 	LastUsed           func(when string) string
 	EndSessionTitle    func(name string) string
@@ -137,11 +135,14 @@ const (
 	textOffline
 	textOfflineBody
 	textOpenWeb
+	textOpen
 	textNothingFound
 	textSignInGitHub
 	textSignIn
 	textPairWithCode
 	textTryDemo
+	textTagline
+	textPairTitle
 	textSigningIn
 	textFinishInBrowser
 	textSignInTimeout
@@ -152,6 +153,8 @@ const (
 	textServerInvalid
 	textServerNeedsHTTPS
 	textLocalNetworkDenied
+	textOrType
+	textCodeLasts
 	textScan
 	textScanFailed
 	textCode
@@ -164,12 +167,16 @@ const (
 	textUpdateBody
 	textBuilds
 	textBuild
+	textWorkspace
 	textNoWorkspace
 	textFilter
 	textFilterAll
 	textFilterMine
 	textFilterRunning
 	textFilterFailed
+	textActive
+	textToday
+	textYesterday
 	textAllRepositories
 	textLoadMore
 	textNothingFiltered
@@ -229,12 +236,16 @@ const (
 	textPackagesFor
 	textForDevices
 	textForStore
+	textNoMachine
+	textNoMachineBody
 	textSafeToRepeat
 	textUsage
 	textPlan
-	textCreditsReserved
 	textCreditsExtra
 	textResetsOn
+	textLeft
+	textUsed
+	textReserved
 	textSettings
 	textDemo
 	textLeaveDemo
@@ -293,11 +304,14 @@ var keyOfText = [numTexts]string{
 	"offline",
 	"offlineBody",
 	"openWeb",
+	"open",
 	"nothingFound",
 	"signInGitHub",
 	"signIn",
 	"pairWithCode",
 	"tryDemo",
+	"tagline",
+	"pairTitle",
 	"signingIn",
 	"finishInBrowser",
 	"signInTimeout",
@@ -308,6 +322,8 @@ var keyOfText = [numTexts]string{
 	"serverInvalid",
 	"serverNeedsHTTPS",
 	"localNetworkDenied",
+	"orType",
+	"codeLasts",
 	"scan",
 	"scanFailed",
 	"code",
@@ -320,12 +336,16 @@ var keyOfText = [numTexts]string{
 	"updateBody",
 	"builds",
 	"build",
+	"workspace",
 	"noWorkspace",
 	"filter",
 	"filterAll",
 	"filterMine",
 	"filterRunning",
 	"filterFailed",
+	"active",
+	"today",
+	"yesterday",
 	"allRepositories",
 	"loadMore",
 	"nothingFiltered",
@@ -385,12 +405,16 @@ var keyOfText = [numTexts]string{
 	"packagesFor",
 	"forDevices",
 	"forStore",
+	"noMachine",
+	"noMachineBody",
 	"safeToRepeat",
 	"usage",
 	"plan",
-	"creditsReserved",
 	"creditsExtra",
 	"resetsOn",
+	"left",
+	"used",
+	"reserved",
 	"settings",
 	"demo",
 	"leaveDemo",
@@ -447,11 +471,14 @@ Could not load this
 You are offline.
 Builds show again once you are connected.
 Open in browser
+Open
 Nothing found
 Sign in with GitHub
 Sign in
 Use a code
 Try a demo
+Builds, signs and packages NSGo apps
+Sign in with a code
 Signing in…
 Finish in the browser.
 Signing in took too long. Try again.
@@ -462,6 +489,8 @@ Address
 Enter the address of a server, such as cloud.nsgo.dev.
 This server needs an address that starts with https.
 Allow access to the local network in the system settings to use this server.
+or type it
+Codes work once, for 5 minutes.
 Scan the code
 The camera could not be used. Type the code instead.
 Code
@@ -474,12 +503,16 @@ Update NSGo Cloud
 The server needs a newer version of this app.
 Builds
 Build
+Workspace
 You are not in a workspace yet.
 Show
 All
 Mine
 Active
 Failed
+Active
+Today
+Yesterday
 All repositories
 Load more
 No matching builds
@@ -532,19 +565,23 @@ Following
 Reconnecting…
 Waiting for a machine
 There is no log.
-Start
+New build
 Start build
 App folder
 Root of the repository
 Packages for
 Direct install
 App store
+No build machine yet
+Connect one on the web to build.
 Try again. It will not start a second build.
 Usage
 Plan
-Reserved for active builds
 Extra credits
 Resets on
+Left
+Used
+Reserved
 Settings
 Demo
 Leave the demo
@@ -601,11 +638,14 @@ NSGo Cloud
 当前没有网络连接。
 恢复连接后会重新显示构建。
 在浏览器中打开
+打开
 没有找到
 使用 GitHub 登录
 登录
 使用配对码
 试用演示
+构建、签名和打包 NSGo 应用
+使用配对码登录
 正在登录…
 请在浏览器中完成登录。
 登录超时，请重试。
@@ -616,6 +656,8 @@ NSGo Cloud
 请输入服务器地址，例如 cloud.nsgo.dev。
 此服务器的地址必须以 https 开头。
 请在系统设置中允许访问本地网络，才能使用此服务器。
+或手动输入
+配对码 5 分钟内有效，只能使用一次。
 扫描二维码
 无法使用相机，请手动输入配对码。
 配对码
@@ -628,12 +670,16 @@ NSGo Cloud
 服务器需要更新版本的应用。
 构建
 构建
+工作区
 您还没有加入工作区。
 显示
 全部
 我的
 进行中
 失败
+进行中
+今天
+昨天
 全部仓库
 加载更多
 没有符合条件的构建
@@ -693,12 +739,16 @@ NSGo Cloud
 安装包用途
 直接安装
 应用商店
+还没有可用的构建机
+请先在网页上连接一台。
 可以重试，不会重复开始构建。
 用量
 方案
-进行中的构建预留
 额外额度
 重置日期
+剩余
+已用
+预留
 设置
 演示
 退出演示
@@ -814,8 +864,8 @@ func init() {
 		i18n.MessageSpec{Key: "otherServerTitle", Params: []i18n.Param{{Name: "server", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "savedBuilds", Params: []i18n.Param{{Name: "when", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "buildNumber", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "buildLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "target", Kind: i18n.ParamString}, {Name: "status", Kind: i18n.ParamString}, {Name: "when", Kind: i18n.ParamString}}},
-		i18n.MessageSpec{Key: "workspaceNamed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "buildLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "target", Kind: i18n.ParamString}, {Name: "ref", Kind: i18n.ParamString}, {Name: "status", Kind: i18n.ParamString}, {Name: "when", Kind: i18n.ParamString}, {Name: "by", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "onlyRepository", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNamed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "targetForStore", Params: []i18n.Param{{Name: "target", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "onPush", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -823,7 +873,6 @@ func init() {
 		i18n.MessageSpec{Key: "latestOf", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "packageExpires", Params: []i18n.Param{{Name: "when", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "day", Params: []i18n.Param{{Name: "day", Kind: i18n.ParamTime}}},
-		i18n.MessageSpec{Key: "left", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "version", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "lastUsed", Params: []i18n.Param{{Name: "when", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "endSessionTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -886,8 +935,8 @@ func Supply(lang string, t Translation) {
 	if t.BuildLabel != nil {
 		s.BuildLabel = t.BuildLabel
 	}
-	if t.WorkspaceNamed != nil {
-		s.WorkspaceNamed = t.WorkspaceNamed
+	if t.OnlyRepository != nil {
+		s.OnlyRepository = t.OnlyRepository
 	}
 	if t.RepositoryNamed != nil {
 		s.RepositoryNamed = t.RepositoryNamed
@@ -909,9 +958,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.Day != nil {
 		s.Day = t.Day
-	}
-	if t.Left != nil {
-		s.Left = t.Left
 	}
 	if t.Version != nil {
 		s.Version = t.Version
@@ -1095,7 +1141,7 @@ func (msgs Messages) Updated(when string) string {
 		case "", "en":
 			return "Updated " + msgs.arg(when) + "."
 		case "zh-Hans":
-			return "更新于" + when + "。"
+			return "上次更新：" + when + "。"
 		}
 	}
 }
@@ -1106,6 +1152,13 @@ func OpenWeb(cx *core.Scope) string { return textFor(cx, textOpenWeb) }
 
 // OpenWeb is the package's OpenWeb in the language of msgs.
 func (msgs Messages) OpenWeb() string { return msgs.text(textOpenWeb) }
+
+// Open says "Open"
+// in the language the app shows under cx.
+func Open(cx *core.Scope) string { return textFor(cx, textOpen) }
+
+// Open is the package's Open in the language of msgs.
+func (msgs Messages) Open() string { return msgs.text(textOpen) }
 
 // NothingFound says "Nothing found"
 // in the language the app shows under cx.
@@ -1141,6 +1194,20 @@ func TryDemo(cx *core.Scope) string { return textFor(cx, textTryDemo) }
 
 // TryDemo is the package's TryDemo in the language of msgs.
 func (msgs Messages) TryDemo() string { return msgs.text(textTryDemo) }
+
+// Tagline says "Builds, signs and packages NSGo apps"
+// in the language the app shows under cx.
+func Tagline(cx *core.Scope) string { return textFor(cx, textTagline) }
+
+// Tagline is the package's Tagline in the language of msgs.
+func (msgs Messages) Tagline() string { return msgs.text(textTagline) }
+
+// PairTitle says "Sign in with a code"
+// in the language the app shows under cx.
+func PairTitle(cx *core.Scope) string { return textFor(cx, textPairTitle) }
+
+// PairTitle is the package's PairTitle in the language of msgs.
+func (msgs Messages) PairTitle() string { return msgs.text(textPairTitle) }
 
 // SigningIn says "Signing in…"
 // in the language the app shows under cx.
@@ -1298,7 +1365,7 @@ func (msgs Messages) UseDefault(name string) string {
 	}
 }
 
-// PairHow says "Sign in to {server} on another device and choose to connect a phone. It shows a code that works for 5 minutes."
+// PairHow says "On another device, open Devices on {server} and connect a phone."
 // in the language the app shows under cx.
 func PairHow(cx *core.Scope, server string) string { return For(cx).PairHow(server) }
 
@@ -1334,12 +1401,26 @@ func (msgs Messages) PairHow(server string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "Sign in to " + msgs.arg(server) + " on another device and choose to connect a phone. It shows a code that works for 5 minutes."
+			return "On another device, open Devices on " + msgs.arg(server) + " and connect a phone."
 		case "zh-Hans":
-			return "在另一台设备上登录 " + server + "，选择连接手机。页面会显示一个 5 分钟内有效的配对码。"
+			return "在另一台设备上打开 " + server + " 的“设备”页，选择连接手机。"
 		}
 	}
 }
+
+// OrType says "or type it"
+// in the language the app shows under cx.
+func OrType(cx *core.Scope) string { return textFor(cx, textOrType) }
+
+// OrType is the package's OrType in the language of msgs.
+func (msgs Messages) OrType() string { return msgs.text(textOrType) }
+
+// CodeLasts says "Codes work once, for 5 minutes."
+// in the language the app shows under cx.
+func CodeLasts(cx *core.Scope) string { return textFor(cx, textCodeLasts) }
+
+// CodeLasts is the package's CodeLasts in the language of msgs.
+func (msgs Messages) CodeLasts() string { return msgs.text(textCodeLasts) }
 
 // Scan says "Scan the code"
 // in the language the app shows under cx.
@@ -1554,93 +1635,57 @@ func (msgs Messages) BuildNumber(number int) string {
 	}
 }
 
-// BuildLabel says "{name}, {target}, {status}, {when}"
+// BuildLabel says "{name}, {target}, {ref}, {status}, {when}, {by}"
 // in the language the app shows under cx.
-func BuildLabel(cx *core.Scope, name string, target string, status string, when string) string {
-	return For(cx).BuildLabel(name, target, status, when)
+func BuildLabel(cx *core.Scope, name string, target string, ref string, status string, when string, by string) string {
+	return For(cx).BuildLabel(name, target, ref, status, when, by)
 }
 
 // BuildLabel is the package's BuildLabel in the language of msgs.
-func (msgs Messages) BuildLabel(name string, target string, status string, when string) string {
+func (msgs Messages) BuildLabel(name string, target string, ref string, status string, when string, by string) string {
 	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BuildLabel(name, target, status, when))
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BuildLabel(name, target, ref, status, when, by))
 	}
 	s := supplied.Load()
 	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
 		if lang != "" {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "buildLabel", name, target, status, when); ok {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "buildLabel", name, target, ref, status, when, by); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[lang].BuildLabel; f != nil {
-					return f(name, target, status, when)
+					return f(name, target, ref, status, when, by)
 				}
 			}
 		} else {
 			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "buildLabel", name, target, status, when); ok {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "buildLabel", name, target, ref, status, when, by); ok {
 					return t
 				}
 			}
 			if s != nil {
 				if f := (*s)[Source].BuildLabel; f != nil {
-					return f(name, target, status, when)
+					return f(name, target, ref, status, when, by)
 				}
 			}
 		}
 		switch lang {
 		case "", "en":
-			return msgs.arg(name) + ", " + msgs.arg(target) + ", " + msgs.arg(status) + ", " + msgs.arg(when)
+			return msgs.arg(name) + ", " + msgs.arg(target) + ", " + msgs.arg(ref) + ", " + msgs.arg(status) + ", " + msgs.arg(when) + ", " + msgs.arg(by)
 		case "zh-Hans":
-			return name + "，" + target + "，" + status + "，" + when
+			return name + "，" + target + "，" + ref + "，" + status + "，" + when + "，" + by
 		}
 	}
 }
 
-// WorkspaceNamed says "Workspace: {name}"
+// Workspace says "Workspace"
 // in the language the app shows under cx.
-func WorkspaceNamed(cx *core.Scope, name string) string { return For(cx).WorkspaceNamed(name) }
+func Workspace(cx *core.Scope) string { return textFor(cx, textWorkspace) }
 
-// WorkspaceNamed is the package's WorkspaceNamed in the language of msgs.
-func (msgs Messages) WorkspaceNamed(name string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.WorkspaceNamed(name))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "workspaceNamed", name); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].WorkspaceNamed; f != nil {
-					return f(name)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "workspaceNamed", name); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].WorkspaceNamed; f != nil {
-					return f(name)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Workspace: " + msgs.arg(name)
-		case "zh-Hans":
-			return "工作区：" + name
-		}
-	}
-}
+// Workspace is the package's Workspace in the language of msgs.
+func (msgs Messages) Workspace() string { return msgs.text(textWorkspace) }
 
 // NoWorkspace says "You are not in a workspace yet."
 // in the language the app shows under cx.
@@ -1684,12 +1729,76 @@ func FilterFailed(cx *core.Scope) string { return textFor(cx, textFilterFailed) 
 // FilterFailed is the package's FilterFailed in the language of msgs.
 func (msgs Messages) FilterFailed() string { return msgs.text(textFilterFailed) }
 
+// Active says "Active"
+// in the language the app shows under cx.
+func Active(cx *core.Scope) string { return textFor(cx, textActive) }
+
+// Active is the package's Active in the language of msgs.
+func (msgs Messages) Active() string { return msgs.text(textActive) }
+
+// Today says "Today"
+// in the language the app shows under cx.
+func Today(cx *core.Scope) string { return textFor(cx, textToday) }
+
+// Today is the package's Today in the language of msgs.
+func (msgs Messages) Today() string { return msgs.text(textToday) }
+
+// Yesterday says "Yesterday"
+// in the language the app shows under cx.
+func Yesterday(cx *core.Scope) string { return textFor(cx, textYesterday) }
+
+// Yesterday is the package's Yesterday in the language of msgs.
+func (msgs Messages) Yesterday() string { return msgs.text(textYesterday) }
+
 // AllRepositories says "All repositories"
 // in the language the app shows under cx.
 func AllRepositories(cx *core.Scope) string { return textFor(cx, textAllRepositories) }
 
 // AllRepositories is the package's AllRepositories in the language of msgs.
 func (msgs Messages) AllRepositories() string { return msgs.text(textAllRepositories) }
+
+// OnlyRepository says "Show only {name}"
+// in the language the app shows under cx.
+func OnlyRepository(cx *core.Scope, name string) string { return For(cx).OnlyRepository(name) }
+
+// OnlyRepository is the package's OnlyRepository in the language of msgs.
+func (msgs Messages) OnlyRepository(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.OnlyRepository(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "onlyRepository", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].OnlyRepository; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "onlyRepository", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].OnlyRepository; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Show only " + msgs.arg(name)
+		case "zh-Hans":
+			return "只看 " + name
+		}
+	}
+}
 
 // LoadMore says "Load more"
 // in the language the app shows under cx.
@@ -2308,7 +2417,7 @@ func NoLog(cx *core.Scope) string { return textFor(cx, textNoLog) }
 // NoLog is the package's NoLog in the language of msgs.
 func (msgs Messages) NoLog() string { return msgs.text(textNoLog) }
 
-// Start says "Start"
+// Start says "New build"
 // in the language the app shows under cx.
 func Start(cx *core.Scope) string { return textFor(cx, textStart) }
 
@@ -2357,6 +2466,20 @@ func ForStore(cx *core.Scope) string { return textFor(cx, textForStore) }
 // ForStore is the package's ForStore in the language of msgs.
 func (msgs Messages) ForStore() string { return msgs.text(textForStore) }
 
+// NoMachine says "No build machine yet"
+// in the language the app shows under cx.
+func NoMachine(cx *core.Scope) string { return textFor(cx, textNoMachine) }
+
+// NoMachine is the package's NoMachine in the language of msgs.
+func (msgs Messages) NoMachine() string { return msgs.text(textNoMachine) }
+
+// NoMachineBody says "Connect one on the web to build."
+// in the language the app shows under cx.
+func NoMachineBody(cx *core.Scope) string { return textFor(cx, textNoMachineBody) }
+
+// NoMachineBody is the package's NoMachineBody in the language of msgs.
+func (msgs Messages) NoMachineBody() string { return msgs.text(textNoMachineBody) }
+
 // SafeToRepeat says "Try again. It will not start a second build."
 // in the language the app shows under cx.
 func SafeToRepeat(cx *core.Scope) string { return textFor(cx, textSafeToRepeat) }
@@ -2377,13 +2500,6 @@ func Plan(cx *core.Scope) string { return textFor(cx, textPlan) }
 
 // Plan is the package's Plan in the language of msgs.
 func (msgs Messages) Plan() string { return msgs.text(textPlan) }
-
-// CreditsReserved says "Reserved for active builds"
-// in the language the app shows under cx.
-func CreditsReserved(cx *core.Scope) string { return textFor(cx, textCreditsReserved) }
-
-// CreditsReserved is the package's CreditsReserved in the language of msgs.
-func (msgs Messages) CreditsReserved() string { return msgs.text(textCreditsReserved) }
 
 // CreditsExtra says "Extra credits"
 // in the language the app shows under cx.
@@ -2442,48 +2558,26 @@ func (msgs Messages) Day(day time.Time) string {
 	}
 }
 
-// Left says "{amount} left"
+// Left says "Left"
 // in the language the app shows under cx.
-func Left(cx *core.Scope, amount string) string { return For(cx).Left(amount) }
+func Left(cx *core.Scope) string { return textFor(cx, textLeft) }
 
 // Left is the package's Left in the language of msgs.
-func (msgs Messages) Left(amount string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.Left(amount))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "left", amount); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].Left; f != nil {
-					return f(amount)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "left", amount); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].Left; f != nil {
-					return f(amount)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return msgs.arg(amount) + " left"
-		case "zh-Hans":
-			return "剩余 " + amount
-		}
-	}
-}
+func (msgs Messages) Left() string { return msgs.text(textLeft) }
+
+// Used says "Used"
+// in the language the app shows under cx.
+func Used(cx *core.Scope) string { return textFor(cx, textUsed) }
+
+// Used is the package's Used in the language of msgs.
+func (msgs Messages) Used() string { return msgs.text(textUsed) }
+
+// Reserved says "Reserved"
+// in the language the app shows under cx.
+func Reserved(cx *core.Scope) string { return textFor(cx, textReserved) }
+
+// Reserved is the package's Reserved in the language of msgs.
+func (msgs Messages) Reserved() string { return msgs.text(textReserved) }
 
 // Settings says "Settings"
 // in the language the app shows under cx.

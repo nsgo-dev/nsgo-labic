@@ -301,11 +301,11 @@ func (h *harness) becomes(status string) {
 	const shown = "id:build-page >> id:status"
 	for end := time.Now().Add(machineTime); time.Now().Before(end); time.Sleep(500 * time.Millisecond) {
 		h.Advance(detailEvery)
-		if h.Exists(shown) && h.Find(shown).Text == status {
+		if h.Exists(shown) && textsOf(h.Find(shown))[0] == status {
 			return
 		}
 	}
-	h.t.Fatalf("the build is %q, not %q", h.Find(shown).Text, status)
+	h.t.Fatalf("the build is %q, not %q", textsOf(h.Find(shown)), status)
 }
 
 // TestAppWithTheServer uses the app with the real server, from the pairing code to the package on the phone.
@@ -321,10 +321,9 @@ func TestAppWithTheServer(t *testing.T) {
 	h.Press("id:pair-submit")
 	h.wait("id:no-builds")
 
-	h.tab(1)
+	h.newBuild()
 	h.wait("id:start-repository >> text:acme/notes")
-	h.Press("id:start-target")
-	h.Press(`text:"Android"`)
+	h.Press("id:target-android_arm64")
 	h.Clear("id:start-ref")
 	h.Type("id:start-ref", "missing")
 	h.Press("id:start-build")
@@ -391,12 +390,12 @@ func TestAppWithTheServer(t *testing.T) {
 	h.says("id:reason", "nsgo build failed")
 
 	h.Back()
-	h.wait(`text:/^Failed · #\d+ · main · alice$/`)
-	h.wait("text:Succeeded · #")
-	h.wait("text:Cancelled · #")
+	h.wait("label:/^notes #[0-9]+, Android, .+, Failed, .+, alice$/")
+	h.wait("label:/, Succeeded, /")
+	h.wait("label:/, Cancelled, /")
 	h.Press("id:filter-failed")
-	h.gone("text:Succeeded · #")
-	h.wait("text:Failed · #")
+	h.gone("label:/, Succeeded, /")
+	h.wait("label:/, Failed, /")
 
 	h.tab(usageTab)
 	h.PullToRefresh("id:usage-page-scroll")
@@ -435,7 +434,7 @@ func TestSignInWithTheServer(t *testing.T) {
 	h.wait("id:no-builds")
 
 	c.submit(c.find(endSignIn, c.open("/devices")))
-	h.PullToRefresh("id:builds-list")
+	h.PullToRefresh("id:builds-page-scroll")
 	h.wait("id:sign-in-problem >> text:Your sign-in ended")
 	h.Press("id:pair")
 	h.Type("id:pair-code", strings.ToLower(strings.ReplaceAll(c.find(codeLine, c.submit("/devices/pair")), "-", " ")))

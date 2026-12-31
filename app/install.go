@@ -287,17 +287,17 @@ func (i *installer) view(cx *core.Scope, p cloudapi.Package) core.Node {
 		var n notice
 		switch phase.Get() {
 		case installAsking:
-			n = notice{icon: lucide.ShieldAlert, color: core.ColorWarning, text: m.InstallAsk, testID: "install-ask",
+			n = notice{symbol: "exclamationmark.shield.fill", icon: lucide.ShieldAlert, color: core.ColorWarning, bare: true, text: m.InstallAsk, testID: "install-ask",
 				action: ui.Button{Text: m.InstallAllow(), Size: ui.SizeSmall, TestID: "install-allow", OnPress: func() { i.allow(p) }}}
 		case installDownloading:
 			return core.HStack(core.Style{Gap: 12, AlignItems: core.AlignCenter},
 				ui.Progress{Label: m.Downloading(), TestID: "install-progress", Value: func() float32 { return i.state.Get().done }, Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1)}},
 				ui.Button{Text: m.Cancel(), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "install-cancel", OnPress: i.cancel})
 		case installOpened:
-			n = notice{icon: lucide.CircleCheck, color: core.ColorSuccess, text: m.InstallOpened, testID: "install-opened"}
+			n = notice{symbol: "checkmark.circle.fill", icon: lucide.CircleCheck, color: core.ColorSuccess, bare: true, text: m.InstallOpened, testID: "install-opened"}
 		case installFailed:
-			n = notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "install-failed", text: func() string { return i.problem(m, i.state.Get().err) },
-				action: ui.Button{Text: m.Retry(), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "install-retry", OnPress: func() { i.install(p) }}}
+			n = trouble("install-failed", func() string { return i.problem(m, i.state.Get().err) })
+			n.bare, n.action = true, ui.Button{Text: m.Retry(), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "install-retry", OnPress: func() { i.install(p) }}
 		default:
 			return core.Group{}
 		}

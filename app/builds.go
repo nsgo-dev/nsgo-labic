@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -35,6 +36,9 @@ const (
 	showRunning = "running"
 	showFailed  = "failed"
 )
+
+// grouped reports whether the list has titles for the days.
+func (f filter) grouped() bool { return f.show == showAll || f.show == showMine }
 
 func (f filter) query() cloudapi.BuildFilter {
 	q := cloudapi.BuildFilter{RepositoryID: f.repository, Mine: f.show == showMine, Limit: pageSize}
@@ -66,9 +70,11 @@ func newBuildList(cx *core.Scope, h *shell) *buildList {
 	}
 	b.list.recall(b.cacheKey())
 	b.reload()
-	every(cx, listEvery, func() bool {
-		return h.online() && slices.ContainsFunc(b.items(), func(b cloudapi.Build) bool { return !b.Status.Ended() })
-	}, b.reload)
+	unfinished := func() bool {
+		return slices.ContainsFunc(b.items(), func(b cloudapi.Build) bool { return !b.Status.Ended() })
+	}
+	every(cx, listEvery, func() bool { return h.online() && unfinished() }, b.reload)
+	every(cx, time.Second, func() bool { return h.on(route{}) && unfinished() }, h.tickSecond)
 	return b
 }
 
@@ -151,136 +157,270 @@ func (b *buildList) find(id string) (cloudapi.Build, bool) {
 	return cloudapi.Build{}, false
 }
 
+// buildGroup is builds that stand together in the list. Only the groups of a grouped list have a title.
+type buildGroup struct {
+	title  string
+	builds []cloudapi.Build
+}
+
+// groupsOf puts builds into groups. Grouped, what has not ended comes first, and the rest is by the day it was created where now is.
+func groupsOf(m locales.Messages, lang string, builds []cloudapi.Build, now time.Time, grouped bool) []buildGroup {
+	if len(builds) == 0 {
+		return nil
+	}
+	if !grouped {
+		return []buildGroup{{builds: builds}}
+	}
+	var active, days []buildGroup
+	for _, b := range builds {
+		if !b.Status.Ended() {
+			if active == nil {
+				active = []buildGroup{{title: m.Active()}}
+			}
+			active[0].builds = append(active[0].builds, b)
+			continue
+		}
+		at := b.CreatedAt.In(now.Location())
+		if at.After(now) {
+			// A server's clock ahead of the device's makes no day after today.
+			at = now
+		}
+		title := dayName(m, lang, at, now)
+		i := slices.IndexFunc(days, func(g buildGroup) bool { return g.title == title })
+		if i < 0 {
+			i, days = len(days), append(days, buildGroup{title: title})
+		}
+		days[i].builds = append(days[i].builds, b)
+	}
+	return append(active, days...)
+}
+
+// sameDay reports whether two times of one place are on the same day.
+func sameDay(a, b time.Time) bool { return a.Year() == b.Year() && a.YearDay() == b.YearDay() }
+
+func dayName(m locales.Messages, lang string, at, now time.Time) string {
+	switch {
+	case sameDay(at, now):
+		return m.Today()
+	case sameDay(at, now.AddDate(0, 0, -1)):
+		return m.Yesterday()
+	case at.Year() == now.Year():
+		return i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: "MMMd"})
+	}
+	return i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: "yMMMd"})
+}
+
 func (b *buildList) view(cx *core.Scope) base.NavPage {
 	m := locales.For(cx)
-	var scroll core.Ref
 	pull := core.NewSignal(cx, false)
 	cx.Effect(func() {
 		if !b.list.get().loading {
 			pull.Set(false)
 		}
 	})
-	return page{title: m.Builds(), testID: "builds-page"}.with(cx, &scroll, core.List{
-		Ref: &scroll, TestID: "builds-list", EstimatedSize: 66,
-		Count: func() int { return len(b.items()) },
-		Key:   func(i int) any { return b.items()[i].ID },
-		Row:   b.row,
-		StyleFunc: func() core.Style {
-			return core.Style{FlexGrow: 1, Padding: core.Edges{Top: 12, Right: pad, Bottom: pad + ui.TabBarInset(cx), Left: pad}, PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Left: core.EnvSafeArea}}
-		},
-		OnRefresh:  func() { pull.Set(true); mobile.PlayHaptic(cx, core.HapticSelection); b.reload(); b.h.loadSpace() },
-		Refreshing: pull.Get, OnLoadMore: b.loadMore,
-		Header: b.header(cx), Empty: core.Dynamic(b.empty),
-		Footer: core.Show{When: func() bool { return b.more.get().loading }, Then: func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.All(pad)}, Children: []core.Node{ui.Spinner{Size: 18, Label: m.Loading()}}}
-		}, Else: func(*core.Scope) core.Node {
-			return core.Show{When: func() bool { return b.more.get().err != nil }, Then: func(*core.Scope) core.Node {
-				return ui.Button{Text: m.LoadMore(), Variant: ui.ButtonGhost, TestID: "load-more", Style: core.Style{AlignSelf: core.AlignCenter}, OnPress: b.loadMore}
-			}}
-		}},
-	})
-}
-
-func (b *buildList) header(cx *core.Scope) core.Node {
-	m := locales.For(cx)
-	var chips []core.Node
-	if all := core.Untracked(cx, b.h.me.get).value.Workspaces; len(all) > 1 {
-		items := make([]core.Node, len(all))
-		for i, w := range all {
-			items[i] = ui.MenuItem{Text: w.Name, TestID: "workspace-" + w.ID, Checked: func() bool { return w.ID == b.h.workspace.ID }, OnSelect: func() { b.h.choose(w.ID) }}
+	// The days change at midnight, and not with every tick of the clock.
+	today := core.NewMemoFunc(cx, b.h.clock.Get, sameDay)
+	groups := core.NewMemoFunc(cx, func() []buildGroup {
+		return groupsOf(m, cx.Env().Locale(), b.items(), today.Get(), b.filter.Get().grouped())
+	}, nil)
+	shown := page{title: m.Builds(), testID: "builds-page", leading: b.h.workspaceMenu(cx, "workspace"), loadingMore: func() bool { return b.more.get().loading }, more: func() {
+		if b.more.now().err == nil {
+			b.loadMore()
 		}
-		chips = append(chips, ui.Menu{Label: m.WorkspaceNamed(b.h.workspace.Name), TestID: "workspace", Children: items, Trigger: ui.Button{Text: b.h.workspace.Name, Icon: lucide.ChevronsUpDown, Variant: ui.ButtonSecondary}})
+	}}
+	repos := core.NewMemoFunc(cx, func() []cloudapi.Repository { return b.h.repos.get().value }, slices.Equal[[]cloudapi.Repository])
+	// Whoever filters by a repository can always take the filter away.
+	filters := func() bool { return len(repos.Get()) > 1 || b.filter.Get().repository != "" }
+	starts := func() bool { return b.h.mayBuild && len(b.h.repos.get().value) > 0 }
+	shown.trailing = []core.Node{
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if !filters() {
+				return nil
+			}
+			return b.repositoryMenu(cx, repos.Get())
+		}),
+		core.Show{When: starts, Then: func(cx *core.Scope) core.Node {
+			return ui.IconButton{Icon: lucide.Plus, Label: m.Start(), TestID: "new-build", Tint: func() core.Color { return core.ColorAccent }, OnPress: b.h.form.open}
+		}},
 	}
-	chips = append(chips, core.Show{When: func() bool { return len(b.h.repos.get().value) > 1 }, Then: func(cx *core.Scope) core.Node { return b.repositoryMenu(cx) }})
-	return core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Bottom: 8}}, Children: []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: chips},
-		ui.Tabs[string]{Label: m.Filter(), TestID: "filter", Equal: true, Value: func() string { return b.filter.Get().show }, Options: []ui.Option[string]{
-			{Value: showAll, Label: m.FilterAll(), TestID: "filter-all"}, {Value: showMine, Label: m.FilterMine(), TestID: "filter-mine"},
-			{Value: showRunning, Label: m.FilterRunning(), TestID: "filter-running"}, {Value: showFailed, Label: m.FilterFailed(), TestID: "filter-failed"},
-		}, OnChange: func(show string) { b.choose(filter{show: show, repository: b.filter.GetUntracked().repository}) }},
+	shown.symbols = func() []core.HeaderSymbol {
+		var out []core.HeaderSymbol
+		if filters() {
+			name := "line.3.horizontal.decrease.circle"
+			if b.filter.Get().repository != "" {
+				name += ".fill"
+			}
+			out = append(out, core.HeaderSymbol{Name: name, Label: m.RepositoryNamed(b.repositoryName())})
+		}
+		if starts() {
+			out = append(out, core.HeaderSymbol{Name: "plus", Label: m.Start()})
+		}
+		return out
+	}
+	return shown.scrolling(cx, func() { pull.Set(true); mobile.PlayHaptic(cx, core.HapticSelection); b.reload(); b.h.loadSpace() }, pull.Get,
+		core.Show{When: func() bool { return !b.noRepository() || len(b.items()) > 0 }, Then: func(*core.Scope) core.Node {
+			return ui.Tabs[string]{Label: m.Filter(), TestID: "filter", Equal: true, Value: func() string { return b.filter.Get().show }, Options: []ui.Option[string]{
+				{Value: showAll, Label: m.FilterAll(), TestID: "filter-all"}, {Value: showMine, Label: m.FilterMine(), TestID: "filter-mine"},
+				{Value: showRunning, Label: m.FilterRunning(), TestID: "filter-running"}, {Value: showFailed, Label: m.FilterFailed(), TestID: "filter-failed"},
+			}, OnChange: func(show string) { b.choose(filter{show: show, repository: b.filter.GetUntracked().repository}) }}
+		}},
 		core.Show{When: func() bool { return b.h.space.get().value.Suspended != "" }, Then: func(*core.Scope) core.Node {
-			return notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "suspended", text: m.ErrorSuspended}
+			return trouble("suspended", m.ErrorSuspended)
 		}},
 		b.h.stale(cx, b.list.stands, b.reload),
-	}}
+		core.Each(groups.Get, func(g buildGroup) string { return g.title }, func(cx *core.Scope, g func() buildGroup, _ func() int) core.Node {
+			section := group(cx, core.Each(func() []cloudapi.Build { return g().builds }, func(v cloudapi.Build) string { return v.ID }, func(cx *core.Scope, build func() cloudapi.Build, _ func() int) core.Node { return b.row(cx, build) }))
+			section.TitleFunc, section.TestID = func() string { return g().title }, "builds-group"
+			return section
+		}),
+		core.Show{When: func() bool { return len(b.items()) == 0 }, Then: func(*core.Scope) core.Node { return core.Dynamic(b.empty) }},
+		core.Show{When: func() bool { return b.more.get().err != nil && !b.more.get().loading }, Then: func(cx *core.Scope) core.Node {
+			return group(cx, ui.FormRow{Title: m.LoadMore(), Variant: ui.FormRowAccent, TestID: "load-more", OnPress: b.loadMore})
+		}},
+	)
 }
 
-func (b *buildList) repositoryMenu(cx *core.Scope) core.Node {
-	m := locales.For(cx)
-	pick := func(id string) { b.choose(filter{show: b.filter.GetUntracked().show, repository: id}) }
-	items := []core.Node{ui.MenuItem{Text: m.AllRepositories(), TestID: "repository-all", Checked: func() bool { return b.filter.Get().repository == "" }, OnSelect: func() { pick("") }}}
+// noRepository reports whether the workspace is known to have nothing to build.
+func (b *buildList) noRepository() bool {
+	r := b.h.repos.get()
+	return r.known && len(r.value) == 0
+}
+
+// repositoryName is the chosen repository's, or says that all show.
+func (b *buildList) repositoryName() string {
 	for _, r := range b.h.repos.get().value {
-		items = append(items, ui.MenuItem{Text: repositoryName(r.FullName), TestID: "repository-" + r.ID, Checked: func() bool { return b.filter.Get().repository == r.ID }, OnSelect: func() { pick(r.ID) }})
-	}
-	name := func() string {
-		for _, r := range b.h.repos.get().value {
-			if r.ID == b.filter.Get().repository {
-				return repositoryName(r.FullName)
-			}
+		if r.ID == b.filter.Get().repository {
+			return repositoryName(r.FullName)
 		}
-		return m.AllRepositories()
 	}
-	return ui.Menu{LabelFunc: func() string { return m.RepositoryNamed(name()) }, TestID: "repository", Children: items, MaxHeight: 420, Trigger: ui.Button{TextFunc: name, Icon: lucide.ListFilter, Variant: ui.ButtonSecondary}}
+	return locales.For(b.h.cx).AllRepositories()
+}
+
+func (b *buildList) pick(repository string) {
+	b.choose(filter{show: b.filter.GetUntracked().show, repository: repository})
+}
+
+func (b *buildList) repositoryMenu(cx *core.Scope, repos []cloudapi.Repository) core.Node {
+	m := locales.For(cx)
+	items := []core.Node{ui.MenuItem{Text: m.AllRepositories(), TestID: "repository-all", Checked: func() bool { return b.filter.Get().repository == "" }, OnSelect: func() { b.pick("") }}}
+	for _, r := range repos {
+		items = append(items, ui.MenuItem{Text: repositoryName(r.FullName), TestID: "repository-" + r.ID, Checked: func() bool { return b.filter.Get().repository == r.ID }, OnSelect: func() { b.pick(r.ID) }})
+	}
+	return ui.Menu{LabelFunc: func() string { return m.RepositoryNamed(b.repositoryName()) }, TestID: "repository", Children: items, MaxHeight: 420,
+		Trigger: ui.Button{Icon: lucide.ListFilter, Label: m.Repository(), Variant: ui.ButtonGhost, Tint: func() core.Color {
+			if b.filter.Get().repository != "" {
+				return core.ColorAccent
+			}
+			return core.ColorText
+		}}}
 }
 
 // empty is the list without rows: still loading, not loaded, or with nothing to list.
 func (b *buildList) empty(cx *core.Scope) core.Node {
 	m := locales.For(cx)
 	l := b.list.get()
+	// The filter stands above.
+	room := pageRoom(cx, 48)
 	switch {
 	case !l.known && l.err != nil && !l.loading:
 		return b.h.failure(cx, l.err, b.reload)
 	case !l.known:
-		return core.View{Label: m.Loading(), Children: []core.Node{skeleton(7)}}
+		return loading(cx, room)
 	case b.filter.Get() != filter{show: showAll}:
-		return message{icon: lucide.ListFilter, title: m.NothingFiltered(), testID: "empty-filter",
-			action: ui.Button{Text: m.ShowAll(), Variant: ui.ButtonSecondary, TestID: "show-all", OnPress: func() { b.choose(filter{show: showAll}) }}}
+		return message{symbol: "line.3.horizontal.decrease.circle", icon: lucide.ListFilter, title: m.NothingFiltered(), testID: "empty-filter", room: room,
+			action: ui.Button{Text: m.ShowAll(), Variant: ui.ButtonTinted, TestID: "show-all", OnPress: func() { b.choose(filter{show: showAll}) }}}
 	}
-	if r := b.h.repos.get(); r.known && len(r.value) == 0 {
-		e := message{icon: lucide.GitBranch, title: m.NoRepository(), body: m.NoRepositoryBody(), testID: "no-repository"}
+	if b.noRepository() {
+		e := message{symbol: "folder.badge.plus", icon: lucide.FolderPlus, title: m.NoRepository(), body: m.NoRepositoryBody(), testID: "no-repository", room: room}
 		if !b.h.s.demo {
-			e.action = ui.Button{Text: m.OpenWeb(), Icon: lucide.ExternalLink, Variant: ui.ButtonSecondary, TestID: "open-web", OnPress: func() { b.h.browse("/builds") }}
+			e.action = ui.Button{Text: m.OpenWeb(), Variant: ui.ButtonTinted, TestID: "open-web", OnPress: func() { b.h.browse("/builds") }}
 		}
 		return e
 	}
-	e := message{icon: lucide.Hammer, title: m.NoBuilds(), testID: "no-builds"}
+	e := message{symbol: "hammer", icon: lucide.Hammer, title: m.NoBuilds(), testID: "no-builds", room: room}
 	if b.h.mayBuild {
-		e.action = ui.Button{Text: m.StartFirst(), TestID: "start-first", OnPress: func() { set(b.h.a.tab, 1) }}
+		e.action = ui.Button{Text: m.StartFirst(), Variant: ui.ButtonTinted, TestID: "start-first", OnPress: b.h.form.open}
 	}
 	return e
 }
 
-func (b *buildList) row(cx *core.Scope, r core.ListRow) core.Node {
-	m, colors := locales.For(cx), ui.ColorsOf(cx)
-	item := func() cloudapi.Build {
-		if items, i := b.items(), r.Index(); i >= 0 && i < len(items) {
-			return items[i]
+// when is the time at the end of a row: how long a build runs or waits, and when it was created once it ended. Without the titles of the days it says the day of an older one.
+func (b *buildList) when(cx *core.Scope, v cloudapi.Build) string {
+	now := b.h.clock.Get()
+	switch at := v.CreatedAt.In(now.Location()); {
+	case !v.Status.Ended():
+		return lasted(b.h.second.Get().Sub(underWaySince(v)))
+	case at.After(now) || sameDay(at, now):
+		return since(cx, now, at)
+	case !b.filter.Get().grouped():
+		return dayName(locales.For(cx), cx.Env().Locale(), at, now)
+	default:
+		return i18n.FormatDate(cx.Env().Locale(), at, i18n.DateOptions{Time: i18n.ShortStyle})
+	}
+}
+
+// underWaySince is when an unfinished build started, or began to wait.
+func underWaySince(b cloudapi.Build) time.Time {
+	if b.StartedAt != nil {
+		return *b.StartedAt
+	}
+	return b.CreatedAt
+}
+
+func (b *buildList) row(cx *core.Scope, build func() cloudapi.Build) core.Node {
+	m := locales.For(cx)
+	id, repository := core.Untracked(cx, build).ID, core.Untracked(cx, build).Repository
+	name := func() string {
+		return repositoryName(build().Repository) + " #" + strconv.FormatInt(build().Number, 10)
+	}
+	row := stateRow(func() statusLook { return lookOf(m, build().Status) })
+	row.TestID, row.OnPress = "build-row", func() { b.h.stack.Push(route{Page: pageBuild, ID: id}) }
+	row.TitleFunc, row.Value, row.ValueStyle.FontVariant = name, func() string { return b.when(cx, build()) }, core.FontTabularNums
+	// The branch is last and gives way when it is long.
+	row.DetailMaxLines = 2
+	if core.Untracked(cx, cx.Env().FontScale) > 1.3 {
+		row.DetailMaxLines = 5
+	}
+	row.DetailFunc = func() string {
+		v := build()
+		return facts(lookOf(m, v.Status).word, targetName(v.Target), v.Ref)
+	}
+	row.LabelFunc = func() string {
+		v := build()
+		return m.BuildLabel(name(), targetName(v.Target), v.Ref, lookOf(m, v.Status).word, since(cx, b.h.clock.Get(), v.CreatedAt), v.CreatedBy)
+	}
+	if !onIOS(cx) {
+		// NSGo's own rows are as small as a desktop's.
+		row.TitleStyle, row.DetailStyle = core.Style{FontSize: 16, LineHeight: 21}, rowSub
+	}
+	// The menu belongs to the row, so another one takes a new row.
+	only := core.NewMemo(cx, func() string { return b.onlyRepository(repository) })
+	return core.Dynamic(func(*core.Scope) core.Node {
+		row := row
+		row.Menu = []core.Node{ui.MenuItem{Text: m.Log(), Icon: lucide.ScrollText, Symbol: "text.alignleft", OnSelect: func() {
+			b.h.stack.SetRoutes(route{}, route{Page: pageBuild, ID: id}, route{Page: pageLog, ID: id})
+		}}}
+		if !b.h.s.demo {
+			row.Menu = append(row.Menu, ui.MenuItem{Text: m.ShareLink(), Icon: lucide.Share, Symbol: "square.and.arrow.up", OnSelect: func() { b.h.share(id) }})
 		}
-		return cloudapi.Build{}
+		if chosen := only.Get(); chosen != "" {
+			row.Menu = append(row.Menu, ui.MenuItem{Text: m.OnlyRepository(repositoryName(repository)), Icon: lucide.ListFilter, Symbol: "line.3.horizontal.decrease.circle", OnSelect: func() { b.pick(chosen) }})
+		}
+		return row
+	})
+}
+
+// onlyRepository is the id of a repository that the list can be narrowed to, or empty where that changes nothing.
+func (b *buildList) onlyRepository(name string) string {
+	repos := b.h.repos.get().value
+	if len(repos) > 1 && b.filter.Get().repository == "" {
+		for _, r := range repos {
+			if r.FullName == name {
+				return r.ID
+			}
+		}
 	}
-	look := func() statusLook { return lookOf(m, item().Status) }
-	return base.Button{
-		TestID: "build-row", OnPress: func(core.PressEvent) { b.h.stack.Push(route{Page: pageBuild, ID: core.Untracked(cx, item).ID}) },
-		LabelFunc: func() string {
-			v := item()
-			return m.BuildLabel(repositoryName(v.Repository), targetName(v.Target), look().word, ago(cx, b.h.clock.Get(), v.CreatedAt))
-		},
-		Style:     core.Style{Direction: core.Row, Gap: 12, Padding: core.Symmetric(11, 0), Borders: core.Edges{Bottom: 1}, Active: &core.Style{Opacity: core.Alpha(0.55)}, FocusVisible: ui.FocusRing(2)},
-		StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} },
-		Children: []core.Node{
-			core.Icon{SVGFunc: func() *core.SVG { return look().icon() }, Style: core.Style{Width: core.Pt(20), Height: core.Pt(20), FlexShrink: core.NoShrink, Margin: core.Edges{Top: 1}},
-				StyleFunc: func() core.Style { return core.Style{Color: look().color} }},
-			core.VStack(core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-				core.HStack(core.Style{Gap: 8, AlignItems: core.AlignBaseline},
-					core.Text{ContentFunc: func() string { return repositoryName(item().Repository) }, MaxLines: 1, Style: rowTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})},
-					core.Text{ContentFunc: func() string { return targetName(item().Target) }, MaxLines: 1, Style: rowSub.Merge(core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)})},
-					core.Text{ContentFunc: func() string { return ago(cx, b.h.clock.Get(), item().CreatedAt) }, MaxLines: 1, Style: rowSub.Merge(core.Style{FlexShrink: core.NoShrink})}),
-				core.Text{MaxLines: 1, Style: rowSub, SpansFunc: func() []core.Span {
-					v := item()
-					return []core.Span{{Content: look().word, Style: core.Style{Color: look().color, FontWeight: ui.Medium}}, {Content: " · #" + strconv.FormatInt(v.Number, 10) + " · " + v.Ref + " · " + v.CreatedBy}}
-				}}),
-		},
-	}
+	return ""
 }
 
 // targetName is how people call a target.

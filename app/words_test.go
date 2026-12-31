@@ -80,6 +80,12 @@ func TestTimes(t *testing.T) {
 				t.Errorf("%v is %q, want %q", d, got, want)
 			}
 		}
+		// The server's clock may be ahead of the device's.
+		for d, want := range map[time.Duration]string{3 * time.Minute: "now", -119 * time.Second: "1 min. ago"} {
+			if got := since(cx, today, today.Add(d)); got != want {
+				t.Errorf("since %v is %q, want %q", d, got, want)
+			}
+		}
 	})
 	for d, want := range map[time.Duration]string{-time.Second: "0:00", 5 * time.Second: "0:05", 245 * time.Second: "4:05", time.Hour + 62*time.Second: "1:01:02"} {
 		if got := lasted(d); got != want {
@@ -107,5 +113,11 @@ func TestAppID(t *testing.T) {
 	}
 	if !strings.Contains(string(project), "\nid: "+appID+"\n") || !strings.Contains(string(project), "url_schemes: ["+appID+"]") || cloudapi.AppRedirect != appID+":/auth" {
 		t.Errorf("nsgo.yaml, cloudapi.AppRedirect %q and %q differ", cloudapi.AppRedirect, appID)
+	}
+}
+
+func TestFacts(t *testing.T) {
+	if got := facts("Failed", "Linux x64", "main"); got != "Failed\u00a0· Linux x64\u00a0· main" {
+		t.Errorf("a line may break before a dot: %q", got)
 	}
 }

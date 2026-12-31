@@ -70,32 +70,41 @@ func welcome(cx *core.Scope, a *app) core.Node {
 
 func hostOf(server string) string { return strings.TrimPrefix(server, "https://") }
 
+// signInRoom is the height of the welcome page's three buttons, which what takes their place keeps.
+const signInRoom core.Points = 160
+
 func (s *signIn) first(cx *core.Scope) base.NavPage {
 	m := locales.For(cx)
-	wide := core.Style{Width: core.Pct(100)}
 	idle := func() bool { return s.step.Get() == stepIdle }
-	return base.NavPage{TestID: "welcome", HeaderHidden: true, Style: core.Style{Background: core.ColorBackground}, Children: []core.Node{core.Scroll{
+	middle := core.Style{TextAlign: core.TextAlignCenter}
+	// The mark stands a little above the middle, higher on short screens.
+	above := func() core.Style {
+		return core.Style{Height: core.Pt(cx.Env().Window().Height * 0.2)}
+	}
+	return base.NavPage{TestID: "welcome", HeaderHidden: true, Style: core.Style{Background: colorPage}, Children: []core.Node{core.Scroll{
 		FlexContent: true, Style: core.Style{FlexGrow: 1}, Children: []core.Node{core.View{
-			Style: core.Style{FlexGrow: 1, Width: core.Pct(100), MaxWidth: core.Pt(440), AlignSelf: core.AlignCenter, Gap: 12, Padding: core.Edges{Top: 48, Right: 24, Bottom: 24, Left: 24},
-				PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}},
+			Style: core.Style{FlexGrow: 1, Width: core.Pct(100), MaxWidth: core.Pt(440), AlignSelf: core.AlignCenter, Padding: core.Symmetric(0, 24), PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea, Bottom: core.EnvSafeArea}},
 			Children: []core.Node{
-				core.View{Style: core.Style{FlexGrow: 1, JustifyContent: core.JustifyCenter, AlignItems: core.AlignCenter, Gap: 14}, Children: []core.Node{
-					mark(72),
-					core.Text{Content: m.AppName(), Role: core.RoleHeader, Style: core.Style{FontSize: 28, LineHeight: 34, FontWeight: ui.Bold}},
+				core.View{Style: core.Style{FlexShrink: core.NoShrink}, StyleFunc: above},
+				core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []core.Node{
+					mark(112),
+					core.Text{Content: m.AppName(), Role: core.RoleHeader, Style: core.Style{FontSize: 34, LineHeight: 41, FontWeight: ui.Bold, Margin: core.Edges{Top: 24}}.Merge(middle)},
+					core.Text{Content: m.Tagline(), Style: core.Style{FontSize: 17, LineHeight: 23, Color: core.ColorTextMuted, Margin: core.Edges{Top: 6}}.Merge(middle)},
 				}},
+				core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(24)}},
 				core.Show{When: func() bool { return s.problem.Get() != "" }, Then: func(*core.Scope) core.Node {
-					return notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "sign-in-problem", text: s.problem.Get}
+					return core.View{Style: core.Style{Padding: core.Edges{Bottom: 12}}, Children: []core.Node{trouble("sign-in-problem", s.problem.Get)}}
 				}},
-				core.Show{When: idle, Then: func(cx *core.Scope) core.Node {
-					return core.Group{
-						ui.Button{Text: m.SignInGitHub(), Size: ui.SizeLarge, TestID: "sign-in", Style: wide, OnPress: s.browser},
-						ui.Button{Text: m.PairWithCode(), Icon: lucide.QrCode, Variant: ui.ButtonSecondary, Size: ui.SizeLarge, TestID: "pair", Style: wide, OnPress: func() { s.show(pagePair) }},
-						ui.Button{Text: m.TryDemo(), Variant: ui.ButtonGhost, Size: ui.SizeLarge, TestID: "demo", Style: wide, OnPress: s.a.openDemo},
-					}
-				}, Else: func(cx *core.Scope) core.Node {
-					return core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 14, Padding: core.Symmetric(12, 0)}, Children: []core.Node{
-						ui.Spinner{Size: 24, Label: m.SigningIn()},
-						core.Text{TestID: "sign-in-step", LiveRegion: core.LiveRegionPolite, Style: rowSub.Merge(core.Style{FontSize: 14, LineHeight: 20}), ContentFunc: func() string {
+				core.Show{When: idle, Then: func(*core.Scope) core.Node {
+					return core.View{Children: []core.Node{
+						ui.Button{Text: m.SignInGitHub(), Icon: githubSVG, Size: ui.SizeLarge, TestID: "sign-in", Style: mainButton, OnPress: s.browser},
+						ui.Button{Text: m.PairWithCode(), Icon: lucide.QrCode, Variant: ui.ButtonSecondary, Size: ui.SizeLarge, TestID: "pair", Style: mainButton.Merge(core.Style{Margin: core.Edges{Top: 12}}), OnPress: func() { s.show(pagePair) }},
+						ui.Button{Text: m.TryDemo(), Variant: ui.ButtonGhost, Size: ui.SizeLarge, TestID: "demo", Style: mainButton.Merge(core.Style{Margin: core.Edges{Top: 4}}), OnPress: s.a.openDemo},
+					}}
+				}, Else: func(*core.Scope) core.Node {
+					return core.View{Style: core.Style{Height: core.Pt(signInRoom), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 14}, Children: []core.Node{
+						busySign(m.SigningIn()),
+						core.Text{TestID: "sign-in-step", LiveRegion: core.LiveRegionPolite, Style: rowSub.Merge(middle), ContentFunc: func() string {
 							if s.step.Get() == stepBrowser {
 								return m.FinishInBrowser()
 							}
@@ -104,8 +113,8 @@ func (s *signIn) first(cx *core.Scope) base.NavPage {
 						ui.Button{Text: m.Cancel(), Variant: ui.ButtonSecondary, TestID: "sign-in-cancel", OnPress: s.cancel},
 					}}
 				}},
-				ui.Button{TextFunc: func() string { return hostOf(s.a.server.Get()) }, LabelFunc: func() string { return m.ServerNamed(hostOf(s.a.server.Get())) }, Icon: lucide.Server, Variant: ui.ButtonGhost, TestID: "server",
-					Style: core.Style{AlignSelf: core.AlignCenter}, Disabled: func() bool { return !idle() }, OnPress: func() { s.show(pageServer) }},
+				ui.Button{TextFunc: func() string { return hostOf(s.a.server.Get()) }, LabelFunc: func() string { return m.ServerNamed(hostOf(s.a.server.Get())) }, Icon: lucide.Server, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "server",
+					Style: core.Style{AlignSelf: core.AlignCenter, Margin: core.Edges{Top: 8}}, Disabled: func() bool { return !idle() }, OnPress: func() { s.show(pageServer) }},
 			},
 		}},
 	}}}
@@ -268,16 +277,15 @@ func (s *signIn) serverPage(cx *core.Scope, back func()) base.NavPage {
 		s.address.Set(server)
 		back()
 	}
+	field := group(cx, ui.FormField{Title: m.Address(), Input: base.Input{TestID: "server-address", Value: s.address.Get, Placeholder: defaultServer, KeyboardType: core.KeyboardURL,
+		AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, ReturnKeyType: core.ReturnKeyDone, Invalid: func() bool { return wrong.Get() != "" },
+		OnChange: func(text string) { s.address.Set(text); wrong.Set("") }, OnSubmit: func(string) { save() }}})
 	return page{title: m.Server(), testID: "server-page", back: back}.scrolling(cx, nil, nil,
-		field(m.Address(), ui.Input{Label: m.Address(), TestID: "server-address", Style: core.Style{Width: core.Pct(100)}, Value: s.address.Get, Placeholder: defaultServer, KeyboardType: core.KeyboardURL,
-			AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, ReturnKeyType: core.ReturnKeyDone, Invalid: func() bool { return wrong.Get() != "" },
-			OnChange: func(text string) { s.address.Set(text); wrong.Set("") }, OnSubmit: func(string) { save() }}),
-		core.Show{When: func() bool { return wrong.Get() != "" }, Then: func(*core.Scope) core.Node {
-			return notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "server-problem", text: wrong.Get}
-		}},
-		ui.Button{Text: m.Save(), Size: ui.SizeLarge, TestID: "server-save", Style: core.Style{Width: core.Pct(100)}, OnPress: save},
-		core.Show{When: func() bool { return s.a.server.Get() != defaultServer }, Then: func(*core.Scope) core.Node {
-			return ui.Button{Text: m.UseDefault(hostOf(defaultServer)), Variant: ui.ButtonGhost, TestID: "server-default", Style: core.Style{AlignSelf: core.AlignCenter}, OnPress: func() { s.address.Set(defaultServer); save() }}
+		field,
+		core.Show{When: func() bool { return wrong.Get() != "" }, Then: func(*core.Scope) core.Node { return trouble("server-problem", wrong.Get) }},
+		group(cx, ui.FormRow{Title: m.Save(), Variant: ui.FormRowAccent, TestID: "server-save", OnPress: save}),
+		core.Show{When: func() bool { return s.a.server.Get() != defaultServer }, Then: func(cx *core.Scope) core.Node {
+			return group(cx, ui.FormRow{Title: m.UseDefault(hostOf(defaultServer)), Variant: ui.FormRowAccent, TestID: "server-default", OnPress: func() { s.address.Set(defaultServer); save() }})
 		}},
 	)
 }
@@ -285,18 +293,30 @@ func (s *signIn) serverPage(cx *core.Scope, back func()) base.NavPage {
 func (s *signIn) pairPage(cx *core.Scope, back func()) base.NavPage {
 	m := locales.For(cx)
 	busy := func() bool { return s.step.Get() != stepIdle }
-	wide := core.Style{Width: core.Pct(100)}
-	return page{title: m.PairWithCode(), testID: "pair-page", back: func() { s.cancel(); back() }}.scrolling(cx, nil, nil,
-		core.Text{Content: m.PairHow(hostOf(s.a.server.GetUntracked())), Style: core.Style{FontSize: 15, LineHeight: 21}},
+	middle := core.Style{TextAlign: core.TextAlignCenter}
+	enter := func(variant ui.ButtonVariant) core.Node {
+		return ui.Button{Text: m.SignIn(), Variant: variant, Size: ui.SizeLarge, TestID: "pair-submit", Style: mainButton, Busy: busy, Disabled: func() bool { return strings.TrimSpace(s.code.Get()) == "" }, OnPress: func() { s.pair(s.code.GetUntracked()) }}
+	}
+	code := group(cx, ui.FormField{Title: m.Code(), Input: base.Input{TestID: "pair-code", Placeholder: "XXXX-XXXX-XXXX", Value: s.code.Get, OnChange: s.code.Set, AutoCapitalize: core.AutoCapitalizeCharacters, NoAutoCorrect: true, Disabled: busy,
+		ReturnKeyType: core.ReturnKeyGo, OnSubmit: func(text string) { s.pair(text) }}})
+	code.Footer, code.TitleFunc = m.CodeLasts(), func() string {
+		if cx.Env().CanScanCode() {
+			return m.OrType()
+		}
+		return ""
+	}
+	return page{testID: "pair-page", back: func() { s.cancel(); back() }}.scrolling(cx, nil, nil,
+		core.View{Style: core.Style{AlignItems: core.AlignCenter, Padding: core.Edges{Top: 6}}, Children: []core.Node{
+			core.Icon{SVGFunc: lucide.ScanQrCode, Symbol: &core.Symbol{Name: "qrcode.viewfinder", Weight: core.FontWeight(300)}, Style: core.Style{FontSize: 92, Color: core.ColorAccent}},
+			core.Text{Content: m.PairTitle(), Role: core.RoleHeader, Style: core.Style{FontSize: 28, LineHeight: 34, FontWeight: ui.Bold, Margin: core.Edges{Top: 18}}.Merge(middle)},
+			core.Text{Content: m.PairHow(hostOf(s.a.server.GetUntracked())), Style: core.Style{FontSize: 17, LineHeight: 23, Color: core.ColorTextMuted, Margin: core.Edges{Top: 7}}.Merge(middle)},
+		}},
+		core.Show{When: func() bool { return s.problem.Get() != "" }, Then: func(*core.Scope) core.Node { return trouble("pair-problem", s.problem.Get) }},
 		core.Show{When: cx.Env().CanScanCode, Then: func(*core.Scope) core.Node {
-			return ui.Button{Text: m.Scan(), Icon: lucide.ScanLine, Size: ui.SizeLarge, TestID: "scan", Style: wide, Disabled: busy, OnPress: s.scan}
+			return ui.Button{Text: m.Scan(), Icon: lucide.ScanQrCode, Size: ui.SizeLarge, TestID: "scan", Style: mainButton, Disabled: busy, OnPress: s.scan}
 		}},
-		field(m.Code(), ui.Input{Label: m.Code(), TestID: "pair-code", Style: wide, Value: s.code.Get, OnChange: s.code.Set, AutoCapitalize: core.AutoCapitalizeNone, NoAutoCorrect: true, Disabled: busy,
-			ReturnKeyType: core.ReturnKeyGo, OnSubmit: func(text string) { s.pair(text) }}),
-		core.Show{When: func() bool { return s.problem.Get() != "" }, Then: func(*core.Scope) core.Node {
-			return notice{icon: lucide.CircleAlert, color: core.ColorDanger, testID: "pair-problem", text: s.problem.Get}
-		}},
-		ui.Button{Text: m.SignIn(), Variant: ui.ButtonSecondary, Size: ui.SizeLarge, TestID: "pair-submit", Style: wide, Busy: busy, Disabled: func() bool { return strings.TrimSpace(s.code.Get()) == "" }, OnPress: func() { s.pair(s.code.GetUntracked()) }},
+		code,
+		core.Show{When: cx.Env().CanScanCode, Then: func(*core.Scope) core.Node { return enter(ui.ButtonSecondary) }, Else: func(*core.Scope) core.Node { return enter(ui.ButtonPrimary) }},
 	)
 }
 

@@ -11,7 +11,32 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/app/locales"
 )
 
-const pad core.Points = 16
+// pad is the margin at the sides of a page of text, UIKit's for the window's width, so the content lines up with the system's titles.
+func pad(cx *core.Scope) core.Points {
+	if cx.Env().Window().Width >= 414 {
+		return 20
+	}
+	return 16
+}
+
+// onSheet says that a scope is on a sheet, whose page the system draws lighter in the dark.
+var onSheet = core.NewKey("onSheet", false)
+
+// group is related rows of a list. iOS draws it, on a sheet too, and elsewhere it stands on a card.
+func group(cx *core.Scope, rows ...core.Node) ui.FormSection {
+	s := ui.FormSection{Children: rows}
+	switch {
+	case onIOS(cx):
+	case onSheet.Use(cx):
+		s.CardStyle.Background = colorSheetRows
+	default:
+		s.CardStyle.Background = core.ColorSurface
+	}
+	return s
+}
+
+// mainButton makes a page's most important buttons as wide as the page.
+var mainButton = core.Style{Width: core.Pct(100)}
 
 func background(cx *core.Scope) func() core.Style {
 	colors := ui.ColorsOf(cx)
@@ -20,93 +45,152 @@ func background(cx *core.Scope) func() core.Style {
 
 // page is a page of a stack.
 type page struct {
-	title    string
-	testID   string
-	back     func()
-	trailing []core.Node
-	symbols  func() []core.HeaderSymbol
-	search   *core.HeaderSearch
+	title string
+	// titleFunc is a title that is not known from the start, in the place of title.
+	titleFunc func() string
+	testID    string
+	back      func()
+	leading   []core.Node
+	trailing  []core.Node
+	// symbols are what iOS shows for trailing, in the same order and number.
+	symbols func() []core.HeaderSymbol
+	search  *core.HeaderSearch
+	// inline is a first page with its title in the bar, such as a sheet's.
+	inline bool
+	// plain is a page of text without groups of rows.
+	plain bool
+	// more loads what follows the end of the list, which loadingMore says is on its way.
+	more        func()
+	loadingMore func() bool
 }
 
-// scrolling is the page with children in a column that scrolls under the header and keeps clear of the tab bar and the keyboard.
+// large reports whether the page starts with iOS's large title.
+func (p page) large(cx *core.Scope) bool { return p.back == nil && !p.inline && onIOS(cx) }
+
+// scrolling is the page as a list of children: groups of rows and what stands between them.
 func (p page) scrolling(cx *core.Scope, refresh func(), refreshing func() bool, children ...core.Node) base.NavPage {
-	var scroll core.Ref
-	return p.with(cx, &scroll, core.Scroll{
-		Ref: &scroll, TestID: p.testID + "-scroll", Style: core.Style{FlexGrow: 1}, OnRefresh: refresh, Refreshing: refreshing,
-		Behavior: core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissOnDrag, KeyboardShouldPersistTaps: core.KeyboardTapsHandled},
-		Children: []core.Node{core.View{
-			Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), AlignSelf: core.AlignCenter},
-			StyleFunc: func() core.Style {
-				return core.Style{
-					Gap: 20, Padding: core.Edges{Top: pad, Right: pad, Bottom: pad + ui.TabBarInset(cx), Left: pad},
-					PaddingEnv: core.EnvEdges{Right: core.EnvSafeArea, Bottom: core.EnvKeyboard, Left: core.EnvSafeArea},
-				}
-			},
-			Children: children,
-		}},
+	var list core.Ref
+	return p.with(cx, &list, ui.FormList{
+		Ref: &list, TestID: p.testID + "-scroll", OnRefresh: refresh, Refreshing: refreshing, OnLoadMore: p.more, LoadingMore: p.loadingMore,
+		Behavior:     core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissOnDrag, KeyboardShouldPersistTaps: core.KeyboardTapsHandled},
+		ContentStyle: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(720), AlignSelf: core.AlignCenter},
+		Children:     children,
+	})
+}
+
+// alone is a page outside the tabs, with nothing before or after it.
+func alone(cx *core.Scope, p page, children ...core.Node) core.Node {
+	return base.NewNav(cx, route{}).Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, _ route, _ func() int) base.NavPage {
+		return p.scrolling(cx, nil, nil, children...)
 	})
 }
 
 // with is the page with content that scrolls by itself in scroll.
 func (p page) with(cx *core.Scope, scroll *core.Ref, content ...core.Node) base.NavPage {
 	m := locales.For(cx)
-	return ui.NavPage(cx, base.NavPage{Title: p.title, TestID: p.testID, Children: content},
-		ui.NavHeader{OnBack: p.back, BackLabel: m.Back(), Trailing: p.trailing, Symbols: p.symbols, Search: p.search, Scroll: scroll})
+	nav := base.NavPage{Title: p.title, TitleFunc: p.titleFunc, TestID: p.testID, Children: content, HeaderLargeTitle: p.large(cx)}
+	if onSheet.Use(cx) {
+		nav.Style.Background = colorSheet
+	}
+	if p.plain {
+		nav.Style.Background = colorPage
+	}
+	// Buttons on glass stand out by themselves.
+	if !onGlass(cx) {
+		nav.HeaderStyle.TintColor = core.ColorAccent
+	}
+	return ui.NavPage(cx, nav,
+		ui.NavHeader{OnBack: p.back, BackLabel: m.Back(), Leading: p.leading, Trailing: p.trailing, Symbols: p.symbols, Search: p.search, Scroll: scroll})
 }
 
-func icon(svg func() *core.SVG, size core.Points, color core.Color) core.Node {
-	return core.Icon{SVGFunc: svg, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), Color: color, FlexShrink: core.NoShrink}}
+// pageRoom is the height between a page's header and what covers its end, less what stands above, for a message to be in the middle of. Lists and pages that refresh give their content no height of their own.
+func pageRoom(cx *core.Scope, above core.Points) func() core.Points {
+	env := cx.Env()
+	insets := core.InsetsFunc(cx)
+	return func() core.Points {
+		in := insets()
+		return max(env.Window().Height-in.Top-max(in.Bottom, ui.TabBarInset(cx), env.KeyboardHeight())-above-32, 0)
+	}
+}
+
+// glyph is an SF Symbol on Apple's platforms and its Lucide counterpart elsewhere.
+func glyph(name string, svg func() *core.SVG, size core.Points, color core.Color) core.Icon {
+	return core.Icon{SVGFunc: svg, Symbol: &core.Symbol{Name: name}, Style: core.Style{FontSize: size, Color: color, FlexShrink: core.NoShrink}}
+}
+
+// stateRow is a row that starts with a build's state as a symbol. The words beside it say the same.
+func stateRow(look func() statusLook) ui.FormRow {
+	return ui.FormRow{Icon: func() *core.SVG { return look().icon() }, SymbolFunc: func() string { return look().symbol }, IconColorFunc: func() core.Color { return look().color }, IconVariant: ui.FormRowIconPlain}
 }
 
 // message fills the room of what could not be shown, such as an empty list or a page that did not load.
 type message struct {
+	symbol string
 	icon   func() *core.SVG
 	title  string
 	body   string
 	testID string
 	action core.Node
+	// room is the height the message is in the middle of, such as pageRoom's. Without one it takes its own.
+	room func() core.Points
 }
 
 func (e message) Render(*core.Scope) core.Node {
-	children := []core.Node{icon(e.icon, 36, ui.ColorFaint), core.Text{Content: e.title, Role: core.RoleHeader, Style: rowTitle.Merge(core.Style{TextAlign: core.TextAlignCenter})}}
+	middle := core.Style{TextAlign: core.TextAlignCenter}
+	children := []core.Node{glyph(e.symbol, e.icon, 52, core.ColorTextMuted), core.Text{Content: e.title, Role: core.RoleHeader, Style: core.Style{FontSize: 22, LineHeight: 28, FontWeight: ui.Bold, Margin: core.Edges{Top: 14}}.Merge(middle)}}
 	if e.body != "" {
-		children = append(children, core.Text{Content: e.body, Style: rowSub.Merge(core.Style{TextAlign: core.TextAlignCenter, FontSize: 14, LineHeight: 20})})
+		children = append(children, core.Text{Content: e.body, Style: core.Style{FontSize: 17, LineHeight: 22, Color: core.ColorTextMuted, Margin: core.Edges{Top: 3}}.Merge(middle)})
 	}
 	if e.action != nil {
-		children = append(children, core.View{Style: core.Style{Margin: core.Edges{Top: 8}}, Children: []core.Node{e.action}})
+		children = append(children, core.View{Style: core.Style{Margin: core.Edges{Top: 16}}, Children: []core.Node{e.action}})
 	}
-	return core.View{TestID: e.testID, Style: core.Style{AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(56, 24)}, Children: children}
+	return core.View{TestID: e.testID, Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(24, 24)}, StyleFunc: func() core.Style {
+		if e.room == nil {
+			return core.Style{}
+		}
+		return core.Style{MinHeight: core.Pt(e.room())}
+	}, Children: children}
 }
 
 // notice is a line about the state of what it stands above.
 type notice struct {
+	symbol string
 	icon   func() *core.SVG
 	color  core.Color
 	text   func() string
 	testID string
 	action core.Node
+	// bare is a notice within a row.
+	bare bool
 }
 
-func (n notice) Render(*core.Scope) core.Node {
-	children := []core.Node{icon(n.icon, 16, n.color),
-		core.Text{ContentFunc: n.text, LiveRegion: core.LiveRegionPolite, Style: core.Style{FontSize: 13, LineHeight: 18, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}}}
+func (n notice) Render(cx *core.Scope) core.Node {
+	if !n.bare {
+		cx.Announce(core.Untracked(cx, n.text))
+		return group(cx, ui.FormRow{Icon: n.icon, Symbol: n.symbol, IconColor: n.color, IconVariant: ui.FormRowIconPlain, TitleFunc: n.text, Control: n.action, TestID: n.testID})
+	}
+	children := []core.Node{glyph(n.symbol, n.icon, 18, n.color),
+		core.Text{ContentFunc: n.text, LiveRegion: core.LiveRegionPolite, Style: core.Style{FontSize: 15, LineHeight: 20, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}}}
 	if n.action != nil {
 		children = append(children, n.action)
 	}
-	return core.View{TestID: n.testID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 12), CornerRadius: 10, Background: ui.ColorInset}, Children: children}
+	return core.View{TestID: n.testID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: children}
 }
 
-// skeleton stands for rows on their way.
-func skeleton(rows int) core.Node {
-	children := make([]core.Node, rows)
-	for i := range children {
-		children[i] = core.HStack(core.Style{Gap: 12, AlignItems: core.AlignCenter, Padding: core.Symmetric(12, 0)},
-			ui.SkeletonBlock{Width: core.Pt(20), Height: core.Pt(20), Round: true, Index: i},
-			core.VStack(core.Style{Gap: 6, FlexGrow: 1},
-				ui.SkeletonBlock{Width: core.Pct(55), Height: core.Pt(14), Index: i},
-				ui.SkeletonBlock{Width: core.Pct(75), Height: core.Pt(11), Index: i}))
-	}
-	return core.View{TestID: "skeleton", Children: children}
+// trouble is a notice about what went wrong.
+func trouble(testID string, text func() string) notice {
+	return notice{symbol: "exclamationmark.circle.fill", icon: lucide.CircleAlert, color: core.ColorDanger, testID: testID, text: text}
+}
+
+// loading turns in the middle of the room of what is on its way.
+func loading(cx *core.Scope, room func() core.Points) core.Node {
+	return core.View{TestID: "loading", Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(room())} },
+		Children: []core.Node{busySign(locales.For(cx).Loading())}}
+}
+
+// busySign turns while something is under way.
+func busySign(label string) core.Node {
+	return ui.Spinner{Variant: ui.SpinnerSpokes, Size: 20, Label: label}
 }
 
 // state is how a remote value stands, whatever its type.
@@ -121,16 +205,15 @@ func (r *remote[T]) stands() state {
 	return state{known: l.known, loading: l.loading, at: l.at, err: l.err}
 }
 
-// guarded shows a value once it is known, a skeleton before, and what went wrong if it never arrived. Above an old value it says how old it is.
-func (h *home) guarded(cx *core.Scope, stands func() state, retry func(), rows int, show func(cx *core.Scope) core.Node) core.Node {
-	m := locales.For(cx)
+// guarded shows a value once it is known, a turning sign before, and what went wrong if it never arrived. Above an old value it says how old it is.
+func (h *home) guarded(cx *core.Scope, stands func() state, retry func(), show func(cx *core.Scope) core.Node) core.Node {
 	return core.Group{
 		h.stale(cx, stands, retry),
 		core.Show{When: func() bool { return stands().known }, Then: show, Else: func(cx *core.Scope) core.Node {
 			return core.Show{When: func() bool { return stands().err != nil && !stands().loading }, Then: func(cx *core.Scope) core.Node {
 				return h.failure(cx, stands().err, retry)
-			}, Else: func(*core.Scope) core.Node {
-				return core.View{Label: m.Loading(), Children: []core.Node{skeleton(rows)}}
+			}, Else: func(cx *core.Scope) core.Node {
+				return loading(cx, pageRoom(cx, 0))
 			}}
 		}},
 	}
@@ -138,12 +221,12 @@ func (h *home) guarded(cx *core.Scope, stands func() state, retry func(), rows i
 
 func (h *home) failure(cx *core.Scope, err error, retry func()) core.Node {
 	m := locales.For(cx)
-	e := message{icon: lucide.CloudOff, title: m.LoadFailed(), body: describe(m, err), testID: "failure"}
+	e := message{symbol: "exclamationmark.icloud", icon: lucide.CloudOff, title: m.LoadFailed(), body: describe(m, err), testID: "failure", room: pageRoom(cx, 0)}
 	if !core.Untracked(cx, h.online) {
-		e.icon, e.title, e.body = lucide.WifiOff, m.Offline(), m.OfflineBody()
+		e.symbol, e.icon, e.title, e.body = "wifi.slash", lucide.WifiOff, m.Offline(), m.OfflineBody()
 	}
 	if retry != nil {
-		e.action = ui.Button{Text: m.Retry(), Variant: ui.ButtonSecondary, TestID: "retry", OnPress: retry}
+		e.action = ui.Button{Text: m.Retry(), Variant: ui.ButtonTinted, TestID: "retry", OnPress: retry}
 	}
 	return e
 }
@@ -152,16 +235,16 @@ func (h *home) failure(cx *core.Scope, err error, retry func()) core.Node {
 func (h *home) stale(cx *core.Scope, stands func() state, retry func()) core.Node {
 	m := locales.For(cx)
 	return core.Show{When: func() bool { s := stands(); return s.known && (s.err != nil || !h.online()) }, Then: func(cx *core.Scope) core.Node {
-		n := notice{icon: lucide.CloudOff, color: core.ColorWarning, testID: "stale", text: func() string {
+		n := notice{symbol: "wifi.slash", icon: lucide.WifiOff, color: core.ColorWarning, testID: "stale", text: func() string {
 			s := stands()
 			why := m.Offline()
 			if h.online() && s.err != nil {
 				why = describe(m, s.err)
 			}
-			return why + " " + m.Updated(ago(cx, h.clock.Get(), s.at))
+			return sentences(why, m.Updated(since(cx, h.clock.Get(), s.at)))
 		}}
 		if retry != nil {
-			n.action = ui.Button{Text: m.Retry(), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "stale-retry", OnPress: retry, Disabled: func() bool { return !h.online() },
+			n.action = ui.Button{Text: m.Retry(), Variant: ui.ButtonTinted, Size: ui.SizeSmall, TestID: "stale-retry", OnPress: retry, Disabled: func() bool { return !h.online() },
 				Busy: func() bool { return stands().loading }}
 		}
 		return n

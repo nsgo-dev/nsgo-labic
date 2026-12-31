@@ -14,16 +14,16 @@ import (
 )
 
 const (
-	usageTab    = 2
-	settingsTab = 3
+	usageTab    = 1
+	settingsTab = 2
 )
 
 func TestUsage(t *testing.T) {
 	h := start(t, setup{})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	h.tab(usageTab)
 	h.says("id:used-credits", "268 / 600")
-	h.says("id:left-credits", "302 left")
+	h.says("id:left-credits", "302")
 	h.says("id:used-builds", "41 / 150")
 	h.wait("id:plan >> text:Starter")
 	h.wait("id:resets >> text:Jan 1, 2027")
@@ -46,7 +46,7 @@ func TestUsageWithoutLimits(t *testing.T) {
 	h.cloud.UpdateWorkspace("w1", func(w *cloudapi.Workspace) {
 		w.Suspended, w.Usage = "payment", cloudapi.Usage{Builds: 1200, Credits: 34567, Balance: 250, ResetsAt: today}
 	})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	h.tab(usageTab)
 	h.PullToRefresh("id:usage-page-scroll")
 	h.wait("id:usage-suspended")
@@ -60,25 +60,25 @@ func TestUsageWithoutLimits(t *testing.T) {
 
 func TestLanguage(t *testing.T) {
 	h := start(t, setup{})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	h.tab(settingsTab)
-	h.Press("id:language")
-	h.Press("text:简体中文")
+	h.choose("id:language", "简体中文")
 	h.wait("id:settings-page >> text:外观")
 	h.tab(0)
-	h.wait("text:运行中 · #4 ·")
+	h.listed("4", "运行中")
 	h.tab(settingsTab)
-	h.Press("id:language")
-	h.Press("text:English")
+	h.choose("id:language", "English")
 	h.wait("id:settings-page >> text:Appearance")
+
+	later := start(t, setup{storage: map[string]string{"language": persisted("zh-Hans")}})
+	later.listed("4", "运行中")
 }
 
 func TestAppearance(t *testing.T) {
 	h := start(t, setup{})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	h.tab(settingsTab)
-	h.Press("id:appearance")
-	h.Press(`text:"Dark"`)
+	h.choose("id:appearance", "Dark")
 	h.until("the app is dark", func() bool { return h.Appearance == core.AppearanceDark })
 
 	later := start(t, setup{storage: map[string]string{"appearance": persisted("dark")}})
@@ -87,7 +87,7 @@ func TestAppearance(t *testing.T) {
 
 func TestSignOutErasesEverything(t *testing.T) {
 	h := start(t, setup{})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	h.tab(settingsTab)
 	h.Press("id:sign-out")
 	h.Answer(0)
@@ -106,7 +106,7 @@ func TestSignOutErasesEverything(t *testing.T) {
 
 func TestSignOutWithoutAConnection(t *testing.T) {
 	h := start(t, setup{})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	h.online(false)
 	h.tab(settingsTab)
 	h.Press("id:sign-out")
@@ -119,7 +119,7 @@ func TestDevices(t *testing.T) {
 	h := start(t, setup{})
 	other := h.cloud.Token(cloudapi.AppScopes...)
 	client := cloudapi.New(defaultServer, cloudapi.Options{Token: other, Transport: h.cloud.Transport()})
-	h.wait("text:· #4 ·")
+	h.wait(`text:/ #4$/`)
 	h.tab(settingsTab)
 	h.Press("id:devices")
 	h.wait("text:This device")
@@ -180,15 +180,28 @@ func TestAnotherAccount(t *testing.T) {
 // TestOutdated shows the builds of the last run when the server stops to serve this version.
 func TestOutdated(t *testing.T) {
 	h := start(t, setup{})
-	h.wait("text:Running · #4 ·")
+	h.listed("4", "Running")
 	h.until("the builds are saved", func() bool { _, ok := h.Storage().GetItem(cachePrefix + "builds/w1"); return ok })
 	h.cloud.Meta.MinimumClients = map[string]string{"ios": "99.0.0"}
-	h.PullToRefresh("id:builds-list")
+	h.PullToRefresh("id:builds-page-scroll")
 	h.wait("id:outdated")
-	h.wait("id:saved-builds >> text:notes · Linux x64")
+	h.wait("id:saved-builds >> text:notes · Linux x64")
 	if h.Exists("id:tab-bar") {
 		t.Error("the rest of the app can still be used")
 	}
 	h.Press("id:sign-out")
 	h.wait("id:welcome")
+}
+
+func TestUsageNearTheEnd(t *testing.T) {
+	h := start(t, setup{})
+	h.cloud.UpdateWorkspace("w1", func(w *cloudapi.Workspace) { w.Usage.Credits = 540 })
+	h.wait(`text:/ #4$/`)
+	h.tab(usageTab)
+	h.PullToRefresh("id:usage-page-scroll")
+	h.wait("id:nearly-credits")
+	h.wait("id:share-builds")
+	if h.Exists("id:nearly-builds") {
+		t.Error("a workspace with most of its builds left is warned")
+	}
 }

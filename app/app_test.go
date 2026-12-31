@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -115,6 +116,11 @@ type setup struct {
 	offline bool
 	camera  bool
 	size    core.Size
+	version core.OSVersion
+	safe    core.Edges
+	// scale is the text size that the user chose, 1 when zero.
+	scale   float32
+	options []nsgotest.Option
 	// cloud is a team with a few builds when nil.
 	cloud *sandbox.Server
 	// next leads to another server than cloud, where the date is now.
@@ -129,7 +135,12 @@ type setup struct {
 }
 
 func (s setup) environment() core.Environment {
-	return core.Environment{OS: s.os, Idiom: core.IdiomPhone, Locale: s.locale, Network: &core.Network{Online: !s.offline}, ScanCode: s.camera, DeviceName: "Test phone", Dark: s.dark}
+	env := core.Environment{OS: s.os, Idiom: core.IdiomPhone, Locale: s.locale, Network: &core.Network{Online: !s.offline}, ScanCode: s.camera, DeviceName: "Test phone", Dark: s.dark, OSVersion: s.version, SafeArea: s.safe, FontScale: s.scale}
+	if s.version.Major > 0 {
+		// The heights of iOS's own bars.
+		env.HeaderHeight, env.LargeHeaderHeight = 44, 96
+	}
+	return env
 }
 
 func start(t *testing.T, s setup) *harness {
@@ -151,6 +162,7 @@ func start(t *testing.T, s setup) *harness {
 		s.secrets = map[string]string{accountSecret: stored(s.cloud, defaultServer)}
 	}
 	opts := []nsgotest.Option{nsgotest.Environment(s.environment()), nsgotest.WallTime(s.now), nsgotest.Storage(s.storage), nsgotest.Secrets(s.secrets)}
+	opts = append(opts, s.options...)
 	if s.size.Width > 0 {
 		opts = append(opts, nsgotest.Size(s.size.Width, s.size.Height))
 	}
@@ -216,6 +228,20 @@ func (h *harness) tab(index int) {
 	h.SelectTab("id:tab-bar", index)
 }
 
+// choose opens the system's menu of a button and takes the item at path.
+func (h *harness) choose(selector string, path ...string) {
+	h.t.Helper()
+	h.Press(selector)
+	h.ChoosePopup(path...)
+}
+
+// filter selects a segment of the build list's filter.
+func (h *harness) filter(index int) {
+	h.t.Helper()
+	h.wait("id:filter")
+	h.SelectTab("id:filter", index)
+}
+
 func (h *harness) wait(selector string) *nsgotest.View {
 	h.t.Helper()
 	return h.WaitFor(selector, soon)
@@ -259,16 +285,54 @@ func persisted(v any) string {
 // openBuild opens a build from the list by its number.
 func (h *harness) openBuild(number string) {
 	h.t.Helper()
-	h.wait("text:· #" + number + " ·")
-	h.Press("text:· #" + number + " ·")
+	h.listed(number)
+	h.Press("text:/ #" + number + "$/")
 	h.wait("id:build-page >> id:status")
+}
+
+// listed waits for the row of a build that says all of it, to the eye or to assistive technology.
+func (h *harness) listed(number string, says ...string) {
+	h.t.Helper()
+	h.until("#"+number+" is listed with "+strings.Join(says, ", "), func() bool {
+		for _, row := range h.Query("id:build-row") {
+			words := append(textsOf(row), row.Props.Label)
+			if slices.ContainsFunc(words, func(text string) bool { return strings.HasSuffix(text, " #"+number) }) && !slices.ContainsFunc(says, func(text string) bool { return !strings.Contains(strings.Join(words, "\n"), text) }) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// textsOf are the texts in a view, from its start to its end.
+func textsOf(v *nsgotest.View) []string {
+	var out []string
+	if v.Text != "" {
+		out = append(out, v.Text)
+	}
+	for _, child := range v.Children {
+		out = append(out, textsOf(child)...)
+	}
+	return out
+}
+
+// newBuild opens the sheet for a new build.
+func (h *harness) newBuild() {
+	h.t.Helper()
+	h.Press("id:new-build")
+	h.wait("id:start-page")
 }
 
 func (h *harness) says(selector, want string) {
 	h.t.Helper()
 	h.until(selector+" says "+want, func() bool {
 		all := h.Query(selector)
-		return len(all) == 1 && strings.Contains(all[0].Text, want) || h.Exists(selector+" >> text:"+want)
+		if len(all) != 1 {
+			return false
+		}
+		// A system button is one native view, without a text inside.
+		title, _ := all[0].NativeProps["title"].(string)
+		return strings.Contains(all[0].Text, want) || strings.Contains(title, want) || h.Exists(selector+" >> text:"+want)
 	})
 }
 
