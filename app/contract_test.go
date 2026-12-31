@@ -323,6 +323,7 @@ func TestAppWithTheServer(t *testing.T) {
 
 	h.newBuild()
 	h.wait("id:start-repository >> text:acme/notes")
+	h.Press("id:start-platform")
 	h.Press("id:target-android_arm64")
 	h.Clear("id:start-ref")
 	h.Type("id:start-ref", "missing")

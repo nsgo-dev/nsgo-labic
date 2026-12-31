@@ -35,6 +35,31 @@ func (h *harness) starts() *[]cloudapi.StartBuild {
 	return &sent
 }
 
+func TestStartFromFilteredRepository(t *testing.T) {
+	h := start(t, setup{})
+	h.wait("id:repository")
+	h.choose("id:repository", "site")
+	h.wait("id:clear-repository")
+	h.newBuild()
+	h.says("id:start-repository", "acme/site")
+	h.Press("id:start-cancel")
+	h.gone("id:start-page")
+	h.Press("id:clear-repository")
+	h.gone("id:clear-repository")
+	h.wait(`text:/ #4$/`)
+}
+
+func TestStartWithManyTargets(t *testing.T) {
+	h := start(t, setup{cloud: screenshotCloud()})
+	h.newBuild()
+	h.wait("id:start-platform")
+	h.choose("id:start-platform", "Web")
+	h.gone("id:start-channel")
+	h.choose("id:start-platform", "iOS")
+	h.wait("id:start-channel")
+	h.says("id:start-platform", "iOS")
+}
+
 func TestStartBuild(t *testing.T) {
 	h := start(t, setup{})
 	sent := h.starts()
@@ -273,10 +298,16 @@ func TestStartOnOwnMachines(t *testing.T) {
 	for i, want := range []struct {
 		id   string
 		pool cloudapi.Pool
-	}{{"ios", cloudapi.PoolSelf}, {"linux_x64", ""}} {
+	}{{"ios", cloudapi.PoolSelf}, {"linux_x64", ""}, {"linux_x64", cloudapi.PoolSelf}} {
 		h.newBuild()
 		h.Press("id:target-" + want.id)
 		h.until(want.id+" is chosen", func() bool { return h.Find("id:target-" + want.id).Props.Checked })
+		if want.id == "linux_x64" {
+			h.wait("id:start-pool")
+			if want.pool == cloudapi.PoolSelf {
+				h.choose("id:start-pool", "Your build hosts")
+			}
+		}
 		h.Press("id:start-build")
 		h.wait("id:build-page >> text:Queued")
 		if len(*sent) != i+1 || (*sent)[i].Pool != want.pool {
