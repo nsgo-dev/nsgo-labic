@@ -92,6 +92,23 @@ Values from before this choice go to every target. The table shows **Every targe
 
 Variables that `nsgo` reads only to upload packages to a store, such as `NSGO_PLAY_SERVICE_ACCOUNT`, have no use in a build. The table marks them, so that you can delete them.
 
+## Sign the updates of your app
+
+Copies of your app that people downloaded directly update from `nsgo-update.yaml`, [a signed list of the packages](https://nsgo.dev/docs/building/publishing/). Run `nsgo keygen` on your computer, commit the public key as `updates.key`, and save the secret one under **Other variable or file** as the variable `NSGO_UPDATES_KEY`.
+
+Every build makes one target, so each has a `nsgo-update.yaml` that lists only its own packages. Merge them on your computer before you publish a version for several targets:
+
+1. Download the packages of each build, with its `nsgo-update.yaml`, into a folder of their own: `release/linux_x64`, `release/windows_x64` and so on.
+2. Write one list for all of them, with the same key:
+
+   ```bash
+   NSGO_UPDATES_KEY=... nsgo sign updates -o release/nsgo-update.yaml release/*/nsgo-update.yaml
+   ```
+
+3. Upload the folder `release` as it is to the address that your app reads updates from.
+
+The command refuses lists of different versions, so use builds of the same commit.
+
 ## Pause signing
 
 When a branch, an account or a dependency may be compromised, choose **Pause signing** on the **Builds** page. No machine gets a credential from then on: builds that would sign wait in the queue, and other builds go on. A build whose machine already has the credentials goes on too, so cancel it if you do not trust it. **Resume signing** starts the waiting builds. The audit log shows both.

@@ -622,6 +622,23 @@ func TestPassLeavesALaunchAlone(t *testing.T) {
 	h.expect(t, "a launch during a pass", 1)
 }
 
+// TestPanicInALaunchReplacesTheMachine survives a panic that used to end the process, whose next start cleaned up.
+func TestPanicInALaunchReplacesTheMachine(t *testing.T) {
+	h := newMachineHarness(t, nil)
+	h.app.background = func(work func()) { h.app.guard("background", work) }
+	h.compute.created = func(string) { panic("broken launch") }
+	h.queue(t, 501)
+	h.compute.created = nil
+	h.clock = h.clock.Add(time.Minute)
+	h.pass()
+	h.pass()
+	machines := h.recent(t)
+	if len(machines) != 2 || machines[0].Reason != machineInterrupted || machines[1].State != store.MachineWaiting {
+		t.Fatalf("machines = %+v", machines)
+	}
+	h.expect(t, "after a panic", 1)
+}
+
 func TestRestartKeepsMachines(t *testing.T) {
 	h := newMachineHarness(t, nil)
 	ctx := context.Background()

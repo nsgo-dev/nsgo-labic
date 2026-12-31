@@ -55,7 +55,9 @@ func (c *refusalCase) request(change func(*cloudapi.StartBuild)) error {
 	if change != nil {
 		change(&in)
 	}
-	_, err := c.app.createBuild(c.ctx, c.user, c.in, in)
+	_, err := c.app.createBuilds(c.ctx, c.user, c.in, cloudapi.StartBuilds{
+		RepositoryID: in.RepositoryID, Ref: in.Ref, Targets: []string{in.Target}, Channel: in.Channel, AppDir: in.AppDir, Pool: in.Pool, Signing: in.Signing,
+	})
 	return err
 }
 
@@ -208,9 +210,9 @@ func TestEveryRefusalHasACode(t *testing.T) {
 			start := func(ref string) error {
 				r := httptest.NewRequest(http.MethodPost, "/", nil)
 				r.Header.Set(cloudapi.IdempotencyHeader, "key")
-				_, err := c.app.startOnce(r, apiCaller{user: c.user}, ref, func(ctx context.Context, request int64) (cloudapi.BuildDetail, error) {
-					return c.app.startMemberBuild(ctx, c.user, c.in, 101, store.Build{Ref: ref, Target: "linux_x64", Pool: store.PoolPlatform, AppDir: ".", APIRequestID: request})
-				})
+				_, err := c.app.startOnce(r, apiCaller{user: c.user}, ref, func(ctx context.Context, request int64) ([]store.Build, error) {
+					return c.app.startMemberBuilds(ctx, c.user, c.in, 101, []store.Build{{Ref: ref, Target: "linux_x64", Pool: store.PoolPlatform, AppDir: ".", APIRequestID: request}})
+				}, c.app.startedBuild)
 				return err
 			}
 			c.must(t, start("main"))
@@ -514,7 +516,7 @@ func TestOperationsCheckTheRole(t *testing.T) {
 		do    func(in store.Membership) error
 	}{
 		"start a build": {store.RoleViewer, func(in store.Membership) error {
-			_, err := c.app.createBuild(c.ctx, bob, in, cloudapi.StartBuild{})
+			_, err := c.app.createBuilds(c.ctx, bob, in, cloudapi.StartBuilds{})
 			return err
 		}},
 		"cancel a build": {store.RoleViewer, func(store.Membership) error { _, err := c.app.cancelBuild(c.ctx, bob, build); return err }},
@@ -523,7 +525,7 @@ func TestOperationsCheckTheRole(t *testing.T) {
 			return err
 		}},
 		"add a trigger": {store.RoleViewer, func(in store.Membership) error {
-			return c.app.addTrigger(c.ctx, bob, in, cloudapi.StartBuild{}, store.RefTag, "v*")
+			return c.app.addTriggers(c.ctx, bob, in, cloudapi.StartBuilds{}, store.RefTag, "v*")
 		}},
 		"delete a trigger": {store.RoleViewer, func(in store.Membership) error { return c.app.deleteTrigger(c.ctx, bob, in, "9") }},
 		"save a secret": {store.RoleDeveloper, func(in store.Membership) error {
@@ -579,7 +581,7 @@ func TestOperationsCheckTheRole(t *testing.T) {
 }
 
 func (c *refusalCase) trigger(pattern string) error {
-	return c.app.addTrigger(c.ctx, c.user, c.in, cloudapi.StartBuild{RepositoryID: "101", Target: "linux_x64"}, store.RefTag, pattern)
+	return c.app.addTriggers(c.ctx, c.user, c.in, cloudapi.StartBuilds{RepositoryID: "101", Targets: []string{"linux_x64"}}, store.RefTag, pattern)
 }
 
 func (c *refusalCase) host(name string) error {

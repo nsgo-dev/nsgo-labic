@@ -126,13 +126,13 @@ func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.store.AgentRunnersByUser(r.Context(), user.ID)
 	if err != nil {
-		slog.Error("load runners failed", "error", err)
+		slog.ErrorContext(r.Context(), "load runners failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your runners.")
 		return
 	}
 	agents, err := s.store.AgentsByUser(r.Context(), user.ID)
 	if err != nil {
-		slog.Warn("load agents for runners failed", "error", err)
+		slog.WarnContext(r.Context(), "load agents for runners failed", "error", err)
 	}
 	agentByID := make(map[int64]store.Agent, len(agents))
 	for _, agent := range agents {
@@ -177,7 +177,7 @@ func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
 
 	machines, err := s.store.MachinesByUser(r.Context(), user.ID, now.Add(-24*time.Hour))
 	if err != nil {
-		slog.Error("load runner machines failed", "error", err)
+		slog.ErrorContext(r.Context(), "load runner machines failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your runners.")
 		return
 	}
@@ -270,7 +270,7 @@ func (s *Server) handleRepositories(w http.ResponseWriter, r *http.Request) {
 	}
 	repos, err := s.store.RepositoriesByUser(r.Context(), user.ID)
 	if err != nil {
-		slog.Error("load repositories failed", "error", err)
+		slog.ErrorContext(r.Context(), "load repositories failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not load your repositories.")
 		return
 	}
@@ -345,7 +345,7 @@ func (s *Server) applyRepositoryActive(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	if err != nil {
-		slog.Error("update repository active failed", "error", err)
+		slog.ErrorContext(r.Context(), "update repository active failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not update the repository.")
 		return
 	}
@@ -354,7 +354,7 @@ func (s *Server) applyRepositoryActive(w http.ResponseWriter, r *http.Request, u
 		action = "repository_activated"
 	}
 	if err := s.store.AddAudit(r.Context(), user.ID, action, repo.FullName); err != nil {
-		slog.Warn("audit repository state failed", "error", err)
+		slog.WarnContext(r.Context(), "audit repository state failed", "error", err)
 	}
 	http.Redirect(w, r, "/repositories", http.StatusSeeOther)
 }

@@ -84,6 +84,18 @@ func TestPausedSigningHoldsBuildsThatSign(t *testing.T) {
 	}
 }
 
+// TestHeldBuildsAreNotAhead counts only the builds that take a machine before a waiting one.
+func TestHeldBuildsAreNotAhead(t *testing.T) {
+	h, client := newSigningHarness(t)
+	h.pause(t, client, true)
+	h.startAPI(t, client, "main")
+	h.app.cfg.Builds.MaxRunners = 1
+	h.startAPI(t, client, "next")
+	if waiting := h.startAPI(t, client, "next"); waiting.Reason != "All build machines for this target are busy. This build is next." {
+		t.Errorf("a build behind one that is held = %s %q", waiting.Status, waiting.Reason)
+	}
+}
+
 // TestPausedSigningAsksWhatTheBuildGets starts a build during the pause whose target gets none of the saved values.
 func TestPausedSigningAsksWhatTheBuildGets(t *testing.T) {
 	h, client := newSigningHarness(t)

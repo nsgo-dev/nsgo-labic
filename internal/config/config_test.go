@@ -280,3 +280,29 @@ func TestTrustedProxies(t *testing.T) {
 		}
 	}
 }
+
+func TestOperationSettings(t *testing.T) {
+	for name, tc := range map[string]struct {
+		set  map[string]string
+		fail string
+	}{
+		"none":                {map[string]string{}, ""},
+		"both":                {map[string]string{"LABIC_LOG_FORMAT": "json", "LABIC_METRICS_LISTEN": ":9090"}, ""},
+		"a loopback listener": {map[string]string{"LABIC_LOG_FORMAT": "text", "LABIC_METRICS_LISTEN": "127.0.0.1:9090"}, ""},
+		"an unknown format":   {map[string]string{"LABIC_LOG_FORMAT": "xml"}, "LABIC_LOG_FORMAT"},
+		"the public port":     {map[string]string{"LABIC_METRICS_LISTEN": ":8080"}, "LABIC_METRICS_LISTEN"},
+		"another public port": {map[string]string{"LABIC_LISTEN": "0.0.0.0:80", "LABIC_METRICS_LISTEN": "127.0.0.1:80"}, "LABIC_METRICS_LISTEN"},
+		"an address, no port": {map[string]string{"LABIC_METRICS_LISTEN": "9090"}, "LABIC_METRICS_LISTEN"},
+	} {
+		cfg, err := Load(env(valid(tc.set)))
+		if tc.fail != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.fail) {
+				t.Errorf("%s: %v", name, err)
+			}
+			continue
+		}
+		if err != nil || cfg.LogFormat != tc.set["LABIC_LOG_FORMAT"] || cfg.MetricsListen != tc.set["LABIC_METRICS_LISTEN"] {
+			t.Errorf("%s: format %q, metrics %q, %v", name, cfg.LogFormat, cfg.MetricsListen, err)
+		}
+	}
+}

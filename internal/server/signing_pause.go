@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
@@ -32,8 +33,7 @@ func (s *Server) pauseSigning(ctx context.Context, user store.User, workspace st
 	}
 	s.auditWorkspace(ctx, workspace.ID, user.Login, action, "")
 	if !paused {
-		background := context.WithoutCancel(ctx)
-		s.background(func() { s.dispatchBuilds(background, workspace.ID) })
+		s.scheduleBuilds()
 	}
 	return nil
 }
@@ -44,27 +44,43 @@ func (s *Server) signs(ctx context.Context, workspace store.Workspace, build sto
 	return len(plan.secrets) > 0, err
 }
 
-// heldBuilds returns the queued builds of a workspace that wait because signing is paused.
-func (s *Server) heldBuilds(ctx context.Context, workspaceID int64) ([]int64, error) {
-	workspace, err := s.store.WorkspaceByID(ctx, workspaceID)
-	if err != nil || !workspace.SigningPaused {
-		return nil, err
+// holds reports whether a queued build waits because signing is paused.
+func (s *Server) holds(ctx context.Context, workspace store.Workspace, build store.Build) (bool, error) {
+	if !workspace.SigningPaused || build.Status != store.BuildQueued {
+		return false, nil
 	}
-	open, err := s.store.OpenBuilds(ctx)
+	return s.signs(ctx, workspace, build)
+}
+
+// heldBuilds returns the builds in the queue of a system and pool that wait because signing is paused. One that cannot be checked waits too.
+func (s *Server) heldBuilds(ctx context.Context, system string, pool store.BuildPool, workspaceID int64) ([]int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, chooseTime)
+	defer cancel()
+	queue, err := s.store.BuildQueue(ctx, system, pool, workspaceID)
 	if err != nil {
 		return nil, err
 	}
+	return s.heldIn(ctx, queue)
+}
+
+func (s *Server) heldIn(ctx context.Context, queue store.BuildQueue) ([]int64, error) {
 	held := []int64{}
-	for _, build := range open {
-		if build.WorkspaceID != workspaceID || build.Status != store.BuildQueued {
+	for _, workspace := range queue.Workspaces {
+		if !workspace.SigningPaused {
 			continue
 		}
-		waits, err := s.signs(ctx, workspace, build)
-		if err != nil {
-			return nil, err
-		}
-		if waits {
-			held = append(held, build.ID)
+		for _, waiting := range workspace.Builds {
+			build, err := s.store.BuildByID(ctx, workspace.ID, waiting.ID)
+			if err != nil {
+				return nil, err
+			}
+			waits, err := s.holds(ctx, workspace.Workspace, build)
+			if err != nil {
+				slog.ErrorContext(ctx, "check a build that may have to sign failed", "build", build.ID, "error", err)
+			}
+			if waits || err != nil {
+				held = append(held, build.ID)
+			}
 		}
 	}
 	return held, nil
@@ -78,7 +94,7 @@ func (s *Server) holdSigningBuild(ctx context.Context, build store.Build) (bool,
 	}
 	ctx = context.WithoutCancel(ctx)
 	s.requeueBuild(ctx, build, s.now().Add(heldAgain), false)
-	s.releaseMachine(ctx, build.RunnerID, false)
+	s.releaseLater(ctx, build.RunnerID)
 	return true, nil
 }
 
@@ -93,7 +109,7 @@ func queuePause(all store.BuildPause, signingChanged *time.Time, held bool) stor
 	return all
 }
 
-// waitReason says why a queued build waits. It is empty when only the machines are busy.
+// waitReason says why a queued build waits, for the page and the API. It is empty when the build starts at this moment.
 func (s *Server) waitReason(ctx context.Context, build store.Build) (string, error) {
 	pause, err := s.store.BuildPause(ctx)
 	if err != nil || pause.Reason != "" {
@@ -106,14 +122,18 @@ func (s *Server) waitReason(ctx context.Context, build store.Build) (string, err
 	if err != nil {
 		return "", err
 	}
-	if workspace.SigningPaused {
-		if waits, err := s.signs(ctx, workspace, build); waits || err != nil {
-			return signingPaused, err
-		}
+	if workspace.Suspended != "" {
+		return "Builds of this workspace are stopped: " + workspace.Suspended, nil
+	}
+	if waits, err := s.holds(ctx, workspace, build); waits || err != nil {
+		return signingPaused, err
 	}
 	wait, err := s.budgetWait(ctx, build)
-	if wait == "" {
+	if err != nil {
 		return "", err
+	}
+	if wait == "" {
+		return s.queueWait(ctx, workspace, build)
 	}
 	return "This build waits, because " + wait + ".", nil
 }

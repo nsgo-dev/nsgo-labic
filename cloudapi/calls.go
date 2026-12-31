@@ -125,6 +125,12 @@ func (c *Client) StartBuild(ctx context.Context, workspace string, b StartBuild,
 	return send[BuildDetail](ctx, c, call{method: http.MethodPost, path: path("workspaces", workspace, "builds"), body: b, key: key})
 }
 
+// StartBuilds starts a build for each target, or none. It needs a server with FeatureBatch.
+func (c *Client) StartBuilds(ctx context.Context, workspace string, b StartBuilds, key string) ([]Build, error) {
+	started, err := send[Page[Build]](ctx, c, call{method: http.MethodPost, path: path("workspaces", workspace, "builds", "batch"), body: b, key: key})
+	return started.Items, err
+}
+
 func (c *Client) Build(ctx context.Context, id string) (BuildDetail, error) {
 	return get[BuildDetail](ctx, c, nil, "builds", id)
 }

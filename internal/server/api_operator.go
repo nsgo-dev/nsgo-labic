@@ -119,6 +119,7 @@ func (s *Server) suspendWorkspace(r *http.Request, caller apiCaller, action, sus
 	if err != nil {
 		return err
 	}
+	s.scheduleBuilds()
 	s.auditWorkspace(ctx, id, operatorActor, action, reason)
 	s.auditUser(ctx, caller.user, action, "workspace:"+apiID(id))
 	return nil
@@ -140,6 +141,7 @@ func (s *Server) apiSetLaunches(r *http.Request, caller apiCaller) (any, error) 
 	if err := s.store.SetBuildPause(r.Context(), reason, s.now()); err != nil {
 		return nil, err
 	}
+	s.scheduleBuilds()
 	s.auditUser(r.Context(), caller.user, action, reason)
 	return struct{}{}, nil
 }

@@ -38,6 +38,8 @@ jobs:
         env:
           KUSTOMIZE: v5.8.3
           KUSTOMIZE_SHA256: cb9e31198d3f63b44848bd0afc4c8efc56e6cfef9c93a4a39a211940e6decd61
+          PROMETHEUS: 3.17.0
+          PROMETHEUS_SHA256: 9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427
         run: |
           if ! ls /usr/lib/postgresql/*/bin/initdb >/dev/null 2>&1; then
             sudo apt-get update -q
@@ -53,6 +55,12 @@ jobs:
             curl -fsSL -o "$RUNNER_TEMP/git-lfs.tar.gz" "https://github.com/git-lfs/git-lfs/releases/download/v$GIT_LFS_VERSION/git-lfs-linux-amd64-v$GIT_LFS_VERSION.tar.gz"
             echo "$GIT_LFS_SHA256_LINUX_AMD64  $RUNNER_TEMP/git-lfs.tar.gz" | sha256sum --check
             sudo tar -xzf "$RUNNER_TEMP/git-lfs.tar.gz" -C /usr/local/bin --strip-components 1 "git-lfs-$GIT_LFS_VERSION/git-lfs"
+          fi
+          if ! command -v promtool >/dev/null; then
+            release="prometheus-$PROMETHEUS.linux-amd64"
+            curl -fsSL -o "$RUNNER_TEMP/prometheus.tar.gz" "https://github.com/prometheus/prometheus/releases/download/v$PROMETHEUS/$release.tar.gz"
+            echo "$PROMETHEUS_SHA256  $RUNNER_TEMP/prometheus.tar.gz" | sha256sum --check
+            sudo tar -xzf "$RUNNER_TEMP/prometheus.tar.gz" -C /usr/local/bin --strip-components=1 "$release/promtool"
           fi
       - name: Go checks
         run: make test

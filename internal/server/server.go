@@ -86,12 +86,15 @@ type Server struct {
 	// uploads holds the ids of builds whose package is being stored or checked.
 	uploads sync.Map
 	// working counts the work that a shutdown waits for, and stopping ends the launches before it.
-	working  atomic.Int64
-	stopping atomic.Bool
-	// outage belongs to the maintenance loop of builds. It is set while the database does not answer, and recovered is when it answered again.
+	working   atomic.Int64
+	stopping  atomic.Bool
+	scheduler buildScheduler
+	metrics   *metrics
+	ready     readiness
+	// outage belongs to the pass that checks builds. It is set while the database does not answer, and recovered is when it answered again.
 	outage    bool
 	recovered time.Time
-	// budgetSaid belongs to the same loop.
+	// budgetSaid belongs to the same pass.
 	budgetSaid budgetLevels
 	// redeliveries belongs to the maintenance loop.
 	redeliveries redeliveries
@@ -141,14 +144,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		capacityRetry:    30 * time.Second,
 		codeLimiter:      newCodeLimiter(),
 		machines:         newMachinePool(),
+		metrics:          newMetrics(),
 	}
-	s.background = func(work func()) {
-		s.working.Add(1)
-		go func() {
-			defer s.working.Add(-1)
-			work()
-		}()
-	}
+	s.background = s.inGoroutine
 	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "authorize", "devices", "pair", "error", "account", "farewell", "terms", "workspace-delete"} {
 		page, err := template.ParseFS(assets, "templates/layout.html", "templates/support.html", "templates/source_repositories.html", "templates/"+name+".html")
 		if err != nil {
@@ -166,6 +164,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.handleRoot)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /readyz", s.handleReady)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
 	mux.HandleFunc("GET /auth/start", s.handleAuthStart)
 	mux.HandleFunc("GET /auth/callback", s.handleCallback)
@@ -292,7 +291,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 
-	s.handler = securityHeaders(mux, s.secureCookies())
+	s.handler = s.observe(securityHeaders(mux, s.secureCookies()))
 	return s, nil
 }
 

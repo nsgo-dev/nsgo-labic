@@ -39,6 +39,8 @@ type BuildTrigger struct {
 type BuildTriggerStore interface {
 	// CreateBuildTrigger returns ErrConflict for a trigger that exists.
 	CreateBuildTrigger(ctx context.Context, trigger BuildTrigger) (BuildTrigger, error)
+	// CreateBuildTriggers adds all of them or, when one exists, none.
+	CreateBuildTriggers(ctx context.Context, triggers []BuildTrigger) error
 	BuildTriggers(ctx context.Context, workspaceID int64) ([]BuildTrigger, error)
 	// RepositoryTriggers returns the triggers of a repository in all workspaces.
 	RepositoryTriggers(ctx context.Context, repositoryGitHubID int64) ([]BuildTrigger, error)
@@ -55,7 +57,25 @@ func scanTrigger(row pgx.Row) (BuildTrigger, error) {
 }
 
 func (p *Postgres) CreateBuildTrigger(ctx context.Context, t BuildTrigger) (BuildTrigger, error) {
-	created, err := scanTrigger(p.pool.QueryRow(ctx, `
+	return addTrigger(ctx, p.pool, t)
+}
+
+func (p *Postgres) CreateBuildTriggers(ctx context.Context, triggers []BuildTrigger) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	for _, t := range triggers {
+		if _, err := addTrigger(ctx, tx, t); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+func addTrigger(ctx context.Context, q rowQuerier, t BuildTrigger) (BuildTrigger, error) {
+	created, err := scanTrigger(q.QueryRow(ctx, `
 		insert into build_triggers (workspace_id, repository_github_id, user_id, created_by, ref_kind, pattern, app_dir, target, channel, pool, created_at, signing_policy)
 		select w.id, $2, u.id, $4, $5, $6, $7, $8, $9, $10, $11, $12 from workspaces w, users u
 		where w.id = $1 and w.deleted_at is null and u.id = $3 and u.deleted_at is null for share returning `+triggerColumns,
@@ -90,6 +110,23 @@ func (p *Postgres) DeleteBuildTrigger(ctx context.Context, workspaceID, id int64
 func (m *Memory) CreateBuildTrigger(_ context.Context, t BuildTrigger) (BuildTrigger, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.addTriggerLocked(t)
+}
+
+func (m *Memory) CreateBuildTriggers(_ context.Context, triggers []BuildTrigger) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	before := len(m.builds.triggers)
+	for _, t := range triggers {
+		if _, err := m.addTriggerLocked(t); err != nil {
+			m.builds.triggers = m.builds.triggers[:before]
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Memory) addTriggerLocked(t BuildTrigger) (BuildTrigger, error) {
 	if m.liveWorkspaceLocked(t.WorkspaceID) == nil || !m.userLivesLocked(t.UserID) {
 		return BuildTrigger{}, ErrNotFound
 	}

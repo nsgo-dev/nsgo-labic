@@ -18,6 +18,8 @@ const (
 	statusTime, statusLease = 15 * time.Second, time.Minute
 	// sendWindow is how long a commit status or a message is worth another try.
 	sendWindow = 24 * time.Hour
+	// afterRequestTime ends work after a request that takes too long. RunOutbox does the rest.
+	afterRequestTime = 5 * time.Minute
 	// outboxRetention is how long refused pushes are shown and messages are known as sent.
 	outboxRetention = 90 * 24 * time.Hour
 )
@@ -29,8 +31,10 @@ type outboxPasses struct{ credits, certificates, prune time.Time }
 func (s *Server) inBackground(ctx context.Context, work func(context.Context) error) {
 	ctx = context.WithoutCancel(ctx)
 	s.background(func() {
+		ctx, cancel := context.WithTimeout(ctx, afterRequestTime)
+		defer cancel()
 		if err := work(ctx); err != nil {
-			slog.Error("work after a request failed", "error", err)
+			slog.ErrorContext(ctx, "work after a request failed", "error", err)
 		}
 	})
 }
@@ -59,9 +63,11 @@ func (s *Server) workOutbox(ctx context.Context) {
 	}{
 		{"pushes", s.runPushes}, {"commit statuses", s.sendStatuses}, {"notifications", s.queueNotifications}, {"mail", s.sendMail}, {"cleanup", s.pruneOutbox},
 	} {
-		if err := step.run(ctx); err != nil && ctx.Err() == nil {
-			slog.Error("outbox failed", "step", step.name, "error", err)
-		}
+		s.guard("outbox", func() {
+			if err := step.run(ctx); err != nil && ctx.Err() == nil {
+				slog.ErrorContext(ctx, "outbox failed", "step", step.name, "error", err)
+			}
+		})
 	}
 }
 
@@ -89,7 +95,7 @@ func (s *Server) runPushes(ctx context.Context) error {
 		err = s.startTriggers(work, push)
 		cancel()
 		if err != nil {
-			slog.Warn("build on push failed and will be tried again", "delivery", push.DeliveryID, "attempt", push.Attempts, "error", err)
+			slog.WarnContext(ctx, "build on push failed and will be tried again", "delivery", push.DeliveryID, "attempt", push.Attempts, "error", err)
 			err = s.store.RetryPush(ctx, push.DeliveryID, retryDelay{failures: push.Attempts - 1}.after(s.now()).until)
 		} else {
 			err = s.store.FinishPush(ctx, push.DeliveryID)
@@ -167,7 +173,7 @@ func (s *Server) sendStatus(ctx context.Context, status store.CommitStatus) *tim
 	}
 	now := s.now()
 	giveUp := errors.Is(err, githubclient.ErrRefused) || now.Sub(status.Since) > sendWindow
-	slog.Warn("set commit status failed", "build", status.BuildID, "repository", status.Repository, "attempt", status.Attempts, "given_up", giveUp, "error", err)
+	slog.WarnContext(ctx, "set commit status failed", "build", status.BuildID, "repository", status.Repository, "attempt", status.Attempts, "given_up", giveUp, "error", err)
 	if giveUp {
 		return nil
 	}

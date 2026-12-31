@@ -143,10 +143,11 @@ func (p *Postgres) SuspendWorkspace(ctx context.Context, id int64, reason string
 	return p.execOne(ctx, `update workspaces set suspended = $2 where id = $1 and deleted_at is null`, id, reason)
 }
 
+// SetSigningPause reads the changed builds in its condition, so that it locks them before the workspace, as launches do.
 func (p *Postgres) SetSigningPause(ctx context.Context, id int64, paused bool, now time.Time) error {
 	return p.execOne(ctx, `
-		with ready as (update builds set not_before = null where workspace_id = $1 and status = 'queued' and not_before is not null and not $2)
-		update workspaces set signing_paused = $2, signing_changed_at = $3 where id = $1 and deleted_at is null`, id, paused, now)
+		with ready as (update builds set not_before = null where workspace_id = $1 and status = 'queued' and not_before is not null and not $2 returning id)
+		update workspaces set signing_paused = $2, signing_changed_at = $3 where id = $1 and deleted_at is null and (select count(*) from ready) >= 0`, id, paused, now)
 }
 
 func (p *Postgres) SetStripeCustomer(ctx context.Context, id int64, customerID string, live bool) error {

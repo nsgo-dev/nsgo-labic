@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,6 +24,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/logging"
 	"github.com/nsgo-dev/nsgo-labic/internal/mail"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
@@ -249,6 +251,9 @@ func run() error {
 		return err
 	}
 	cfg.Version = version
+	if cfg.LogFormat != "" {
+		slog.SetDefault(slog.New(logging.NewHandler(os.Stderr, cfg.LogFormat)))
+	}
 	if cfg.Builds.Enabled {
 		if err := preparePackages(cfg.Builds); err != nil {
 			return err
@@ -339,8 +344,16 @@ func run() error {
 			app.UseMail(sender)
 		}
 		go app.RunOutbox(ctx)
+		go app.RunBuilds(ctx)
 	}
 	go app.RunMaintenance(ctx, 0)
+	if cfg.MetricsListen != "" {
+		metrics, err := serveMetrics(cfg.MetricsListen, app.MetricsHandler())
+		if err != nil {
+			return fmt.Errorf("LABIC_METRICS_LISTEN: %w", err)
+		}
+		defer metrics.Close()
+	}
 	if cfg.Runners.Enabled() {
 		go app.RunMachines(ctx, time.Minute)
 	}
@@ -368,6 +381,24 @@ func run() error {
 	case <-ctx.Done():
 		return stopServer(srv, app, cfg.Builds)
 	}
+}
+
+// serveMetrics answers Prometheus on a listener of its own, which only its network protects.
+func serveMetrics(address string, metrics http.Handler) (*http.Server, error) {
+	listener, err := net.Listen("tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metrics)
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	go func() {
+		if err := srv.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("serve metrics failed", "error", err)
+		}
+	}()
+	slog.Info("metrics listening", "addr", listener.Addr().String())
+	return srv, nil
 }
 
 // stopServer ends the open requests, some of which never end by themselves. Packages of builds get more time, because a build machine would have to send them again.

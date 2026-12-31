@@ -9,7 +9,7 @@ launch.
 
 ## Product scope
 
-A user connects a repository, picks a ref and a target, and downloads the
+A user connects a repository, picks a ref and one or more targets, and downloads the
 packages that `nsgo build` produces. They do not write a workflow, keep a build
 host, or put signing material in their CI.
 
@@ -155,6 +155,7 @@ members. Its owner can turn it into a team, which keeps its id and with it every
 | A stolen phone keeps access | Its owner signs it out on the **Devices** page, which holds for its next request. Tokens are stored as hashes |
 | A stolen token operates the service | The scope is given only to the people in the settings, alone and for 12 hours, and each request checks the list again |
 | Someone mines or collects free credits | Account age, half of the capacity kept for paid plans, suspension; see [`builds.md`](builds.md#prevent-abuse) |
+| The log or the metrics give away a secret or who builds what | Structured logs drop query strings, tokens, cookies and signatures from every line, also from errors. Metrics have no names in them and a port of their own that the public cannot reach |
 | Costs run away | Limits per plan, also for stored packages, downloads and what a machine sends; a cap on all active runners; a hard deadline for each build; and a [budget](builds.md#limit-what-machines-cost) for machines that stops free builds first |
 
 A customer's own build code can read that customer's own signing secrets, as in
@@ -324,11 +325,15 @@ Included:
 Docker containers share the host's kernel. They are for demonstrations and CI
 and must not run builds from more than one customer.
 
+**Several targets are several builds.** A request for more than one target makes one build for each from the same commit. All are reserved in one transaction or none is, because a release with a missing platform helps nobody and still costs credits. There is no release above them yet: each build keeps its own state, and the customer [merges the update lists](cloud/signing.md#sign-the-updates-of-your-app) with a key that the control plane never uses.
+
+**Waiting.** [One scheduler](builds.md#who-gets-a-machine) shares the machines between workspaces. Strict turns inside a plan keep one workspace with many builds from holding up the others, and paid plans go before free ones, which can therefore wait the whole 6 hours when paying customers use all machines.
+
 ## API and phone app
 
 Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. It exists only while builds are on. The operations check the member's role for the pages and the API alike, and the API checks the token's scope before them. Approvals and deleting an account are in the contract and not in the server yet.
 
-- **One build per key.** The row of an idempotency key is taken in one statement and gets its build in the transaction that creates it, so two servers that receive the same key at once start one build. A server that dies in between loses the key after a minute.
+- **One build per key.** The row of an idempotency key is taken in one statement and gets its build in the transaction that creates it, so two servers that receive the same key at once start one build, or one for each target of the request. A server that dies in between loses the key after a minute.
 - **Waiting for a log** is a query every half second and holds no database connection in between.
 - **The excerpt of a failure** is stored as the first and the last line id, so it is the masked text of the log and disappears with it.
 

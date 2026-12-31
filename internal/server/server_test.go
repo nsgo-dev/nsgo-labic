@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -315,12 +316,14 @@ func (f *fakeGCP) StartInstance(_ context.Context, _ []byte, _ string, _ string,
 
 type harness struct {
 	server *httptest.Server
-	app    *Server
-	store  *store.Memory
-	github *fakeGitHub
-	gcp    *fakeGCP
-	cfg    config.Config
-	client *http.Client
+	// handling is how many requests the server works on, also after their answer.
+	handling *atomic.Int64
+	app      *Server
+	store    *store.Memory
+	github   *fakeGitHub
+	gcp      *fakeGCP
+	cfg      config.Config
+	client   *http.Client
 }
 
 func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
@@ -359,11 +362,16 @@ func newHarness(t *testing.T, edit func(*config.Config, *fakeGitHub)) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(app.Handler())
+	handling, handler := &atomic.Int64{}, app.Handler()
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handling.Add(1)
+		defer handling.Add(-1)
+		handler.ServeHTTP(w, r)
+	}))
 	t.Cleanup(ts.Close)
 	jar, _ := cookiejar.New(nil)
 	return &harness{
-		server: ts,
+		server: ts, handling: handling,
 		app:    app,
 		store:  st,
 		github: gh,

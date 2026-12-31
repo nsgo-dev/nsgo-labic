@@ -24,7 +24,7 @@ func (s *Server) countDownload(ctx context.Context, build store.Build, served, l
 		return
 	}
 	if err := s.store.AddPackageDownload(context.WithoutCancel(ctx), build.WorkspaceID, buildPeriodStart(s.now()), served, linked); err != nil {
-		slog.Error("count a package download failed", "build", build.ID, "error", err)
+		slog.ErrorContext(ctx, "count a package download failed", "build", build.ID, "error", err)
 	}
 }
 

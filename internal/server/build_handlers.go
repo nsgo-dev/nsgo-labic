@@ -302,7 +302,7 @@ func (s *Server) firstSteps(ctx context.Context, user store.User, workspace stor
 func (s *Server) buildPause(ctx context.Context) string {
 	pause, err := s.store.BuildPause(ctx)
 	if err != nil {
-		slog.Error("load build pause failed", "error", err)
+		slog.ErrorContext(ctx, "load build pause failed", "error", err)
 	}
 	return pause.Reason
 }
@@ -329,9 +329,9 @@ func (l *buildList) link(r *http.Request, before, next string) {
 }
 
 // buildForm reads what to build from a form.
-func buildForm(r *http.Request) cloudapi.StartBuild {
-	return cloudapi.StartBuild{
-		RepositoryID: r.PostFormValue("repository"), Ref: strings.TrimSpace(r.PostFormValue("ref")), Target: r.PostFormValue("target"),
+func buildForm(r *http.Request) cloudapi.StartBuilds {
+	return cloudapi.StartBuilds{
+		RepositoryID: r.PostFormValue("repository"), Ref: strings.TrimSpace(r.PostFormValue("ref")), Targets: r.PostForm["target"],
 		Channel: r.PostFormValue("channel"), AppDir: strings.TrimSpace(r.PostFormValue("app_dir")), Pool: cloudapi.Pool(r.PostFormValue("pool")),
 		Signing: cloudapi.SigningPolicy(r.PostFormValue("signing")),
 	}
@@ -344,12 +344,16 @@ func (s *Server) handleCreateBuild(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := contextWithTimeout(r, 20*time.Second)
 	defer cancel()
-	build, err := s.createBuild(ctx, user, workspace, buildForm(r))
+	builds, err := s.createBuilds(ctx, user, workspace, buildForm(r))
 	if err != nil {
 		s.refuseOnBuilds(w, r, user, workspace, "new-build", "new-build", "Could not create the build.", err)
 		return
 	}
-	http.Redirect(w, r, "/builds/"+build.ID, http.StatusSeeOther)
+	if len(builds) > 1 {
+		http.Redirect(w, r, "/builds#builds", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/builds/"+apiID(builds[0].ID), http.StatusSeeOther)
 }
 
 func (s *Server) handleRetryBuild(w http.ResponseWriter, r *http.Request) {
@@ -429,7 +433,7 @@ func (s *Server) handleBuildLogsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	page, err := s.buildLog(r.Context(), build, r.URL.Query().Get("after"), maxBuildLogPage)
 	if err != nil {
-		slog.Error("load build logs failed", "error", err)
+		slog.ErrorContext(r.Context(), "load build logs failed", "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "could not load the log")
 		return
 	}
@@ -492,7 +496,7 @@ func (s *Server) handleDownloadArtifact(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cache-Control", "private, no-store")
 	sent, err := io.Copy(w, file)
 	if err != nil {
-		slog.Warn("send package failed", "artifact", artifact.ID, "error", err)
+		slog.WarnContext(r.Context(), "send package failed", "artifact", artifact.ID, "error", err)
 	}
 	if r.Method != http.MethodHead {
 		s.countServed(r.Context(), build, sent)

@@ -174,7 +174,7 @@ func testBuilds(t *testing.T, st Store) {
 	}
 	unneeded, err := st.UnneededBuildMachines(ctx)
 	must(err)
-	if len(unneeded) != 1 || unneeded[0].BuildID != first.ID || unneeded[0].Name != launched.RunnerID {
+	if len(unneeded) != 1 || unneeded[0].BuildID != first.ID || unneeded[0].Name != launched.RunnerID || unneeded[0].BuildEndedAt == nil || !unneeded[0].BuildEndedAt.Equal(now.Add(61*time.Second)) {
 		t.Fatalf("unneeded = %+v", unneeded)
 	}
 	must(st.BuildMachineDeleted(ctx, unneeded[0].Name, now))
@@ -320,14 +320,8 @@ func testBuildHosts(t *testing.T, st Store) {
 		t.Fatalf("own = %+v", own)
 	}
 
-	waiting := func(host BuildHost) []int64 {
-		t.Helper()
-		ids, err := st.WaitingWorkspaces(ctx, host)
-		must(err)
-		return ids
-	}
-	if ids := waiting(shared); len(ids) != 1 || ids[0] != two.ID {
-		t.Fatalf("waiting for the shared host = %v", ids)
+	if queue, err := st.BuildQueue(ctx, OSMacOS, PoolPlatform, 0); err != nil || len(queue.Workspaces) != 1 || queue.Workspaces[0].ID != two.ID {
+		t.Fatalf("waiting for the shared host = %+v, %v", queue, err)
 	}
 	launch := func(token string) Launch {
 		return Launch{WorkspaceMax: 5, PlatformMax: 1, TokenHash: token, RunnerSuffix: "aa"}
@@ -343,8 +337,12 @@ func testBuildHosts(t *testing.T, st Store) {
 	if got.ID != mac.ID || got.HostID != shared.ID || got.Status != BuildLaunching {
 		t.Fatalf("shared host got %+v", got)
 	}
-	if _, err := st.LaunchNextBuild(ctx, one.ID, launch("t2"), now); !errors.Is(err, ErrNotFound) {
+	second := create(one.ID, OSMacOS, PoolPlatform, 6)
+	if _, err := st.LaunchHostBuild(ctx, 0, shared, launch("t2"), now); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("platform limit ignored: %v", err)
+	}
+	if _, _, err := st.FinishBuild(ctx, second.ID, BuildCancelled, "", now); err != nil {
+		t.Fatal(err)
 	}
 	// The platform limit does not hold back a workspace's own hosts.
 	got, err = st.LaunchHostBuild(ctx, two.ID, private, launch("t3"), now)
@@ -438,6 +436,39 @@ func TestPostgresCancelledBuildIsNotLaunched(t *testing.T) {
 	if err := <-launched; !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a cancelled build was launched: %v", err)
 	}
+}
+
+// TestPostgresSigningPauseLocksBuildsFirst holds a build as a launch does, which locks the workspace next.
+func TestPostgresSigningPauseLocksBuildsFirst(t *testing.T) {
+	st := testStore(t)
+	ctx := t.Context()
+	c := newQueueCase(t, st, "one")
+	c.add("one", OSLinux, 1)
+	b, err := c.launch(st, queueLimits(1, 1))
+	c.must(err)
+	_, err = st.RequeueBuild(ctx, b.ID, b.RunnerID, c.now.Add(time.Minute), false)
+	c.must(err)
+	tx, err := st.pool.Begin(ctx)
+	c.must(err)
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `update builds set status = 'launching' where id = $1`, b.ID)
+	c.must(err)
+	resumed := make(chan error, 1)
+	go func() { resumed <- st.SetSigningPause(ctx, b.WorkspaceID, false, c.now) }()
+	for waiting := 0; waiting == 0; time.Sleep(10 * time.Millisecond) {
+		c.must(st.pool.QueryRow(ctx, `select count(*) from pg_stat_activity
+			where datname = current_database() and wait_event_type = 'Lock' and query like '%signing_changed_at = $3%'`).Scan(&waiting))
+		select {
+		case err := <-resumed:
+			t.Fatalf("the end of the pause did not wait for the build: %v", err)
+		default:
+		}
+	}
+	if _, err := tx.Exec(ctx, `select 1 from workspaces where id = $1 for update nowait`, b.WorkspaceID); err != nil {
+		t.Fatalf("a launch and the end of a pause wait for each other: %v", err)
+	}
+	c.must(tx.Commit(ctx))
+	c.must(<-resumed)
 }
 
 func TestBuildChargeIsCappedAndRoundsUp(t *testing.T) {

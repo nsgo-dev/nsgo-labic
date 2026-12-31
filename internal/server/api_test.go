@@ -238,6 +238,7 @@ func (h *apiHarness) routes(t *testing.T, carol store.User, other store.Workspac
 		{"GET /workspaces/{w}/targets", cloudapi.ScopeRead, store.RoleViewer, "", 200, team},
 		{"GET /workspaces/{w}/builds", cloudapi.ScopeRead, store.RoleViewer, "", 200, team},
 		{"POST /workspaces/{w}/builds", cloudapi.ScopeBuild, store.RoleDeveloper, `{"repository_id":"101","ref":"main","target":"linux_x64"}`, 201, team},
+		{"POST /workspaces/{w}/builds/batch", cloudapi.ScopeBuild, store.RoleDeveloper, `{"repository_id":"101","ref":"main","targets":["linux_x64","windows_x64"]}`, 201, team},
 		{"GET /workspaces/{w}/members", cloudapi.ScopeRead, store.RoleViewer, "", 200, team},
 		{"PATCH /workspaces/{w}/members/{id}", cloudapi.ScopeManage, store.RoleAdmin, `{"role":"developer"}`, 200, member},
 		{"DELETE /workspaces/{w}/members/{id}", cloudapi.ScopeManage, store.RoleAdmin, "", 200, member},

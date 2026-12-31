@@ -52,7 +52,7 @@ func (s *Server) stillAdmitted(ctx context.Context, user store.User) error {
 func (s *Server) refuseSignIn(w http.ResponseWriter, r *http.Request, err error) {
 	var refused *cloudapi.Error
 	if !errors.As(err, &refused) {
-		slog.Error("check access failed", "error", err)
+		slog.ErrorContext(r.Context(), "check access failed", "error", err)
 		s.fail(w, r, http.StatusInternalServerError, "Could not check your access. Try again.")
 		return
 	}
@@ -81,7 +81,7 @@ func (s *Server) firstPage(ctx context.Context, user store.User) string {
 	}
 	invitations, err := s.store.InvitationsFor(ctx, user.GitHubID, s.now())
 	if err != nil {
-		slog.Warn("load invitations failed", "error", err)
+		slog.WarnContext(ctx, "load invitations failed", "error", err)
 	}
 	if len(invitations) > 0 {
 		return "/workspace"

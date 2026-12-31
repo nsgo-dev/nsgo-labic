@@ -77,10 +77,10 @@
         </select>
       </label>
       <label>Branch, tag or commit <input id="build-ref" name="ref" value="{{$form.Value "new-build" "ref" $branch}}" required maxlength="200" autocomplete="off" spellcheck="false"></label>
-      <label>Target
-        {{$target := $form.Value "new-build" "target" ""}}
-        <select name="target" required>{{range $page.Targets}}<option value="{{.ID}}"{{if eq .ID $target}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-      </label>
+      <fieldset class="wide scope">
+        <legend>Targets</legend>
+        {{range $page.Targets}}<label><input type="checkbox" name="target" value="{{.ID}}"{{if $form.Has "new-build" "target" .ID}} checked{{end}}> {{.Name}}</label>{{end}}
+      </fieldset>
       <label>Package for
         <select name="channel"><option value="">Direct download</option><option value="store"{{if eq ($form.Value "new-build" "channel" "") "store"}} selected{{end}}>App store</option></select>
       </label>
@@ -173,10 +173,10 @@
         <select name="ref_kind"><option value="tag">Tag</option><option value="branch"{{if eq ($form.Value "trigger" "ref_kind" "") "branch"}} selected{{end}}>Branch</option></select>
       </label>
       <label>Name or pattern <input name="pattern" value="{{$form.Value "trigger" "pattern" "v*"}}" required maxlength="200" autocomplete="off"></label>
-      <label>Target
-        {{$target := $form.Value "trigger" "target" ""}}
-        <select name="target" required>{{range $page.Targets}}<option value="{{.ID}}"{{if eq .ID $target}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-      </label>
+      <fieldset class="wide scope">
+        <legend>Targets</legend>
+        {{range $page.Targets}}<label><input type="checkbox" name="target" value="{{.ID}}"{{if $form.Has "trigger" "target" .ID}} checked{{end}}> {{.Name}}</label>{{end}}
+      </fieldset>
       <label>Package for
         <select name="channel"><option value="">Direct download</option><option value="store"{{if eq ($form.Value "trigger" "channel" "") "store"}} selected{{end}}>App store</option></select>
       </label>

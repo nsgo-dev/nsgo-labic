@@ -94,7 +94,7 @@ func (s *Server) watchBudget(ctx context.Context, now time.Time) {
 	}
 	use, err := s.store.MachineUse(ctx, now)
 	if err != nil {
-		slog.Error("load the use of build machines failed", "error", err)
+		slog.ErrorContext(ctx, "load the use of build machines failed", "error", err)
 		return
 	}
 	watch := func(last *string, period string, used, limit time.Duration, stopped bool) {
@@ -113,9 +113,9 @@ func (s *Server) watchBudget(ctx context.Context, now time.Time) {
 			*last = said
 			attrs := []any{"period", period, "used_usd", s.machineUSD(used), "budget_usd", s.machineUSD(limit)}
 			if stopped {
-				slog.Error("the build budget is used up, so free builds stopped", attrs...)
+				slog.ErrorContext(ctx, "the build budget is used up, so free builds stopped", attrs...)
 			} else {
-				slog.Warn("80 percent of the build budget is used", attrs...)
+				slog.WarnContext(ctx, "80 percent of the build budget is used", attrs...)
 			}
 		}
 	}

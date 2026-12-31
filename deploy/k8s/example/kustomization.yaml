@@ -6,6 +6,9 @@ resources:
   # Outside this repository: https://github.com/nsgo-dev/nsgo-labic//deploy/k8s/base?ref=<tag>
   - ../base
   - database.yaml
+components:
+  # Outside this repository: https://github.com/nsgo-dev/nsgo-labic//deploy/k8s/metrics?ref=<tag>. Remove it without a Prometheus in the cluster.
+  - ../metrics
 images:
   # The image workflow prints the digest of each release.
   - name: ghcr.io/nsgo-dev/nsgo-labic

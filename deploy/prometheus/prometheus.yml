@@ -1,0 +1,15 @@
+# An example of what Prometheus needs to read the control plane in its cluster. Merge it into your configuration.
+rule_files: [rules.yaml]
+scrape_configs:
+  - job_name: labic
+    scrape_interval: 30s
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [nsgo-cloud]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name]
+        regex: labic;metrics
+        action: keep
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace

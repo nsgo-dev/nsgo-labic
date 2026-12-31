@@ -1,5 +1,5 @@
 #!/bin/sh
-# Validates the Kubernetes manifests, then builds the server image and starts it under the restrictions of the cluster. Needs kustomize, Go, Docker and openssl. "ci-deploy.sh manifests" skips the image.
+# Validates the Kubernetes manifests, then builds the server image and starts it under the restrictions of the cluster. Needs kustomize, promtool, Go, Docker and openssl. "ci-deploy.sh manifests" skips the image.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -11,6 +11,7 @@ for overlay in base example; do
   go run github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0 -strict -summary \
     -schema-location default -schema-location "$schemas" "$work/$overlay.yaml"
 done
+(cd deploy/prometheus && promtool check config prometheus.yml && promtool test rules rules_test.yaml)
 [ "${1:-}" != manifests ] || exit 0
 
 docker build --build-arg VERSION=ci -f deploy/Dockerfile -t labic-server .

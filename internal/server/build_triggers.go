@@ -123,7 +123,7 @@ func (s *Server) startTriggers(ctx context.Context, push store.PushEvent) error 
 		}
 		err := s.runTrigger(ctx, trigger, push)
 		if err != nil && s.now().Sub(push.ReceivedAt) > pushWindow {
-			slog.Error("gave up a build on push", "trigger", trigger.ID, "error", err)
+			slog.ErrorContext(ctx, "gave up a build on push", "trigger", trigger.ID, "error", err)
 			refusal := &cloudapi.Error{Code: cloudapi.CodeInternal, Message: "The build could not be started because of a fault of the server."}
 			errors.As(err, &refusal)
 			err = s.refusePush(ctx, trigger, push, refusal, "")
@@ -185,7 +185,7 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 	if err != nil {
 		const message = "GitHub did not confirm access to the repository."
 		if errors.Is(err, githubclient.ErrRefused) {
-			slog.Warn("github refused to check the access for a trigger", "trigger", trigger.ID, "error", err)
+			slog.WarnContext(ctx, "github refused to check the access for a trigger", "trigger", trigger.ID, "error", err)
 			return refused(refuse(cloudapi.CodeGitHubUnconfirmed, message))
 		}
 		return unconfirmed(message, err)
@@ -197,7 +197,7 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 		return err
 	}
 	build.UserID, build.CreatedBy, build.CommitStatus = user.ID, user.Login, s.commitStatus(repo, access, build)
-	_, err = s.startBuild(ctx, member.Workspace, repo, build, githubActor)
+	_, err = s.startBuilds(ctx, member.Workspace, repo, []store.Build{build}, githubActor)
 	var refusal *cloudapi.Error
 	switch {
 	case errors.Is(err, store.ErrConflict):
@@ -214,19 +214,20 @@ func (s *Server) handleCreateTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind, pattern := r.PostFormValue("ref_kind"), strings.TrimSpace(r.PostFormValue("pattern"))
-	if err := s.addTrigger(r.Context(), user, workspace, buildForm(r), kind, pattern); err != nil {
+	if err := s.addTriggers(r.Context(), user, workspace, buildForm(r), kind, pattern); err != nil {
 		s.refuseOnBuilds(w, r, user, workspace, "triggers", "trigger", "Could not save the trigger.", err)
 		return
 	}
 	http.Redirect(w, r, "/builds#triggers", http.StatusSeeOther)
 }
 
-// addTrigger builds a target at every push of a matching branch or tag. The ref of the request is not used.
-func (s *Server) addTrigger(ctx context.Context, user store.User, workspace store.Membership, in cloudapi.StartBuild, kind, pattern string) error {
+// addTriggers builds the targets at every push of a matching branch or tag, with one trigger for each, or adds none. The ref of the request is not used.
+func (s *Server) addTriggers(ctx context.Context, user store.User, workspace store.Membership, in cloudapi.StartBuilds, kind, pattern string) error {
 	if err := requireRole(workspace.Role, store.RoleDeveloper); err != nil {
 		return err
 	}
-	request, err := buildRequest(in)
+	in.Ref = "main" // Any valid name, because the pattern takes its place.
+	requests, err := newBuilds(workspace, in)
 	if err != nil {
 		return err
 	}
@@ -237,24 +238,33 @@ func (s *Server) addTrigger(ctx context.Context, user store.User, workspace stor
 	if err != nil {
 		return err
 	}
-	if len(existing) >= maxTriggers {
+	if len(existing)+len(requests) > maxTriggers {
 		return refuse(cloudapi.CodeLimitReached, "This workspace has the most triggers allowed.")
 	}
 	repo, _, err := s.buildRepository(ctx, user.ID, workspace.ID, idOf(in.RepositoryID))
 	if err != nil {
 		return err
 	}
-	_, err = s.store.CreateBuildTrigger(ctx, store.BuildTrigger{
-		WorkspaceID: workspace.ID, RepositoryGitHubID: repo.GitHubID, UserID: user.ID, CreatedBy: user.Login,
-		RefKind: kind, Pattern: pattern, AppDir: request.AppDir, Target: request.Target, Channel: request.Channel, Pool: request.Pool, CreatedAt: s.now(), SigningPolicy: request.SigningPolicy,
-	})
+	triggers := []store.BuildTrigger{}
+	for _, request := range requests {
+		triggers = append(triggers, store.BuildTrigger{
+			WorkspaceID: workspace.ID, RepositoryGitHubID: repo.GitHubID, UserID: user.ID, CreatedBy: user.Login,
+			RefKind: kind, Pattern: pattern, AppDir: request.AppDir, Target: request.Target, Channel: request.Channel, Pool: request.Pool, CreatedAt: s.now(), SigningPolicy: request.SigningPolicy,
+		})
+	}
+	err = s.store.CreateBuildTriggers(ctx, triggers)
 	if errors.Is(err, store.ErrConflict) {
+		if len(triggers) > 1 {
+			return refuse(cloudapi.CodeAlreadyExists, "A trigger for one of these targets exists already, so none was added.")
+		}
 		return refuse(cloudapi.CodeAlreadyExists, "That trigger exists already.")
 	}
 	if err != nil {
 		return err
 	}
-	s.auditWorkspace(ctx, workspace.ID, user.Login, "build_trigger_added", fmt.Sprintf("%s %s %s %s", repo.FullName, kind, pattern, request.Target))
+	for _, t := range triggers {
+		s.auditWorkspace(ctx, workspace.ID, user.Login, "build_trigger_added", fmt.Sprintf("%s %s %s %s", repo.FullName, kind, pattern, t.Target))
+	}
 	return nil
 }
 

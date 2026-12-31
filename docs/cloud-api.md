@@ -18,7 +18,7 @@ The clients run their tests and the demo against `cloudapi/sandbox`, a server in
 | Errors | `{"error": {"code", "message", "field"?, "details"?, "request_id"}}`. Clients branch on `code` and show their own words. `message` is a fixed text per code and repeats nothing that somebody wrote |
 | Lists | `{"items", "next"}`. Builds and the audit log come newest first in pages, `?limit=30&before=<cursor>`, with `limit` at most 100. Other lists come whole. An empty `next` is the end |
 | Format | IDs are strings, times RFC 3339 in UTC, and a limit that does not apply is `null` |
-| Repeats | Starting a build, building again and approving need an `Idempotency-Key`. It has up to 200 printable ASCII characters without spaces, and the server keeps it for 24 hours per person, whatever device it came from. The same key and body return the build that the first request made with status 201, another body `idempotency_conflict`. A repeat waits up to 10 seconds for a first request that still runs, and then gets status 503 with `Retry-After`. A refused request leaves its key free |
+| Repeats | Starting a build, building again and approving need an `Idempotency-Key`. It has up to 200 printable ASCII characters without spaces, and the server keeps it for 24 hours per person, whatever device it came from. The same key and body return the builds that the first request made with status 201, another body `idempotency_conflict`. A repeat waits up to 10 seconds for a first request that still runs, and then gets status 503 with `Retry-After`. A refused request leaves its key free |
 | Versions | `NSGo-Cloud-Client: ios/1.2.0` names the client. One older than [`LABIC_BUILD_MINIMUM_CLIENTS`](builds.md#settings) gets status 426 and `client_outdated`, except from `/meta`. A client without a name is served |
 | Limits | Reads 120 a minute per token, changes 60 a minute per person, sign-in 10 a minute per IP address, and 2 waiting log requests per token. Beyond them, status 429 with `Retry-After` in seconds. When 200 log requests wait on one server, further ones are answered at once |
 
@@ -81,6 +81,7 @@ The same page lists the signed-in devices and signs them out. A person keeps at 
 | `GET /workspaces/{w}/repositories`, `/targets` | viewer, `read` | `Repository`, `Target` lists |
 | `GET /workspaces/{w}/builds` | viewer, `read` | `status` (repeatable), `repository`, `target`, `mine=true` → `Build` list |
 | `POST /workspaces/{w}/builds` | developer, `build` | `StartBuild` → 201 `BuildDetail` |
+| `POST /workspaces/{w}/builds/batch` | developer, `build` | `StartBuilds` → 201 `Build` list, see [several targets](#several-targets) |
 | `GET /builds/{id}` | viewer, `read` | `BuildDetail` |
 | `POST /builds/{id}/cancel` | developer, `build` | → `BuildDetail` |
 | `POST /builds/{id}/retry` | developer, `build` | `RetryBuild` → 201 `BuildDetail` |
@@ -100,8 +101,18 @@ The same page lists the signed-in devices and signs them out. A person keeps at 
 The types are in [`cloudapi/api.go`](../cloudapi/api.go). Three parts of `BuildDetail` need a word:
 
 - `rights` is what this token may do now, from the role, the scopes and the state of the build.
-- `reason` says why a build ended, or why it waits when something other than busy machines holds it.
+- `reason` says why a build ended, or what a queued one waits for: a stop, paused signing, the budget, the plan's builds at one time, a next try, or a free machine with the number of builds before it. It is a text for people and changes while the build waits. It is empty when the build starts at this moment.
 - `failure_excerpt` has up to 20 lines around the last error of a failed build, with the ids and the masked text of the log. It is empty for other builds and after the log is deleted.
+
+### Several targets
+
+`StartBuilds` is `StartBuild` with `targets` in place of `target`. It makes one build for each, in the order of the request and all of the commit that `ref` points at then. A server that has the route lists `build_batch` in `Meta.features`.
+
+- **All or none.** The limits of the plan are checked for all builds in one transaction. When one of them is refused, none exists, and the answer is the error of that one. If it is about a single target, `details` is `{"target": "<id>"}`.
+- **One idempotency key** covers the request. A repeat gets the same builds, in the state they have by then.
+- An empty list, or a target twice, is `invalid_field`.
+
+The older route with one target stays as it is.
 
 ## Logs
 

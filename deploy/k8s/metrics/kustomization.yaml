@@ -1,0 +1,19 @@
+# Lets a Prometheus of the cluster read the metrics. docs/deploy.md describes it.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - network-policy.yaml
+configMapGenerator:
+  - name: labic
+    behavior: merge
+    literals: ["LABIC_METRICS_LISTEN=:9090"]
+patches:
+  - target:
+      kind: Deployment
+      name: labic
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/ports/-
+        value:
+          name: metrics
+          containerPort: 9090

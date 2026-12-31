@@ -106,13 +106,13 @@ func (s *Server) handleBuildHostSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Error("record build host failed", "error", err)
+		slog.ErrorContext(r.Context(), "record build host failed", "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "could not load the host")
 		return
 	}
 	resp, err := s.syncBuildHost(ctx, host, req)
 	if err != nil {
-		slog.Error("sync build host failed", "host", host.ID, "error", err)
+		slog.ErrorContext(r.Context(), "sync build host failed", "host", host.ID, "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "could not sync the host")
 		return
 	}
@@ -155,7 +155,7 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 	if busy >= req.Slots {
 		return resp, nil
 	}
-	workspaces, err := s.store.WaitingWorkspaces(ctx, host)
+	held, err := s.heldBuilds(ctx, host.OS, host.Pool(), host.WorkspaceID)
 	if err != nil {
 		return resp, err
 	}
@@ -163,40 +163,32 @@ func (s *Server) syncBuildHost(ctx context.Context, host store.BuildHost, req bu
 	if host.WorkspaceID != 0 {
 		url = s.cfg.BaseURL
 	}
-	// Workspaces take turns, so one long queue does not hold up the others.
-	for busy < req.Slots && len(workspaces) > 0 {
-		id := workspaces[0]
-		workspaces = workspaces[1:]
-		plan, err := s.workspacePlan(ctx, id)
-		if errors.Is(err, store.ErrNotFound) {
-			continue // It was deleted in the meantime.
-		}
-		if err != nil {
-			return resp, err
-		}
-		if host.WorkspaceID != 0 && !plan.SelfHosted {
-			continue
-		}
-		held, err := s.heldBuilds(ctx, id)
-		if err != nil {
-			return resp, err
-		}
+	paid := map[int64]bool{}
+	for busy < req.Slots {
 		token, err := randomToken()
 		if err != nil {
 			return resp, err
 		}
-		build, err := s.store.LaunchHostBuild(ctx, id, host, store.Launch{
-			WorkspaceMax: plan.Concurrency, PlatformMax: s.machinesFor(plan), TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4), Held: held,
+		build, err := s.store.LaunchHostBuild(ctx, 0, host, store.Launch{
+			TokenHash: hashToken(token), RunnerSuffix: randomSuffix(4), Held: held,
+			LimitsOf: func(w store.Workspace) store.LaunchLimits {
+				if host.WorkspaceID != 0 && !runningPlan(w).SelfHosted {
+					return store.LaunchLimits{}
+				}
+				limits := s.launchLimits(w)
+				paid[w.ID] = limits.Paid
+				return limits
+			},
 		}, s.now())
 		if errors.Is(err, store.ErrNotFound) {
-			continue
+			break
 		}
 		if err != nil {
 			return resp, err
 		}
+		s.metrics.wait(build, paid[build.WorkspaceID], s.now())
 		resp.Launch = append(resp.Launch, buildhost.Machine{ID: build.RunnerID, URL: url, LaunchToken: token, MaxMinutes: build.MaxMinutes})
 		busy++
-		workspaces = append(workspaces, id)
 	}
 	return resp, nil
 }

@@ -99,19 +99,40 @@ func (p *Postgres) BuildUsage(ctx context.Context, workspaceID int64, periodStar
 }
 
 func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits, periodStart, now time.Time) (Build, error) {
+	return onlyBuild(p.CreateBuilds(ctx, []Build{b}, limits, periodStart, now))
+}
+
+func (p *Postgres) CreateBuilds(ctx context.Context, builds []Build, limits BuildLimits, periodStart, now time.Time) ([]Build, error) {
+	workspaceID, requestID := builds[0].WorkspaceID, builds[0].APIRequestID
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
-		return Build{}, err
+		return nil, err
 	}
 	defer tx.Rollback(ctx)
 	// The row lock makes concurrent requests of one workspace take turns.
 	var locked int64
-	if err := tx.QueryRow(ctx, `select id from workspaces where id = $1 and deleted_at is null for update`, b.WorkspaceID).Scan(&locked); err != nil {
+	if err := tx.QueryRow(ctx, `select id from workspaces where id = $1 and deleted_at is null for update`, workspaceID).Scan(&locked); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return Build{}, ErrNotFound
+			return nil, ErrNotFound
 		}
-		return Build{}, err
+		return nil, err
 	}
+	created := []Build{}
+	for _, b := range builds {
+		added, err := addBuild(ctx, tx, b, limits, periodStart, now)
+		if err != nil {
+			return nil, err
+		}
+		created = append(created, added)
+	}
+	if err := endAPIRequest(ctx, tx, requestID, created); err != nil {
+		return nil, err
+	}
+	return created, tx.Commit(ctx)
+}
+
+// addBuild counts the builds that the transaction added before. The caller has locked the workspace.
+func addBuild(ctx context.Context, tx pgx.Tx, b Build, limits BuildLimits, periodStart, now time.Time) (Build, error) {
 	if err := runTrigger(ctx, tx, b, now); err != nil {
 		return Build{}, err
 	}
@@ -138,54 +159,7 @@ func (p *Postgres) CreateBuild(ctx context.Context, b Build, limits BuildLimits,
 	if err != nil {
 		return Build{}, err
 	}
-	if err := linkBuild(ctx, tx, created.ID, b, now); err != nil {
-		return Build{}, err
-	}
-	if err := endAPIRequest(ctx, tx, b.APIRequestID, created.ID); err != nil {
-		return Build{}, err
-	}
-	return created, tx.Commit(ctx)
-}
-
-func (p *Postgres) launch(ctx context.Context, workspaceID int64, hostID *int64, os string, pool BuildPool, l Launch, now time.Time) (Build, error) {
-	tx, err := p.pool.Begin(ctx)
-	if err != nil {
-		return Build{}, err
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock($1)`, launchLock); err != nil {
-		return Build{}, err
-	}
-	b, err := scanBuild(tx.QueryRow(ctx, `
-		update builds set status = 'launching', launch_token_hash = $4, launched_at = $6, host_id = $7,
-			runner_id = 'labic-build-' || id || '-' || $5::text
-		where id = (select id from builds where workspace_id = $1 and status = 'queued' and host_os = $8 and pool = $9
-			and (not_before is null or not_before <= $6) and not id = any(coalesce($10::bigint[], '{}')) order by id limit 1)
-		  and status = 'queued' -- Checked again after waiting for a cancellation of the same build.
-		  and (select count(*) from builds where workspace_id = $1 and status in ('launching', 'running')) < $2
-		  and ($9 = 'self' or (select count(*) from builds where pool = 'platform' and host_id is not null and status in ('launching', 'running'))
-			+ (select count(*) from build_machines where deleted_at is null) < $3)
-		  and not exists (select 1 from build_pause where reason <> '')
-		  and exists (select 1 from workspaces where id = $1 and deleted_at is null)
-		returning `+buildColumns, workspaceID, l.WorkspaceMax, l.PlatformMax, l.TokenHash, l.RunnerSuffix, now, hostID, os, string(pool), l.Held))
-	if err != nil {
-		return Build{}, err
-	}
-	if hostID == nil {
-		if l.Budget != (MachineTime{}) {
-			use, err := machineUse(ctx, tx, now)
-			if err != nil {
-				return Build{}, err
-			}
-			if !l.Budget.Admits(use.Reserved, b.MaxMinutes, now) {
-				return Build{}, ErrNotFound
-			}
-		}
-		if _, err := tx.Exec(ctx, `insert into build_machines (name, build_id, created_at) values ($1, $2, $3)`, b.RunnerID, b.ID, now); err != nil {
-			return Build{}, err
-		}
-	}
-	return b, tx.Commit(ctx)
+	return created, linkBuild(ctx, tx, created.ID, b, now)
 }
 
 func (p *Postgres) LaunchNextBuild(ctx context.Context, workspaceID int64, l Launch, now time.Time) (Build, error) {
@@ -193,21 +167,13 @@ func (p *Postgres) LaunchNextBuild(ctx context.Context, workspaceID int64, l Lau
 }
 
 func (p *Postgres) LaunchHostBuild(ctx context.Context, workspaceID int64, host BuildHost, l Launch, now time.Time) (Build, error) {
+	if workspaceID == 0 {
+		workspaceID = host.WorkspaceID
+	}
 	if host.WorkspaceID != 0 && host.WorkspaceID != workspaceID {
 		return Build{}, ErrNotFound
 	}
 	return p.launch(ctx, workspaceID, &host.ID, host.OS, host.Pool(), l, now)
-}
-
-func (p *Postgres) WaitingWorkspaces(ctx context.Context, host BuildHost) ([]int64, error) {
-	rows, err := p.pool.Query(ctx, `
-		select workspace_id from builds
-		where status = 'queued' and host_os = $1 and pool = $2 and ($3::bigint = 0 or workspace_id = $3)
-		group by workspace_id order by min(id)`, host.OS, string(host.Pool()), host.WorkspaceID)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[int64])
 }
 
 func (p *Postgres) HostBuilds(ctx context.Context, hostID int64) ([]Build, error) {

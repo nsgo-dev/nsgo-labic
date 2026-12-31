@@ -55,9 +55,10 @@ spec:
               port: http
             periodSeconds: 5
             failureThreshold: 120
+          # The server is the only one, so it stays ready through a short failure of the database.
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: /readyz
               port: http
             periodSeconds: 10
             timeoutSeconds: 3

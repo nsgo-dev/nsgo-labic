@@ -19,6 +19,7 @@ func (m *Memory) withNeedLocked(machine BuildMachine) BuildMachine {
 	for _, b := range m.builds.builds {
 		if b.ID == machine.BuildID {
 			machine.Needed = (b.Status == BuildLaunching || b.Status == BuildRunning) && b.RunnerID == machine.Name
+			machine.BuildEndedAt = b.FinishedAt
 		}
 	}
 	return machine

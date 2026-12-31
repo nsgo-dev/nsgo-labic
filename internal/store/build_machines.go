@@ -16,6 +16,8 @@ type BuildMachine struct {
 	DeletedAt *time.Time
 	// Needed reports whether the build has not ended and still uses this machine.
 	Needed bool
+	// BuildEndedAt is when the build ended, and nil before.
+	BuildEndedAt *time.Time
 }
 
 // BuildPause is the operator's switch for all builds. Builds start while Reason is empty.

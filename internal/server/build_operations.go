@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/logging"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -129,6 +131,7 @@ func (s *Server) memberBuild(ctx context.Context, user store.User, id string, mi
 	if err != nil {
 		return build, role, err
 	}
+	logging.NoteBuild(ctx, build.ID)
 	return build, role, requireRole(role, min)
 }
 
@@ -187,7 +190,6 @@ func (s *Server) cancelBuild(ctx context.Context, user store.User, id string) (c
 	}
 	switch {
 	case cancelled:
-		s.background(func() { s.dispatchBuilds(ctx, build.WorkspaceID) })
 		return s.buildDetail(ctx, build, role)
 	case build.Status.Terminal():
 		return cloudapi.BuildDetail{}, refuse(cloudapi.CodeAlreadyEnded, "That build has already ended.")
@@ -337,12 +339,55 @@ func validRef(ref string) bool {
 	return buildRefPattern.MatchString(ref) && !strings.Contains(ref, "..")
 }
 
-func (s *Server) createBuild(ctx context.Context, user store.User, workspace store.Membership, in cloudapi.StartBuild) (cloudapi.BuildDetail, error) {
-	build, err := newBuild(workspace, in)
+// createBuilds starts a build for every target of the request, or none.
+func (s *Server) createBuilds(ctx context.Context, user store.User, workspace store.Membership, in cloudapi.StartBuilds) ([]store.Build, error) {
+	builds, err := newBuilds(workspace, in)
 	if err != nil {
-		return cloudapi.BuildDetail{}, err
+		return nil, err
 	}
-	return s.startMemberBuild(ctx, user, workspace, idOf(in.RepositoryID), build)
+	return s.startMemberBuilds(ctx, user, workspace, idOf(in.RepositoryID), builds)
+}
+
+// newBuilds is newBuild for several targets.
+func newBuilds(workspace store.Membership, in cloudapi.StartBuilds) ([]store.Build, error) {
+	if err := requireRole(workspace.Role, store.RoleDeveloper); err != nil {
+		return nil, err
+	}
+	if len(in.Targets) == 0 {
+		return nil, refuseField(cloudapi.CodeInvalidField, "target", "Choose at least one target.")
+	}
+	builds := []store.Build{}
+	for i, target := range in.Targets {
+		if slices.Contains(in.Targets[:i], target) {
+			return nil, refuseField(cloudapi.CodeInvalidField, "target", "Choose each target once.")
+		}
+		build, err := newBuild(workspace, cloudapi.StartBuild{
+			RepositoryID: in.RepositoryID, Ref: in.Ref, Target: target, Channel: in.Channel, AppDir: in.AppDir, Pool: in.Pool, Signing: in.Signing,
+		})
+		var refused *cloudapi.Error
+		if errors.As(err, &refused) {
+			return nil, forTarget(refused, target, len(in.Targets))
+		}
+		if err != nil {
+			return nil, err
+		}
+		builds = append(builds, build)
+	}
+	return builds, nil
+}
+
+// forTarget says which one of several targets a refusal is about: in its text for pages, and in its details for the API.
+func forTarget(refused *cloudapi.Error, id string, targets int) *cloudapi.Error {
+	if targets == 1 || !slices.Contains([]string{"target", "channel", "signing"}, refused.Field) {
+		return refused
+	}
+	named := *refused
+	if target, ok := lookupTarget(id); ok {
+		named.Details = json.RawMessage(fmt.Sprintf(`{"target":%q}`, target.ID))
+		id = target.Label
+	}
+	named.Message = id + ": " + refused.Message
+	return &named
 }
 
 // newBuild checks who asks for a build and what for. startMemberBuild checks the rest.
@@ -392,16 +437,23 @@ func (s *Server) repeatedBuild(ctx context.Context, user store.User, id string, 
 
 // startMemberBuild starts a build for a member who can read the repository now.
 func (s *Server) startMemberBuild(ctx context.Context, user store.User, workspace store.Membership, repositoryID int64, build store.Build) (cloudapi.BuildDetail, error) {
+	created, err := s.startMemberBuilds(ctx, user, workspace, repositoryID, []store.Build{build})
+	if err != nil {
+		return cloudapi.BuildDetail{}, err
+	}
+	return s.buildDetail(ctx, created[0], workspace.Role)
+}
+
+// startMemberBuilds does the same for builds of several targets.
+func (s *Server) startMemberBuilds(ctx context.Context, user store.User, workspace store.Membership, repositoryID int64, builds []store.Build) ([]store.Build, error) {
 	repo, access, err := s.buildRepository(ctx, user.ID, workspace.ID, repositoryID)
 	if err != nil {
-		return cloudapi.BuildDetail{}, err
+		return nil, err
 	}
-	build.UserID, build.CreatedBy, build.CommitStatus = user.ID, user.Login, s.commitStatus(repo, access, build)
-	created, err := s.startBuild(ctx, workspace.Workspace, repo, build, user.Login)
-	if err != nil {
-		return cloudapi.BuildDetail{}, err
+	for i := range builds {
+		builds[i].UserID, builds[i].CreatedBy, builds[i].CommitStatus = user.ID, user.Login, s.commitStatus(repo, access, builds[i])
 	}
-	return s.buildDetail(ctx, created, workspace.Role)
+	return s.startBuilds(ctx, workspace.Workspace, repo, builds, user.Login)
 }
 
 // oldEnoughForFree makes it costly to collect free credits with new accounts.
@@ -410,17 +462,18 @@ func (s *Server) oldEnoughForFree(user store.User) bool {
 	return days <= 0 || user.GitHubCreatedAt != nil && !user.GitHubCreatedAt.After(s.now().AddDate(0, 0, -days))
 }
 
-// startBuild applies the plan, creates a build and starts it when a slot is
-// free. The caller has checked the request's form and the user's access. actor
-// is who the audit log names. A RefKind comes from GitHub or from an earlier
-// build, never from a request, because it decides about signing.
-func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo store.WorkspaceRepository, build store.Build, actor string) (store.Build, error) {
-	refused := func(err *cloudapi.Error) (store.Build, error) {
+// startBuilds applies the plan, creates the builds and starts them when slots are free. The builds differ only in their target and are of one commit. When one of them is refused, none is created, so nobody gets half a release and pays for it. The caller has checked the request's form and the user's access. actor is who the audit log names. A RefKind comes from GitHub or from an earlier build, never from a request, because it decides about signing.
+func (s *Server) startBuilds(ctx context.Context, workspace store.Workspace, repo store.WorkspaceRepository, builds []store.Build, actor string) ([]store.Build, error) {
+	build, targets := builds[0], []string{}
+	for _, b := range builds {
+		targets = append(targets, b.Target)
+	}
+	refused := func(err *cloudapi.Error) ([]store.Build, error) {
 		// The refusal of a push is recorded for its trigger.
 		if !build.OnPush {
-			s.auditWorkspace(ctx, workspace.ID, actor, "build_refused", repo.FullName+" "+build.Target+": "+err.Message)
+			s.auditWorkspace(ctx, workspace.ID, actor, "build_refused", repo.FullName+" "+strings.Join(targets, " ")+": "+err.Message)
 		}
-		return store.Build{}, err
+		return nil, err
 	}
 	if workspace.Suspended != "" {
 		return refused(refuse(cloudapi.CodeWorkspaceSuspended, "Builds of this workspace are stopped: "+workspace.Suspended))
@@ -433,7 +486,7 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 	if !plan.Paid() {
 		user, err := s.store.UserByID(ctx, build.UserID)
 		if err != nil {
-			return store.Build{}, err
+			return nil, err
 		}
 		limits.Free = &store.FreeAllowance{UserID: user.ID, Key: FreeBuildKey(s.cfg.SecretKey, user.GitHubID)}
 		if !s.oldEnoughForFree(user) {
@@ -441,26 +494,38 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 				"Free builds need a GitHub account that is at least %d days old. If yours is, sign out and in again. Paid plans have no such limit.", s.cfg.Builds.FreeAccountDays)))
 		}
 	}
-	target, ok := lookupTarget(build.Target)
-	if target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !s.sellsApple() {
-		return refused(s.appleClosed())
-	}
-	if target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !plan.Apple {
-		return refused(refuseField(cloudapi.CodeApplePlanRequired, "target", "Apple targets need a paid plan."))
-	}
 	platform, own, err := s.offeredTargets(ctx, workspace.ID, plan)
 	if err != nil {
-		return store.Build{}, err
+		return nil, err
 	}
-	if !ok || (build.Pool == store.PoolPlatform && !platform[target.OS]) || (build.Pool == store.PoolSelf && !own[target.OS]) {
-		return refused(refuseField(cloudapi.CodeTargetUnavailable, "target", "No build machines for that target are available."))
+	for i := range builds {
+		target, ok := lookupTarget(builds[i].Target)
+		var refusal *cloudapi.Error
+		switch {
+		case target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !s.sellsApple():
+			refusal = s.appleClosed()
+		case target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !plan.Apple:
+			refusal = refuseField(cloudapi.CodeApplePlanRequired, "target", "Apple targets need a paid plan.")
+		case !ok || (build.Pool == store.PoolPlatform && !platform[target.OS]) || (build.Pool == store.PoolSelf && !own[target.OS]):
+			refusal = refuseField(cloudapi.CodeTargetUnavailable, "target", "No build machines for that target are available.")
+		}
+		if refusal != nil {
+			return refused(forTarget(refusal, builds[i].Target, len(builds)))
+		}
+		builds[i].HostOS = target.OS
+		builds[i].CreditsPerMinute = 0 // A workspace's own hosts cost no credits.
+		if build.Pool == store.PoolPlatform {
+			if builds[i].CreditsPerMinute, ok = s.cfg.RateForOS(target.OS); !ok || builds[i].CreditsPerMinute <= 0 {
+				builds[i].CreditsPerMinute = 1
+			}
+		}
 	}
 	if repo.Private && !plan.Private {
 		return refused(refuseField(cloudapi.CodePrivatePlanRequired, fieldRepository, "Private repositories need a paid plan. The "+plan.Name+" plan builds public repositories."))
 	}
 	resumes, paused, err := s.freeBuildsPaused(ctx, plan)
 	if err != nil {
-		return store.Build{}, err
+		return nil, err
 	}
 	if paused {
 		return refused(refuse(cloudapi.CodeFreeBuildsPaused, fmt.Sprintf(
@@ -469,7 +534,7 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 	// A build that cannot store its package would only cost credits.
 	packages, err := s.store.PackageUsage(ctx, workspace.ID, buildPeriodStart(s.now()))
 	if err != nil {
-		return store.Build{}, err
+		return nil, err
 	}
 	var full *store.QuotaError
 	if errors.As(plan.Packages().Full(packages), &full) {
@@ -484,18 +549,22 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 			return refused(refuseField(cloudapi.CodeRefAmbiguous, "ref", fmt.Sprintf("%s is the name of a branch and of a tag. Enter refs/heads/%[1]s or refs/tags/%[1]s.", build.Ref)))
 		}
 		if err != nil {
-			slog.Warn("resolve build ref failed", "error", err)
+			slog.WarnContext(ctx, "resolve build ref failed", "error", err)
 			return refused(refuse(cloudapi.CodeGitHubUnconfirmed, "Could not read the repository on GitHub. Try again."))
 		}
 	}
-	build.WorkspaceID, build.HostOS, build.RetentionDays = workspace.ID, target.OS, plan.RetentionDays
-	build.RepositoryGitHubID, build.Repository, build.InstallationGitHubID, build.Private = repo.GitHubID, repo.FullName, repo.InstallationGitHubID, repo.Private
-	signs, err := s.planSigning(ctx, build, plan)
-	if err != nil {
-		return store.Build{}, err
-	}
-	if err := signs.refusal(build); err != nil {
-		return refused(err)
+	for i := range builds {
+		b := &builds[i]
+		b.Ref, b.RefKind, b.CommitSHA = build.Ref, build.RefKind, build.CommitSHA
+		b.WorkspaceID, b.RetentionDays = workspace.ID, plan.RetentionDays
+		b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private = repo.GitHubID, repo.FullName, repo.InstallationGitHubID, repo.Private
+		signs, err := s.planSigning(ctx, *b, plan)
+		if err != nil {
+			return nil, err
+		}
+		if refusal := signs.refusal(*b); refusal != nil {
+			return refused(forTarget(refusal, b.Target, len(builds)))
+		}
 	}
 	// Without the file the build fails after a machine started and cost credits. No answer from GitHub is no reason to refuse.
 	file := path.Join(build.AppDir, projectFile)
@@ -503,39 +572,41 @@ func (s *Server) startBuild(ctx context.Context, workspace store.Workspace, repo
 	defer stop()
 	switch found, err := s.github.HasFile(lookup, repo.InstallationGitHubID, repo.GitHubID, repo.FullName, build.CommitSHA, file); {
 	case err != nil:
-		slog.Warn("look up project file failed", "error", err)
+		slog.WarnContext(ctx, "look up project file failed", "error", err)
 	case !found:
 		return refused(refuseField(cloudapi.CodeInvalidField, "app_dir", fmt.Sprintf(
 			"%s has no %s at %s. Enter the app directory that holds this file.", repo.FullName, file, build.Ref)))
 	}
 	if build.NSGoVersion, err = s.appNSGoVersion(lookup, repo, build); err != nil {
-		slog.Warn("look up the NSGo version failed", "error", err)
+		slog.WarnContext(ctx, "look up the NSGo version failed", "error", err)
 	}
 	if build.NSGoVersion != "" && semver.Compare(build.NSGoVersion, oldestNSGo) < 0 {
 		return refused(refuseField(cloudapi.CodeNSGoOutdated, "app_dir", fmt.Sprintf(
 			"The app requires NSGo %s, and NSGo Cloud builds with %s or later. Run \"go get %s@latest\" and commit go.mod and go.sum.", build.NSGoVersion, oldestNSGo, nsgoModule)))
 	}
-	build.CreditsPerMinute = 0 // A workspace's own hosts cost no credits.
-	if build.Pool == store.PoolPlatform {
-		if build.CreditsPerMinute, ok = s.cfg.RateForOS(target.OS); !ok || build.CreditsPerMinute <= 0 {
-			build.CreditsPerMinute = 1
-		}
+	for i := range builds {
+		builds[i].NSGoVersion = build.NSGoVersion
 	}
 	now := s.now()
-	created, err := s.store.CreateBuild(ctx, build, limits, buildPeriodStart(now), now)
+	created, err := s.store.CreateBuilds(ctx, builds, limits, buildPeriodStart(now), now)
 	var quota *store.QuotaError
 	if errors.As(err, &quota) {
-		return refused(refuse(quota.Code, quota.Reason))
+		reason := quota.Reason
+		if len(builds) > 1 {
+			reason = fmt.Sprintf("Not all %d builds fit, so none was started. %s", len(builds), reason)
+		}
+		return refused(refuse(quota.Code, reason))
 	}
 	if errors.Is(err, store.ErrNotFound) {
-		return store.Build{}, refuse(cloudapi.CodeNotFound, "That workspace does not exist.")
+		return nil, refuse(cloudapi.CodeNotFound, "That workspace does not exist.")
 	}
 	if err != nil {
-		return store.Build{}, err
+		return nil, err
 	}
-	s.auditWorkspace(ctx, workspace.ID, actor, "build_created", buildSubject(created.ID))
-	background := context.WithoutCancel(ctx)
-	s.background(func() { s.dispatchBuilds(background, workspace.ID) })
+	for _, b := range created {
+		s.auditWorkspace(ctx, workspace.ID, actor, "build_created", buildSubject(b.ID))
+	}
+	s.scheduleBuilds()
 	s.inBackground(ctx, s.sendStatuses)
 	return created, nil
 }

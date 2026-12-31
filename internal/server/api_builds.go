@@ -30,6 +30,7 @@ var idempotencyKey = regexp.MustCompile(`^[!-~]{1,200}$`)
 func (s *Server) routeBuildAPI(accepted signedInRoute) {
 	accepted("GET /workspaces/{w}/builds", cloudapi.ScopeRead, s.inWorkspace(s.apiBuilds))
 	accepted("POST /workspaces/{w}/builds", cloudapi.ScopeBuild, s.inWorkspace(s.apiStartBuild))
+	accepted("POST /workspaces/{w}/builds/batch", cloudapi.ScopeBuild, s.inWorkspace(s.apiStartBuilds))
 	accepted("GET /builds/{id}", cloudapi.ScopeRead, s.apiShowBuild)
 	accepted("POST /builds/{id}/cancel", cloudapi.ScopeBuild, s.apiCancelBuild)
 	accepted("POST /builds/{id}/retry", cloudapi.ScopeBuild, s.apiRetryBuild)
@@ -112,14 +113,30 @@ func (s *Server) apiStartBuild(r *http.Request, caller apiCaller, workspace stor
 	if err != nil {
 		return nil, err
 	}
-	return s.startOnce(r, caller, in, func(ctx context.Context, request int64) (cloudapi.BuildDetail, error) {
+	return s.startOnce(r, caller, in, func(ctx context.Context, request int64) ([]store.Build, error) {
 		build, err := newBuild(workspace, in)
 		if err != nil {
-			return cloudapi.BuildDetail{}, err
+			return nil, err
 		}
 		build.APIRequestID = request
-		return s.startMemberBuild(ctx, caller.user, workspace, idOf(in.RepositoryID), build)
-	})
+		return s.startMemberBuilds(ctx, caller.user, workspace, idOf(in.RepositoryID), []store.Build{build})
+	}, s.startedBuild)
+}
+
+// apiStartBuilds starts a build for each target, or none. A repeat with the same key gets the same builds.
+func (s *Server) apiStartBuilds(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
+	in, err := readAPI[cloudapi.StartBuilds](r)
+	if err != nil {
+		return nil, err
+	}
+	return s.startOnce(r, caller, in, func(ctx context.Context, request int64) ([]store.Build, error) {
+		builds, err := newBuilds(workspace, in)
+		if err != nil {
+			return nil, err
+		}
+		builds[0].APIRequestID = request
+		return s.startMemberBuilds(ctx, caller.user, workspace, idOf(in.RepositoryID), builds)
+	}, s.startedBuilds)
 }
 
 func (s *Server) apiRetryBuild(r *http.Request, caller apiCaller) (any, error) {
@@ -130,18 +147,18 @@ func (s *Server) apiRetryBuild(r *http.Request, caller apiCaller) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.startOnce(r, caller, in, func(ctx context.Context, request int64) (cloudapi.BuildDetail, error) {
+	return s.startOnce(r, caller, in, func(ctx context.Context, request int64) ([]store.Build, error) {
 		workspace, repository, build, err := s.repeatedBuild(ctx, caller.user, r.PathValue("id"), in)
 		if err != nil {
-			return cloudapi.BuildDetail{}, err
+			return nil, err
 		}
 		build.APIRequestID = request
-		return s.startMemberBuild(ctx, caller.user, workspace, repository, build)
-	})
+		return s.startMemberBuilds(ctx, caller.user, workspace, repository, []store.Build{build})
+	}, s.startedBuild)
 }
 
-// startOnce starts a build for a new idempotency key and returns the same build for a repeated one. The database holds the key, so two servers that get it at the same moment start one build. A refused request frees its key.
-func (s *Server) startOnce(r *http.Request, caller apiCaller, in any, start func(ctx context.Context, request int64) (cloudapi.BuildDetail, error)) (any, error) {
+// startOnce starts builds for a new idempotency key and answers with the same builds for a repeated one. The database holds the key, so of two servers that get it at the same moment one starts builds. A refused request frees its key.
+func (s *Server) startOnce(r *http.Request, caller apiCaller, in any, start func(ctx context.Context, request int64) ([]store.Build, error), answer func(ctx context.Context, caller apiCaller, ids []int64) (any, error)) (any, error) {
 	key := r.Header.Get(cloudapi.IdempotencyHeader)
 	if !idempotencyKey.MatchString(key) {
 		return nil, refuseField(cloudapi.CodeInvalidField, cloudapi.IdempotencyHeader, "Send a key of up to 200 printable characters.")
@@ -165,15 +182,19 @@ func (s *Server) startOnce(r *http.Request, caller apiCaller, in any, start func
 			if err != nil {
 				// It keeps the key when the build was created and only the answer failed.
 				if err := s.store.ReleaseAPIRequest(context.WithoutCancel(ctx), request.ID); err != nil {
-					slog.Warn("free an idempotency key failed", "error", err)
+					slog.WarnContext(ctx, "free an idempotency key failed", "error", err)
 				}
 				return nil, err
 			}
-			return s.startedBuild(ctx, caller, idOf(started.ID))
+			ids := []int64{}
+			for _, build := range started {
+				ids = append(ids, build.ID)
+			}
+			return answer(ctx, caller, ids)
 		case request.Hash != asked.Hash:
 			return nil, refuse(cloudapi.CodeIdempotencyConflict, "That key belongs to another request.")
 		case request.BuildID != 0:
-			return s.startedBuild(ctx, caller, request.BuildID)
+			return answer(ctx, caller, request.BuildIDs)
 		case waited >= sameKeyWait || s.stopping.Load():
 			busy := refuse(cloudapi.CodeInternal, "The first request with that key still runs.")
 			busy.Status, busy.RetryAfter = http.StatusServiceUnavailable, time.Second
@@ -187,8 +208,20 @@ func (s *Server) startOnce(r *http.Request, caller apiCaller, in any, start func
 	}
 }
 
-func (s *Server) startedBuild(ctx context.Context, caller apiCaller, id int64) (any, error) {
-	build, role, err := s.memberBuild(ctx, caller.user, apiID(id), store.RoleViewer)
+func (s *Server) startedBuilds(ctx context.Context, caller apiCaller, ids []int64) (any, error) {
+	started := cloudapi.Page[cloudapi.Build]{Items: []cloudapi.Build{}}
+	for _, id := range ids {
+		build, _, err := s.memberBuild(ctx, caller.user, apiID(id), store.RoleViewer)
+		if err != nil {
+			return nil, err
+		}
+		started.Items = append(started.Items, apiBuild(build))
+	}
+	return apiCreated{started}, nil
+}
+
+func (s *Server) startedBuild(ctx context.Context, caller apiCaller, ids []int64) (any, error) {
+	build, role, err := s.memberBuild(ctx, caller.user, apiID(ids[0]), store.RoleViewer)
 	if err != nil {
 		return nil, err
 	}

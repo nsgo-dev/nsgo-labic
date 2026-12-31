@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/logging"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -28,8 +29,8 @@ func refuseRunner(w http.ResponseWriter, refused *cloudapi.Error) {
 }
 
 // runnerFailure answers a request that may work later.
-func (s *Server) runnerFailure(w http.ResponseWriter, buildID int64, action string, err error) {
-	slog.Error("runner request failed", "build", buildID, "action", action, "error", err)
+func (s *Server) runnerFailure(w http.ResponseWriter, r *http.Request, buildID int64, action string, err error) {
+	slog.ErrorContext(r.Context(), "runner request failed", "build", buildID, "action", action, "error", err)
 	refuseRunner(w, refuse(cloudapi.CodeInternal, "NSGo Cloud could not "+action))
 }
 
@@ -63,9 +64,10 @@ func (s *Server) sessionBuild(w http.ResponseWriter, r *http.Request) (store.Bui
 		return store.Build{}, false
 	}
 	if err != nil {
-		s.runnerFailure(w, 0, "load the build of a session", err)
+		s.runnerFailure(w, r, 0, "load the build of a session", err)
 		return store.Build{}, false
 	}
+	logging.NoteBuild(r.Context(), build.ID)
 	return build, true
 }
 
@@ -81,7 +83,7 @@ func readClaim(w http.ResponseWriter, r *http.Request) (launch, session string, 
 		return "", "", false
 	}
 	if claim.Protocol != buildrunner.Protocol {
-		slog.Error("a build machine speaks another protocol: use a runner image of the same release as the control plane", "machine", claim.Protocol, "control plane", buildrunner.Protocol)
+		slog.ErrorContext(r.Context(), "a build machine speaks another protocol: use a runner image of the same release as the control plane", "machine", claim.Protocol, "control plane", buildrunner.Protocol)
 		refuseRunner(w, refuse(cloudapi.CodeClientOutdated, fmt.Sprintf("this machine speaks protocol %d of the runner API and the control plane %d: use a build machine image of the same release", claim.Protocol, buildrunner.Protocol)))
 		return "", "", false
 	}
@@ -104,12 +106,13 @@ func (s *Server) handleBuildClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.runnerFailure(w, 0, "offer a build", err)
+		s.runnerFailure(w, r, 0, "offer a build", err)
 		return
 	}
+	logging.NoteBuild(r.Context(), build.ID)
 	spec, used, err := s.buildSpec(r.Context(), build)
 	if errors.Is(err, githubclient.ErrGone) {
-		slog.Error("prepare build failed", "build", build.ID, "error", err)
+		slog.ErrorContext(r.Context(), "prepare build failed", "build", build.ID, "error", err)
 		s.endBuild(context.WithoutCancel(r.Context()), build.ID, store.BuildError, "GitHub no longer gives access to the repository. No credits were charged.")
 		refuseRunner(w, refuse(cloudapi.CodeNotFound, "GitHub no longer gives access to the repository"))
 		return
@@ -122,14 +125,14 @@ func (s *Server) handleBuildClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		slog.Error("prepare build failed", "build", build.ID, "error", err)
+		slog.ErrorContext(r.Context(), "prepare build failed", "build", build.ID, "error", err)
 		refuseRunner(w, &cloudapi.Error{Code: cloudapi.CodeInternal, Message: "the build could not be prepared yet", Status: http.StatusServiceUnavailable})
 		return
 	}
 	if len(used) > 0 {
 		held, err := s.holdSigningBuild(r.Context(), build)
 		if err != nil {
-			s.runnerFailure(w, build.ID, "check whether the build may sign", err)
+			s.runnerFailure(w, r, build.ID, "check whether the build may sign", err)
 			return
 		}
 		if held {
@@ -154,6 +157,7 @@ func (s *Server) handleBuildStart(w http.ResponseWriter, r *http.Request) {
 	}
 	build, err := s.store.ClaimBuild(r.Context(), launch, session, s.now())
 	if err == nil {
+		logging.NoteBuild(r.Context(), build.ID)
 		s.auditWorkspace(r.Context(), build.WorkspaceID, platformActor, "build_claimed", buildSubject(build.ID))
 	} else if errors.Is(err, store.ErrNotFound) {
 		// The build of this session runs already when only the answer was lost.
@@ -163,7 +167,7 @@ func (s *Server) handleBuildStart(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrNotFound):
 		refuseRunner(w, errLaunchToken)
 	case err != nil:
-		s.runnerFailure(w, build.ID, "start a build", err)
+		s.runnerFailure(w, r, build.ID, "start a build", err)
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
@@ -221,7 +225,7 @@ func (s *Server) handleBuildLogs(w http.ResponseWriter, r *http.Request) {
 			lines = append(lines, redactLogLine(strings.ReplaceAll(line, "\x00", "")))
 		}
 		if err := s.store.AppendBuildLogs(r.Context(), build.ID, lines, maxBuildLogLines); err != nil {
-			s.runnerFailure(w, build.ID, "store the log", err)
+			s.runnerFailure(w, r, build.ID, "store the log", err)
 			return
 		}
 	}
@@ -249,12 +253,12 @@ func (s *Server) handleBuildFinish(w http.ResponseWriter, r *http.Request) {
 	// The number is the runner's word, and only reports show it.
 	if req.SentBytes > 0 && req.SentBytes <= maxSentBytes {
 		if err := s.store.SetBuildSent(ctx, build.ID, req.SentBytes); err != nil {
-			slog.Error("record what a machine sent failed", "build", build.ID, "error", err)
+			slog.ErrorContext(r.Context(), "record what a machine sent failed", "build", build.ID, "error", err)
 		}
 	}
 	ended, changed, err := s.store.FinishBuild(ctx, build.ID, status, reason, s.now())
 	if err != nil {
-		s.runnerFailure(w, build.ID, "save the result", err)
+		s.runnerFailure(w, r, build.ID, "save the result", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -263,8 +267,8 @@ func (s *Server) handleBuildFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	// The answer goes out before the caller's machine is destroyed.
 	_ = http.NewResponseController(w).Flush()
-	s.background(func() {
+	s.inBackground(ctx, func(ctx context.Context) error {
 		s.afterBuild(ctx, ended)
-		s.dispatchBuilds(ctx, build.WorkspaceID)
+		return nil
 	})
 }

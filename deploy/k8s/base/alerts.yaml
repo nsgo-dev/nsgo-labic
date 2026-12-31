@@ -17,7 +17,7 @@ groups:
           summary: A second control plane waits for the database lock.
           runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-control-plane-is-down
       - alert: LabicBuildsNotStarting
-        expr: sum(count_over_time({container="labic-server"} |~ "launch build runner failed|start queued build failed|prepare build failed" [10m])) > 0
+        expr: sum(count_over_time({container="labic-server"} |~ "launch build runner failed|start queued build failed|load builds that wait to sign failed|prepare build failed" [10m])) > 0
         labels:
           severity: critical
         annotations:
@@ -42,8 +42,15 @@ groups:
         labels:
           severity: critical
         annotations:
-          summary: Queued builds, cleanup and retention stand still.
+          summary: The checks, the cleanup or the retention of builds stand still.
           runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicPanic
+        expr: sum(count_over_time({container="labic-server"} |= "background work panicked" [10m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Work in the background broke off because of a bug.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#background-work-panics
       - alert: LabicOutboxFailing
         expr: sum(count_over_time({container="labic-server"} |= "outbox failed" [10m])) > 2
         labels:

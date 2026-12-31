@@ -10,12 +10,12 @@ import (
 
 const buildMachineSelect = `
 	select m.name, m.build_id, m.zone, m.machine_type, m.created_at, m.launched_at, m.deleted_at,
-	       b.status in ('launching', 'running') and b.runner_id = m.name
+	       b.status in ('launching', 'running') and b.runner_id = m.name, b.finished_at
 	from build_machines m join builds b on b.id = m.build_id`
 
 func scanBuildMachine(row pgx.Row) (BuildMachine, error) {
 	var m BuildMachine
-	err := row.Scan(&m.Name, &m.BuildID, &m.Zone, &m.MachineType, &m.CreatedAt, &m.LaunchedAt, &m.DeletedAt, &m.Needed)
+	err := row.Scan(&m.Name, &m.BuildID, &m.Zone, &m.MachineType, &m.CreatedAt, &m.LaunchedAt, &m.DeletedAt, &m.Needed, &m.BuildEndedAt)
 	return m, notFound(err)
 }
 

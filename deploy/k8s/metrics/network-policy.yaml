@@ -1,0 +1,20 @@
+# No Service and no proxy leads to this port. The numbers need no sign-in, so only the namespace of Prometheus reaches them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: labic-metrics
+  labels:
+    app.kubernetes.io/name: labic
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: labic
+  policyTypes: [Ingress]
+  ingress:
+    # Label the namespace of Prometheus.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              labic.nsgo.dev/monitoring: "true"
+      ports:
+        - port: metrics

@@ -76,7 +76,7 @@ func (s *Server) handlePackageLink(w http.ResponseWriter, r *http.Request) {
 		s.countServed(r.Context(), build, sent.bytes)
 	}
 	if err != nil {
-		slog.Error("send package failed", "artifact", id, "error", err)
+		slog.ErrorContext(r.Context(), "send package failed", "artifact", id, "error", err)
 		http.Error(w, "The package could not be read.", http.StatusInternalServerError)
 	}
 }

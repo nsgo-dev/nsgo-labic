@@ -93,18 +93,17 @@ func (s *Server) deleteWorkspace(ctx context.Context, user store.User, workspace
 
 // stopWorkspace ends the builds of a deleted workspace after the request. Maintenance does the same when the process stops before.
 func (s *Server) stopWorkspace(ctx context.Context, id int64) {
-	background := context.WithoutCancel(ctx)
-	s.background(func() {
-		open, err := s.store.OpenBuilds(background)
+	s.inBackground(ctx, func(ctx context.Context) error {
+		open, err := s.store.OpenBuilds(ctx)
 		if err != nil {
-			slog.Error("load builds of a deleted workspace failed", "workspace", id, "error", err)
-			return
+			return fmt.Errorf("load builds of deleted workspace %d: %w", id, err)
 		}
 		for _, build := range open {
 			if build.WorkspaceID == id {
-				s.endBuild(background, build.ID, store.BuildCancelled, workspaceDeleted)
+				s.endBuild(ctx, build.ID, store.BuildCancelled, workspaceDeleted)
 			}
 		}
+		return nil
 	})
 }
 
@@ -181,11 +180,11 @@ func (s *Server) deleteAccount(ctx context.Context, user store.User, login strin
 		s.auditWorkspace(ctx, team, user.Login, "account_deleted", "")
 	}
 	s.stopWorkspace(ctx, exit.PersonalID)
-	background := context.WithoutCancel(ctx)
-	s.background(func() {
-		if err := s.finishAccount(background, store.DeletedAccount{UserID: user.ID, DeletedAt: now}); err != nil {
-			slog.Warn("revoke the github authorization of a deleted account failed", "user", user.ID, "error", err)
+	s.inBackground(ctx, func(ctx context.Context) error {
+		if err := s.finishAccount(ctx, store.DeletedAccount{UserID: user.ID, DeletedAt: now}); err != nil {
+			slog.WarnContext(ctx, "revoke the github authorization of a deleted account failed", "user", user.ID, "error", err)
 		}
+		return nil
 	})
 	return nil
 }

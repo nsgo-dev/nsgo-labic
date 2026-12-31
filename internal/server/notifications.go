@@ -232,7 +232,7 @@ func (s *Server) sendMail(ctx context.Context) error {
 		}
 		now = s.now()
 		giveUp := errors.Is(failed, mail.ErrRefused) || now.Sub(n.CreatedAt) > sendWindow
-		slog.Warn("send notification failed", "notification", n.ID, "attempt", n.Attempts, "given_up", giveUp, "error", failed)
+		slog.WarnContext(ctx, "send notification failed", "notification", n.ID, "attempt", n.Attempts, "given_up", giveUp, "error", failed)
 		if !giveUp {
 			return s.store.RetryNotification(ctx, n.ID, retryDelay{failures: n.Attempts - 1}.after(now).until)
 		}
