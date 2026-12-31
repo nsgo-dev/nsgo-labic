@@ -263,8 +263,8 @@ func TestBuildPrivateRepository(t *testing.T) {
 			t.Fatal("a signing secret is stored in plain text")
 		}
 	}
-	if _, page := h.get(t, "/builds"); strings.Contains(page, "hunter2") || !strings.Contains(page, "NSGO_CERTIFICATE_PASSWORD") {
-		t.Fatal("the builds page must list secret names and never values")
+	if _, page := h.get(t, "/signing"); strings.Contains(page, "hunter2") || !strings.Contains(page, "NSGO_CERTIFICATE_PASSWORD") {
+		t.Fatal("the signing page must list secret names and never values")
 	}
 
 	if resp := h.postForm(t, "/builds", h.form(t, url.Values{"app_dir": {"app"}})); resp.StatusCode != http.StatusSeeOther {

@@ -85,22 +85,21 @@ func cursorOf(value string) (int64, error) {
 	return id, nil
 }
 
-func (s *Server) listBuilds(ctx context.Context, user store.User, workspace store.Membership, f cloudapi.BuildFilter) (cloudapi.Page[cloudapi.Build], error) {
-	page := cloudapi.Page[cloudapi.Build]{Items: []cloudapi.Build{}}
+// storeFilter checks the filter of a list.
+func storeFilter(user store.User, f cloudapi.BuildFilter) (store.BuildFilter, error) {
 	if f.Limit == 0 {
 		f.Limit = defaultListLimit
 	}
 	if f.Limit < 0 || f.Limit > maxListLimit {
-		return page, refuseField(cloudapi.CodeInvalidField, "limit", fmt.Sprintf("A page has between 1 and %d builds.", maxListLimit))
+		return store.BuildFilter{}, refuseField(cloudapi.CodeInvalidField, "limit", fmt.Sprintf("A page has between 1 and %d builds.", maxListLimit))
 	}
 	before, err := cursorOf(f.Before)
 	if err != nil {
-		return page, err
+		return store.BuildFilter{}, err
 	}
-	// One more row than asked for tells whether another page follows.
-	filter := store.BuildFilter{RepositoryGitHubID: idOf(f.RepositoryID), Target: f.Target, Before: before, Limit: f.Limit + 1}
+	filter := store.BuildFilter{RepositoryGitHubID: idOf(f.RepositoryID), Target: f.Target, Before: before, Limit: f.Limit}
 	if f.RepositoryID != "" && filter.RepositoryGitHubID <= 0 {
-		return page, refuseField(cloudapi.CodeInvalidField, "repository", "That repository does not exist.")
+		return filter, refuseField(cloudapi.CodeInvalidField, "repository", "That repository does not exist.")
 	}
 	if f.Mine {
 		filter.UserID = user.ID
@@ -108,6 +107,18 @@ func (s *Server) listBuilds(ctx context.Context, user store.User, workspace stor
 	for _, status := range f.Status {
 		filter.Statuses = append(filter.Statuses, store.BuildStatus(status))
 	}
+	return filter, nil
+}
+
+func (s *Server) listBuilds(ctx context.Context, user store.User, workspace store.Membership, f cloudapi.BuildFilter) (cloudapi.Page[cloudapi.Build], error) {
+	page := cloudapi.Page[cloudapi.Build]{Items: []cloudapi.Build{}}
+	filter, err := storeFilter(user, f)
+	if err != nil {
+		return page, err
+	}
+	// One more row than asked for tells whether another page follows.
+	f.Limit = filter.Limit
+	filter.Limit++
 	builds, err := s.store.BuildsByWorkspace(ctx, workspace.ID, filter)
 	if err != nil {
 		return page, err

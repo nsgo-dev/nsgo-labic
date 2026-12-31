@@ -279,8 +279,10 @@ func TestOwnerDoesNotRunHiddenRepositories(t *testing.T) {
 	if _, err := alice.store.JobByGitHubID(context.Background(), 901); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("bob runs a job of a repository that he cannot read: %v", err)
 	}
-	if _, page := bob.get(t, "/dashboard"); strings.Contains(page, "acme/secret") {
-		t.Fatal("bob reads the name of a repository that he cannot read")
+	for _, path := range []string{"/dashboard", "/queue", "/jobs", "/events"} {
+		if _, page := bob.get(t, path); strings.Contains(page, "acme/secret") {
+			t.Fatalf("bob reads the name of a repository that he cannot read on %s", path)
+		}
 	}
 
 	// One that he can read and has not synced still gives a notice.
@@ -288,7 +290,7 @@ func TestOwnerDoesNotRunHiddenRepositories(t *testing.T) {
 	job = webhookJob("queued", 902, []string{"self-hosted", "linux"}, "", "")
 	job["repository"] = map[string]any{"id": 103, "full_name": "acme/fresh", "private": true}
 	alice.postWebhook(t, "workflow_job", "job-3", job)
-	if _, page := bob.get(t, "/dashboard"); !strings.Contains(page, "acme/fresh") {
+	if _, page := bob.get(t, "/jobs"); !strings.Contains(page, "acme/fresh") {
 		t.Fatal("bob gets no notice of a job that did not run")
 	}
 }
@@ -397,7 +399,7 @@ func TestRenamedAndReinstalledRepositoryBuilds(t *testing.T) {
 	h.postWebhook(t, "repository", "rename", map[string]any{
 		"action": "renamed", "installation": map[string]any{"id": 10}, "repository": map[string]any{"id": 101, "full_name": "acme/uno", "private": true},
 	})
-	if _, page := h.get(t, "/workspace"); !strings.Contains(page, "acme/uno") || strings.Contains(page, "acme/one") {
+	if _, page := h.get(t, "/repositories"); !strings.Contains(page, "acme/uno") || strings.Contains(page, "acme/one") {
 		t.Fatal("the workspace has the old name")
 	}
 	h.postWebhook(t, "installation", "gone", map[string]any{"action": "deleted", "installation": map[string]any{"id": 10}})

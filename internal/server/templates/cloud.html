@@ -1,163 +1,56 @@
 {{define "content"}}
-<section class="head">
-  <div>
-    <h1>Cloud credentials</h1>
-    <p class="lede">Connect a cloud account so {{.Brand}} can create runner hosts in your project.</p>
-  </div>
+{{$page := .CloudPage}}{{$form := $page.Form}}
+<div class="head"><h1>Cloud</h1>{{if and $page.Accounts (not $page.Open)}}<div class="head-actions"><a class="btn primary" href="/cloud?new=1#gcp-connect">{{icon "plus"}}Connect an account</a></div>{{end}}</div>
+{{with $form.Above "disconnect"}}{{template "refusal" .}}{{end}}
+
+{{range $page.Accounts}}{{$host := $page.HostForm .ID}}
+<section class="cloud-account" id="account-{{.ID}}">
+<div class="cloud-main">{{icon "cloud"}}<div><h2>{{.Name}}</h2><p class="dim">Google Cloud</p></div>
+<div class="acts"><a class="btn small" href="/cloud?edit={{.ID}}#gcp-connect" aria-label="Update credentials of {{.Name}}">Update credentials</a><button class="btn small danger" type="button" popovertarget="disconnect-{{.ID}}" aria-label="Disconnect {{.Name}}">Disconnect</button></div></div>
+<dl class="cloud-facts"><div><dt>Project</dt><dd class="mono">{{.Project}}</dd></div><div><dt>Zone</dt><dd class="mono">{{.Zone}}</dd></div><div><dt>Machine type</dt><dd class="mono">{{.MachineType}}</dd></div>{{if or .Network .Subnet}}<div><dt>Network</dt><dd class="mono">{{.Network}}{{with .Subnet}} / {{.}}{{end}}</dd></div>{{end}}</dl>
+<form class="host-form" method="post" action="/cloud/gcp/{{.ID}}/hosts"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label class="field"><span>Labels of a new machine</span><input class="mono" name="labels" value="{{$form.Value $host "labels" "labic-linux-x64"}}" autocomplete="off" spellcheck="false" required {{$form.Invalid $host "labels"}}>{{with $form.At $host "labels"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>Jobs at one time</span><input name="max_jobs" type="number" value="{{$form.Value $host "max_jobs" "1"}}" min="1" max="64" required {{$form.Invalid $host "max_jobs"}}>{{with $form.At $host "max_jobs"}}{{template "field-error" .}}{{end}}</label>
+<button class="btn" type="submit">{{icon "plus"}}Start a machine</button></form>
+<div class="dialog" id="disconnect-{{.ID}}" popover role="dialog" aria-labelledby="disconnect-title-{{.ID}}"><h2 id="disconnect-title-{{.ID}}">Disconnect {{.Name}}?</h2><p>The saved key is not used any more. Agents on machines of this account have to be revoked first.</p>
+<div class="acts"><button class="btn" type="button" popovertarget="disconnect-{{.ID}}" popovertargetaction="hide">Keep</button><form method="post" action="/cloud/gcp/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn danger" type="submit">Disconnect</button></form></div></div>
 </section>
-
-<div class="provider-grid">
-  <section class="card provider-card{{if .CloudAccounts}} connected{{end}}" id="provider-gcp">
-    <header class="provider-head">
-      <span class="provider-name"><span class="provider-mark" aria-hidden="true">G</span>Google Cloud</span>
-      {{if .CloudAccounts}}<span class="pill provider-connected">&#10003; Connected</span>{{else}}<span class="pill">Not connected</span>{{end}}
-    </header>
-    {{if .CloudAccounts}}
-    <ul class="provider-accounts">
-      {{range .CloudAccounts}}
-      <li class="account-row">
-        <div class="account-info">
-          <span class="mono">{{.Name}}</span>
-          <span class="sub">{{.Project}} / {{.Zone}}</span>
-          <span class="sub">{{.MachineType}}{{if .Network}} · {{.Network}}{{end}}{{if .Subnet}} / {{.Subnet}}{{end}}</span>
-        </div>
-        <div class="account-actions">
-          <a class="ghost small" href="/cloud?edit={{.ID}}#gcp-connect">Update credentials</a>
-          <form method="post" action="/cloud/gcp/{{.ID}}/revoke">
-            <input type="hidden" name="csrf" value="{{$.CSRF}}">
-            <button class="danger small" type="submit">Disconnect</button>
-          </form>
-        </div>
-      </li>
-      {{end}}
-    </ul>
-    <p class="provider-note"><a href="/cloud?new=1#gcp-connect">Add another Google Cloud account</a></p>
-    {{else}}
-    <p class="provider-note">Not connected yet.</p>
-    <div class="actions">
-      <a class="primary" href="/cloud#gcp-connect">Connect</a>
-    </div>
-    {{end}}
-  </section>
-
-  <section class="card provider-card" id="provider-aws">
-    <header class="provider-head">
-      <span class="provider-name"><span class="provider-mark" aria-hidden="true">A</span>AWS</span>
-      <span class="pill">Not available yet</span>
-    </header>
-    <p class="provider-note">This provider is not available in this build.</p>
-  </section>
-
-  <section class="card provider-card" id="provider-azure">
-    <header class="provider-head">
-      <span class="provider-name"><span class="provider-mark" aria-hidden="true">Az</span>Azure</span>
-      <span class="pill">Not available yet</span>
-    </header>
-    <p class="provider-note">This provider is not available in this build.</p>
-  </section>
-
-  <section class="card provider-card" id="provider-oracle">
-    <header class="provider-head">
-      <span class="provider-name"><span class="provider-mark" aria-hidden="true">O</span>Oracle Cloud</span>
-      <span class="pill">Not available yet</span>
-    </header>
-    <p class="provider-note">This provider is not available in this build.</p>
-  </section>
-
-  <section class="card provider-card" id="provider-openstack">
-    <header class="provider-head">
-      <span class="provider-name"><span class="provider-mark" aria-hidden="true">O</span>OpenStack</span>
-      <span class="pill">Not available yet</span>
-    </header>
-    <p class="provider-note">This provider is not available in this build.</p>
-  </section>
-
-  <section class="card provider-card" id="provider-vast">
-    <header class="provider-head">
-      <span class="provider-name"><span class="provider-mark" aria-hidden="true">V</span>Vast.ai</span>
-      <span class="pill">Not available yet</span>
-    </header>
-    <p class="provider-note">This provider is not available in this build.</p>
-  </section>
-</div>
-
-{{if .CloudFormMode}}
-<div class="tray">
-  <section class="card" id="gcp-connect">
-    <header class="card-head">
-      <div>
-        <h2>{{if eq .CloudFormMode "edit"}}Update Google Cloud credentials{{else}}Connect Google Cloud{{end}}</h2>
-        <p class="card-desc">The service account key is encrypted at rest, used only to validate and provision, and never shown again.</p>
-      </div>
-    </header>
-    <form class="create" method="post" action="{{if eq .CloudFormMode "edit"}}/cloud/gcp/{{.CloudEdit.ID}}/update{{else}}/cloud/gcp{{end}}">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Name <input name="name" placeholder="gcp-builder" value="{{if .CloudEdit}}{{.CloudEdit.Name}}{{end}}" required></label>
-      <label>Project <input name="project" placeholder="my-project" value="{{if .CloudEdit}}{{.CloudEdit.Project}}{{end}}" required></label>
-      <label>Zone <input name="zone" value="{{if .CloudEdit}}{{.CloudEdit.Zone}}{{else}}us-central1-a{{end}}" required></label>
-      <label>Machine type <input name="machine_type" value="{{if .CloudEdit}}{{.CloudEdit.MachineType}}{{else}}e2-standard-4{{end}}" required></label>
-      <label>Image <input name="image" placeholder="projects/my-images/global/images/labic-runner" value="{{if .CloudEdit}}{{.CloudEdit.Image}}{{end}}" required></label>
-      <label>Network (optional) <input name="network" placeholder="global/networks/default" value="{{if .CloudEdit}}{{.CloudEdit.Network}}{{end}}"></label>
-      <label>Subnet (optional) <input name="subnet" placeholder="default" value="{{if .CloudEdit}}{{.CloudEdit.Subnet}}{{end}}"></label>
-      <label class="wide">Service account JSON
-        <textarea name="credentials" rows="4" placeholder='{"type":"service_account", ...}'{{if ne .CloudFormMode "edit"}} required{{end}}></textarea>
-      </label>
-      <button class="primary" type="submit">{{if eq .CloudFormMode "edit"}}Update credentials{{else}}Connect Google Cloud{{end}}</button>
-    </form>
-    {{if eq .CloudFormMode "edit"}}<p class="muted">Leave the credentials field empty to keep the saved key.</p>{{end}}
-  </section>
-</div>
 {{end}}
 
-{{if .CloudAccounts}}
-<div class="tray">
-  <section class="card" id="provision">
-    <header class="card-head">
-      <div>
-        <h2>Provision host</h2>
-        <p class="card-desc">Create a runner host in a connected Google Cloud project.</p>
-      </div>
-    </header>
-    <ul class="provider-accounts">
-      {{range .CloudAccounts}}
-      <li class="account-row">
-        <div class="account-info">
-          <span class="mono">{{.Name}}</span>
-          <span class="sub">{{.Project}} / {{.Zone}}</span>
-        </div>
-        <form class="row-form" method="post" action="/cloud/gcp/{{.ID}}/hosts">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <input name="labels" value="labic-linux-x64" aria-label="Host labels" required>
-          <input name="max_jobs" type="number" value="1" min="1" max="64" aria-label="Max jobs" required>
-          <button class="primary small" type="submit">Provision host</button>
-        </form>
-      </li>
-      {{end}}
-    </ul>
-  </section>
+{{if $page.Open}}
+<section class="section{{if not $page.Accounts}} top{{end}}" id="gcp-connect">
+<div class="sec-head"><h2>{{if $page.Edit}}Update {{$page.Edit.Name}}{{else}}Connect Google Cloud{{end}}</h2></div>
+{{with $form.Above "account" "name" "project" "zone" "machine_type" "image" "network" "subnet" "credentials"}}{{template "refusal" .}}{{end}}
+<form class="form" method="post" action="{{if $page.Edit}}/cloud/gcp/{{$page.Edit.ID}}/update{{else}}/cloud/gcp{{end}}"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="form-row">
+<label class="field"><span>Name</span><input name="name" value="{{$page.Value "name"}}" maxlength="40" autocomplete="off" required {{$form.Invalid "account" "name"}}>{{with $form.At "account" "name"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>Project</span><input class="mono" name="project" value="{{$page.Value "project"}}" autocomplete="off" spellcheck="false" required {{$form.Invalid "account" "project"}}>{{with $form.At "account" "project"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>Zone</span><input class="mono" name="zone" value="{{$page.Value "zone"}}" autocomplete="off" spellcheck="false" required {{$form.Invalid "account" "zone"}}>{{with $form.At "account" "zone"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>Machine type</span><input class="mono" name="machine_type" value="{{$page.Value "machine_type"}}" autocomplete="off" spellcheck="false" required {{$form.Invalid "account" "machine_type"}}>{{with $form.At "account" "machine_type"}}{{template "field-error" .}}{{end}}</label>
 </div>
+<label class="field"><span>Image</span><input class="mono" name="image" value="{{$page.Value "image"}}" placeholder="projects/my-images/global/images/labic-runner" autocomplete="off" spellcheck="false" required {{$form.Invalid "account" "image"}}>{{with $form.At "account" "image"}}{{template "field-error" .}}{{end}}</label>
+<div class="form-row">
+<label class="field"><span>Network, optional</span><input class="mono" name="network" value="{{$page.Value "network"}}" placeholder="global/networks/default" autocomplete="off" spellcheck="false" {{$form.Invalid "account" "network"}}>{{with $form.At "account" "network"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>Subnet, optional</span><input class="mono" name="subnet" value="{{$page.Value "subnet"}}" placeholder="default" autocomplete="off" spellcheck="false" {{$form.Invalid "account" "subnet"}}>{{with $form.At "account" "subnet"}}{{template "field-error" .}}{{end}}</label>
+</div>
+<label class="field"><span>Service account key, as JSON</span><textarea name="credentials" rows="5" autocomplete="off" spellcheck="false" placeholder='{"type":"service_account", ...}'{{if not $page.Edit}} required{{end}} {{$form.Invalid "account" "credentials"}}></textarea>{{with $form.At "account" "credentials"}}{{template "field-error" .}}{{else}}<span class="hint">{{if $page.Edit}}Leave it empty to keep the saved key.{{else}}It is encrypted and never shown again.{{end}}</span>{{end}}</label>
+<div class="acts"><button class="btn primary" type="submit">{{if $page.Edit}}Update credentials{{else}}Connect Google Cloud{{end}}</button>{{if $page.Accounts}}<a class="btn plain" href="/cloud">Cancel</a>{{end}}</div>
+</form>
+</section>
 {{end}}
 
-<div class="tray">
-  <section class="card" id="on-prem">
-    <header class="card-head">
-      <div>
-        <h2>On-prem runners</h2>
-        <p class="card-desc">Hosts enrolled directly with the agent and seen in the last hour.</p>
-      </div>
-    </header>
-    {{if .OnPremAgents}}
-    <ul class="list">
-      {{range .OnPremAgents}}
-      <li>
-        <span class="mono">{{.Name}}{{if .Labels}} · {{.Labels}}{{end}}</span>
-        <span class="muted">{{.OS}}/{{.Arch}} · seen {{.LastSeen}}</span>
-      </li>
-      {{end}}
-    </ul>
-    {{else}}
-    <p class="muted">No on-prem runners connected in the last hour.</p>
-    {{end}}
-  </section>
-</div>
+<section class="section" id="on-prem">
+<div class="sec-head"><h2>Your own machines</h2><span class="dim">Seen in the last hour</span></div>
+{{if $page.OnPrem}}
+<table class="t">
+<thead><tr><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Labels</th><th scope="col" class="num">Last seen (UTC)</th></tr></thead>
+<tbody>{{range $page.OnPrem}}<tr>
+<td class="prime"><span class="unit">{{tile .System "m"}}<span><b>{{.Name}}</b><small>{{.OS}}/{{.Arch}}</small></span></span></td>
+<td class="act state">{{.State.HTML}}</td>
+<td class="mono sub labels">{{labels .RunsOn}}</td>
+<td class="num sub" data-label="Last seen">{{clock .LastSeenAt}}</td>
+</tr>{{end}}</tbody></table>
+{{else}}<div class="empty">No machine of yours reported in the last hour.<a class="link" href="/agents">Open agents</a></div>{{end}}
+</section>
+<p class="hint others">AWS, Azure, Oracle Cloud, OpenStack and Vast.ai are not available yet.</p>
 {{end}}

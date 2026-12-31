@@ -28,19 +28,14 @@ var (
 )
 
 type workspaceView struct {
-	Current      cloudapi.Workspace
-	Workspaces   []cloudapi.WorkspaceRef
-	Plan         plans.Plan
-	Members      []cloudapi.Member
-	Invitations  []cloudapi.Invitation
-	Invited      []cloudapi.Invitation
-	Repositories []workspaceRepository
-	Events       cloudapi.Page[cloudapi.Event]
-	Roles        []store.Role
-	Hosts        []cloudapi.Host
-	Sources      sourcesView
-	// Email is nil when the deployment sends no mail.
-	Email *store.UserEmail
+	Current     cloudapi.Workspace
+	Plan        plans.Plan
+	Members     []cloudapi.Member
+	Invitations []cloudapi.Invitation
+	Events      cloudapi.Page[cloudapi.Event]
+	Roles       []store.Role
+	Hosts       []cloudapi.Host
+	Sources     sourcesView
 	// NewHostToken is shown once, right after a host was added.
 	NewHostToken string
 	BaseURL      string
@@ -51,9 +46,9 @@ type workspaceView struct {
 	Form      formState
 }
 
-type workspaceRepository struct {
-	cloudapi.Repository
-	CommitStatuses bool
+// ShowsSources reports whether the page has a section about private code from other repositories.
+func (v *workspaceView) ShowsSources() bool {
+	return v.CanManage && (len(v.Sources.Allowed) > 0 || v.Sources.Source != "" || v.Form.Section == "sources")
 }
 
 // currentWorkspace returns the workspace a request is about. A form names its
@@ -145,26 +140,7 @@ func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user st
 		}
 	}
 	load(func() (e error) { view.Current, e = s.workspaceDetail(ctx, workspace); return })
-	load(func() (e error) { view.Workspaces, e = s.workspaceRefs(ctx, user); return })
-	load(func() (e error) { view.Invited, e = s.receivedInvitations(ctx, user); return })
 	load(func() (e error) { view.Members, e = s.workspaceMembers(ctx, workspace); return })
-	load(func() error {
-		joined, e := s.store.WorkspaceRepositories(ctx, workspace.ID)
-		view.Repositories = apiAll(joined, func(r store.WorkspaceRepository) workspaceRepository {
-			return workspaceRepository{apiRepository(r), r.CommitStatuses}
-		})
-		return e
-	})
-	if s.mailer != nil {
-		load(func() error {
-			email, e := s.store.UserEmail(ctx, user.ID)
-			view.Email = &email
-			if errors.Is(e, store.ErrNotFound) {
-				return nil
-			}
-			return e
-		})
-	}
 	load(func() (e error) { view.Hosts, e = s.workspaceHosts(ctx, workspace); return })
 	if view.CanManage {
 		load(func() (e error) { view.Invitations, e = s.sentInvitations(ctx, workspace); return })
@@ -179,7 +155,7 @@ func (s *Server) renderWorkspace(w http.ResponseWriter, r *http.Request, user st
 		return
 	}
 	s.allowGitHubRedirect(w)
-	s.render(w, "workspace", pageData{
+	s.render(w, r, "workspace", pageData{
 		Status: form.status(), User: &user, ActiveNav: "workspace", CSRF: s.ensureCSRF(w, r), WorkspacePage: view,
 	})
 }
@@ -204,11 +180,7 @@ func (s *Server) handleSwitchWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.selectWorkspace(w, apiID(workspace.ID))
-	page := "/builds"
-	if r.PostFormValue("next") == "workspace" {
-		page = "/workspace"
-	}
-	http.Redirect(w, r, page, http.StatusSeeOther)
+	http.Redirect(w, r, switchedPage(r.PostFormValue("next"), workspace.Role), http.StatusSeeOther)
 }
 
 func (s *Server) handleRenameWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -306,10 +278,10 @@ func (s *Server) handleDeleteWorkspaceRepository(w http.ResponseWriter, r *http.
 		return
 	}
 	if err := s.removeRepository(r.Context(), user, workspace, r.PathValue("id")); err != nil {
-		s.refuseOnWorkspace(w, r, user, workspace, "repositories", "remove", "Could not remove the repository.", err)
+		s.refuseOnRepositories(w, r, user, workspace, "remove", "Could not remove the repository.", err)
 		return
 	}
-	http.Redirect(w, r, "/workspace#repositories", http.StatusSeeOther)
+	http.Redirect(w, r, "/repositories", http.StatusSeeOther)
 }
 
 // csvCell stops spreadsheets from reading a value as a formula.

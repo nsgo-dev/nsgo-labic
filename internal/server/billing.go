@@ -21,10 +21,13 @@ const maxPacks = 50
 type billingView struct {
 	Workspace store.Membership
 	Plan      plans.Plan
-	Plans     []plans.Plan
-	Usage     store.BuildUsage
-	Resets    time.Time
-	Entries   []store.CreditEntry
+	// Plans are those that the workspace can have, side by side.
+	Plans  []planColumn
+	Usage  store.BuildUsage
+	Resets time.Time
+	// Gauges are what the plan limits, with what is used of it.
+	Gauges  []gauge
+	Entries []store.CreditEntry
 	// Prices holds what is for sale online. It is empty without Stripe.
 	Prices      map[string]string
 	Live        bool
@@ -36,7 +39,93 @@ type billingView struct {
 	Packages    store.PackageUsage
 }
 
-func (*billingView) Size(bytes int64) string { return store.SizeText(bytes) }
+// PlanPrice is the price of the plan in the words of the comparison: $19 a month.
+func (v *billingView) PlanPrice() string { return strings.Replace(v.Plan.Price(), "/", " a ", 1) }
+
+// Buying reports whether the page has a plan that the person can choose.
+func (v *billingView) Buying() bool {
+	return slices.ContainsFunc(v.Plans, func(p planColumn) bool { return p.Buyable })
+}
+
+// SellsCredits reports whether the person can buy prepaid credits.
+func (v *billingView) SellsCredits() bool {
+	return len(v.Prices) > 0 && v.Plan.Paid() && v.Plan.Credits >= 0 && v.CanPay
+}
+
+// Managed reports whether the person can open the subscription and the invoices at the payment service.
+func (v *billingView) Managed() bool {
+	return len(v.Prices) > 0 && v.Workspace.StripeCustomer != "" && v.CanPay
+}
+
+// gauge is one limit of the plan. Without a limit there is no meter.
+type gauge struct {
+	Label, Value, Limit string
+	// Used, HeldStart and Held are the parts of the meter, as attributes of an SVG.
+	Used, HeldStart, Held string
+	// Reserved is what the open builds hold of the limit.
+	Reserved int64
+	// Full is set when nothing more fits.
+	Full bool
+	Hint string
+}
+
+// planGauges measures the month and the stored packages. A team without a plan has no credits and no builds to measure.
+func planGauges(plan plans.Plan, usage store.BuildUsage, packages store.PackageUsage, resets time.Time) []gauge {
+	number := func(label string, used, reserved, limit int64, hint string) gauge {
+		g := gauge{Label: label, Value: commas(used), Reserved: reserved, Hint: hint}
+		if limit >= 0 {
+			g.Limit, g.Full = commas(limit), used >= limit
+			g.Used, g.HeldStart, g.Held = percent(used, limit), percent(used, limit), percent(min(reserved, max(limit-used, 0)), limit)
+		}
+		return g
+	}
+	size := func(label string, used, limit int64, hint, full string) gauge {
+		g := gauge{Label: label, Value: store.SizeText(used), Limit: store.SizeText(limit), Used: percent(used, limit), Full: used >= limit, Hint: hint}
+		if g.Full {
+			g.Hint = full
+		}
+		return g
+	}
+	gauges, again := []gauge{}, "Starts again on "+resets.Format("2 January")+", UTC"
+	if plan.ID != plans.None.ID {
+		credits := again
+		if usage.PrepaidUsed > 0 {
+			credits = commas(usage.PrepaidUsed) + " of them prepaid"
+		}
+		gauges = append(gauges, number("Credits used", usage.Credits, usage.Reserved, plan.Credits, credits), number("Builds", usage.Builds, 0, plan.Builds, again))
+	}
+	return append(gauges,
+		size("Packages stored", packages.Stored, plan.StorageBytes, "Deleted after "+strconv.Itoa(plan.RetentionDays)+" days", "New packages are refused until older ones expire. You can still download all of them."),
+		size("Downloads", packages.Downloaded(), plan.DownloadBytes, again, "New packages are refused until next month. You can still download the ones you have."))
+}
+
+// planColumn is a plan in the comparison. It has the rows of the page of prices.
+type planColumn struct {
+	plans.Plan
+	// Amount is the price, and Per says for how long when it is a number.
+	Amount, Per string
+	Rows        []planRow
+	Current     bool
+	// Buyable is set when the person can choose the plan here, and First on the first one of those.
+	Buyable, First bool
+}
+
+// planColumns are the plans for the workspace. The free one is for one person, so a team does not see it.
+func (s *Server) planColumns(workspace store.Membership, current plans.Plan) []planColumn {
+	columns, buyable := []planColumn{}, false
+	for _, plan := range plans.All {
+		if !plan.Paid() && !workspace.Personal() {
+			continue
+		}
+		column := planColumn{Plan: plan, Current: plan.ID == current.ID, Rows: planRows(plan, s.cfg.Builds.Apple, s.macRate())}
+		column.Amount, column.Per, _ = strings.Cut(plan.Price(), "/")
+		column.Buyable = s.cfg.Builds.StripePrices[plan.ID] != "" && !current.Paid() && workspace.Role == store.RoleOwner
+		column.First = column.Buyable && !buyable
+		buyable = buyable || column.Buyable
+		columns = append(columns, column)
+	}
+	return columns
+}
 
 // creditTerms says what happens to prepaid credits without a paid plan. The page and Checkout show it before the payment.
 func creditTerms(workspace store.Workspace) string {
@@ -53,10 +142,11 @@ func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
 	}
 	period := buildPeriodStart(s.now())
 	view := &billingView{
-		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Plans: plans.All, Resets: period.AddDate(0, 1, 0),
+		Workspace: workspace, Plan: plans.ForWorkspace(workspace.Workspace), Resets: period.AddDate(0, 1, 0),
 		Prices: s.cfg.Builds.StripePrices, Live: s.cfg.Builds.StripeLive, CanPay: workspace.Role == store.RoleOwner,
 		PackCredits: plans.PackCredits, PackPrice: plans.Dollars(plans.PackCents), MaxPacks: maxPacks, CreditTerms: creditTerms(workspace.Workspace),
 	}
+	view.Plans = s.planColumns(workspace, view.Plan)
 	var err error
 	if view.Usage, err = s.store.BuildUsage(r.Context(), workspace.ID, period); err != nil {
 		s.buildFailure(w, r, "Could not load your usage.", err)
@@ -66,6 +156,7 @@ func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
 		s.buildFailure(w, r, "Could not load your usage.", err)
 		return
 	}
+	view.Gauges = planGauges(view.Plan, view.Usage, view.Packages, view.Resets)
 	if view.Entries, err = s.store.BuildCreditEntries(r.Context(), workspace.ID, 50); err != nil {
 		s.buildFailure(w, r, "Could not load your credits.", err)
 		return
@@ -73,7 +164,7 @@ func (s *Server) handleBillingPage(w http.ResponseWriter, r *http.Request) {
 	if s.stripe != nil {
 		allowFormRedirect(w, "https://checkout.stripe.com https://billing.stripe.com")
 	}
-	s.render(w, "billing", pageData{
+	s.render(w, r, "billing", pageData{
 		Status: http.StatusOK, User: &user, ActiveNav: "billing", CSRF: s.ensureCSRF(w, r), BillingPage: view, BuildPause: s.buildPause(r.Context()),
 	})
 }

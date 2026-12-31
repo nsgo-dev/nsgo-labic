@@ -25,7 +25,7 @@
 
   const parseSection = (html, id) => {
     const doc = new DOMParser().parseFromString(html, "text/html");
-    const section = doc.querySelector('section.card[id="' + id + '"]');
+    const section = doc.querySelector('section.paged[id="' + id + '"]');
     return section ? document.importNode(section, true) : null;
   };
 
@@ -47,7 +47,7 @@
     }
     const anchor = pane.querySelector(".pager") || pane;
     const before = anchor.getBoundingClientRect().top;
-    const oldWrap = pane.querySelector(".table-wrap");
+    const oldWrap = pane.querySelector(".t");
     const oldWrapHeight = oldWrap ? oldWrap.getBoundingClientRect().height : 0;
     current.replaceWith(replacement);
     const nextPane = document.getElementById(id);
@@ -59,7 +59,7 @@
     // When the document bottom stops the scroll adjustment, keep the pager in
     // place by holding the table height for this page.
     const residual = before - nextAnchor.getBoundingClientRect().top;
-    const nextWrap = nextPane.querySelector(".table-wrap");
+    const nextWrap = nextPane.querySelector(".t");
     if (residual > 0.5 && nextWrap && oldWrapHeight > 0) {
       nextWrap.style.minHeight = Math.ceil(nextWrap.getBoundingClientRect().height + residual) + "px";
     }
@@ -77,19 +77,19 @@
     }
     const doc = new DOMParser().parseFromString(await response.text(), "text/html");
     const ids = new Set();
-    for (const section of document.querySelectorAll("section.card[id]")) {
-      if (section.querySelector(".pager") || section.querySelector("#agent-rows")) {
+    for (const section of document.querySelectorAll("section.paged[id]")) {
+      if (section.querySelector(".pager")) {
         ids.add(section.id);
       }
     }
-    for (const section of doc.querySelectorAll("section.card[id]")) {
+    for (const section of doc.querySelectorAll("section.paged[id]")) {
       if (section.querySelector(".pager")) {
         ids.add(section.id);
       }
     }
     for (const id of ids) {
       const current = document.getElementById(id);
-      const incoming = doc.querySelector('section.card[id="' + id + '"]');
+      const incoming = doc.querySelector('section.paged[id="' + id + '"]');
       if (!current || !incoming || !incoming.querySelector(".pager")) {
         continue;
       }
@@ -109,7 +109,7 @@
     if (url.origin !== location.origin) {
       return;
     }
-    const pane = link.closest("section.card[id]");
+    const pane = link.closest("section.paged[id]");
     if (!pane) {
       return;
     }

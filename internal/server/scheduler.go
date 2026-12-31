@@ -148,46 +148,108 @@ func (s *Server) launchLimits(w store.Workspace) store.LaunchLimits {
 
 // queueWait says what a queued build waits for that nothing holds back. It is empty when the scheduler starts it now.
 func (s *Server) queueWait(ctx context.Context, workspace store.Workspace, build store.Build) (string, error) {
-	now := s.now()
-	if build.NotBefore != nil && build.NotBefore.After(now) {
-		return fmt.Sprintf("The build machine did not start. The next try is at %s (UTC).", build.NotBefore.UTC().Format("15:04")), nil
-	}
-	only := int64(0)
-	if build.Pool == store.PoolSelf {
-		only = build.WorkspaceID
-	}
-	queue, err := s.store.BuildQueue(ctx, build.HostOS, build.Pool, only)
+	turn, err := s.queueLines().turn(ctx, workspace, build)
 	if err != nil {
 		return "", err
-	}
-	at := slices.IndexFunc(queue.Workspaces, func(w store.WaitingWorkspace) bool { return w.ID == build.WorkspaceID })
-	if at < 0 {
-		return "", nil // It started in the meantime.
-	}
-	limits := s.launchLimits(workspace)
-	if running := queue.Workspaces[at].Running; running >= limits.Workspace {
-		return fmt.Sprintf("This build waits until another one ends. The plan runs %s at the same time.", count(limits.Workspace, "build", "builds")), nil
-	}
-	launched := s.launcher != nil && build.Pool == store.PoolPlatform && build.HostOS == store.OSLinux
-	if launched && s.machines.waiting(buildLaunches, now) {
-		return "No new build machine can start at the moment. NSGo Cloud tries again within a few minutes.", nil
-	}
-	if launched && queue.Machines < limits.Platform {
-		return "", nil
 	}
 	busy := "All build machines for this target are busy."
 	if build.Pool == store.PoolSelf {
 		busy = "No build host of this workspace is free."
 	}
-	held, err := s.heldIn(ctx, queue)
-	if err != nil {
-		return "", err
+	switch turn.waits {
+	case waitsForRetry:
+		return fmt.Sprintf("The build machine did not start. The next try is at %s (UTC).", turn.retry.UTC().Format("15:04")), nil
+	case waitsForPlan:
+		return fmt.Sprintf("This build waits until another one ends. The plan runs %s at the same time.", count(turn.limit, "build", "builds")), nil
+	case waitsForProvider:
+		return "No new build machine can start at the moment. NSGo Cloud tries again within a few minutes.", nil
+	case waitsForMachine:
+		if turn.ahead == 0 {
+			return busy + " This build is next.", nil
+		}
+		return fmt.Sprintf("%s %s before this one.", busy, count(turn.ahead, "build starts", "builds start")), nil
 	}
-	ahead := queue.Ahead(build.ID, held, s.launchLimits)
-	if ahead == 0 {
-		return busy + " This build is next.", nil
+	return "", nil
+}
+
+// The reasons that a queued build waits for its turn.
+const (
+	waitsForNothing = iota
+	// waitsForRetry is a build whose machine did not start, until the time in retry.
+	waitsForRetry
+	// waitsForPlan is a build of a workspace that runs as many as its plan allows, which limit has.
+	waitsForPlan
+	// waitsForProvider is a build while no new machine can start.
+	waitsForProvider
+	// waitsForMachine is a build with ahead others before it.
+	waitsForMachine
+)
+
+type queueTurn struct {
+	waits, limit, ahead int
+	retry               time.Time
+}
+
+// queueLines are the queues that the builds of one page wait in. Each is loaded once.
+type queueLines struct {
+	server *Server
+	loaded map[string]*queueLine
+}
+
+type queueLine struct {
+	store.BuildQueue
+	held      []int64
+	heldKnown bool
+}
+
+func (s *Server) queueLines() *queueLines {
+	return &queueLines{server: s, loaded: map[string]*queueLine{}}
+}
+
+// turn says when the scheduler gives a machine to a queued build that nothing holds back.
+func (q *queueLines) turn(ctx context.Context, workspace store.Workspace, build store.Build) (queueTurn, error) {
+	s := q.server
+	now := s.now()
+	if build.NotBefore != nil && build.NotBefore.After(now) {
+		return queueTurn{waits: waitsForRetry, retry: *build.NotBefore}, nil
 	}
-	return fmt.Sprintf("%s %s before this one.", busy, count(ahead, "build starts", "builds start")), nil
+	only := int64(0)
+	if build.Pool == store.PoolSelf {
+		only = build.WorkspaceID
+	}
+	key := fmt.Sprint(build.HostOS, build.Pool, only)
+	queue := q.loaded[key]
+	if queue == nil {
+		waiting, err := s.store.BuildQueue(ctx, build.HostOS, build.Pool, only)
+		if err != nil {
+			return queueTurn{}, err
+		}
+		queue = &queueLine{BuildQueue: waiting}
+		q.loaded[key] = queue
+	}
+	at := slices.IndexFunc(queue.Workspaces, func(w store.WaitingWorkspace) bool { return w.ID == build.WorkspaceID })
+	if at < 0 {
+		return queueTurn{}, nil // It started in the meantime.
+	}
+	limits := s.launchLimits(workspace)
+	if queue.Workspaces[at].Running >= limits.Workspace {
+		return queueTurn{waits: waitsForPlan, limit: limits.Workspace}, nil
+	}
+	launched := s.launcher != nil && build.Pool == store.PoolPlatform && build.HostOS == store.OSLinux
+	if launched && s.machines.waiting(buildLaunches, now) {
+		return queueTurn{waits: waitsForProvider}, nil
+	}
+	if launched && queue.Machines < limits.Platform {
+		return queueTurn{}, nil
+	}
+	if !queue.heldKnown {
+		held, err := s.heldIn(ctx, queue.BuildQueue)
+		if err != nil {
+			return queueTurn{}, err
+		}
+		queue.held, queue.heldKnown = held, true
+	}
+	return queueTurn{waits: waitsForMachine, ahead: queue.Ahead(build.ID, queue.held, s.launchLimits)}, nil
 }
 
 func count(n int, one, many string) string {

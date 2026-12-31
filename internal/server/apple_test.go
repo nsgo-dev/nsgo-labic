@@ -14,7 +14,7 @@ import (
 func TestPagesSellMacsOnlyWhenTheyAreOn(t *testing.T) {
 	const waiting = "mailto:support@example.com?subject=Waiting%20list%20for%20Apple%20targets"
 	sells := map[string]string{
-		"/": "Apple targets need a paid plan", "/pricing": "Mac minutes that buys", "/builds": "cost more credits per minute",
+		"/": "Apple targets need a paid plan", "/pricing": "Spent on a Mac", "/builds/new": "6 credits a minute",
 	}
 	for _, mode := range []string{config.AppleOff, config.AppleWaitlist, config.AppleOn} {
 		h := closedHarness(t, func(cfg *config.Config) { cfg.Builds.Apple = mode })
@@ -33,7 +33,7 @@ func TestPagesSellMacsOnlyWhenTheyAreOn(t *testing.T) {
 		if err := h.store.SetWorkspacePlan(t.Context(), personal.ID, "starter"); err != nil {
 			t.Fatal(err)
 		}
-		for _, page := range []string{"/", "/pricing", "/billing", "/builds"} {
+		for _, page := range []string{"/", "/pricing", "/billing", "/builds/new"} {
 			reader := alice
 			if page == "/" || page == "/pricing" {
 				reader = h
@@ -52,7 +52,7 @@ func TestPagesSellMacsOnlyWhenTheyAreOn(t *testing.T) {
 				t.Errorf("%s %s names Apple targets", mode, page)
 			}
 		}
-		if _, body := alice.get(t, "/builds"); strings.Contains(body, iosTarget) != (mode == config.AppleOn) {
+		if _, body := alice.get(t, "/builds/new"); strings.Contains(body, iosTarget) != (mode == config.AppleOn) {
 			t.Errorf("%s: the form has the wrong targets", mode)
 		}
 		form := url.Values{"csrf": {alice.cookie(t, csrfCookie)}, "repository": {"101"}, "ref": {"main"}, "target": {"ios"}, "app_dir": {"."}}

@@ -636,11 +636,11 @@ func TestAuditTrail(t *testing.T) {
 	h.login(t, "alice-code")
 	h.connect(t, "10")
 
-	resp, body := h.get(t, "/dashboard")
+	resp, body := h.get(t, "/events")
 	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("dashboard = %d", resp.StatusCode)
+		t.Fatalf("events = %d", resp.StatusCode)
 	}
-	for _, action := range []string{"login", "installation_synced"} {
+	for _, action := range []string{"Login", "Installation synced"} {
 		if !strings.Contains(body, action) {
 			t.Fatalf("audit is missing %q", action)
 		}

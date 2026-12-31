@@ -31,28 +31,20 @@ make test-db        # migration, store and process tests against LABIC_TEST_DATA
 
 ### Workspace pages
 
-Signed-in pages share a workspace shell with a grouped sidebar and a top bar
-with the account chip and the theme toggle. Sidebar links open the Dashboard
-sections (Jobs, Events, Agents, Queue and Groups) and these dedicated pages:
+The pages for self-hosted runners have a side bar of their own, whose foot has the menu of the account with the theme. On a server that also builds apps, that menu leads to them under **Runner service**. [`DESIGN.md`](DESIGN.md) describes how pages look and how to make one. The overview at `/dashboard` starts with what needs an action, and leads to a page for each part:
 
-- `/runners` lists the runner slots reported by the account's enrolled agents.
-  Three cards count active, registered and failed runners. A filter form
-  searches by runner, repository, agent or labels and filters by state, source
-  and repository. The list shows ten runners per page; each card expands for
-  details.
-- `/repositories` walks through installing the GitHub App and activating
-  paused repositories. The table lists connected repositories with an Active
-  switch. Paused repositories do not accept queued jobs or runner registration
-  tokens. See [`docs/jobs.md`](docs/jobs.md).
-- `/cloud` (shown when `LABIC_CLOUD_ENABLED=true`) lists cloud providers as
-  cards. Google Cloud connects, updates credentials and disconnects; providers
-  without an adapter show `Not available yet`. The bottom card lists on-prem
-  agents seen in the last hour. See [`docs/gcp.md`](docs/gcp.md).
+- `/agents` lists the enrolled machines with their state, labels, usage and group. New ones are enrolled here, and runners that GitHub did not remove are cleaned up here.
+- `/runners` lists the runner slots that the agents reported and the on-demand machines of the last day, ten on a page with the failed and the live ones first, with a search and filters for state, source and repository.
+- `/queue` has the pools with their pending jobs and runners, and the pending jobs from the oldest to the newest.
+- `/jobs` lists the jobs by day, and above them the queued jobs that nothing here runs. A job has its log and the reports of its agent.
+- `/groups` makes groups of agents and binds a pool to one of them.
+- `/cloud` (shown when `LABIC_CLOUD_ENABLED=true`) connects Google Cloud accounts, starts machines in them, and lists your own machines seen in the last hour. See [`docs/gcp.md`](docs/gcp.md).
+- `/events` is the audit log of the account.
+- `/repositories` connects the GitHub App and pauses repositories. A paused one does not accept queued jobs or runner registration tokens. See [`docs/jobs.md`](docs/jobs.md).
 
 ### Run a host agent
 
-The dashboard generates a single-use enrollment token and shows the install
-command for each platform. On Linux or macOS:
+**Enroll an agent** on the Agents page generates a single-use enrollment token and shows the install command for each platform. On Linux or macOS:
 
 ```bash
 curl -fsSL https://<host>/install.sh | sh -s -- --url https://<host> \
@@ -112,7 +104,7 @@ host row and runner slots.
 No runner is created by hand. The platform counts pending jobs per repository
 and label set and sends a capacity request to matching online agents. The agent
 starts that many reusable runners; GitHub assigns the queued jobs to matching
-runners. The dashboard shows `actual / desired` runners for each pool. When the
+runners. The Queue page shows `actual / desired` runners for each pool. When the
 queue empties, the agent stops extra runners and keeps their registrations for
 the next job.
 
@@ -122,10 +114,7 @@ started/stopped events and the local job start/finish it reads from
 `runner_name` in the GitHub webhook. The platform does not choose which queued
 job a runner takes; GitHub does that.
 
-Omit `--runner-dir` to keep the host as a metrics-only monitoring agent. The
-dashboard shows the queue, jobs, labels, the assigned runner, and the execution
-ledger. Revoking an agent closes its stream, stops its runners, and marks its
-open jobs failed.
+Omit `--runner-dir` to keep the host as a metrics-only monitoring agent. Revoking an agent closes its stream, stops its runners, and marks its open jobs failed.
 
 See [`docs/jobs.md`](docs/jobs.md) for the webhook, label and ledger contract.
 
@@ -258,7 +247,7 @@ The rules hold for every request, so whoever loses access is signed out at once,
 
 - Sessions and the [API](docs/cloud-api.md) use random 256-bit tokens; only the SHA-256 hash is stored.
 - GitHub access and refresh tokens are encrypted with AES-256-GCM before they reach the database and are never returned by an API. An access token that ends within five minutes is refreshed first. When GitHub refuses, the person authorizes the App again, and the answer must come from the same GitHub account.
-- A person sees the repositories that GitHub lists for their own token, read at sign-in, after an installation and on **Refresh repositories**. Webhooks only remove and rename them.
+- A person sees the repositories that GitHub lists for their own token, read at sign-in, after an installation and on **Refresh** on the Repositories page. Webhooks only remove and rename them.
 - Every store query is scoped by user id, so installations, repositories and
   audit events cannot cross accounts.
 - Cookies are `HttpOnly`, `SameSite=Lax`, and `Secure` when the base URL is
@@ -288,9 +277,9 @@ See [`docs/billing.md`](docs/billing.md) for the rules and ledger semantics.
 
 ### NSGo Cloud builds (disabled by default)
 
-With `LABIC_BUILDS_ENABLED=true`, the **Builds** page builds NSGo apps from
-connected repositories, each on its own disposable machine, and offers the
-packages for download. Plans limit credits, builds, concurrency and access to
+With `LABIC_BUILDS_ENABLED=true`, the console builds NSGo apps from connected
+repositories, each on its own disposable machine, and offers the packages for
+download. **Builds**, **Triggers** and **Signing** are its pages. Plans limit credits, builds, concurrency and access to
 private repositories. [`docs/builds.md`](docs/builds.md) is the operator guide
 and [`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) the design: plans, cost model,
 private build security and roadmap. [`docs/cloud-api.md`](docs/cloud-api.md) is

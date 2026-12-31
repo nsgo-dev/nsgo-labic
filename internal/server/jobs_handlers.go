@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -240,10 +241,69 @@ func (s *Server) handleRunnerJobEvent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// jobView is the page of a job.
+type jobView struct {
+	jobRow
+	// Machine is the on-demand machine that has the job.
+	Machine *runnerView
+	Steps   []buildStep
+	Log     logView
+	// Cut is set when the log had more lines than the server keeps.
+	Cut    bool
+	Ledger []store.JobLedgerEntry
+	Pager  pagerView
+}
+
+// Row is the job as a list has it.
+func (j jobView) Row() jobRow { return j.jobRow }
+
+// jobSteps are the stops of a job. No agent accepts one that has a machine of its own.
+func jobSteps(job store.Job) []buildStep {
+	steps := []buildStep{{Name: "Queued", At: &job.CreatedAt}, {Name: "Accepted", At: job.AcceptedAt}, {Name: "Started", At: job.StartedAt}, {Name: "Finished", At: job.FinishedAt}}
+	if job.RunnerClass != "" {
+		steps = slices.Delete(steps, 1, 2)
+	}
+	last := 0
+	for i, step := range steps {
+		if step.At == nil {
+			continue
+		}
+		if i > 0 && steps[last].At != nil && !step.At.Before(*steps[last].At) {
+			steps[i].After = took(step.At.Sub(*steps[last].At))
+		}
+		last = i
+	}
+	steps[last].Now = !job.State.Terminal()
+	return steps
+}
+
+// readJobLog numbers the lines of a job. When the job failed, those before its first error are apart.
+func readJobLog(lines []store.JobLogLine, failed bool) logView {
+	view, all := logView{Next: "0"}, make([]logLine, 0, len(lines))
+	for i, line := range lines {
+		all = append(all, logLine{Number: i + 1, Text: line.Text})
+		view.Next = strconv.FormatInt(line.ID, 10)
+	}
+	view.Lines = all
+	first, last := -1, -1
+	if failed {
+		first, last = firstError(all, 0, len(all))
+	}
+	if first >= 0 {
+		all[first].First = true
+		text := []string{}
+		for _, line := range all[first:min(last+1, first+maxErrorText)] {
+			text = append(text, line.Text)
+		}
+		open := max(first-linesBefore, 0)
+		view.Error, view.Earlier, view.Lines = strings.Join(text, "\n"), all[:open], all[open:]
+	}
+	return view
+}
+
 func (s *Server) handleJobPage(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.currentUser(r)
+	user, ok := s.operator(w, r)
 	if !ok {
-		http.Redirect(w, r, "/login", http.StatusFound)
 		return
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -271,13 +331,9 @@ func (s *Server) handleJobPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusInternalServerError, "Could not load the job ledger.")
 		return
 	}
-	logs, err := s.store.JobLogTail(r.Context(), job.ID, 200)
+	logs, err := s.store.JobLogTail(r.Context(), job.ID, maxJobLogLines)
 	if err != nil {
 		slog.Warn("load job logs failed", "job", job.ID, "error", err)
-	}
-	var logsAfter int64
-	if len(logs) > 0 {
-		logsAfter = logs[len(logs)-1].ID
 	}
 	var machine *runnerView
 	if job.RunnerClass != "" && job.RunnerName != "" {
@@ -286,16 +342,11 @@ func (s *Server) handleJobPage(w http.ResponseWriter, r *http.Request) {
 			machine = &view
 		}
 	}
-	s.render(w, "job", pageData{
-		Status:       http.StatusOK,
-		User:         &user,
-		ActiveNav:    "jobs",
-		Job:          &job,
-		JobMachine:   machine,
-		JobLedger:    ledger,
-		LedgerPager:  ledgerPager,
-		JobLogs:      logs,
-		JobLogsAfter: logsAfter,
-		CSRF:         s.ensureCSRF(w, r),
+	_, agents, err := s.allAgents(r.Context(), user.ID)
+	optional(r.Context(), "agents", err)
+	view := &jobView{jobRow: s.jobRows([]store.Job{job}, agents)[0], Machine: machine, Steps: jobSteps(job), Ledger: ledger, Pager: ledgerPager, Cut: len(logs) == maxJobLogLines}
+	view.Log = readJobLog(logs, view.Mark().Glyph == "failed")
+	s.render(w, r, "job", pageData{
+		Status: http.StatusOK, Title: view.Name(), User: &user, ActiveNav: "jobs", CSRF: s.ensureCSRF(w, r), operatorPages: operatorPages{JobPage: view},
 	})
 }

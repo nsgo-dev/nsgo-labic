@@ -9,28 +9,32 @@
 {{if .Site.Preview}}<meta name="robots" content="noindex">{{end}}
 <title>{{.Site.Title}} | NSGo Cloud</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/geist.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/app.css">
+{{range .Styles}}<link rel="stylesheet" href="/static/{{.}}.css">
+{{end}}<script src="/static/ui.js" defer></script>
 </head>
 <body class="site">
-<header class="site-bar">
-  <a class="site-name" href="/">NSGo Cloud</a>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="site-bar"><div>
+  <a class="brand" href="/">{{icon "cloud-mark"}}<span>NSGo Cloud</span></a>
   <nav aria-label="Site">
     <a href="/pricing"{{if eq .Site.Active "pricing"}} aria-current="page"{{end}}>Pricing</a>
     <a href="/docs"{{if eq .Site.Active "docs"}} aria-current="page"{{end}}>Docs</a>
     <a href="https://github.com/nsgo-dev/nsgo-labic">Source</a>
   </nav>
-  {{if .User}}<a class="ghost small" href="/builds">Open builds</a>{{else}}<a class="ghost small" href="/login">Sign in</a>{{end}}
-</header>
-{{if .Site.Preview}}<p class="site-notice">NSGo Cloud is in development. Nothing is on sale yet, and prices may change.</p>{{end}}
-<main class="site-main">
-  {{template "content" .}}
+  {{if .User}}<a class="btn" href="/builds">Open builds</a>{{else}}<a class="btn" href="/login">Sign in</a>{{end}}
+</div></header>
+{{if .Site.Preview}}<p class="preview"><span>NSGo Cloud is in development. Nothing is on sale yet, and prices may change.</span></p>{{end}}
+<main class="site-main" id="main">
+{{template "content" .}}
 </main>
-<footer class="site-foot">
-  <span>NSGo Cloud is open source under Apache-2.0.</span>
+<footer class="site-foot"><div>
+  <span>Open source under Apache-2.0</span>
   {{template "legal" .}}
-  <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
-</footer>
+  {{template "theme"}}
+</div></footer>
 </body>
 </html>
 {{end}}

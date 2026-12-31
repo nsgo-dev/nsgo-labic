@@ -221,11 +221,11 @@ func TestRefusedPushIsNotTriedAgain(t *testing.T) {
 	h.github.onStatus = func(s githubclient.CommitStatus) error { shown = s; return nil }
 	h.push(t, "d2")
 	h.app.workOutbox(ctx)
-	want := githubclient.CommitStatus{State: "error", Description: "No build was started. Open NSGo Cloud for the reason.", Context: "nsgo-cloud/linux_x64", TargetURL: "http://example.test/builds#triggers"}
+	want := githubclient.CommitStatus{State: "error", Description: "No build was started. Open NSGo Cloud for the reason.", Context: "nsgo-cloud/linux_x64", TargetURL: "http://example.test/triggers"}
 	if shown != want {
 		t.Fatalf("status = %+v", shown)
 	}
-	_, page := h.get(t, "/builds")
+	_, page := h.get(t, "/triggers")
 	if !strings.Contains(page, "Pushes without a build") || strings.Count(page, "need a paid plan") == 0 || !strings.Contains(page, "GitHub did not confirm access") {
 		t.Fatal("the page does not say why pushes started no build")
 	}
@@ -267,10 +267,10 @@ func TestViewersSeeRefusedPushes(t *testing.T) {
 	if got := bob.send(t, "/workspace/switch", url.Values{"workspace": {id}}); got != http.StatusSeeOther {
 		t.Fatalf("select = %d", got)
 	}
-	if _, page := bob.get(t, "/builds"); !strings.Contains(page, "Pushes without a build") {
+	if _, page := bob.get(t, "/triggers"); !strings.Contains(page, "Pushes without a build") {
 		t.Fatal("a viewer does not see why a push started no build")
 	}
-	if _, page := h.asUser(t, "mallory", 3).get(t, "/builds"); strings.Contains(page, "Pushes without a build") {
+	if _, page := h.asUser(t, "mallory", 3).get(t, "/triggers"); strings.Contains(page, "Pushes without a build") {
 		t.Fatal("another person sees the refused pushes")
 	}
 }

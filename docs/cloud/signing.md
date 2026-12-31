@@ -2,7 +2,7 @@
 
 NSGo Cloud signs with the certificates that you upload. It never signs with a certificate of its own, and does not issue any. Signing needs a paid plan, and the owner or admin role in the workspace.
 
-Open **Builds → Signing** and save what your targets need:
+Open **Signing**, choose the repository and save what your targets need. The page shows which systems are ready and what the others need. A missing credential has a button that adds it, and one that expires within 30 days has a button that replaces it:
 
 | Target | Upload |
 |--------|--------|
@@ -32,7 +32,7 @@ A build that goes on without credentials makes packages that are not ready for u
 
 ## See what was signed
 
-The list of builds says which had credentials to sign with. The page of a build names them, or says why there were none. Next to each package is the name and the SHA-256 fingerprint of the certificate in its signature. The build machine reads them from the finished file, so they also show a debug key or a certificate that your own command used. Compare the fingerprint with the one in the Play Console, or with your certificate. It is a report of the machine that ran your build, and no replacement for the checks of the stores.
+The list of builds has a shield beside each one that had credentials to sign with, and says when they were missing or had expired. The page of a build names them, or says why there were none. Next to each package is the name and the SHA-256 fingerprint of the certificate in its signature. The build machine reads them from the finished file, so they also show a debug key or a certificate that your own command used. Compare the fingerprint with the one in the Play Console, or with your certificate. It is a report of the machine that ran your build, and no replacement for the checks of the stores.
 
 DEB and RPM packages, AppImages, archives and the files of a web app have no such signature.
 
@@ -63,7 +63,7 @@ Azure Artifact Signing, earlier called Trusted Signing, keeps the key at Microso
 1. Create an Artifact Signing account and a certificate profile in Azure. Microsoft checks your identity first.
 2. In Microsoft Entra ID, register an app for these builds and create a client secret for it.
 3. Give the app the role *Artifact Signing Certificate Profile Signer* on that certificate profile, and nothing else.
-4. Under **Other variable or file**, save these variables for Windows and direct download:
+4. Under **Variables and files**, save these variables for Windows and direct download:
 
    | Variable | Value |
    |----------|-------|
@@ -78,7 +78,7 @@ Builds of Windows packages for direct download then sign with it. Your `nsgo.yam
 
 ## Decide what may sign
 
-Nothing signs until you name a branch or tag. Saving a credential does not allow any: the page then offers the default branch of the repository. Under **Branches and tags that may sign**, enter all the names that a repository needs, such as the branch `main` and the tags `v*`: saving replaces the earlier ones. A star matches any text without a slash.
+Nothing signs until you name a branch or tag. Saving a credential does not allow any: the page then offers the default branch of the repository. Under **May sign**, enter all the names that a repository needs, such as the branch `main` and the tags `v*`: saving replaces the earlier ones. A star matches any text without a slash.
 
 Anyone who can change the code of such a branch or tag can use its credentials, so protect them on GitHub. A rule for a branch does not cover a tag of the same name, and the other way round. Other builds get no credentials, and the log says so.
 
@@ -88,13 +88,13 @@ When a branch and a tag share a name, start the build with the full name, `refs/
 
 A build gets the certificates, profiles and keys that sign its target, and no others. The App Store Connect key can do more than sign, so only a build that notarizes, or that has no profile, gets it. For a variable or a file you choose the targets yourself, and whether packages for direct download, app stores or both need it.
 
-Values from before this choice go to every target. The table shows **Every target** for them: open it and narrow them. `NSGO_UPDATES_KEY`, which signs the updates of your app, belongs to Linux, Windows, macOS and Android packages for direct download.
+Values from before this choice go to every target. The page shows **Every target** for them: open it and narrow them. `NSGO_UPDATES_KEY`, which signs the updates of your app, belongs to Linux, Windows, macOS and Android packages for direct download.
 
-Variables that `nsgo` reads only to upload packages to a store, such as `NSGO_PLAY_SERVICE_ACCOUNT`, have no use in a build. The table marks them, so that you can delete them.
+Variables that `nsgo` reads only to upload packages to a store, such as `NSGO_PLAY_SERVICE_ACCOUNT`, have no use in a build. The page marks them, so that you can delete them.
 
 ## Sign the updates of your app
 
-Copies of your app that people downloaded directly update from `nsgo-update.yaml`, [a signed list of the packages](https://nsgo.dev/docs/building/publishing/). Run `nsgo keygen` on your computer, commit the public key as `updates.key`, and save the secret one under **Other variable or file** as the variable `NSGO_UPDATES_KEY`.
+Copies of your app that people downloaded directly update from `nsgo-update.yaml`, [a signed list of the packages](https://nsgo.dev/docs/building/publishing/). Run `nsgo keygen` on your computer, commit the public key as `updates.key`, and save the secret one under **Variables and files** as the variable `NSGO_UPDATES_KEY`.
 
 Every build makes one target, so each has a `nsgo-update.yaml` that lists only its own packages. Merge them on your computer before you publish a version for several targets:
 
@@ -111,7 +111,7 @@ The command refuses lists of different versions, so use builds of the same commi
 
 ## Pause signing
 
-When a branch, an account or a dependency may be compromised, choose **Pause signing** on the **Builds** page. No machine gets a credential from then on: builds that would sign wait in the queue, and other builds go on. A build whose machine already has the credentials goes on too, so cancel it if you do not trust it. **Resume signing** starts the waiting builds. The audit log shows both.
+When a branch, an account or a dependency may be compromised, choose **Pause signing** on the **Signing** page. No machine gets a credential from then on: builds that would sign wait in the queue, and other builds go on. A build whose machine already has the credentials goes on too, so cancel it if you do not trust it. **Resume signing** starts the waiting builds. The audit log shows both.
 
 ## How credentials are protected
 
@@ -119,7 +119,7 @@ When a branch, an account or a dependency may be compromised, choose **Pause sig
 2. It is encrypted with AES-256-GCM and a random key of its own. Google Cloud KMS encrypts that key with one that never leaves the service. The workspace, repository and name are part of both encryptions, so a copied row does not decrypt elsewhere.
 3. A build machine receives only the credentials that its target needs, once.
 4. The machine keeps them outside your source folder. On a Mac, certificates go into a new keychain that is deleted after the build. Then the whole machine is destroyed.
-5. Passwords, variables and key contents are replaced with `[masked]` in the log, also in the forms that URLs, JSON and Base64 give them. A value of fewer than 6 characters stays visible, because hiding it would tear holes into the rest of the log. The log says so, and for a variable or file the table does too. Masking protects from accidents, not from code that changes a value before it prints it.
+5. Passwords, variables and key contents are replaced with `[masked]` in the log, also in the forms that URLs, JSON and Base64 give them. A value of fewer than 6 characters stays visible, because hiding it would tear holes into the rest of the log. The log says so, and for a variable or file the page does too. Masking protects from accidents, not from code that changes a value before it prints it.
 
 The page shows a credential's name and expiry, never its contents. Deleting it takes effect for the next build that starts.
 

@@ -372,7 +372,7 @@ func TestDeleteAccount(t *testing.T) {
 	h.must(t, err)
 	_, err = h.store.AcceptInvitation(ctx, sent.ID, bob, -1, h.clock)
 	h.must(t, err)
-	if _, page := h.get(t, "/account"); !strings.Contains(page, "Type alice to confirm") || !strings.Contains(page, "stay used until 2027-01-01") || !strings.Contains(page, "until you uninstall it on GitHub") {
+	if _, page := h.get(t, "/account"); !strings.Contains(page, "Type alice to confirm") || !strings.Contains(page, ">1 January 2027</time>") || !strings.Contains(page, "until you uninstall it on GitHub") {
 		t.Fatal("the page does not say what happens")
 	}
 
@@ -758,5 +758,21 @@ func TestRunnerServiceAsksForNothing(t *testing.T) {
 		if resp, page := h.get(t, path); resp.StatusCode != http.StatusOK || strings.Contains(page, `href="/account"`) || strings.Contains(page, `name="accept"`) {
 			t.Errorf("%s = %d", path, resp.StatusCode)
 		}
+	}
+}
+
+// Who does not agree can leave from the page itself, which stands alone because the console is closed to them.
+func TestTermsPageLetsPeopleLeave(t *testing.T) {
+	h := closedHarness(t, withTerms)
+	alice, _, _ := h.signIn(t, "alice", 1)
+	_, page := alice.get(t, "/terms")
+	if strings.Contains(page, `class="nav"`) || strings.Contains(page, `href="/builds/new"`) || !strings.Contains(page, `method="post" action="/logout"`) {
+		t.Error("the page has the side bar or no way out")
+	}
+	if got := alice.send(t, "/logout", nil); got != http.StatusFound {
+		t.Fatalf("sign out before the terms = %d", got)
+	}
+	if resp, _ := alice.get(t, "/terms"); resp.StatusCode == http.StatusOK {
+		t.Error("still signed in")
 	}
 }

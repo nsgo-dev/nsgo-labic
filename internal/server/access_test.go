@@ -138,7 +138,7 @@ func TestDeploymentWithoutSupportAddress(t *testing.T) {
 	if resp.Header.Get("Location") != "/dashboard" {
 		t.Fatalf("alice = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if _, body := alice.get(t, "/dashboard"); !strings.Contains(body, `href="/runners"`) || !strings.Contains(body, `href="/dashboard#agents"`) || strings.Contains(body, `href="/builds"`) || strings.Contains(body, "foot-links") {
+	if _, body := alice.get(t, "/dashboard"); !strings.Contains(body, `href="/runners"`) || !strings.Contains(body, `href="/agents"`) || strings.Contains(body, `href="/builds"`) || strings.Contains(body, "foot-links") {
 		t.Fatalf("dashboard:\n%s", body)
 	}
 }

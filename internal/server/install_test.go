@@ -98,7 +98,7 @@ func TestAgentPageShowsInstallerCommands(t *testing.T) {
 		"/install.ps1",
 		"--labels labic-linux-x64 --max-jobs 1",
 		"-Labels labic-linux-x64 -MaxJobs 1",
-		"Leave out",
+		"Asked for when left out",
 		token,
 	} {
 		if !strings.Contains(body, want) {

@@ -316,25 +316,64 @@ func (p *Postgres) BuildForMember(ctx context.Context, userID, id int64) (Build,
 	return build, role, err
 }
 
-func (p *Postgres) BuildsByWorkspace(ctx context.Context, workspaceID int64, f BuildFilter) ([]Build, error) {
+// buildClauses returns the conditions of a filter on the table of builds and their arguments. The cursor is left out, because a page of commits applies it to groups.
+func buildClauses(workspaceID int64, f BuildFilter) (string, []any) {
 	statuses := []string{}
 	for _, status := range f.Statuses {
 		statuses = append(statuses, string(status))
 	}
-	query, args := `select `+buildColumns+` from builds where workspace_id = $1`, []any{workspaceID}
+	where, args := `workspace_id = $1`, []any{workspaceID}
 	add := func(applies bool, clause string, value any) {
 		if applies {
 			args = append(args, value)
-			query += fmt.Sprintf(clause, len(args))
+			where += fmt.Sprintf(clause, len(args))
 		}
 	}
 	add(f.RepositoryGitHubID != 0, ` and repository_github_id = $%d`, f.RepositoryGitHubID)
 	add(f.Target != "", ` and target = $%d`, f.Target)
 	add(len(statuses) > 0, ` and status = any($%d::text[])`, statuses)
 	add(f.UserID != 0, ` and user_id = $%d`, f.UserID)
-	add(f.Before != 0, ` and id < $%d`, f.Before)
-	add(true, ` order by id desc limit $%d`, f.Limit)
-	return p.queryBuilds(ctx, query, args...)
+	return where, args
+}
+
+func (p *Postgres) BuildsByWorkspace(ctx context.Context, workspaceID int64, f BuildFilter) ([]Build, error) {
+	where, args := buildClauses(workspaceID, f)
+	if f.Before != 0 {
+		args = append(args, f.Before)
+		where += fmt.Sprintf(` and id < $%d`, len(args))
+	}
+	args = append(args, f.Limit)
+	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where `+where+fmt.Sprintf(` order by id desc limit $%d`, len(args)), args...)
+}
+
+func (p *Postgres) BuildsByCommit(ctx context.Context, workspaceID int64, f BuildFilter) ([][]Build, bool, error) {
+	where, args := buildClauses(workspaceID, f)
+	args = append(args, f.Before, f.Limit+1)
+	before, limit := len(args)-1, len(args)
+	const commit = `workspace_id = b.workspace_id and commit_sha = b.commit_sha and repository_github_id = b.repository_github_id and ref_kind = b.ref_kind and git_ref = b.git_ref`
+	// This walks from the newest build to older ones and stops after the page, because a workspace can have tens of thousands of builds. A build that has a newer one in its group is not the first of it. One group more than the limit tells that others follow.
+	builds, err := p.queryBuilds(ctx, `
+		with heads as (
+			select id as newest, workspace_id, repository_github_id, ref_kind, git_ref, commit_sha from builds b
+			where `+where+fmt.Sprintf(` and ($%[1]d::bigint = 0 or id < $%[1]d::bigint)`, before)+`
+			and not exists (select 1 from builds where `+where+` and `+commit+` and id > b.id)
+			order by id desc limit `+fmt.Sprintf(`$%d`, limit)+`)
+		select `+buildColumns+` from (
+			select members.*, b.newest from heads b
+			cross join lateral (select * from builds where `+where+` and `+commit+`) members) page
+		order by newest desc, id desc`, args...)
+	if err != nil {
+		return nil, false, err
+	}
+	page, more := pageOfCommits(groupCommits(builds), f.Limit)
+	return page, more, nil
+}
+
+func (p *Postgres) CommitBuilds(ctx context.Context, build Build) ([]Build, error) {
+	return p.queryBuilds(ctx, `
+		select `+buildColumns+` from builds
+		where workspace_id = $1 and commit_sha = $2 and repository_github_id = $3 and ref_kind = $4 and git_ref = $5
+		order by id desc`, build.WorkspaceID, build.CommitSHA, build.RepositoryGitHubID, build.RefKind, build.Ref)
 }
 
 func (p *Postgres) OpenBuilds(ctx context.Context) ([]Build, error) {

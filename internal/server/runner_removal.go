@@ -151,5 +151,5 @@ func (s *Server) handleRunnerCleanup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, "/agents", http.StatusFound)
 }

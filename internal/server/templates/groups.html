@@ -1,0 +1,49 @@
+{{define "content"}}
+{{$page := .GroupsPage}}{{$form := $page.Form}}
+<div class="head"><h1>Groups</h1></div>
+{{if $page.Rows}}
+<table class="t" id="groups">
+<thead><tr><th scope="col">Group</th><th scope="col">Agents</th><th scope="col" class="num">Pools</th></tr></thead>
+<tbody>
+{{range $page.Rows}}<tr>
+<td class="prime"><b>{{.Name}}</b></td>
+<td class="brk"><span class="names">{{range .Agents}}<span>{{tile .System "s"}}{{.Name}}</span>{{else}}<span class="dim">No agents yet.</span>{{end}}</span></td>
+<td class="num sub" data-label="Pools"><span class="ink">{{.Pools}}</span></td>
+</tr>{{end}}
+</tbody></table>
+{{else}}<div class="empty" id="groups">No groups yet. A group keeps the jobs of some repositories on some agents.</div>{{end}}
+
+<section class="section" id="new-group">
+<div class="sec-head"><h2>New group</h2></div>
+{{with $form.Above "group" "name"}}{{template "refusal" .}}{{end}}
+<form class="inline" method="post" action="/agent-groups"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label class="field"><span>Name</span><input name="name" value="{{$form.Value "group" "name" ""}}" maxlength="40" autocomplete="off" required {{$form.Invalid "group" "name"}}>{{with $form.At "group" "name"}}{{template "field-error" .}}{{end}}</label>
+<button class="btn primary" type="submit">Create group</button></form>
+</section>
+
+{{if or $page.Pools (and $page.Rows $page.Repos)}}
+<section class="section" id="pools">
+<div class="sec-head"><h2>Pools of one group</h2></div>
+{{if $page.Pools}}
+<table class="t">
+<thead><tr><th scope="col">Repository</th><th scope="col">Labels</th><th scope="col">Group</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+<tbody>
+{{range $page.Pools}}<tr>
+<td class="prime"><b>{{.Repository}}</b></td>
+<td class="mono sub">{{labels .Labels}}</td>
+<td class="sub">{{.GroupName}}</td>
+<td class="act"><form method="post" action="/agent-groups/targets/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small plain danger" type="submit" aria-label="Open the pool {{.Repository}} with {{.Labels}} to every agent">Remove</button></form></td>
+</tr>{{end}}
+</tbody></table>
+{{else}}<div class="empty">Every pool uses all agents with its labels.</div>{{end}}
+{{if and $page.Rows $page.Repos}}
+<form class="pool-form" method="post" action="/agent-groups/targets"><input type="hidden" name="csrf" value="{{.CSRF}}">
+{{$repository := $form.Value "pool" "repository" ""}}{{$group := $form.Value "pool" "group_id" ""}}
+<label class="field"><span>Repository</span><select name="repository" {{$form.Invalid "pool" "repository"}}>{{range $page.Repos}}<option value="{{.FullName}}"{{if eq .FullName $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>{{with $form.At "pool" "repository"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>Labels</span><input class="mono" name="labels" value="{{$form.Value "pool" "labels" "self-hosted,linux"}}" autocomplete="off" spellcheck="false" required {{$form.Invalid "pool" "labels"}}>{{with $form.At "pool" "labels"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>Group</span><select name="group_id" {{$form.Invalid "pool" "group_id"}}>{{range $page.Rows}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) $group}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{with $form.At "pool" "group_id"}}{{template "field-error" .}}{{end}}</label>
+<button class="btn" type="submit">Use only this group</button></form>
+{{end}}
+</section>
+{{end}}
+{{end}}

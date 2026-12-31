@@ -1,6 +1,7 @@
 package server
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -19,7 +20,9 @@ type accountView struct {
 	// FreeAgain is when the person can have free builds again after coming back.
 	FreeAgain time.Time
 	Balance   int64
-	Form      formState
+	// Email is nil when the deployment sends no mail.
+	Email *store.UserEmail
+	Form  formState
 }
 
 type workspaceExitView struct {
@@ -74,7 +77,15 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, user stor
 			view.Needs = append(view.Needs, workspaceRef(membership))
 		}
 	}
-	s.render(w, "account", pageData{Status: form.status(), User: &user, ActiveNav: "account", CSRF: s.ensureCSRF(w, r), AccountPage: view})
+	if s.mailer != nil {
+		email, err := s.store.UserEmail(ctx, user.ID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			fail(err)
+			return
+		}
+		view.Email = &email
+	}
+	s.render(w, r, "account", pageData{Status: form.status(), User: &user, ActiveNav: "account", CSRF: s.ensureCSRF(w, r), AccountPage: view})
 }
 
 func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +106,7 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 	for _, name := range []string{sessionCookie, workspaceCookie, csrfCookie} {
 		s.clearCookie(w, name)
 	}
-	s.render(w, "farewell", pageData{Status: http.StatusOK})
+	s.render(w, r, "farewell", pageData{Status: http.StatusOK})
 }
 
 func (s *Server) handleDeleteWorkspacePage(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +127,7 @@ func (s *Server) renderDeleteWorkspace(w http.ResponseWriter, r *http.Request, u
 		s.buildFailure(w, r, "Could not load the workspace.", err)
 		return
 	}
-	s.render(w, "workspace-delete", pageData{
+	s.render(w, r, "workspace-delete", pageData{
 		Status: form.status(), User: &user, ActiveNav: "workspace", CSRF: s.ensureCSRF(w, r), WorkspaceExit: &workspaceExitView{Current: current, Form: form},
 	})
 }

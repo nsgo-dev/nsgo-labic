@@ -1,85 +1,29 @@
 {{define "content"}}
-<section class="head">
-  <div>
-    <h1>Repositories</h1>
-    <p class="lede">{{if .JobsEnabled}}Install the {{.Brand}} GitHub App, then keep the repositories that should accept runner capacity active.{{else}}The repositories that {{.Brand}} may build.{{end}}</p>
-  </div>
-</section>
-
-<div class="tray">
-  <section class="card" id="connect">
-    <p class="eyebrow">Step 1</p>
-    <h2>Connect GitHub</h2>
-    <p class="card-desc">Install the {{.Brand}} GitHub App on the repositories you want to build. {{if .JobsEnabled}}GitHub returns here after installation.{{else}}The App reads their code{{if .CommitStatus}} and writes the result of a build on its commit. It{{else}}. It{{end}} cannot change code.{{end}} If a repository is missing, refresh the list.</p>
-    {{if .InstallRequested}}<p role="status">An owner of the organization must approve the installation on GitHub. Then refresh the list.</p>{{end}}
-    <div class="actions">
-      <a class="primary" href="/install">Install App on GitHub</a>
-      <form method="post" action="/repositories/refresh">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button class="ghost" type="submit">Refresh repositories</button>
-      </form>
-    </div>
-  </section>
-</div>
-
-<div class="tray">
-  <section class="card" id="activate">
-    <p class="eyebrow">Step 2</p>
-    <h2>Activate a repository</h2>
-    <p class="card-desc">{{if .JobsEnabled}}Paused repositories do not accept new jobs or runner registrations.{{else}}Paused repositories are not built.{{end}} Choose one to activate it again.</p>
-    {{if .InactiveRepos}}
-    <form class="create" method="post" action="/repositories/activate">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Repository
-        <select name="repository" required>
-          <option value="">Choose a repository</option>
-          {{range .Repos}}{{if not .Active}}<option value="{{.GitHubID}}">{{.FullName}}</option>{{end}}{{end}}
-        </select>
-      </label>
-      <button class="primary" type="submit">Activate</button>
-    </form>
-    {{else if .Repos}}
-    <p class="muted">All connected repositories are active.</p>
-    {{else}}
-    <p class="muted">No repositories yet. Install the GitHub App in step 1.</p>
-    {{end}}
-  </section>
-</div>
-
-<div class="tray">
-  <section class="card" id="repositories">
-    <header class="card-head">
-      <div>
-        <h2>Activated repositories</h2>
-        <p class="card-desc">{{if .JobsEnabled}}Active repositories accept queued self-hosted jobs and runner registration tokens.{{else}}Pause a repository to stop its builds.{{end}}</p>
-      </div>
-    </header>
-    {{if .Repos}}
-    <div class="table-wrap">
-      <table class="data-table repo-table">
-        <thead><tr><th>Repository</th><th class="switch-col">Active</th></tr></thead>
-        <tbody>
-          {{range .Repos}}
-          <tr>
-            <td data-label="Repository"><a class="mono" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{.FullName}}</a></td>
-            <td data-label="Active" class="switch-cell">
-              <form method="post" action="/repositories/{{.GitHubID}}/active">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input type="hidden" name="active" value="{{if .Active}}false{{else}}true{{end}}">
-                <button type="submit" class="switch" role="switch" aria-checked="{{if .Active}}true{{else}}false{{end}}" aria-label="{{if .Active}}Pause{{else}}Activate{{end}} {{.FullName}}"><span class="switch-thumb" aria-hidden="true"></span></button>
-              </form>
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{else}}
-    <p class="muted">No repositories yet.</p>
-    {{end}}
-    <footer class="card-foot">
-      <span>Paused repositories keep their history. Resume them at any time.</span>
-    </footer>
-  </section>
-</div>
+{{$page := .Repositories}}{{$form := $page.Form}}{{$statuses := and .CommitStatus $page.Joined}}
+<div class="head"><h1>Repositories</h1><div class="head-actions">
+<form method="post" action="/repositories/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "refresh-cw"}}Refresh</button></form>
+<a class="btn primary" href="/install">{{icon "github"}}Connect on GitHub</a>
+</div></div>
+{{if $page.InstallRequested}}<div class="note" role="status">{{icon "clock"}}<div>An owner of the organization must approve the installation on GitHub. Then refresh the list.</div></div>{{end}}
+{{with $form.Above "remove"}}{{template "refusal" .}}{{end}}{{with $form.Above "statuses"}}{{template "refusal" .}}{{end}}
+{{if $page.Rows}}
+<table class="t repos" id="repositories">
+<thead><tr><th scope="col">Repository</th>{{if $statuses}}<th scope="col">Results on commits for builds of</th>{{end}}<th scope="col">Active</th>{{if $page.CanManage}}<th scope="col"><span class="sr">Action</span></th>{{end}}</tr></thead>
+<tbody>
+{{range $page.Rows}}{{$repo := .}}
+<tr>
+<td class="prime"><span class="with">{{icon "github"}}<span class="named"><a class="name" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{.FullName}}</a>{{if .Private}}<span class="tag">{{icon "lock"}}Private</span>{{end}}</span></span></td>
+{{if $statuses}}<td class="sub"{{if .Joined}} data-label="Results for builds of"{{end}}>{{if not .Joined}}<span class="dim">Not built in {{$page.Name}} yet</span>{{else if $page.CanManage}}<form class="pick bare" data-save method="post" action="/workspace/repositories/{{.ID}}/commit-statuses"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$page.Workspace}}"><select name="allowed" aria-label="Whose builds show results on commits of {{.FullName}}"><option value="false">People who can push</option><option value="true"{{if .CommitStatuses}} selected{{end}}>Everyone</option></select> <button class="btn small" type="submit">Save</button></form>{{else if .CommitStatuses}}Everyone{{else}}People who can push{{end}}</td>{{end}}
+<td class="on"{{if .Connected}} data-label="Active"{{end}}>{{if .Connected}}<form method="post" action="/repositories/{{.ID}}/active"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="active" value="{{if .Active}}false{{else}}true{{end}}"><button class="toggle" type="submit" role="switch" aria-checked="{{.Active}}" aria-label="{{if .Active}}Pause{{else}}Activate{{end}} {{.FullName}}"></button></form>{{else}}<span class="dim">Not connected by you</span>{{end}}</td>
+{{if $page.CanManage}}<td class="act">{{if .Joined}}<button class="btn small plain" type="button" popovertarget="remove-{{.ID}}" aria-label="Remove {{.FullName}}">Remove</button>
+<div class="dialog" id="remove-{{.ID}}" popover role="dialog" aria-labelledby="remove-title-{{.ID}}"><h2 id="remove-title-{{.ID}}">Remove {{.FullName}} from {{$page.Name}}?</h2><p>Its triggers and signing credentials in this workspace are deleted.</p>
+<form class="acts" method="post" action="/workspace/repositories/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$page.Workspace}}"><button class="btn" type="button" popovertarget="remove-{{.ID}}" popovertargetaction="hide">Cancel</button><button class="btn danger" type="submit">Remove</button></form></div>{{end}}</td>{{end}}
+</tr>
+{{end}}
+</tbody></table>
+{{if .BuildsEnabled}}<p class="hint below">Pausing a repository stops the builds that you and your triggers start. The GitHub App reads the code of connected repositories{{if .CommitStatus}} and writes the result of a build on its commit{{end}}. It cannot change code.</p>
+{{else}}<p class="hint below">Paused repositories do not accept new jobs or runner registrations. They keep their history.</p>{{end}}
+{{else}}
+<div class="empty">No repositories yet. If one is missing after the installation, refresh the list.</div>
+{{end}}
 {{end}}

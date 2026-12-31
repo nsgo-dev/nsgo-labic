@@ -1,9 +1,7 @@
+// Folds the side bar to its icons. It runs in the head, so that the page does not jump.
 (() => {
   const key = "labic-sidebar";
-  const body = document.body;
-  if (!body.classList.contains("shell")) {
-    return;
-  }
+  const root = document.documentElement;
   const read = () => {
     try {
       return localStorage.getItem(key);
@@ -18,27 +16,16 @@
       // A blocked storage keeps the choice for this page only.
     }
   };
-  if (read() === "collapsed") {
-    body.classList.add("side-collapsed");
-  }
-  const sync = (button) => {
-    button.setAttribute("aria-expanded", String(!body.classList.contains("side-collapsed")));
-  };
-  const start = () => {
+  root.classList.toggle("side-collapsed", read() === "collapsed");
+  document.addEventListener("DOMContentLoaded", () => {
     for (const button of document.querySelectorAll("[data-side-toggle]")) {
-      sync(button);
+      const sync = () => button.setAttribute("aria-expanded", String(!root.classList.contains("side-collapsed")));
+      button.hidden = false;
       button.addEventListener("click", () => {
-        body.classList.toggle("side-collapsed");
-        write(body.classList.contains("side-collapsed") ? "collapsed" : "expanded");
-        for (const other of document.querySelectorAll("[data-side-toggle]")) {
-          sync(other);
-        }
+        write(root.classList.toggle("side-collapsed") ? "collapsed" : "expanded");
+        sync();
       });
+      sync();
     }
-  };
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", start);
-  } else {
-    start();
-  }
+  });
 })();

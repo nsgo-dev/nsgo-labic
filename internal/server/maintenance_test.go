@@ -100,7 +100,7 @@ func TestReconcileStalePlatformJobs(t *testing.T) {
 	if !actions["job_reconciled"] {
 		t.Fatal("audit is missing job_reconciled")
 	}
-	if _, body := h.get(t, "/dashboard"); !strings.Contains(body, "stale") {
-		t.Fatal("dashboard does not show the stale conclusion")
+	if _, body := h.get(t, "/jobs"); !strings.Contains(body, "Stale") {
+		t.Fatal("the page for jobs does not show the stale conclusion")
 	}
 }

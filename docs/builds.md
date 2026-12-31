@@ -31,7 +31,7 @@ are in [`nsgo-cloud.md`](nsgo-cloud.md). Builds are off by default.
    labic-server plan --workspace <id> --plan team            # team workspace
    ```
 
-5. Open **Builds**, choose the repository, ref and target, and start a build.
+5. Choose **New build**, then the repository, ref and target, and start a build.
 
 Keep `LABIC_BUILD_SECRETS_KEY` safe and backed up. Without it, stored signing secrets cannot be read. A public service uses [a key of Cloud KMS](deploy.md#create-the-signing-key) instead. Encrypt the disk that holds the package directory.
 
@@ -83,13 +83,13 @@ the site says that a credit is one Linux minute.
 
 ## Builds on push
 
-Members add triggers under **Builds → Build on push**: a repository, a branch or tag pattern, and one or more targets. Each target becomes a trigger of its own, and either all of them are added or none. To use them:
+Members add triggers under **Triggers**: a repository, a branch or tag pattern, and one or more targets. Each target becomes a trigger of its own, and either all of them are added or none. To use them:
 
 1. Subscribe the GitHub App to the **Push** event and set
    `LABIC_GITHUB_WEBHOOK_SECRET`.
 2. To show results next to commits, also give the App **Commit statuses: read and write** and set `LABIC_BUILD_COMMIT_STATUS=true`. The status names the target, says whether the packages are signed and links to the build; it never contains log text.
 
-For every push, the control plane checks that the member who made the trigger is still a developer in the workspace and can still read the repository on GitHub. Plan limits apply as for other builds. **Builds** lists the pushes of the last 90 days that started no build with the reason, and the audit log records them.
+For every push, the control plane checks that the member who made the trigger is still a developer in the workspace and can still read the repository on GitHub. Plan limits apply as for other builds. **Triggers** lists the pushes of the last 90 days that started no build with the reason, and the audit log records them.
 
 | What happens | Result |
 |--------------|--------|
@@ -100,7 +100,7 @@ For every push, the control plane checks that the member who made the trigger is
 
 ### Commit statuses
 
-- A status appears for builds of people who can push to the repository on GitHub. For everyone else's builds, an admin of the workspace who is also an admin of the repository on GitHub allows it under **Workspace → Repositories**. Otherwise anyone who can read a public repository could mark its commits.
+- A status appears for builds of people who can push to the repository on GitHub. For everyone else's builds, an admin of the workspace who is also an admin of the repository on GitHub allows it on the **Repositories** page. Otherwise anyone who can read a public repository could mark its commits.
 - Each target of a commit has one status, with the state of its newest build. A push that is refused gets the state `error` with the text "No build was started. Open NSGo Cloud for the reason.", because everyone who sees the repository can read it. A push that was given up after 6 hours gets none.
 - A status that GitHub does not take is sent again for 24 hours. What is sent is the state at that moment, and one status is never on its way twice, so an older state cannot replace a newer one.
 
@@ -115,7 +115,7 @@ With a mail server, the control plane sends plain text messages:
 | A payment failed | Owners and admins | Each time the subscription becomes past due |
 | A signing credential expires in 30 and in 7 days | Owners and admins | Each date |
 
-- The GitHub App gives the control plane no email addresses. A member enters one under **Workspace → Your email** and confirms it with a code; nothing else goes to it before. Members choose what they get, and can remove the address. To use the addresses that GitHub has verified instead, the App would need the account permission **Email addresses: read**, which it does not have.
+- The GitHub App gives the control plane no email addresses. A member enters one under **Account → Your email** and confirms it with a code; nothing else goes to it before. Members choose what they get, and can remove the address. To use the addresses that GitHub has verified instead, the App would need the account permission **Email addresses: read**, which it does not have.
 - Use a provider for transactional mail, and a sender whose domain has its SPF and DKIM records. Port 465 begins with TLS; any other port must offer STARTTLS. The server never sends without TLS or without a sign-in.
 - Messages hold names of repositories, branches and workspaces, and links to pages that need a sign-in. They hold no log text and no secrets.
 - Every message is recorded once for each person and event before it is sent, and tried again for 24 hours. If the process stops after the mail server took a message and before that is recorded, the message is sent a second time with the same `Message-ID`.
@@ -438,7 +438,7 @@ control plane, so the pages cannot differ from what builds are charged.
 
 ## Apple targets
 
-`LABIC_BUILD_APPLE` decides what the site, the billing page and the builds page say about Apple targets, and whether they can be built:
+`LABIC_BUILD_APPLE` decides what the site, the billing page and the page for a new build say about Apple targets, and whether they can be built:
 
 | Value | Pages | Builds |
 |-------|-------|--------|

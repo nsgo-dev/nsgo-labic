@@ -125,7 +125,7 @@ func TestSourceRepositories(t *testing.T) {
 	if status, _ := h.source(t, allowPath, "102"); status != http.StatusSeeOther && status != http.StatusOK {
 		t.Fatalf("allow = %d", status)
 	}
-	if _, page := h.get(t, "/workspace"); !strings.Contains(page, `acme/one reads acme/lib <span class="muted">allowed by alice</span>`) {
+	if _, page := h.get(t, "/workspace"); !strings.Contains(page, `<b>acme/one</b> <span class="dim">reads</span> <b>acme/lib</b>`) || !strings.Contains(page, `allowed by alice`) {
 		t.Fatal("the page does not show the allowed repository")
 	}
 	// Only the repository that is built joins the workspace.
@@ -306,7 +306,7 @@ func TestBuildKnowsItsNSGo(t *testing.T) {
 	if got := version(); got != "v0.7.1" {
 		t.Fatalf("version = %q", got)
 	}
-	if _, page := h.get(t, fmt.Sprintf("/builds/%d", h.latest(t).ID)); !strings.Contains(page, `<span class="muted">NSGo</span><span class="mono">v0.7.1</span>`) {
+	if _, page := h.get(t, fmt.Sprintf("/builds/%d", h.latest(t).ID)); !strings.Contains(page, `<dt>NSGo</dt><dd class="mono">v0.7.1</dd>`) {
 		t.Fatal("the page does not show the version")
 	}
 	h.github.contents["apps/go.mod"] = fmt.Sprintf(require, "v0.8.1-nightly.20261201")

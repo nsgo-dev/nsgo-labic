@@ -8,9 +8,7 @@ instance.
 ## What the Google Cloud project needs
 
 1. **Compute Engine API enabled.**
-2. **A service account** whose key is pasted into the dashboard. The account
-   needs `roles/compute.instanceAdmin.v1`. It also needs read access to the
-   image project if the image lives elsewhere (`roles/compute.viewer`).
+2. **A service account** whose key is pasted on the Cloud page. The account needs `roles/compute.instanceAdmin.v1`. It also needs read access to the image project if the image lives elsewhere (`roles/compute.viewer`).
 3. **A network.** Instances join `global/networks/default` and receive an
    external address by default. When connecting an account you may enter an
    optional network (name or `projects/<p>/global/networks/<n>` path) and

@@ -1,0 +1,68 @@
+{{define "content"}}
+{{$page := .TriggersPage}}{{$form := $page.Form}}{{$workspace := .Shell.Workspace}}
+<div class="head"><h1>Triggers</h1></div>
+{{with $form.Above "trigger" "repository_id" "pattern" "target" "channel" "pool" "app_dir" "signing"}}{{template "refusal" .}}{{end}}
+{{with $form.Above "delete"}}{{template "refusal" .}}{{end}}
+
+{{if $page.Rows}}
+<table class="t pushes" id="triggers">
+<thead><tr><th scope="col" class="c-ref">When this is pushed</th><th scope="col">These are built</th><th scope="col"><span class="sr">Options</span></th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+<tbody>
+{{range $page.Rows}}{{$row := .}}
+<tr>
+<td class="ref prime"><b>{{icon .Icon}}<span>{{.Pattern}}</span> <span class="kind">{{.RefKind}}</span></b><small>{{if .Repository}}{{.Repository}}{{else}}<span class="warn">paused or removed repository</span>{{end}}, by {{.CreatedBy}}</small></td>
+<td class="brk"><ul class="goals">{{range .Triggers}}<li>{{tile .Target "l"}}<span>{{target .Target}}</span>{{if and $.Shell.CanBuild (gt (len $row.Triggers) 1)}}<button class="btn small plain only" type="button" popovertarget="stop-{{.ID}}" aria-label="Stop building {{target .Target}} for {{$row.RefKind}} {{$row.Pattern}}">{{icon "x" "s14"}}</button>
+<div class="dialog" id="stop-{{.ID}}" popover role="dialog" aria-labelledby="stop-{{.ID}}-title"><h2 id="stop-{{.ID}}-title">Stop building {{target .Target}} for {{$row.RefKind}} {{$row.Pattern}}?</h2><p>Pushes{{with $row.Repository}} to {{.}}{{end}} still build the other targets.</p>
+<form class="acts" method="post" action="/triggers/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$workspace.ID}}"><input type="hidden" name="id" value="{{.ID}}"><button class="btn plain" type="button" popovertarget="stop-{{.ID}}" popovertargetaction="hide">Keep it</button><button class="btn danger" type="submit">Stop building it</button></form></div>{{end}}</li>{{end}}</ul></td>
+<td class="opts">{{if .Channel}}<span class="tag">App {{.Channel}}</span>{{end}}{{if .SigningPolicy}}<span class="tag">Signing {{if eq .SigningPolicy "required"}}required{{else}}not required{{end}}</span>{{end}}{{if eq .Pool "self"}}<span class="tag">Your build hosts</span>{{end}}{{if ne .AppDir "."}}<span class="tag mono">{{.AppDir}}</span>{{end}}</td>
+<td class="act">{{if $.Shell.CanBuild}}{{$id := (index .Triggers 0).ID}}<button class="btn small plain only" type="button" popovertarget="delete-{{$id}}" aria-label="Delete the trigger for {{.RefKind}} {{.Pattern}}">{{icon "trash-2"}}</button>
+<div class="dialog" id="delete-{{$id}}" popover role="dialog" aria-labelledby="delete-{{$id}}-title"><h2 id="delete-{{$id}}-title">Delete the trigger for {{.RefKind}} {{.Pattern}}?</h2><p>Pushes{{with .Repository}} to {{.}}{{end}} no longer build {{range $i, $t := .Triggers}}{{if $i}}, {{end}}{{target $t.Target}}{{end}}.</p>
+<form method="post" action="/triggers/delete">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$workspace.ID}}">
+{{range .Triggers}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
+<div class="acts"><button class="btn plain" type="button" popovertarget="delete-{{$id}}" popovertargetaction="hide">Keep it</button><button class="btn danger" type="submit">Delete trigger</button></div></form></div>{{end}}</td>
+</tr>
+{{end}}
+</tbody></table>
+{{else}}<div class="empty" id="triggers">No triggers yet.{{if and .Shell.CanBuild (not $page.Repos)}}<a class="btn" href="/repositories">{{icon "github"}}Connect GitHub</a>{{end}}</div>{{end}}
+
+{{if and .Shell.CanBuild $page.Repos}}
+<details class="opener" id="new-trigger"{{if $page.OpensForm}} open{{end}}>
+<summary>{{if $page.Rows}}{{icon "plus"}}{{end}}<h2>New trigger</h2></summary>
+<form class="form" method="post" action="/builds/triggers" data-minutes="{{$page.Plan.MaxMinutes}}">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="workspace" value="{{$workspace.ID}}">
+<div class="form-row push-of">
+<label class="field"><span>Repository</span>{{$repository := $form.Value "trigger" "repository" ""}}<select name="repository" required {{$form.Invalid "trigger" "repository_id"}}>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>{{with $form.At "trigger" "repository_id"}}{{template "field-error" .}}{{end}}</label>
+{{$kind := $form.Value "trigger" "ref_kind" "tag"}}
+<fieldset class="field"><legend>Push of a</legend><div class="seg"><label><input type="radio" name="ref_kind" value="tag"{{if ne $kind "branch"}} checked{{end}}>Tag</label><label><input type="radio" name="ref_kind" value="branch"{{if eq $kind "branch"}} checked{{end}}>Branch</label></div></fieldset>
+<label class="field"><span>Named</span><input class="mono" name="pattern" value="{{$form.Value "trigger" "pattern" "v*"}}" required maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "trigger" "pattern"}}>{{with $form.At "trigger" "pattern"}}{{template "field-error" .}}{{else}}<span class="hint">A star matches any text without a slash.</span>{{end}}</label>
+</div>
+<fieldset class="field"{{if $form.At "trigger" "target"}} aria-describedby="refused"{{end}}><legend>Targets</legend>{{template "targets" (args "Grid" $page.Grid "Rates" true)}}{{with $form.At "trigger" "target"}}{{template "field-error" .}}{{end}}</fieldset>
+<div class="choices">
+{{$channel := $form.Value "trigger" "channel" ""}}{{$signing := $form.Value "trigger" "signing" ""}}{{$pool := $form.Value "trigger" "pool" ""}}
+<fieldset class="field"><legend>Package for</legend><div class="seg"><label><input type="radio" name="channel" value=""{{if not $channel}} checked{{end}}>Direct download</label><label><input type="radio" name="channel" value="store"{{if eq $channel "store"}} checked{{end}}>App store</label></div>{{with $form.At "trigger" "channel"}}{{template "field-error" .}}{{end}}</fieldset>
+<fieldset class="field"><legend>Signing</legend><div class="seg long"><label><input type="radio" name="signing" value=""{{if not $signing}} checked{{end}}>Required for app stores</label><label><input type="radio" name="signing" value="required"{{if eq $signing "required"}} checked{{end}}>Required</label><label><input type="radio" name="signing" value="optional"{{if eq $signing "optional"}} checked{{end}}>Not required</label></div>{{with $form.At "trigger" "signing"}}{{template "field-error" .}}{{end}}</fieldset>
+<label class="field"><span>App directory</span><input class="mono" name="app_dir" value="{{$form.Value "trigger" "app_dir" "."}}" maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "trigger" "app_dir"}}>{{with $form.At "trigger" "app_dir"}}{{template "field-error" .}}{{end}}</label>
+{{if $page.SelfHosted}}<fieldset class="field"><legend>Runs on</legend><div class="seg"><label><input type="radio" name="pool" value="platform"{{if ne $pool "self"}} checked{{end}}>NSGo Cloud</label><label><input type="radio" name="pool" value="self"{{if eq $pool "self"}} checked{{end}}>Your build hosts</label></div>{{with $form.At "trigger" "pool"}}{{template "field-error" .}}{{end}}</fieldset>{{end}}
+</div>
+<div class="acts send"><button class="btn primary" type="submit">Add trigger</button><p class="hint"><span data-reserves hidden>Each push reserves up to <b data-reserved></b> credits. </span>It stops working when you lose access to the repository.</p></div>
+</form>
+</details>
+{{end}}
+
+{{if $page.Refused}}
+<section class="section" id="refused-pushes">
+<div class="sec-head"><h2>Pushes without a build</h2></div>
+<table class="t pushes refusals">
+<thead><tr><th scope="col" class="c-ref">Push of</th><th scope="col">Targets</th><th scope="col">Reason</th><th scope="col" class="num">Time (UTC)</th></tr></thead>
+<tbody>
+{{range $page.Refused}}<tr>
+<td class="ref prime"><b>{{icon .Icon}}<span>{{.Ref}}</span></b><small>{{.Repository}} <span class="mono">{{short .CommitSHA}}</span></small></td>
+<td class="brk"><ul class="goals">{{range .Targets}}<li>{{tile .Target "m"}}<span>{{target .Target}}</span>{{if .Channel}}<span class="tag">App {{.Channel}}</span>{{end}}</li>{{end}}</ul>{{if ne .AppDir "."}}<span class="tag mono">{{.AppDir}}</span>{{end}}</td>
+<td class="brk why">{{.Reason}}{{if .Fix.URL}} <a class="link" href="{{.Fix.URL}}">{{.Fix.Label}}</a>{{end}}</td>
+<td class="num when"><time datetime="{{.CreatedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.CreatedAt.UTC.Format "2 Jan, 15:04"}}</time></td>
+</tr>{{end}}
+</tbody></table>
+</section>
+{{end}}
+{{end}}

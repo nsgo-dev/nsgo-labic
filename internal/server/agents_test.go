@@ -134,13 +134,14 @@ func TestAgentEnrollmentAndMetrics(t *testing.T) {
 		t.Fatalf("second enrollment = %d: %s", resp.StatusCode, body)
 	}
 
-	resp, body := h.get(t, "/dashboard")
+	resp, body := h.get(t, "/agents")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("dashboard = %d", resp.StatusCode)
 	}
+	body = readable(body)
 	for _, want := range []string{"alice-box", "linux,x64,mem-16g,disk-nvme", "DDR4"} {
 		if !bytes.Contains([]byte(body), []byte(want)) {
-			t.Fatalf("dashboard is missing %q", want)
+			t.Fatalf("the page for agents is missing %q", want)
 		}
 	}
 
@@ -445,15 +446,19 @@ func TestAgentGroupsAndCrossTenant(t *testing.T) {
 	if agents[0].GroupName != "build-pool" {
 		t.Fatalf("agent group = %+v", agents[0])
 	}
-	if resp, body := h.get(t, "/dashboard"); resp.StatusCode != http.StatusOK || !bytes.Contains([]byte(body), []byte("build-pool")) {
-		t.Fatalf("dashboard did not render the group: %d", resp.StatusCode)
+	for _, path := range []string{"/agents", "/groups"} {
+		if resp, body := h.get(t, path); resp.StatusCode != http.StatusOK || !bytes.Contains([]byte(body), []byte("build-pool")) {
+			t.Fatalf("%s did not render the group: %d", path, resp.StatusCode)
+		}
 	}
 
 	h.logout(t)
 	h.login(t, "bob-code")
 	h.connect(t, "20")
-	if resp, body := h.get(t, "/dashboard"); resp.StatusCode != http.StatusOK || bytes.Contains([]byte(body), []byte("alice-box")) {
-		t.Fatal("dashboard leaked another tenant's agent")
+	for _, path := range []string{"/dashboard", "/agents", "/groups", "/queue", "/jobs", "/runners", "/events", "/cloud"} {
+		if resp, body := h.get(t, path); resp.StatusCode != http.StatusOK || bytes.Contains([]byte(body), []byte("alice-box")) {
+			t.Fatalf("%s = %d, or it leaked another tenant's agent", path, resp.StatusCode)
+		}
 	}
 	form = url.Values{"csrf": {h.cookie(t, csrfCookie)}}
 	if resp, _ := h.postFormBody(t, "/agents/"+strconv.FormatInt(enrollment.AgentID, 10)+"/revoke", form); resp.StatusCode != http.StatusNotFound {
@@ -488,8 +493,8 @@ func TestAgentAuditTrail(t *testing.T) {
 	form := url.Values{"csrf": {h.cookie(t, csrfCookie)}}
 	h.postFormBody(t, "/agents/"+strconv.FormatInt(enrollment.AgentID, 10)+"/revoke", form)
 
-	_, body := h.get(t, "/dashboard")
-	for _, action := range []string{"agent_token_created", "agent_enrolled", "agent_revoked"} {
+	_, body := h.get(t, "/events")
+	for _, action := range []string{"Agent token created", "Agent enrolled", "Agent revoked"} {
 		if !bytes.Contains([]byte(body), []byte(action)) {
 			t.Fatalf("audit is missing %q", action)
 		}

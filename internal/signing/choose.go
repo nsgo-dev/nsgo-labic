@@ -122,8 +122,18 @@ type Choice struct {
 	State   cloudapi.SigningState
 	// Missing says what the packages need besides, such as "an Android keystore".
 	Missing string
+	// Needs are the parts of Missing, so that a page can offer to add each.
+	Needs []Need
 	// Azure is set for a build that signs with Azure Artifact Signing.
 	Azure bool
+}
+
+// Need is an input that the packages lack.
+type Need struct {
+	Kind, Name string
+	// Text names it, such as "an Android keystore".
+	Text    string
+	Expired bool
 }
 
 // selection is a choice in the making.
@@ -158,11 +168,13 @@ func (s *selection) require(kind, name, what string) bool {
 }
 
 func (s *selection) lack(kind, name, what string) {
-	if slices.ContainsFunc(s.saved, func(input Saved) bool { return input.Kind == kind && input.Name == name }) {
+	expired := slices.ContainsFunc(s.saved, func(input Saved) bool { return input.Kind == kind && input.Name == name })
+	if expired {
 		s.expired = true
 		what += " that has not expired"
 	}
 	s.missing = append(s.missing, what)
+	s.choice.Needs = append(s.choice.Needs, Need{Kind: kind, Name: name, Text: what, Expired: expired})
 }
 
 // Choose returns what a build gets. A credential goes only to a build whose packages it signs, because everyone who can change the code of the build can read it there. An App Store Connect key can do much more than sign, so it goes only to a build that notarizes or that has no profile.

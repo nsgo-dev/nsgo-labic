@@ -74,7 +74,7 @@ func TestSigningCredentials(t *testing.T) {
 	if status, page := h.upload(t, form, jksFile("store-password")); status != http.StatusSeeOther {
 		t.Fatalf("upload = %d %s", status, page)
 	}
-	if _, page := h.get(t, "/builds"); strings.Contains(page, "store-password") || !strings.Contains(page, "JKS keystore, alias release") {
+	if _, page := h.get(t, "/signing"); strings.Contains(page, "store-password") || !strings.Contains(page, "JKS keystore, alias release") {
 		t.Fatal("the page must describe the credential and hide its password")
 	}
 
@@ -99,11 +99,11 @@ func TestSigningCredentials(t *testing.T) {
 	if got, notes := signed("linux_x64", store.RefBranch, "main"); len(got) != 0 || len(notes) != 0 {
 		t.Fatalf("a build that needs no credentials: %d, notes %q", len(got), notes)
 	}
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, "No branch or tag may sign yet") || !strings.Contains(page, "Allow branch main") {
+	if _, page := h.get(t, "/signing"); !strings.Contains(page, `name="branches" value=""`) || !strings.Contains(page, "Allow branch main") {
 		t.Fatal("the page does not offer the default branch")
 	}
 	h.allowSigning(t, "main", "")
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, "branch main may sign") || strings.Contains(page, "Allow branch main") {
+	if _, page := h.get(t, "/signing"); !strings.Contains(page, `name="branches" value="main"`) || strings.Contains(page, "Allow branch main") {
 		t.Fatal("the page does not show the rule")
 	}
 	if got, _ := signed("android_arm64", store.RefBranch, "main"); len(got) != 1 || got[0].Password != "store-password" || got[0].Alias != "release" {

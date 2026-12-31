@@ -37,8 +37,12 @@ func TestQueuedJobForUnsyncedRepositoryShowsNotice(t *testing.T) {
 	if resp, _ := h.postWebhook(t, "workflow_job", "ignored-3", ghost); resp.StatusCode != 202 {
 		t.Fatalf("ghost webhook = %d", resp.StatusCode)
 	}
-	_, body := h.get(t, "/dashboard")
-	for _, want := range []string{"Ignored jobs", "acme/new", "deploy", "repository is not connected", "2×", "Connect the repository"} {
+	_, overview := h.get(t, "/dashboard")
+	if !strings.Contains(overview, "1 queued job") || !strings.Contains(overview, `href="/jobs#ignored"`) {
+		t.Fatal("the overview does not say that a job is ignored")
+	}
+	_, body := h.get(t, "/jobs")
+	for _, want := range []string{"Ignored jobs", "acme/new", "deploy", "Repository is not connected", "2 times", "Connect the repository"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard is missing %q", want)
 		}

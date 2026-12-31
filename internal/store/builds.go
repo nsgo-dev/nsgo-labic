@@ -340,6 +340,10 @@ type BuildStore interface {
 	BuildForMember(ctx context.Context, userID, id int64) (Build, Role, error)
 	// BuildsByWorkspace returns the builds that match the filter, newest first.
 	BuildsByWorkspace(ctx context.Context, workspaceID int64, filter BuildFilter) ([]Build, error)
+	// BuildsByCommit returns the builds that match the filter, grouped by the commit and the branch or tag that they build. The group with the newest build comes first, and so does the newest build of each. A page ends with the group that reaches the limit of builds, so no group is split, and more tells whether others follow. Before leaves the groups whose newest matching build has a lower id.
+	BuildsByCommit(ctx context.Context, workspaceID int64, filter BuildFilter) (commits [][]Build, more bool, err error)
+	// CommitBuilds returns the builds of the workspace that BuildsByCommit groups with a build, and the build itself, newest first.
+	CommitBuilds(ctx context.Context, build Build) ([]Build, error)
 	// OpenBuilds returns every build that has not ended, oldest first.
 	OpenBuilds(ctx context.Context) ([]Build, error)
 	// MarkBuildReleased records that a host's machine is gone.

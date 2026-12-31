@@ -1,0 +1,29 @@
+{{define "content"}}
+{{$page := .JobsPage}}
+<div class="head"><h1>Jobs</h1></div>
+{{if $page.Ignored}}
+<details class="fold ignored" id="ignored" open><summary>{{icon "chevron-down" "s14"}}<h2>Ignored jobs</h2><span class="dim small end">Connect the repository or change the labels, then run the workflow again</span></summary>
+<table class="t">
+<thead><tr><th scope="col">Job</th><th scope="col">Labels</th><th scope="col">Reason</th><th scope="col" class="num">Last seen (UTC)</th></tr></thead>
+<tbody>
+{{range $page.Ignored}}<tr>
+<td class="prime"><b>{{.JobName}}</b><small>{{.Repository}}</small></td>
+<td class="mono sub">{{labels .Labels}}</td>
+<td class="brk warn">{{words .Reason}}{{if gt .Occurrences 1}} <span class="dim">{{.Occurrences}} times</span>{{end}}</td>
+<td class="num sub"><time datetime="{{.LastSeenAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.LastSeenAt.UTC.Format "2 Jan, 15:04"}}</time></td>
+</tr>{{end}}
+</tbody></table>
+</details>
+{{end}}
+{{if $page.Days}}
+<table class="t jobs" id="jobs">
+<thead><tr>{{template "job-head"}}</tr></thead>
+{{range $page.Days}}<tbody class="day"><tr><th colspan="6" scope="rowgroup"><time datetime="{{.Day.Format "2006-01-02"}}">{{.Day.Format "Monday, 2 January"}}</time></th></tr></tbody>
+<tbody>{{range .Rows}}{{template "job-row" .}}{{end}}</tbody>
+{{end}}</table>
+{{template "pager" $page.Pager}}
+{{else}}
+<div class="empty" id="jobs">No jobs yet.</div>
+<ol class="does start"><li>In the workflow, set <code>runs-on</code> to the labels of an agent{{if $page.OnDemand}}, or name an on-demand class{{end}}.</li><li>Start {{if $page.OnDemand}}an{{else}}the{{end}} agent with the same <code>--labels</code>, and with <code>--max-jobs</code> for more than one job at a time.</li><li>GitHub queues the job, and it appears here.</li></ol>
+{{end}}
+{{end}}

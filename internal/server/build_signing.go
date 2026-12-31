@@ -173,7 +173,7 @@ func (s *Server) handleSetCredential(w http.ResponseWriter, r *http.Request) {
 		s.refuseSigning(w, r, user, workspace, credential.Kind, err)
 		return
 	}
-	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+	http.Redirect(w, r, signingPage(r), http.StatusSeeOther)
 }
 
 // setCredential checks a certificate, profile, key or keystore and saves it.
@@ -212,7 +212,7 @@ func (s *Server) handleSetSigningRules(w http.ResponseWriter, r *http.Request) {
 		s.refuseSigning(w, r, user, workspace, "signing-refs", err)
 		return
 	}
-	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+	http.Redirect(w, r, signingPage(r), http.StatusSeeOther)
 }
 
 func (s *Server) handlePauseSigning(w http.ResponseWriter, r *http.Request) {
@@ -224,7 +224,7 @@ func (s *Server) handlePauseSigning(w http.ResponseWriter, r *http.Request) {
 		s.refuseSigning(w, r, user, workspace, "signing-pause", err)
 		return
 	}
-	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+	http.Redirect(w, r, signingPage(r), http.StatusSeeOther)
 }
 
 // setSigningRules replaces the branches and tags of a repository that may sign. Commas or spaces separate the names.
@@ -298,7 +298,7 @@ func (s *Server) planSigning(ctx context.Context, build store.Build, plan plans.
 	choice := signing.Choose(saved, build.Target, build.Channel, s.now())
 	out := signingPlan{state: choice.State, azure: choice.Azure}
 	if choice.Missing != "" {
-		out.problem = "save " + choice.Missing + " on the Builds page under Signing."
+		out.problem = "save " + choice.Missing + " on the Signing page."
 	}
 	if len(choice.Deliver) == 0 {
 		return out, nil
@@ -323,7 +323,7 @@ func (s *Server) planSigning(ctx context.Context, build store.Build, plan plans.
 func signingBlock(rules []store.SigningRule, build store.Build) string {
 	switch {
 	case len(rules) == 0:
-		return "no branch or tag of this repository may sign. Choose them on the Builds page under Signing."
+		return "no branch or tag of this repository may sign. Choose them on the Signing page."
 	case build.RefKind == "":
 		return build.Ref + " is not the name of a branch or tag."
 	case !signingAllowed(rules, build.RefKind, build.Ref):
@@ -436,6 +436,19 @@ func RotateBuildSecrets(ctx context.Context, st store.Store, vault *secretbox.Va
 // Expiring reports whether a credential expires within a month.
 func (r repoSecret) Expiring() bool {
 	return r.ExpiresAt != nil && time.Until(*r.ExpiresAt) < 30*24*time.Hour
+}
+
+// ends says whether a credential has to be replaced: soon, over or neither. An Android keystore goes on signing after its certificate has expired, and stores accept updates only from the same one.
+func (r repoSecret) ends(now time.Time) string {
+	switch {
+	case r.ExpiresAt == nil || r.Kind == signing.AndroidKeystore:
+		return ""
+	case now.After(*r.ExpiresAt):
+		return "over"
+	case r.Expiring():
+		return "soon"
+	}
+	return ""
 }
 
 // Label names the kind of credential on the page.

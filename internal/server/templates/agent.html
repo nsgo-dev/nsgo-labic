@@ -1,48 +1,26 @@
 {{define "content"}}
-<section class="head">
-  <div>
-    <p class="eyebrow">Agent enrollment</p>
-    <h1>Register a host</h1>
-    <p class="lede">Copy the enrollment token now. Only its hash is stored, so it cannot be shown again.</p>
-  </div>
+{{$page := .EnrollPage}}
+<nav class="crumb" aria-label="Breadcrumb"><a href="/agents">Agents</a><i aria-hidden="true">/</i><span>New agent</span></nav>
+<div class="head"><h1>Enroll an agent</h1></div>
+
+<section class="secret" aria-labelledby="token">
+<div class="sec-head"><h2 id="token">Enrollment token</h2><span class="dim">Works once, until {{moment $page.ExpiresAt}}</span></div>
+<div class="copy"><code class="mono" id="agent-token">{{$page.Token}}</code><button class="btn small" type="button" data-copy-from="agent-token" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></div>
+<p class="hint">It is shown only now. The commands below have it already.</p>
 </section>
 
-<div class="tray">
-  <section class="card">
-    <header class="card-head">
-      <div>
-        <h2>Enrollment token</h2>
-        <p class="card-desc">The token is single use and expires after the configured enrollment window.</p>
-      </div>
-    </header>
-    <code class="token" id="agent-token">{{.AgentToken}}</code>
-  </section>
-</div>
+<section class="section install">
+<div class="sec-head"><h2>{{tile "linux" "m"}}{{tile "macos" "m"}}Linux or macOS</h2><button class="btn small" type="button" data-copy-from="agent-command" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></div>
+<pre class="code" id="agent-command" tabindex="0">{{$page.Command}}</pre>
+</section>
+<section class="section install">
+<div class="sec-head"><h2>{{tile "windows" "m"}}Windows, in PowerShell</h2><button class="btn small" type="button" data-copy-from="agent-command-windows" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></div>
+<pre class="code" id="agent-command-windows" tabindex="0">{{$page.WindowsCommand}}</pre>
+</section>
 
-<div class="tray">
-  <section class="card">
-    <header class="card-head">
-      <div>
-        <h2>Install on Linux or macOS</h2>
-        <p class="card-desc">Run this on the host. It downloads the agent and an actions runner, enrolls the host, checks the connection, then starts a background service. Leave out <span class="mono">--token</span> to be prompted for it.</p>
-      </div>
-    </header>
-    <pre class="code" id="agent-command">{{.AgentCommand}}</pre>
-  </section>
-</div>
-
-<div class="tray">
-  <section class="card">
-    <header class="card-head">
-      <div>
-        <h2>Install on Windows</h2>
-        <p class="card-desc">Run this in PowerShell. Without <span class="mono">-Token</span> the script asks for the enrollment token.</p>
-      </div>
-    </header>
-    <pre class="code" id="agent-command-windows">{{.AgentCommandWindows}}</pre>
-    <footer class="card-foot">
-      <span>Need the binary only? <span class="mono">GET /install.sh</span> and <span class="mono">GET /install.ps1</span> document their options with <span class="mono">--help</span>.</span>
-    </footer>
-  </section>
-</div>
+<section class="section cols">
+<div><div class="sec-head"><h2>What the command does</h2></div>
+<ol class="does"><li>Downloads the agent and a runner of GitHub Actions</li><li>Enrolls the machine with the token</li><li>Checks the connection, and starts a service in the background</li></ol></div>
+<div class="sheet"><dl><div><dt class="mono">--labels</dt><dd>What jobs name in <span class="mono">runs-on</span></dd></div><div><dt class="mono">--max-jobs</dt><dd>Jobs at one time</dd></div><div><dt class="mono">--token</dt><dd>Asked for when left out</dd></div><div><dt class="mono">--help</dt><dd>All options of <a href="/install.sh">install.sh</a> and <a href="/install.ps1">install.ps1</a></dd></div></dl></div>
+</section>
 {{end}}

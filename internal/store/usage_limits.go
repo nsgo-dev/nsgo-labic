@@ -54,12 +54,16 @@ func (l PackageLimits) admit(a BuildArtifact, u PackageUsage) error {
 
 // SizeText writes a size in the units of the plans, rounded up.
 func SizeText(bytes int64) string {
-	const mib, gib = 1 << 20, 1 << 30
+	const mib, gib, tib = 1 << 20, 1 << 30, 1 << 40
 	if bytes <= gib-mib {
 		return fmt.Sprintf("%d MiB", (bytes+mib-1)/mib)
 	}
-	tenths := (bytes*10 + gib - 1) / gib
-	return strings.TrimSuffix(strconv.FormatFloat(float64(tenths)/10, 'f', 1, 64), ".0") + " GiB"
+	unit, name := int64(gib), " GiB"
+	if bytes >= tib {
+		unit, name = tib, " TiB"
+	}
+	tenths := (bytes*10 + unit - 1) / unit
+	return strings.TrimSuffix(strconv.FormatFloat(float64(tenths)/10, 'f', 1, 64), ".0") + name
 }
 
 // MachineTime is time of the launcher's machines in the current day and month, both in UTC.

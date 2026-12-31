@@ -91,7 +91,7 @@ func (s *Server) renderTerms(w http.ResponseWriter, r *http.Request, user store.
 		s.buildFailure(w, r, "Could not load your account. Try again.", err)
 		return
 	}
-	s.render(w, "terms", pageData{
+	s.render(w, r, "terms", pageData{
 		Status: form.status(), User: &user, CSRF: s.ensureCSRF(w, r),
 		TermsPage: &termsView{Version: s.cfg.Builds.TermsVersion, Again: len(accepted) > 0, Form: form},
 	})

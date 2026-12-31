@@ -23,9 +23,7 @@ A workspace always has at least one owner.
 
 ## Invite people
 
-An admin enters a GitHub user name and a role. The person signs in to NSGo Cloud
-and accepts the invitation on the **Workspace** page. No email is sent. During the
-beta, an open invitation is enough to sign in, and members of a team keep that right.
+An admin enters a GitHub user name and a role. The person signs in to NSGo Cloud and accepts the invitation at the top of any page. No email is sent. During the beta, an open invitation is enough to sign in, and members of a team keep that right.
 
 ## Access to code
 
@@ -36,7 +34,7 @@ the workspace, so invite only people who may see them.
 
 ## Email
 
-Enter your email address under **Workspace → Your email** and confirm it with the code that you receive. You then get a message when a build that you started fails. Owners and admins also hear when 80% and 100% of the plan's credits are used, when a payment fails, and 30 and 7 days before a signing credential expires. Turn off what you do not want, or remove the address, in the same place.
+Open **Account** in the menu under your name, enter your address under **Your email** and confirm it with the code that you receive. You then get a message when a build that you started fails. Owners and admins also hear when 80% and 100% of the plan's credits are used, when a payment fails, and 30 and 7 days before a signing credential expires. Turn off what you do not want, or remove the address, in the same place.
 
 ## Audit log
 
@@ -59,4 +57,4 @@ An owner opens **Workspace → Delete workspace**, reads what goes and what stay
 
 ## Delete your account
 
-Select your name at the top, then **Delete account**. Your personal workspace goes with it. If you are the only owner of a team, make someone else an owner or delete the team first. Builds that you started in teams stay there, with your GitHub user name. The triggers that you made there stop, and builds there can no longer read the private repositories that you allowed. [Security](security.md#what-stays-after-a-deletion) lists what is kept.
+Open **Account** in the menu under your name, and go to **Delete the account**. Your personal workspace goes with it. If you are the only owner of a team, make someone else an owner or delete the team first. Builds that you started in teams stay there, with your GitHub user name. The triggers that you made there stop, and builds there can no longer read the private repositories that you allowed. [Security](security.md#what-stays-after-a-deletion) lists what is kept.

@@ -22,10 +22,10 @@ func (s *Server) handleSetSecretScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.setSecretScope(r.Context(), user, workspace, r.PathValue("id"), scopeForm(r)); err != nil {
-		s.refuseSigning(w, r, user, workspace, "scope", err)
+		s.refuseSigning(w, r, user, workspace, "scope-"+r.PathValue("id"), err)
 		return
 	}
-	http.Redirect(w, r, "/builds#signing", http.StatusSeeOther)
+	http.Redirect(w, r, signingPage(r), http.StatusSeeOther)
 }
 
 // scopeView is the choice of builds in a form.
@@ -36,7 +36,7 @@ func (v scopeView) All() []signing.System { return signing.Systems }
 func (v scopeView) Has(system string) bool { return slices.Contains(v.Systems, system) }
 
 // NewScope is the choice in the form of a new value.
-func (v *buildsView) NewScope() scopeView {
+func (v *signingView) NewScope() scopeView {
 	if v.Form.Refused == nil || v.Form.ID != "secret" {
 		return scopeView{}
 	}
@@ -44,7 +44,7 @@ func (v *buildsView) NewScope() scopeView {
 }
 
 // SuggestedScopes is what the script of the form proposes by the name of a variable, as JSON.
-func (v *buildsView) SuggestedScopes() (string, error) {
+func (v *signingView) SuggestedScopes() (string, error) {
 	out, err := json.Marshal(signing.Suggested)
 	return string(out), err
 }
@@ -57,6 +57,9 @@ func (r repoSecret) Everywhere() bool { return r.Custom() && r.Scope.Systems == 
 
 // Unused reports whether only the delivery to a store reads the variable, which no build does.
 func (r repoSecret) Unused() bool { return r.Kind == signing.Variable && signing.ForDelivery(r.Name) }
+
+// ScopeForm is the id of the form that changes which builds get the value.
+func (r repoSecret) ScopeForm() string { return "scope-" + apiID(r.ID) }
 
 // Choice proposes a scope for a value without one.
 func (r repoSecret) Choice() scopeView {

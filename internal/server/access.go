@@ -67,7 +67,7 @@ func (s *Server) homePage() string {
 	return "/builds"
 }
 
-// firstPage is where a sign-in leads. On a server that only builds packages, that is the invitation of a person who has one, because the builds page does not show it.
+// firstPage is where a sign-in leads. On a server that only builds packages, that is the invitation of a person who has one.
 func (s *Server) firstPage(ctx context.Context, user store.User) string {
 	pending, err := s.termsPending(ctx, user)
 	if err != nil {

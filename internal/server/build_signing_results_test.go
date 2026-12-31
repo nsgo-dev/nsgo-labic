@@ -178,7 +178,7 @@ func TestBuildShowsHowItSigned(t *testing.T) {
 		t.Fatalf("detail = %+v", got)
 	}
 	_, page := h.get(t, buildPage(signed.ID))
-	for _, want := range []string{"Android keystore: JKS keystore, alias release", "Signed by Example Ltd", fingerprint} {
+	for _, want := range []string{"Android keystore: JKS keystore, alias release", "<dt>Signed by</dt><dd>Example Ltd</dd>", fingerprint} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page does not show %q", want)
 		}
@@ -195,7 +195,7 @@ func TestBuildShowsHowItSigned(t *testing.T) {
 	if _, page := h.get(t, buildPage(other.ID)); !strings.Contains(page, "This branch, tag or commit may not sign") || strings.Contains(page, "Signed by") {
 		t.Error("the page does not say why the build had no credentials")
 	}
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, `<td data-label="Signing">signed</td>`) || !strings.Contains(page, `<td data-label="Signing">no credentials</td>`) {
+	if _, page := h.get(t, "/builds"); !strings.Contains(page, `<span class="sr">Signed</span>`) || !strings.Contains(page, `<span class="lacks">May not sign</span>`) {
 		t.Error("the list does not show which builds sign")
 	}
 	want := []string{"The packages are ready and signed.", "The packages are ready. The build had no signing credentials."}
@@ -225,7 +225,7 @@ func TestSigningPolicyIsKept(t *testing.T) {
 	}
 	trigger("v*", form)
 	trigger("w*", url.Values{"target": {"android_arm64"}, "channel": {"store"}})
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, "signing not required") {
+	if _, page := h.get(t, "/triggers"); !strings.Contains(page, "Signing not required") {
 		t.Fatal("the page does not show the policy of the trigger")
 	}
 	before := h.latest(t).ID
@@ -233,7 +233,7 @@ func TestSigningPolicyIsKept(t *testing.T) {
 	if h.latest(t).ID != before {
 		t.Fatal("a trigger for a store built without a signature")
 	}
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, "Pushes without a build") || !strings.Contains(page, "The packages cannot be signed") {
+	if _, page := h.get(t, "/triggers"); !strings.Contains(page, "Pushes without a build") || !strings.Contains(page, "The packages cannot be signed") {
 		t.Fatal("the page does not say why the push started no build")
 	}
 	h.postWebhook(t, "push", "push-v", pushOf("refs/tags/v1", strings.Repeat("c", 40)))
@@ -288,8 +288,8 @@ func TestVariablesReachOnlyTheirTargets(t *testing.T) {
 	check("android_arm64", "", "NSGO_OLD", "NSGO_PLAY_SERVICE_ACCOUNT")
 	check("web", "", "NSGO_OLD")
 
-	_, page := h.get(t, "/builds")
-	for _, want := range []string{"<strong>Every target</strong>, narrow it", "Linux, Windows, direct downloads only", "No build reads it, only the upload to a store.", "NSGO_PLAY_SERVICE_ACCOUNT, too short to hide in logs"} {
+	_, page := h.get(t, "/signing")
+	for _, want := range []string{"<b>Every target</b>, narrow it", "Linux, Windows, direct downloads only", "No build reads it, only the upload to a store.", "NSGO_PLAY_SERVICE_ACCOUNT, too short to hide in logs"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page does not show %q", want)
 		}

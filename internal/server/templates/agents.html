@@ -1,0 +1,28 @@
+{{define "content"}}
+{{$page := .AgentsPage}}{{$csrf := .CSRF}}
+<div class="head"><h1>Agents</h1><div class="head-actions">{{template "enroll" .}}</div></div>
+{{if $page.Cleanup.Any}}<ul class="todo" id="cleanup" aria-label="Needs action">{{template "cleanup" (args "View" $page.Cleanup "CSRF" $csrf)}}</ul>{{end}}
+{{if $page.Rows}}
+<table class="t agents" id="agents">
+<thead><tr><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Labels</th><th scope="col">Usage</th><th scope="col" class="num">Jobs</th><th scope="col">Group</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
+<tbody id="agent-rows" data-page="{{$page.Pager.Page}}">
+{{range $page.Rows}}{{$agent := .}}<tr data-agent-id="{{.ID}}">
+<td class="prime">{{template "agent-name" .}}{{with .CPUModel}}<small class="model">{{.}}</small>{{end}}</td>
+<td class="sub state"><span data-field="state">{{.State.HTML}}</span><small{{if or .Online (not .LastSeenAt)}} hidden{{end}}>seen <span data-field="seen">{{with .LastSeenAt}}{{.UTC.Format "2 Jan, 15:04"}}{{end}}</span> UTC</small></td>
+<td class="sub labels"><span class="mono" data-field="labels">{{labels .RunsOn}}</span>{{with .Tags}}<small>{{.}}</small>{{end}}</td>
+<td class="use brk">{{if .Arch}}{{template "gauge" (args "Name" "CPU" "Field" "cpu" "Text" (printf "%.1f%%, load %.2f" .CPUPercent .Load1) "Width" .CPUWidth)}}{{template "gauge" (args "Name" "Memory" "Field" "memory" "Text" .MemoryUsage "Width" .MemoryWidth)}}{{template "gauge" (args "Name" "Disk" "Field" "disk" "Text" .DiskUsage "Width" .DiskWidth)}}{{end}}</td>
+<td class="num sub" data-label="Jobs"><span class="ink" data-field="active">{{.Active}}/{{.Slots}}</span></td>
+<td class="sub group"><form class="pick" method="post" action="/agents/{{.ID}}/group" data-save><input type="hidden" name="csrf" value="{{$csrf}}"><select name="group_id" aria-label="Group of {{.Name}}"><option value="">No group</option>{{range $page.Groups}}<option value="{{.ID}}"{{if $agent.HasGroup .ID}} selected{{end}}>{{.Name}}</option>{{end}}</select> <button class="btn small" type="submit">Assign</button></form></td>
+<td class="act"><details class="menu more"><summary class="btn small plain" aria-label="Actions for {{.Name}}">{{icon "ellipsis"}}</summary><div class="pop">
+{{if eq .Source "cloud"}}<form method="post" action="/agents/{{.ID}}/cloud/start"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="pop-item" type="submit">{{icon "play"}}Start machine</button></form>
+<form method="post" action="/agents/{{.ID}}/cloud/stop"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="pop-item" type="submit">{{icon "pause"}}Stop machine</button></form>
+<hr>{{end}}{{if .CleanupFailed}}<form method="post" action="/agents/{{.ID}}/cleanup"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="pop-item" type="submit">{{icon "rotate-ccw"}}Retry cleanup</button></form>{{end}}
+<button class="pop-item bad" type="button" popovertarget="revoke-{{.ID}}">{{icon "trash-2"}}Revoke</button></div></details>
+<div class="dialog" id="revoke-{{.ID}}" popover role="dialog" aria-labelledby="revoke-title-{{.ID}}"><h2 id="revoke-title-{{.ID}}">Revoke {{.Name}}?</h2><p>{{if .Active}}{{count .Active "job" "jobs"}} on this machine will fail. {{end}}{{if eq .Source "cloud"}}The machine is deleted. {{end}}To use {{if eq .Source "cloud"}}another{{else}}it{{end}} again, enroll it with a new token.</p>
+<div class="acts"><button class="btn" type="button" popovertarget="revoke-{{.ID}}" popovertargetaction="hide">Keep</button><form method="post" action="/agents/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn danger" type="submit">Revoke</button></form></div></div></td>
+</tr>{{end}}
+</tbody></table>
+{{template "pager" $page.Pager}}
+{{else}}<div class="empty" id="agents">No agents yet. Enroll the first machine to run jobs on it.</div>{{end}}
+<script src="/static/agents.js" defer></script>
+{{end}}

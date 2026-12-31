@@ -72,12 +72,12 @@ const iosTarget = `name="target" value="ios"`
 func TestPlatformHostRunsAppleBuilds(t *testing.T) {
 	ctx := context.Background()
 	h := newBuildHarness(t, "", "starter")
-	if _, page := h.get(t, "/builds"); strings.Contains(page, iosTarget) {
+	if _, page := h.get(t, "/builds/new"); strings.Contains(page, iosTarget) {
 		t.Fatal("iOS is offered without a Mac")
 	}
 	h.app.now = func() time.Time { return h.clock }
 	host, token := h.platformHost(t)
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, iosTarget) || strings.Contains(page, `name="pool"`) {
+	if _, page := h.get(t, "/builds/new"); !strings.Contains(page, iosTarget) || strings.Contains(page, `name="pool"`) {
 		t.Fatal("iOS is not offered, or own hosts are")
 	}
 	first := h.startTarget(t, url.Values{"target": {"ios"}, "channel": {"store"}, "signing": {"optional"}})
@@ -180,7 +180,7 @@ func TestSelfHostedBuilds(t *testing.T) {
 		t.Fatalf("unknown system = %d", resp.StatusCode)
 	}
 	resp, body := h.postFormBody(t, "/workspace/hosts", h.form(t, add))
-	match := regexp.MustCompile(`<pre class="logs">([^<\s]+)</pre>`).FindStringSubmatch(body)
+	match := regexp.MustCompile(`<pre class="code" id="host-token">([^<\s]+)</pre>`).FindStringSubmatch(body)
 	if resp.StatusCode != http.StatusOK || match == nil {
 		t.Fatalf("add a host = %d, no token on the page", resp.StatusCode)
 	}

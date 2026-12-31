@@ -34,7 +34,7 @@ func seedWorkspaceRunner(t *testing.T, h *harness, agentID int64, name, repo, la
 
 func statValue(t *testing.T, body, label string) string {
 	t.Helper()
-	pattern := regexp.MustCompile(`(?s)<p class="stat-label">` + regexp.QuoteMeta(label) + `</p>\s*<p class="stat-value">(\d+)</p>`)
+	pattern := regexp.MustCompile(`<span>` + regexp.QuoteMeta(label) + `</span><b>(\d+)</b>`)
 	match := pattern.FindStringSubmatch(body)
 	if match == nil {
 		t.Fatalf("stat %q not found", label)
@@ -63,19 +63,19 @@ func TestWorkspaceShellNavigation(t *testing.T) {
 		t.Fatalf("dashboard = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		`class="side-top"`, `data-side-toggle`, `aria-expanded="true"`,
-		`class="side-label">Workspace</p>`, `class="side-label">Settings</p>`,
-		`href="/runners"`, `href="/repositories"`, `href="/dashboard#jobs"`,
-		`href="/dashboard#audit"`, `href="/cloud"`,
-		`href="/dashboard#agents"`, `href="/dashboard#queue"`, `href="/dashboard#groups"`,
-		`class="workspace-chip"`, `class="avatar"`, `data-theme-toggle`,
+		`class="rail operator"`, `data-side-toggle`, `aria-expanded="true"`,
+		`aria-label="Runner service"`, `aria-label="Account alice"`,
+		`href="/runners"`, `href="/repositories"`, `href="/jobs"`,
+		`href="/events"`, `href="/cloud"`,
+		`href="/agents"`, `href="/queue"`, `href="/groups"`,
+		`action="/logout"`, `data-theme-set="system"`,
 		`/static/shell.js`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("dashboard shell is missing %s", want)
 		}
 	}
-	if _, body := h.get(t, "/login"); strings.Contains(body, `class="side"`) {
+	if _, body := h.get(t, "/login"); strings.Contains(body, `class="rail`) {
 		t.Fatal("login page rendered the signed-in shell")
 	}
 	resp, script := h.get(t, "/static/shell.js")
@@ -121,8 +121,8 @@ func TestRunnersPageStatsAndCards(t *testing.T) {
 	}
 	for _, want := range []string{
 		"alice-runner-1", "alice-runner-2", "alice-runner-3", "acme/one", "acme/two",
-		"alice-box", "self-hosted,linux", `<details class="card runner-card">`,
-		`state state-running`, `state state-stopped`, `state state-failed`,
+		"alice-box", `<table class="t" id="runners">`,
+		`st st-running`, `st st-cancelled`, `st st-failed`,
 		"Removal", "github remove failed",
 	} {
 		if !strings.Contains(body, want) {
@@ -151,14 +151,14 @@ func TestRunnersSearchFiltersAndPaging(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("runners = %d", resp.StatusCode)
 	}
-	if !strings.Contains(page1, "r01") || strings.Contains(page1, "r11") {
-		t.Fatal("first page does not hold the first ten runners")
+	if !strings.Contains(page1, "r11") || !strings.Contains(page1, "r10") || strings.Contains(page1, "r01") || strings.Contains(page1, "r12") {
+		t.Fatal("first page does not hold the failed runner and the newest running ones")
 	}
 	if !strings.Contains(page1, "Page 1 of 2") || !strings.Contains(page1, `href="/runners?page=2"`) {
 		t.Fatal("first page has no next link")
 	}
 	_, page2 := h.get(t, "/runners?page=2")
-	if strings.Contains(page2, "r01") || !strings.Contains(page2, "r11") || !strings.Contains(page2, "r12") {
+	if strings.Contains(page2, "r11") || !strings.Contains(page2, "r01") || !strings.Contains(page2, "r12") {
 		t.Fatal("second page does not hold the remaining runners")
 	}
 	if !strings.Contains(page2, `href="/runners" rel="prev"`) {
@@ -222,9 +222,8 @@ func TestRepositoriesPageAndActivation(t *testing.T) {
 		t.Fatalf("repositories = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		"Step 1", "Connect GitHub", `href="/install"`, "Install App on GitHub",
-		"Step 2", "Activate a repository", "All connected repositories are active.",
-		"Activated repositories", `href="https://github.com/acme/one"`, `target="_blank"`,
+		`href="/install"`, "Connect on GitHub", `action="/repositories/refresh"`, "acme/two",
+		`href="https://github.com/acme/one"`, `target="_blank"`, `aria-label="Pause acme/one"`,
 		`rel="noopener noreferrer"`, `action="/repositories/101/active"`, `role="switch"`,
 		`aria-checked="true"`,
 	} {
@@ -243,7 +242,7 @@ func TestRepositoriesPageAndActivation(t *testing.T) {
 		t.Fatalf("repository after pause = %+v err = %v", repo, err)
 	}
 	_, paused := h.get(t, "/repositories")
-	for _, want := range []string{`aria-checked="false"`, `<option value="101">acme/one</option>`, ">Activate</button>"} {
+	for _, want := range []string{`aria-checked="false"`, `aria-label="Activate acme/one"`} {
 		if !strings.Contains(paused, want) {
 			t.Fatalf("paused page is missing %q", want)
 		}

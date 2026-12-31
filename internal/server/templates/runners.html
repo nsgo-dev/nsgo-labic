@@ -1,118 +1,32 @@
 {{define "content"}}
-<section class="head">
-  <div>
-    <h1>Runners</h1>
-    <p class="lede">Runner slots of the host agents enrolled in this account, and on-demand machines of the last day.</p>
-  </div>
-</section>
-
-<div class="stat-grid">
-  <section class="card stat-card">
-    <span class="stat-icon" aria-hidden="true">&#9635;</span>
-    <div>
-      <p class="stat-label">Active runners</p>
-      <p class="stat-value">{{.RunnerStats.Active}}</p>
-      <p class="stat-desc">Running right now.</p>
-    </div>
-  </section>
-  <section class="card stat-card">
-    <span class="stat-icon" aria-hidden="true">&#8734;</span>
-    <div>
-      <p class="stat-label">Registered runners</p>
-      <p class="stat-value">{{.RunnerStats.Registered}}</p>
-      <p class="stat-desc">Agent slots and on-demand machines.</p>
-    </div>
-  </section>
-  <section class="card stat-card">
-    <span class="stat-icon" aria-hidden="true">&#33;</span>
-    <div>
-      <p class="stat-label">Failed runners</p>
-      <p class="stat-value">{{.RunnerStats.Failed}}</p>
-      <p class="stat-desc">Latest state is failed.</p>
-    </div>
-  </section>
-</div>
-
-<div class="tray">
-  <section class="card" id="runner-filters">
-    <form class="runner-filters" method="get" action="/runners">
-      <label class="field search-field">
-        <span class="sr-only">Search runners</span>
-        <input type="search" name="q" value="{{.RunnerFilter.Q}}" placeholder="Search runner, repository, agent, label">
-      </label>
-      <label class="field">
-        <span class="sr-only">State</span>
-        <select name="state">
-          <option value="">All states</option>
-          <option value="running"{{if eq .RunnerFilter.State "running"}} selected{{end}}>Running</option>
-          <option value="waiting"{{if eq .RunnerFilter.State "waiting"}} selected{{end}}>Waiting</option>
-          <option value="configured"{{if eq .RunnerFilter.State "configured"}} selected{{end}}>Configured</option>
-          <option value="stopped"{{if eq .RunnerFilter.State "stopped"}} selected{{end}}>Stopped</option>
-          <option value="failed"{{if eq .RunnerFilter.State "failed"}} selected{{end}}>Failed</option>
-        </select>
-      </label>
-      <label class="field">
-        <span class="sr-only">Source</span>
-        <select name="source">
-          <option value="">All sources</option>
-          <option value="user"{{if eq .RunnerFilter.Source "user"}} selected{{end}}>User</option>
-          <option value="cloud"{{if eq .RunnerFilter.Source "cloud"}} selected{{end}}>Cloud</option>
-          <option value="on-demand"{{if eq .RunnerFilter.Source "on-demand"}} selected{{end}}>On-demand</option>
-        </select>
-      </label>
-      <label class="field">
-        <span class="sr-only">Repository</span>
-        <select name="repository">
-          <option value="">All repositories</option>
-          {{range .RunnerRepos}}<option value="{{.}}"{{if eq $.RunnerFilter.Repository .}} selected{{end}}>{{.}}</option>{{end}}
-        </select>
-      </label>
-      <button class="ghost" type="submit">Apply</button>
-      {{if .RunnerFilter.Active}}<a class="ghost" href="/runners">Reset</a>{{end}}
-    </form>
-  </section>
-</div>
-
-<nav class="pager" aria-label="Runners pagination">
-  <span class="pager-actions">
-    {{if .RunnerPager.PrevURL}}<a class="ghost small" href="{{.RunnerPager.PrevURL}}" rel="prev">Previous</a>{{else}}<span class="ghost small" aria-disabled="true">Previous</span>{{end}}
-  </span>
-  <span class="pager-meta">Page {{.RunnerPager.Page}} of {{.RunnerPager.Pages}}</span>
-  <span class="pager-actions">
-    {{if .RunnerPager.NextURL}}<a class="ghost small" href="{{.RunnerPager.NextURL}}" rel="next">Next</a>{{else}}<span class="ghost small" aria-disabled="true">Next</span>{{end}}
-  </span>
-</nav>
-
-<div class="runner-list">
-  {{range .Runners}}
-  <details class="card runner-card">
-    <summary class="runner-summary">
-      <span class="runner-mark" aria-hidden="true">{{printf "%.1s" .RunnerName}}</span>
-      <span class="runner-head">
-        <span class="runner-title"><span class="mono runner-name">{{.RunnerName}}</span><span class="state state-{{.StateKey}}">{{.StateLabel}}</span></span>
-        <span class="runner-sub"><span class="mono">{{.Repository}}</span>{{if .Labels}}<span class="muted"> · </span><span class="mono">{{.Labels}}</span>{{end}}</span>
-      </span>
-      <span class="runner-meta">
-        <span class="runner-agent">{{if .Machine}}{{.Machine}}<span class="muted"> · </span>{{else if .AgentName}}{{.AgentName}}<span class="muted"> · </span>{{end}}{{.Source}}</span>
-        <span class="sub">{{.UpdatedAgo}} · {{.UpdatedLabel}}</span>
-      </span>
-      <span class="runner-chevron" aria-hidden="true">&#9662;</span>
-    </summary>
-    <dl class="runner-detail">
-      {{if .Machine}}<div><dt>Machine</dt><dd class="mono">{{.Machine}}</dd></div>{{else}}<div><dt>Agent</dt><dd>{{if .AgentName}}{{.AgentName}}{{else}}&mdash;{{end}}</dd></div>{{end}}
-      <div><dt>Source</dt><dd>{{.Source}}</dd></div>
-      <div><dt>Repository</dt><dd class="mono">{{.Repository}}</dd></div>
-      <div><dt>Labels</dt><dd class="mono">{{if .Labels}}{{.Labels}}{{else}}&mdash;{{end}}</dd></div>
-      <div><dt>State</dt><dd>{{.StateLabel}}</dd></div>
-      <div><dt>Updated</dt><dd class="mono">{{.UpdatedLabel}}</dd></div>
-      {{if or .RemovalState .RemovalError}}<div><dt>Removal</dt><dd class="mono error-text">{{if .RemovalState}}{{.RemovalState}}{{end}}{{if .RemovalError}} · {{.RemovalError}}{{end}}</dd></div>{{end}}
-    </dl>
-  </details>
-  {{else}}
-  <section class="card empty-state">
-    <h2>No runners match</h2>
-    <p class="muted">Enroll a host agent to report runners, or change the filters.</p>
-  </section>
-  {{end}}
-</div>
+{{$page := .RunnersPage}}{{$filter := $page.Filter}}
+<div class="head"><h1>Runners</h1></div>
+<ul class="stats three">
+<li><a href="/runners?state=running"><span>Active runners</span><b>{{$page.Stats.Active}}</b></a></li>
+<li><a href="/runners"><span>Registered runners</span><b>{{$page.Stats.Registered}}</b></a></li>
+<li><a href="/runners?state=failed"{{if $page.Stats.Failed}} class="lost"{{end}}><span>Failed runners</span><b>{{$page.Stats.Failed}}</b></a></li>
+</ul>
+<form class="find" method="get" action="/runners" role="search">
+<input class="in" type="search" name="q" value="{{$filter.Q}}" placeholder="Runner, repository, agent or label" aria-label="Search runners">
+<select class="in" name="state" aria-label="State"><option value="">All states</option>{{range $page.States}}<option value="{{.}}"{{if eq . $filter.State}} selected{{end}}>{{words .}}</option>{{end}}</select>
+<select class="in" name="source" aria-label="Source"><option value="">All sources</option>{{range $page.Sources}}<option value="{{.}}"{{if eq . $filter.Source}} selected{{end}}>{{words .}}</option>{{end}}</select>
+<select class="in" name="repository" aria-label="Repository"><option value="">All repositories</option>{{range $page.Repos}}<option value="{{.}}"{{if eq . $filter.Repository}} selected{{end}}>{{.}}</option>{{end}}</select>
+<button class="btn" type="submit">Search</button>{{if $filter.Active}}<a class="btn plain" href="/runners">Reset</a>{{end}}
+</form>
+{{if $page.Rows}}
+<table class="t" id="runners">
+<thead><tr><th scope="col">Runner</th><th scope="col">State</th><th scope="col">Runs on</th><th scope="col">Repository</th><th scope="col">Labels</th><th scope="col" class="num">Changed</th></tr></thead>
+<tbody>
+{{range $page.Rows}}<tr>
+<td class="prime"><span class="mono strong">{{.RunnerName}}</span>{{if or .RemovalState .RemovalError}}<small{{if .RemovalError}} class="bad"{{end}}>Removal {{.RemovalState}}{{with .RemovalError}}: {{.}}{{end}}</small>{{end}}</td>
+<td class="act state">{{.Mark.HTML}}</td>
+<td class="sub"><span class="unit">{{if .System}}{{tile .System "s"}}{{end}}<span>{{.RunsOn}}{{if ne .Source "user"}}<small>{{.Source}}</small>{{end}}</span></span></td>
+<td class="sub">{{.Repository}}</td>
+<td class="mono sub labels">{{labels .Labels}}</td>
+<td class="num sub"><span title="{{.UpdatedLabel}}">{{.UpdatedAgo}}</span></td>
+</tr>{{end}}
+</tbody></table>
+{{template "pager" $page.Pager}}
+{{else if $filter.Active}}<div class="empty">No runners match.<a class="link" href="/runners">Show all runners</a></div>
+{{else}}<div class="empty">No runners yet. An agent registers them for the jobs in the queue.<a class="link" href="/agents">Open agents</a></div>{{end}}
 {{end}}

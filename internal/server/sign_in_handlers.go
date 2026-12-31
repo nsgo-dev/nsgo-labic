@@ -65,7 +65,7 @@ func (s *Server) handleAuthorizePage(w http.ResponseWriter, r *http.Request) {
 	// The answer of the form leads to the client, and form-action covers that too.
 	target := strings.TrimSuffix(in.Redirect, "/auth")
 	allowFormRedirect(w, target)
-	s.render(w, "authorize", pageData{Status: http.StatusOK, CSRF: s.ensureCSRF(w, r), Consent: &consentView{
+	s.render(w, r, "authorize", pageData{Status: http.StatusOK, CSRF: s.ensureCSRF(w, r), Consent: &consentView{
 		Login: user.Login, UserID: apiID(user.ID), Client: clientName(in.Client), Device: in.Device, Scopes: scopeTexts(in.Scopes),
 		Local: in.Client == cloudapi.ClientCLI, Request: in.query(),
 	}})
@@ -139,6 +139,9 @@ type deviceRow struct {
 	Kind string
 }
 
+// Phone tells the app from the command line tool.
+func (d deviceRow) Phone() bool { return d.Client == cloudapi.ClientApp }
+
 func (s *Server) handleDevicesPage(w http.ResponseWriter, r *http.Request) {
 	if user, ok := s.buildUser(w, r); ok {
 		s.renderDevices(w, r, user, "")
@@ -160,7 +163,7 @@ func (s *Server) renderDevices(w http.ResponseWriter, r *http.Request, user stor
 		}
 	}
 	view.Devices = apiAll(tokens, func(t cloudapi.TokenInfo) deviceRow { return deviceRow{t, clientName(t.Client)} })
-	s.render(w, "devices", pageData{Status: http.StatusOK, User: &user, ActiveNav: "devices", CSRF: s.ensureCSRF(w, r), DevicesPage: view})
+	s.render(w, r, "devices", pageData{Status: http.StatusOK, User: &user, ActiveNav: "devices", CSRF: s.ensureCSRF(w, r), DevicesPage: view})
 }
 
 func (s *Server) handleCreatePairingCode(w http.ResponseWriter, r *http.Request) {
@@ -191,7 +194,7 @@ func (s *Server) handleEndSignIn(w http.ResponseWriter, r *http.Request) {
 
 // handlePairPage is for people who open a pairing address in a browser. The code stays there: browsers do not send what follows the "#".
 func (s *Server) handlePairPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "pair", pageData{Status: http.StatusOK})
+	s.render(w, r, "pair", pageData{Status: http.StatusOK})
 }
 
 func (s *Server) apiExchangeCode(r *http.Request) (any, error) {
