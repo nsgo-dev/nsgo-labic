@@ -340,6 +340,6 @@ func (s *Server) removeDevice(ctx context.Context, user store.User, id string) e
 // auditUser records what happened to an account. A failure does not undo it.
 func (s *Server) auditUser(ctx context.Context, user store.User, action, subject string) {
 	if err := s.store.AddAudit(ctx, user.ID, action, subject); err != nil {
-		slog.Warn("audit account failed", "action", action, "error", err)
+		slog.WarnContext(ctx, "audit account failed", "action", action, "error", err)
 	}
 }

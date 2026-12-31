@@ -104,11 +104,11 @@ func (s *Server) userGitHubToken(ctx context.Context, userID int64) (string, err
 // authorization has ended, it asks for a new one instead of showing an error.
 func (s *Server) failGitHub(w http.ResponseWriter, r *http.Request, message string, err error) {
 	if needsSignIn(err) {
-		slog.Info("github authorization has ended", "error", err)
+		slog.InfoContext(r.Context(), "github authorization has ended", "error", err)
 		http.Redirect(w, r, "/auth/start", http.StatusSeeOther)
 		return
 	}
-	slog.Warn("github request failed", "path", r.URL.Path, "error", err)
+	slog.WarnContext(r.Context(), "github request failed", "path", r.URL.Path, "error", err)
 	s.fail(w, r, http.StatusBadGateway, message)
 }
 
@@ -160,7 +160,7 @@ func (s *Server) syncAtSignIn(ctx context.Context, userID int64, token string) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := s.syncRepositories(ctx, userID, token); err != nil {
-		slog.Warn("sync repositories at sign-in failed", "user", userID, "error", err)
+		slog.WarnContext(ctx, "sync repositories at sign-in failed", "user", userID, "error", err)
 	}
 }
 
@@ -180,7 +180,7 @@ func (s *Server) handleRefreshRepositories(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if err := s.store.AddAudit(ctx, user.ID, "repositories_refreshed", ""); err != nil {
-		slog.Warn("audit refresh failed", "error", err)
+		slog.WarnContext(r.Context(), "audit refresh failed", "error", err)
 	}
 	http.Redirect(w, r, "/repositories", http.StatusSeeOther)
 }
@@ -206,7 +206,7 @@ type accessEvent struct {
 func (s *Server) handleAccessChange(ctx context.Context, event string, body []byte) {
 	var change accessEvent
 	if err := json.Unmarshal(body, &change); err != nil {
-		slog.Warn("ignored malformed webhook", "event", event, "error", err)
+		slog.WarnContext(ctx, "ignored malformed webhook", "event", event, "error", err)
 		return
 	}
 	var err error
@@ -227,6 +227,6 @@ func (s *Server) handleAccessChange(ctx context.Context, event string, body []by
 		}
 	}
 	if err != nil {
-		slog.Error("apply repository change failed", "event", event, "action", change.Action, "error", err)
+		slog.ErrorContext(ctx, "apply repository change failed", "event", event, "action", change.Action, "error", err)
 	}
 }

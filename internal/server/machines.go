@@ -50,14 +50,14 @@ const (
 	machineRefused     = "github_refused"
 )
 
-// machinePool is what the control plane knows about its machines only while it runs. The records are in the store. Builds use only backoff and checked.
+// machinePool is what the control plane knows about its machines only while it runs. The records are in the store. Builds use only backoff.
 type machinePool struct {
 	// mu lets one decision about jobs and machines run at a time. Nothing calls GitHub or Google Cloud under it.
 	mu sync.Mutex
 	// launching has the machines that a goroutine of this process creates.
 	launching map[int64]bool
 	backoff   map[string]retryDelay
-	// checked says when a job or a machine was last compared with GitHub, and the machines of builds with Google Cloud.
+	// checked says when a job or a machine was last compared with GitHub.
 	checked  map[string]time.Time
 	packages map[string]cachedPackage
 }
@@ -98,15 +98,16 @@ func classKey(label string) string { return "class|" + label }
 
 func repositoryKey(label, repository string) string { return "repository|" + label + "|" + repository }
 
-// failed delays the next launch. Launches that began together count as one failure.
-func (p *machinePool) failed(key string, now time.Time) {
+// failed delays the next launch and returns until when. Launches that began together count as one failure.
+func (p *machinePool) failed(key string, now time.Time) time.Time {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	state := p.backoff[key]
-	if now.Before(state.until) {
-		return
+	if !now.Before(state.until) {
+		state = state.after(now)
+		p.backoff[key] = state
 	}
-	p.backoff[key] = state.after(now)
+	return state.until
 }
 
 // waiting reports whether the next launch is delayed.
@@ -403,6 +404,13 @@ func (s *Server) mayUseMachines(ctx context.Context, job store.Job) bool {
 func (s *Server) launchMachine(machine store.Machine, class config.RunnerClass) {
 	ctx, cancel := context.WithTimeout(context.Background(), machineLaunchTime)
 	defer cancel()
+	defer s.settleMachines()
+	// Also after a panic, which the process survives. The next check then retires the machine.
+	defer func() {
+		s.machines.mu.Lock()
+		defer s.machines.mu.Unlock()
+		delete(s.machines.launching, machine.ID)
+	}()
 	s.auditMachine(ctx, machine, "machine_created")
 	reason, err := s.createMachine(ctx, &machine, class)
 	if err != nil {
@@ -416,10 +424,6 @@ func (s *Server) launchMachine(machine store.Machine, class config.RunnerClass) 
 	} else {
 		s.machines.worked(classKey(class.Label), repositoryKey(class.Label, machine.RepositoryFullName))
 	}
-	s.machines.mu.Lock()
-	delete(s.machines.launching, machine.ID)
-	s.machines.mu.Unlock()
-	s.settleMachines()
 }
 
 // createMachine registers the runner and creates the instance in the first zone and machine type that has room. It returns why there is none.

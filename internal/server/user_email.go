@@ -50,7 +50,7 @@ func (s *Server) setEmail(ctx context.Context, user store.User, address string) 
 			code + "\n\nIf this was not you, ignore this message. No other message follows.\n",
 	})
 	if err != nil {
-		slog.Warn("send email code failed", "user", user.ID, "error", err)
+		slog.WarnContext(ctx, "send email code failed", "user", user.ID, "error", err)
 		return refuse(cloudapi.CodeMailUnsent, "The code could not be sent. Check the address and try again.")
 	}
 	// After the message, so the page never asks for a code that was not sent.

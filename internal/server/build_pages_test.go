@@ -100,7 +100,7 @@ func TestWrongAppFolderKeepsTheForm(t *testing.T) {
 	}
 	for _, want := range []string{
 		"acme/one has no apps/note/nsgo.yaml at release/1.", `name="app_dir" value="apps/note"`, `name="ref" value="release/1"`,
-		`<option value="windows_x64" selected>`, `<option value="store" selected>`, `role="alert"`,
+		`name="target" value="windows_x64" checked`, `<option value="store" selected>`, `role="alert"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %s", want)
@@ -152,7 +152,7 @@ func TestRefusedFormsKeepWhatWasTyped(t *testing.T) {
 		want []string
 	}{
 		"trigger": {"/builds/triggers", url.Values{"ref_kind": {"branch"}, "pattern": {"rel ease"}, "target": {"web"}},
-			[]string{`name="pattern" value="rel ease"`, `<option value="branch" selected>`, `<option value="web" selected>`}},
+			[]string{`name="pattern" value="rel ease"`, `<option value="branch" selected>`, `name="target" value="web" checked`}},
 		"variable": {"/builds/secrets", url.Values{"kind": {"file"}, "name": {"/abs"}, "value": {"typed-value"}},
 			[]string{`<details open>`, `name="name" value="/abs"`, `<option value="file" selected>`}},
 		"signing refs": {"/builds/signing-refs", url.Values{"branches": {"main"}, "tags": {"v* ["}}, []string{`<details open>`, `name="branches" value="main"`, `name="tags" value="v* ["`}},
@@ -311,7 +311,7 @@ func TestAmbiguousRefKeepsTheForm(t *testing.T) {
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("both = %d", resp.StatusCode)
 	}
-	for _, want := range []string{"Enter refs/heads/both or refs/tags/both.", `name="ref" value="both"`, `<option value="windows_x64" selected>`, `name="app_dir" value="apps/notes"`} {
+	for _, want := range []string{"Enter refs/heads/both or refs/tags/both.", `name="ref" value="both"`, `name="target" value="windows_x64" checked`, `name="app_dir" value="apps/notes"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %s", want)
 		}

@@ -1,8 +1,6 @@
 package server
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -15,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/logging"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -114,7 +113,7 @@ func (s *Server) routeAPI(mux *http.ServeMux) {
 func (s *Server) apiMeta() cloudapi.Meta {
 	oldest := map[string]string{}
 	maps.Copy(oldest, s.cfg.Builds.MinimumClients)
-	return cloudapi.Meta{ServerVersion: s.cfg.Version, MinimumClients: oldest, Features: []string{}, CreditRates: s.cfg.Billing.CreditsPerMinute}
+	return cloudapi.Meta{ServerVersion: s.cfg.Version, MinimumClients: oldest, Features: []string{cloudapi.FeatureBatch}, CreditRates: s.cfg.Billing.CreditsPerMinute}
 }
 
 // checkClient refuses a client that is too old for this server.
@@ -175,13 +174,13 @@ func apiRefusal(err error) cloudapi.Error {
 }
 
 func (s *Server) refuseAPI(w http.ResponseWriter, r *http.Request, err error) {
-	id := make([]byte, 8)
-	rand.Read(id) // It never fails.
 	refused := apiRefusal(err)
-	refused.RequestID = hex.EncodeToString(id)
+	if refused.RequestID = logging.RequestID(r.Context()); refused.RequestID == "" {
+		refused.RequestID = newRequestID()
+	}
 	// A client that went away, such as from a log that it waited for, is no problem of the server.
 	if refused.Code == cloudapi.CodeInternal && r.Context().Err() == nil {
-		slog.Error("api request failed", "route", r.Pattern, "request", refused.RequestID, "error", err)
+		slog.ErrorContext(r.Context(), "api request failed", "route", r.Pattern, "request", refused.RequestID, "error", err)
 	}
 	if refused.RetryAfter > 0 {
 		setRetryAfter(w, refused.RetryAfter)

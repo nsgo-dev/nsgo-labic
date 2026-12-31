@@ -130,18 +130,6 @@ func (h BuildHost) Pool() BuildPool {
 	return PoolSelf
 }
 
-// Launch holds the limits and the token hash of a build's machine.
-type Launch struct {
-	WorkspaceMax int
-	PlatformMax  int
-	TokenHash    string
-	RunnerSuffix string
-	// Held are queued builds that wait although a slot is free.
-	Held []int64
-	// Budget holds back a build on the launcher's machines that does not fit into it. Zero values mean no limit.
-	Budget MachineTime
-}
-
 type BuildArtifact struct {
 	ID         int64
 	BuildID    int64
@@ -298,6 +286,13 @@ func buildCharge(b Build, status BuildStatus, now time.Time) int64 {
 	return min(minutes, b.MaxMinutes)
 }
 
+func onlyBuild(builds []Build, err error) (Build, error) {
+	if err != nil {
+		return Build{}, err
+	}
+	return builds[0], nil
+}
+
 // BuildStore persists hosted builds. Methods that take a workspace id only
 // return that workspace's rows.
 type BuildStore interface {
@@ -305,20 +300,17 @@ type BuildStore interface {
 	// concurrent requests cannot pass the same remaining allowance. It returns
 	// ErrConflict when the push of the build already ran its trigger, or its APIRequest no longer has its key.
 	CreateBuild(ctx context.Context, build Build, limits BuildLimits, periodStart, now time.Time) (Build, error)
+	// CreateBuilds does the same for several builds of one workspace and one APIRequest. When one of them is refused, none is created.
+	CreateBuilds(ctx context.Context, builds []Build, limits BuildLimits, periodStart, now time.Time) ([]Build, error)
 	BuildUsage(ctx context.Context, workspaceID int64, periodStart time.Time) (BuildUsage, error)
 	// BuildMinutesSince adds up the billed minutes of all workspaces.
 	BuildMinutesSince(ctx context.Context, since time.Time) (int64, error)
-	// LaunchNextBuild moves the workspace's oldest queued build for the launcher
-	// to launching and records its machine when the workspace and the platform
-	// have a free slot and builds are not paused, else ErrNotFound. A machine of
-	// the platform takes a slot until it is gone.
+	// LaunchNextBuild moves the oldest queued build for the launcher to launching and records its machine when the workspace and the platform have a free slot and builds are not paused, else ErrNotFound. A machine of the platform takes a slot until it is gone. For workspace 0, it chooses the workspace whose turn it is.
 	LaunchNextBuild(ctx context.Context, workspaceID int64, launch Launch, now time.Time) (Build, error)
-	// LaunchHostBuild does the same for builds that the host can run. Builds on
-	// a workspace's own hosts do not count towards the platform's limit.
+	// LaunchHostBuild does the same for builds that the host can run. Builds on a workspace's own hosts do not count towards the platform's limit.
 	LaunchHostBuild(ctx context.Context, workspaceID int64, host BuildHost, launch Launch, now time.Time) (Build, error)
-	// WaitingWorkspaces returns the workspaces with queued builds that the host
-	// can run, longest waiting first.
-	WaitingWorkspaces(ctx context.Context, host BuildHost) ([]int64, error)
+	// BuildQueue returns what waits for the machines of a system and pool, in one workspace or in all of them for a zero id.
+	BuildQueue(ctx context.Context, os string, pool BuildPool, workspaceID int64) (BuildQueue, error)
 	// HostBuilds returns the builds of a host whose machine may still exist.
 	HostBuilds(ctx context.Context, hostID int64) ([]Build, error)
 	// RevokedHostBuilds returns the same for all revoked hosts, which no longer

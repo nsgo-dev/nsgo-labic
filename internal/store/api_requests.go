@@ -19,8 +19,10 @@ type APIRequest struct {
 	Key    string
 	// Hash is what the key came with.
 	Hash string
-	// BuildID is zero while the request runs.
-	BuildID   int64
+	// BuildID is the first build of the request, and zero while it runs.
+	BuildID int64
+	// BuildIDs are all of its builds.
+	BuildIDs  []int64
 	CreatedAt time.Time
 }
 
@@ -29,7 +31,15 @@ func (r APIRequest) free(now time.Time) bool {
 	return !r.CreatedAt.After(now.Add(-APIRequestTTL)) || r.BuildID == 0 && !r.CreatedAt.After(now.Add(-apiRequestRun))
 }
 
-// APIRequestStore keeps the idempotency keys of the API. CreateBuild ends a request in the transaction that adds its build.
+func buildIDs(builds []Build) []int64 {
+	ids := []int64{}
+	for _, b := range builds {
+		ids = append(ids, b.ID)
+	}
+	return ids
+}
+
+// APIRequestStore keeps the idempotency keys of the API. CreateBuilds ends a request in the transaction that adds its builds.
 type APIRequestStore interface {
 	// HoldAPIRequest keeps the key for a new request and returns it with its id and true. When the key is taken, it returns the request that has it, and false.
 	HoldAPIRequest(ctx context.Context, request APIRequest) (APIRequest, bool, error)

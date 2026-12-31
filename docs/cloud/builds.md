@@ -22,6 +22,8 @@ workspace. The Pricing page says whether NSGo Cloud offers Macs.
 What a package contains, such as its name, icon and version, comes from your
 `nsgo.yaml`.
 
+**Choose several targets** to start a build for each of them, all of the same commit. They are separate builds with a result and packages of their own. If one of them cannot start, for example because the plan has fewer builds or credits left, none does. To publish them as one version with updates, [merge their update lists](signing.md#sign-the-updates-of-your-app).
+
 ## NSGo version
 
 A build uses the NSGo version that your `go.mod` requires, and the log names it. NSGo 0.6.0 is the oldest supported version. A build with an older one is refused before it starts. The machines have the newest release installed and most of the one before it compiled. Another version is compiled during the build, which takes some of your build minutes. A build's page shows the version.
@@ -42,12 +44,17 @@ All modules in `go.mod` are downloaded before your code runs, because access to 
 
 ## Build on push
 
-Under **Builds → Build on push**, choose a repository, a branch or tag, and a
-target. A star matches any text without a slash: `v*` matches the tag `v1.2.0`.
+Under **Builds → Build on push**, choose a repository, a branch or tag, and one or more targets. A star matches any text without a slash: `v*` matches the tag `v1.2.0`.
 
-- Each matching push starts a build and uses the plan's credits.
+- Each target gets a trigger of its own, which you can delete alone. Each matching push starts one build for every trigger and uses the plan's credits.
 - A trigger acts for the member who made it. It stops when that person leaves the workspace or loses access to the repository.
 - **Pushes without a build**, on the same page, says why a push did not start a build.
+
+## What a build waits for
+
+The page of a build in the queue says what it waits for: another build of your workspace that has to end first, because the plan limits how many run at the same time, or a free machine, and how many builds start before this one.
+
+When machines are scarce, workspaces take turns. Paid plans go first, then the workspace with the fewest builds under way, then the one that has waited the longest since its last build started. Within a workspace, the oldest build goes first. The number of builds before yours can grow when a workspace with fewer builds under way adds one.
 
 ## Results on GitHub
 
@@ -93,6 +100,6 @@ A build does not start when its commit has no `nsgo.yaml` in the app directory. 
 - **It ran out of time**: the limit depends on the plan, and gets shorter when few
   credits are left.
 - **A download is refused**: Linux machines reach the internet on ports 80 and 443 only.
-- **It waits for a long time**: your plan's number of builds at one time is in use, all machines are busy, or builds are paused, which the Builds page then says. Builds that sign also wait while an admin [pauses signing](signing.md#pause-signing), and free builds when NSGo Cloud has reached its spending limit for them; the page of the build then says so. A build that finds no machine within 6 hours ends without a charge; a pause does not count.
+- **It waits for a long time**: the page of the build says [what it waits for](#what-a-build-waits-for). Builds that sign also wait while an admin [pauses signing](signing.md#pause-signing), and free builds when NSGo Cloud has reached its spending limit for them. A build that finds no machine within 6 hours ends without a charge; a pause does not count.
 - **It goes from `launching` back to `queued`**: its machine did not start. It gets
   another one by itself.

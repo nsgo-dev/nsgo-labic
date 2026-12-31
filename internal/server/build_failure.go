@@ -37,6 +37,6 @@ func (s *Server) markFailure(ctx context.Context, buildID int64) {
 		err = s.store.SetBuildFailure(ctx, buildID, from, to)
 	}
 	if err != nil {
-		slog.Error("mark the error of a build failed", "build", buildID, "error", err)
+		slog.ErrorContext(ctx, "mark the error of a build failed", "build", buildID, "error", err)
 	}
 }

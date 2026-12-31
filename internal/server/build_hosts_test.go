@@ -66,8 +66,8 @@ func (b *buildHarness) startTarget(t *testing.T, changes url.Values) store.Build
 	return b.latest(t)
 }
 
-// iosTarget is the option for iOS builds. Provisioning profiles have their own.
-const iosTarget = `<option value="ios">iOS</option>`
+// iosTarget is the box for iOS builds. Provisioning profiles have their own.
+const iosTarget = `name="target" value="ios"`
 
 func TestPlatformHostRunsAppleBuilds(t *testing.T) {
 	ctx := context.Background()

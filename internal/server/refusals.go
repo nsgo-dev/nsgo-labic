@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
@@ -101,7 +102,7 @@ func (s *Server) buildFailure(w http.ResponseWriter, r *http.Request, message st
 	case errors.As(err, &refused):
 		s.fail(w, r, refused.Status, refused.Message)
 	default:
-		slog.Error("build page failed", "path", r.URL.Path, "error", err)
+		slog.ErrorContext(r.Context(), "build page failed", "path", r.URL.Path, "error", err)
 		s.fail(w, r, http.StatusInternalServerError, message)
 	}
 }
@@ -152,6 +153,11 @@ func (f formState) Value(id, field, fallback string) string {
 		return fallback
 	}
 	return f.values.Get(field)
+}
+
+// Has reports whether the person chose a value of a field that takes several.
+func (f formState) Has(id, field, value string) bool {
+	return f.Refused != nil && f.ID == id && slices.Contains(f.values[field], value)
 }
 
 // status is what the page with the form answers.

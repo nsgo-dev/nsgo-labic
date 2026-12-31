@@ -199,6 +199,43 @@ func TestStartBuildOnce(t *testing.T) {
 	}
 }
 
+func TestStartBuildsOnce(t *testing.T) {
+	cloud, server := newSandbox(t, cloudapi.RoleDeveloper)
+	client := signedIn(cloud, server)
+	key := cloudapi.NewIdempotencyKey()
+	meta, err := client.Meta(t.Context())
+	if err != nil || !slices.Contains(meta.Features, cloudapi.FeatureBatch) {
+		t.Fatalf("meta: %+v, %v", meta, err)
+	}
+	count := func() int {
+		t.Helper()
+		page, err := client.Builds(t.Context(), "w1", cloudapi.BuildFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(page.Items)
+	}
+	before := count()
+	request := cloudapi.StartBuilds{RepositoryID: "r1", Ref: "main", Targets: []string{"android_arm64", "web"}}
+	first, err := client.StartBuilds(t.Context(), "w1", request, key)
+	if err != nil || len(first) != 2 || first[0].Target != "android_arm64" || first[1].Target != "web" || first[0].CommitSHA != first[1].CommitSHA {
+		t.Fatalf("start: %+v, %v", first, err)
+	}
+	again, err := client.StartBuilds(t.Context(), "w1", request, key)
+	if err != nil || len(again) != 2 || again[0].ID != first[0].ID || again[1].ID != first[1].ID || count() != before+2 {
+		t.Fatalf("the same key started %+v: %v", again, err)
+	}
+	for _, targets := range [][]string{{}, {"web", "web"}, {"web", "atari"}} {
+		request.Targets = targets
+		if _, err := client.StartBuilds(t.Context(), "w1", request, cloudapi.NewIdempotencyKey()); err == nil {
+			t.Errorf("%v was started", targets)
+		}
+	}
+	if count() != before+2 {
+		t.Error("a refused request started a build")
+	}
+}
+
 func TestCancelAndRetry(t *testing.T) {
 	cloud, server := newSandbox(t, cloudapi.RoleDeveloper)
 	client := signedIn(cloud, server)

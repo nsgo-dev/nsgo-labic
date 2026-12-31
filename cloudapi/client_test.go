@@ -74,6 +74,9 @@ func TestRequests(t *testing.T) {
 		`POST /workspaces/1/builds {"repository_id":"3","ref":"main","target":"ios"} key`: func() error {
 			return drop(c.StartBuild(ctx, "1", StartBuild{RepositoryID: "3", Ref: "main", Target: "ios"}, "key"))
 		},
+		`POST /workspaces/1/builds/batch {"repository_id":"3","ref":"v1","targets":["ios","web"]} key`: func() error {
+			return drop(c.StartBuilds(ctx, "1", StartBuilds{RepositoryID: "3", Ref: "v1", Targets: []string{"ios", "web"}}, "key"))
+		},
 		`GET /builds/4`:         func() error { return drop(c.Build(ctx, "4")) },
 		`POST /builds/4/cancel`: func() error { return drop(c.CancelBuild(ctx, "4")) },
 		`POST /builds/4/retry {"same_commit":true} key`: func() error {

@@ -2,12 +2,15 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/logging"
 )
 
 // Edition selects the deployment profile. Both profiles run the same code.
@@ -67,10 +70,14 @@ func DefaultAgentLimits() AgentLimits {
 
 type Config struct {
 	// Version is the program's, which the API tells its clients. It does not come from the environment.
-	Version          string
-	Edition          Edition
-	Brand            string
-	Listen           string
+	Version string
+	Edition Edition
+	Brand   string
+	Listen  string
+	// MetricsListen is the address for Prometheus. Nothing listens there when it is empty.
+	MetricsListen string
+	// LogFormat is "json" or "text" for logs without secrets that name the request and the build. When it is empty, the log looks as it always did.
+	LogFormat        string
 	BaseURL          string
 	DatabaseURL      string
 	SecretKey        []byte
@@ -133,6 +140,18 @@ func Load(getenv func(string) string) (Config, error) {
 
 	if value := getenv("LABIC_LISTEN"); value != "" {
 		cfg.Listen = value
+	}
+	cfg.MetricsListen = getenv("LABIC_METRICS_LISTEN")
+	if cfg.MetricsListen != "" && portOf(cfg.MetricsListen) == "" {
+		return Config{}, fmt.Errorf("LABIC_METRICS_LISTEN must be an address with a port, such as :9090")
+	}
+	if cfg.MetricsListen != "" && portOf(cfg.MetricsListen) == portOf(cfg.Listen) {
+		return Config{}, fmt.Errorf("LABIC_METRICS_LISTEN must not use the port of LABIC_LISTEN, which the public reaches")
+	}
+	switch cfg.LogFormat = getenv("LABIC_LOG_FORMAT"); cfg.LogFormat {
+	case "", logging.JSON, logging.Text:
+	default:
+		return Config{}, fmt.Errorf("LABIC_LOG_FORMAT must be json or text, got %q", cfg.LogFormat)
 	}
 
 	if value := getenv("LABIC_BASE_URL"); value != "" {
@@ -379,4 +398,13 @@ func (c Config) AllowSignup(login string) bool {
 // GitHubConfigured reports whether the OAuth application settings are present.
 func (c Config) GitHubConfigured() bool {
 	return c.GitHub.ClientID != "" && c.GitHub.ClientSecret != "" && c.GitHub.AppSlug != ""
+}
+
+// portOf returns the port of a listen address, on whichever interface, or an empty text.
+func portOf(address string) string {
+	_, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return ""
+	}
+	return port
 }

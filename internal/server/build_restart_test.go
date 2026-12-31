@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -224,12 +225,11 @@ func TestRestartAtEveryStep(t *testing.T) {
 					p := newPlatform(t, kind.bucket)
 					p.startAhead(t)
 					synctest.Test(t, func(t *testing.T) {
-						hit := false
+						hit := atomic.Bool{} // The runner has several requests under way.
 						p.intercept = func(r *http.Request) (*http.Response, error, bool) {
-							if hit || r.URL.Host != controlHost || r.URL.Path != step {
+							if r.URL.Host != controlHost || r.URL.Path != step || !hit.CompareAndSwap(false, true) {
 								return nil, nil, false
 							}
-							hit = true
 							if lost == "answer" {
 								if _, err := p.serve(r); err != nil {
 									t.Error(err)
@@ -242,8 +242,8 @@ func TestRestartAtEveryStep(t *testing.T) {
 							t.Fatal(err)
 						}
 						build := p.latest(t)
-						if !hit || build.Status != store.BuildSucceeded || len(p.machines.launched) != 1 || build.LaunchAttempts != 0 {
-							t.Fatalf("hit = %v, %d machines, build = %+v\n%s", hit, len(p.machines.launched), build, p.log(t, build.ID))
+						if !hit.Load() || build.Status != store.BuildSucceeded || len(p.machines.launched) != 1 || build.LaunchAttempts != 0 {
+							t.Fatalf("hit = %v, %d machines, build = %+v\n%s", hit.Load(), len(p.machines.launched), build, p.log(t, build.ID))
 						}
 						stored, err := p.store.BuildArtifacts(context.Background(), build.ID)
 						if err != nil || len(stored) != 2 || stored[0].Size != 3 {

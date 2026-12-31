@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/logging"
 )
 
 const manifests = "../../deploy/k8s"
@@ -55,6 +56,13 @@ func TestRunnerServiceSettings(t *testing.T) {
 // TestManifestSettings loads the settings of the example overlay, so a setting that is missing, refused or misspelled fails here and not in a cluster.
 func TestManifestSettings(t *testing.T) {
 	settings := manifestSettings(t, "base/labic.env", "example/settings.env", "example/secret.env")
+	metrics, err := os.ReadFile(filepath.Join(manifests, "metrics/kustomization.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, setting := range regexp.MustCompile(`"(LABIC_\w+)=([^"]*)"`).FindAllStringSubmatch(string(metrics), -1) {
+		settings[setting[1]] = setting[2]
+	}
 	read := map[string]bool{}
 	cfg, err := config.Load(func(name string) string {
 		read[name] = true
@@ -66,7 +74,7 @@ func TestManifestSettings(t *testing.T) {
 	if err := checkImageProtocol(cfg.Builds.GCP.Image); err != nil {
 		t.Error(err)
 	}
-	if cfg.JobsEnabled || !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || cfg.Builds.KMSKey == "" || len(cfg.TrustedProxies) == 0 {
+	if cfg.JobsEnabled || !cfg.Builds.Enabled || !cfg.GitHubConfigured() || cfg.GitHub.WebhookSecret == "" || cfg.Builds.S3.BucketURL == "" || cfg.Builds.KMSKey == "" || len(cfg.TrustedProxies) == 0 || cfg.MetricsListen == "" || cfg.LogFormat != logging.JSON {
 		t.Fatalf("the example is not complete: %+v", cfg)
 	}
 	// Google's client reads this one itself.
@@ -105,6 +113,44 @@ func TestAlertsMatchTheCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	source := sourceText(t)
+	filters := regexp.MustCompile(`\|[=~] "([^"]+)"`).FindAllStringSubmatch(string(rules), -1)
+	if alerts := strings.Count(string(rules), "- alert: "); alerts == 0 || len(filters) != alerts {
+		t.Fatalf("%d filters for %d alerts", len(filters), alerts)
+	}
+	for _, filter := range filters {
+		for message := range strings.SplitSeq(filter[1], "|") {
+			if !strings.Contains(source, `"`+message) {
+				t.Errorf("no code logs %q", message)
+			}
+		}
+	}
+	checkRunbookLinks(t, string(rules))
+}
+
+// TestMetricAlertsMatchTheCode does the same for the rules of Prometheus.
+func TestMetricAlertsMatchTheCode(t *testing.T) {
+	rules, err := os.ReadFile("../../deploy/prometheus/rules.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := sourceText(t)
+	alerts := strings.Count(string(rules), "- alert: ")
+	names := regexp.MustCompile(`\blabic_\w+`).FindAllString(string(rules), -1)
+	if alerts == 0 || len(names) < alerts || strings.Count(string(rules), "runbook_url: ") != alerts {
+		t.Fatalf("%d metrics for %d alerts", len(names), alerts)
+	}
+	for _, name := range names {
+		if !strings.Contains(source, `"`+name+`"`) {
+			t.Errorf("no code has the metric %s", name)
+		}
+	}
+	checkRunbookLinks(t, string(rules))
+}
+
+// sourceText is the code of the control plane without its tests.
+func sourceText(t *testing.T) string {
+	t.Helper()
 	source := strings.Builder{}
 	for _, root := range []string{".", "../../internal"} {
 		if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -118,18 +164,11 @@ func TestAlertsMatchTheCode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	filters := regexp.MustCompile(`\|[=~] "([^"]+)"`).FindAllStringSubmatch(string(rules), -1)
-	if alerts := strings.Count(string(rules), "- alert: "); alerts == 0 || len(filters) != alerts {
-		t.Fatalf("%d filters for %d alerts", len(filters), alerts)
-	}
-	for _, filter := range filters {
-		for message := range strings.SplitSeq(filter[1], "|") {
-			if !strings.Contains(source.String(), `"`+message) {
-				t.Errorf("no code logs %q", message)
-			}
-		}
-	}
+	return source.String()
+}
 
+func checkRunbookLinks(t *testing.T, rules string) {
+	t.Helper()
 	runbook, err := os.ReadFile("../../docs/runbook.md")
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +179,7 @@ func TestAlertsMatchTheCode(t *testing.T) {
 			sections[strings.ReplaceAll(strings.ToLower(strings.TrimSpace(title)), " ", "-")] = true
 		}
 	}
-	for _, link := range regexp.MustCompile(`runbook\.md#(\S+)`).FindAllStringSubmatch(string(rules), -1) {
+	for _, link := range regexp.MustCompile(`runbook\.md#(\S+)`).FindAllStringSubmatch(rules, -1) {
 		if !sections[link[1]] {
 			t.Errorf("the runbook has no section %s", link[1])
 		}

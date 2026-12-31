@@ -104,6 +104,9 @@ type Page[T any] struct {
 	Next  string `json:"next"`
 }
 
+// FeatureBatch is in Meta.Features when the server starts builds of several targets with one request.
+const FeatureBatch = "build_batch"
+
 // Meta says what a server offers. It needs no token.
 type Meta struct {
 	ServerVersion string `json:"server_version"`
@@ -330,6 +333,18 @@ type StartBuild struct {
 	Ref          string `json:"ref"`
 	Target       string `json:"target"`
 	Channel      string `json:"channel,omitempty"`
+	// AppDir is the folder of the app in the repository, its root when empty.
+	AppDir  string        `json:"app_dir,omitempty"`
+	Pool    Pool          `json:"pool,omitempty"`
+	Signing SigningPolicy `json:"signing,omitempty"`
+}
+
+// StartBuilds asks for one build for each target, all of the same commit. The server starts all of them or none.
+type StartBuilds struct {
+	RepositoryID string   `json:"repository_id"`
+	Ref          string   `json:"ref"`
+	Targets      []string `json:"targets"`
+	Channel      string   `json:"channel,omitempty"`
 	// AppDir is the folder of the app in the repository, its root when empty.
 	AppDir  string        `json:"app_dir,omitempty"`
 	Pool    Pool          `json:"pool,omitempty"`

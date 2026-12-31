@@ -90,12 +90,12 @@ func (s *Server) handleBuildUpload(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	plan, err := s.workspacePlan(r.Context(), build.WorkspaceID)
 	if err != nil {
-		s.runnerFailure(w, build.ID, "load the plan of a build", err)
+		s.runnerFailure(w, r, build.ID, "load the plan of a build", err)
 		return
 	}
 	random, err := randomToken()
 	if err != nil {
-		s.runnerFailure(w, build.ID, "name a package", err)
+		s.runnerFailure(w, r, build.ID, "name a package", err)
 		return
 	}
 	artifact.StorageKey = fmt.Sprintf("%d/%d/%s", build.WorkspaceID, build.ID, random)
@@ -112,7 +112,7 @@ func (s *Server) handleBuildUpload(w http.ResponseWriter, r *http.Request) {
 		refuseRunner(w, refuse(quota.Code, quota.Reason))
 		return
 	case err != nil:
-		s.runnerFailure(w, build.ID, "reserve a package", err)
+		s.runnerFailure(w, r, build.ID, "reserve a package", err)
 		return
 	}
 	grant := buildrunner.Grant{Stored: !artifact.Pending}
@@ -130,7 +130,7 @@ func (s *Server) announced(w http.ResponseWriter, r *http.Request, buildID int64
 		return store.BuildArtifact{}, false
 	}
 	if err != nil {
-		s.runnerFailure(w, buildID, "load a package", err)
+		s.runnerFailure(w, r, buildID, "load a package", err)
 		return store.BuildArtifact{}, false
 	}
 	return artifact, true
@@ -166,10 +166,10 @@ func (s *Server) handleBuildCommit(w http.ResponseWriter, r *http.Request) {
 	}
 	done := make(chan *cloudapi.Error, 1)
 	ctx := context.WithoutCancel(r.Context())
-	go func() {
+	go s.guard("store package", func() {
 		defer release()
 		done <- s.checkPackage(ctx, bucket, build, artifact)
-	}()
+	})
 	select {
 	case refused := <-done:
 		answerStored(w, refused)
@@ -192,7 +192,7 @@ func (s *Server) checkPackage(ctx context.Context, bucket blob.Direct, build sto
 		return errNotArrived
 	case errors.Is(err, blob.ErrDiffers):
 		if err := bucket.Delete(ctx, artifact.StorageKey); err != nil {
-			slog.Error("delete a wrong package failed", "build", build.ID, "error", err)
+			slog.ErrorContext(ctx, "delete a wrong package failed", "build", build.ID, "error", err)
 		}
 		return refuseField(cloudapi.CodeInvalidField, "sha256", "the package that arrived does not have the announced size and SHA-256")
 	}
@@ -215,9 +215,9 @@ func (s *Server) commitPackage(ctx context.Context, build store.Build, artifact 
 func (s *Server) storageFault(ctx context.Context, buildID int64, step string, cause error) *cloudapi.Error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	slog.Error("store package failed", "build", buildID, "step", step, "error", cause)
+	slog.ErrorContext(ctx, "store package failed", "build", buildID, "step", step, "error", cause)
 	if err := s.store.SetBuildFault(ctx, buildID); err != nil {
-		slog.Error("record a storage fault failed", "build", buildID, "error", err)
+		slog.ErrorContext(ctx, "record a storage fault failed", "build", buildID, "error", err)
 	}
 	return refuse(cloudapi.CodeInternal, "NSGo Cloud could not store the package")
 }
@@ -264,7 +264,7 @@ func (s *Server) handleBuildArtifact(w http.ResponseWriter, r *http.Request) {
 	case body.err != nil && errors.As(body.err, new(*http.MaxBytesError)), err == nil && (size != artifact.Size || digest != artifact.SHA256):
 		refuseRunner(w, refuseField(cloudapi.CodeInvalidField, "sha256", "the package does not have the announced size and SHA-256"))
 	case body.err != nil:
-		slog.Warn("a package upload stopped", "build", build.ID, "error", body.err)
+		slog.WarnContext(r.Context(), "a package upload stopped", "build", build.ID, "error", body.err)
 		refuseRunner(w, refuse(cloudapi.CodeInvalidField, "the package did not arrive completely"))
 	case err != nil:
 		refuseRunner(w, s.storageFault(ctx, build.ID, "receive", err))

@@ -29,6 +29,8 @@ type memoryBuilds struct {
 	machines  []*BuildMachine
 	pause     BuildPause
 	downloads map[downloadKey]PackageUsage
+	// lastLaunch says when a build of a workspace got a machine last.
+	lastLaunch map[int64]time.Time
 }
 
 func (m *Memory) buildUsageLocked(workspaceID int64, periodStart time.Time) BuildUsage {
@@ -62,101 +64,50 @@ func (m *Memory) BuildUsage(_ context.Context, workspaceID int64, periodStart ti
 	return m.buildUsageLocked(workspaceID, periodStart), nil
 }
 
-func (m *Memory) CreateBuild(_ context.Context, b Build, limits BuildLimits, periodStart, now time.Time) (Build, error) {
+func (m *Memory) CreateBuild(ctx context.Context, b Build, limits BuildLimits, periodStart, now time.Time) (Build, error) {
+	return onlyBuild(m.CreateBuilds(ctx, []Build{b}, limits, periodStart, now))
+}
+
+func (m *Memory) CreateBuilds(_ context.Context, builds []Build, limits BuildLimits, periodStart, now time.Time) ([]Build, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	w := m.liveWorkspaceLocked(b.WorkspaceID)
+	w := m.liveWorkspaceLocked(builds[0].WorkspaceID)
 	if w == nil {
-		return Build{}, ErrNotFound
+		return nil, ErrNotFound
 	}
-	if b.DeliveryID != "" && m.events.ran(b.DeliveryID, b.TriggerID) {
-		return Build{}, ErrConflict
+	request, err := m.apiRequestLocked(builds[0].APIRequestID)
+	if err != nil {
+		return nil, err
 	}
-	if limits.Free != nil {
-		if err := freeAllowanceError(w.PersonalUserID == limits.Free.UserID, m.exit.holds[limits.Free.Key].After(now)); err != nil {
-			return Build{}, err
+	created, before := []Build{}, len(m.builds.builds)
+	for _, b := range builds {
+		if b.DeliveryID != "" && m.events.ran(b.DeliveryID, b.TriggerID) {
+			m.builds.builds = m.builds.builds[:before]
+			return nil, ErrConflict
 		}
+		if limits.Free != nil {
+			if err := freeAllowanceError(w.PersonalUserID == limits.Free.UserID, m.exit.holds[limits.Free.Key].After(now)); err != nil {
+				m.builds.builds = m.builds.builds[:before]
+				return nil, err
+			}
+		}
+		minutes, err := admitBuild(limits, m.buildUsageLocked(b.WorkspaceID, periodStart), b.CreditsPerMinute)
+		if err != nil {
+			m.builds.builds = m.builds.builds[:before]
+			return nil, err
+		}
+		b.DeliveryID, b.TriggerID, b.CommitStatus, b.APIRequestID = "", 0, "", 0
+		b.ID, b.Status, b.MaxMinutes, b.CreatedAt, b.IncludedCredits = m.id(), BuildQueued, minutes, now, limits.Credits
+		m.builds.builds = append(m.builds.builds, &buildRow{Build: b})
+		created = append(created, b)
 	}
-	minutes, err := admitBuild(limits, m.buildUsageLocked(b.WorkspaceID, periodStart), b.CreditsPerMinute)
-	if err != nil {
-		return Build{}, err
-	}
-	request, err := m.apiRequestLocked(b.APIRequestID)
-	if err != nil {
-		return Build{}, err
-	}
-	asked := b
-	b.DeliveryID, b.TriggerID, b.CommitStatus, b.APIRequestID = "", 0, "", 0
-	b.ID, b.Status, b.MaxMinutes, b.CreatedAt, b.IncludedCredits = m.id(), BuildQueued, minutes, now, limits.Credits
 	if request != nil {
-		request.BuildID = b.ID
+		request.BuildID, request.BuildIDs = created[0].ID, buildIDs(created)
 	}
-	m.builds.builds = append(m.builds.builds, &buildRow{Build: b})
-	m.linkBuildLocked(b.ID, asked, now)
-	return b, nil
-}
-
-func (m *Memory) launchLocked(workspaceID, hostID int64, os string, pool BuildPool, l Launch, now time.Time) (Build, error) {
-	var next *buildRow
-	own, platform := 0, 0
-	for _, b := range m.builds.builds {
-		if b.Status == BuildLaunching || b.Status == BuildRunning {
-			if b.Pool == PoolPlatform && b.HostID != 0 {
-				platform++
-			}
-			if b.WorkspaceID == workspaceID {
-				own++
-			}
-		}
-		if next == nil && b.WorkspaceID == workspaceID && b.Status == BuildQueued && b.HostOS == os && b.Pool == pool && (b.NotBefore == nil || !b.NotBefore.After(now)) && !slices.Contains(l.Held, b.ID) {
-			next = b
-		}
+	for i, b := range created {
+		m.linkBuildLocked(b.ID, builds[i], now)
 	}
-	for _, machine := range m.builds.machines {
-		if machine.DeletedAt == nil {
-			platform++
-		}
-	}
-	if m.builds.pause.Reason != "" || next == nil || m.liveWorkspaceLocked(workspaceID) == nil || own >= l.WorkspaceMax || (pool == PoolPlatform && platform >= l.PlatformMax) {
-		return Build{}, ErrNotFound
-	}
-	if hostID == 0 && !l.Budget.Admits(m.machineUseLocked(now).Reserved, next.MaxMinutes, now) {
-		return Build{}, ErrNotFound
-	}
-	next.Status, next.launchHash, next.LaunchedAt, next.HostID = BuildLaunching, l.TokenHash, &now, hostID
-	next.RunnerID = buildRunnerID(next.ID, l.RunnerSuffix)
-	if hostID == 0 {
-		m.builds.machines = append(m.builds.machines, &BuildMachine{Name: next.RunnerID, BuildID: next.ID, CreatedAt: now})
-	}
-	return next.Build, nil
-}
-
-func (m *Memory) LaunchNextBuild(_ context.Context, workspaceID int64, l Launch, now time.Time) (Build, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.launchLocked(workspaceID, 0, OSLinux, PoolPlatform, l, now)
-}
-
-func (m *Memory) LaunchHostBuild(_ context.Context, workspaceID int64, host BuildHost, l Launch, now time.Time) (Build, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if host.WorkspaceID != 0 && host.WorkspaceID != workspaceID {
-		return Build{}, ErrNotFound
-	}
-	return m.launchLocked(workspaceID, host.ID, host.OS, host.Pool(), l, now)
-}
-
-func (m *Memory) WaitingWorkspaces(_ context.Context, host BuildHost) ([]int64, error) {
-	out, seen := []int64{}, map[int64]bool{}
-	for _, b := range m.selectBuilds(func(b Build) bool {
-		return b.Status == BuildQueued && b.HostOS == host.OS && b.Pool == host.Pool() && (host.WorkspaceID == 0 || b.WorkspaceID == host.WorkspaceID)
-	}) {
-		if !seen[b.WorkspaceID] {
-			seen[b.WorkspaceID] = true
-			out = append(out, b.WorkspaceID)
-		}
-	}
-	return out, nil
+	return created, nil
 }
 
 func (m *Memory) HostBuilds(_ context.Context, hostID int64) ([]Build, error) {

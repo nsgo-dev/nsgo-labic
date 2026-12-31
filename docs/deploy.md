@@ -104,6 +104,8 @@ With the gcp launcher, the server refuses to start without the key unless `LABIC
    kubectl label namespace <proxy-namespace> labic.nsgo.dev/proxy=true
    ```
 
+   The component `deploy/k8s/metrics` in the example opens a second port to the namespace of Prometheus, with the label `labic.nsgo.dev/monitoring=true`. Pin it to the same tag as the base, or remove it if you have no Prometheus.
+
 6. Apply the overlay, for example as an Argo CD `Application` with the option `CreateNamespace=true`.
 
 The policy only opens port 443 to public addresses and port 5432 to the pods of `labic-db`. A database outside the cluster needs one more egress rule, and so does a mail server. Policies add up, so the overlay gets one of its own:
@@ -219,7 +221,19 @@ Run a restore drill before the first customer, and after each PostgreSQL upgrade
 
 - Let a service outside the cluster request `<base-url>/healthz` every minute. It answers `ok` only while the database works. This is the only alert that still arrives when the cluster is down.
 - `deploy/k8s/base/alerts.yaml` holds alert rules for Loki, on log messages of the container `labic-server`. They are in the ConfigMap `labic-alerts` with the label `loki_rule`, which the rule sidecar of Loki's Helm chart looks for. By default it looks only in its own namespace: set `sidecar.rules.searchNamespace: ALL`, and `sidecar.rules.folder` to the folder of the tenant, `/rules/fake` when Loki has no tenants. For another log system, copy the messages.
+- **Metrics.** With `LABIC_METRICS_LISTEN=:9090`, the control plane answers Prometheus at `/metrics` on that port, without a sign-in. It must not be the port of `LABIC_LISTEN`, and the public address must not lead to it. [`deploy/prometheus`](../deploy/prometheus) holds alert rules and an example of the scrape configuration. The numbers name systems, plans, states and parts of the service, and never a workspace, a repository or a person.
+- **Structured logs.** `LABIC_LOG_FORMAT=json` writes one JSON object for each line, and `text` the same as `key=value`. Both add a line for every request with its route, status and time, but not its address, and an id that the answer has in `X-Request-Id` and API errors in `request_id`. Lines about a build have its number in `build`. Query strings, tokens, cookies and signatures are cut out of every line, also inside the errors of GitHub, the bucket and Google Cloud. Without the setting, the log has its old format and no lines for requests.
 - Each alert links to its section of [the runbook](runbook.md).
+
+The Deployment has three probes:
+
+| Probe | Path | It fails |
+|-------|------|----------|
+| Startup | `/healthz` | Until the previous process has given up the database and this one has migrated it |
+| Readiness | `/readyz` | Until the database has answered once, while the process stops, and after the database was away for two minutes. A shorter failure changes nothing: this process is the only one, and its error pages say more than those of a proxy without a server |
+| Liveness | `/static/favicon.svg` | Only when the process does not answer at all. A restart brings no database back |
+
+An image from before `/readyz` never becomes ready with this base, so take the base and the image from the same release.
 
 ## Upgrade
 

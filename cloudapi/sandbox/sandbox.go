@@ -85,7 +85,7 @@ type token struct {
 // answer is what an idempotency key was answered with.
 type answer struct {
 	request string
-	build   string
+	builds  []string
 }
 
 // New returns a server where login signs in.
@@ -93,7 +93,7 @@ func New(login string) *Server {
 	s := &Server{
 		User: cloudapi.User{ID: "1", Login: login},
 		Meta: cloudapi.Meta{
-			ServerVersion: "sandbox", MinimumClients: map[string]string{}, Features: []string{},
+			ServerVersion: "sandbox", MinimumClients: map[string]string{}, Features: []string{cloudapi.FeatureBatch},
 			CreditRates: map[string]int64{"linux": 1, "windows": 2, "macos": 6},
 		},
 		changed: make(chan struct{}), codes: map[string]code{}, tokens: map[string]*token{}, answers: map[string]answer{}, files: map[string][]byte{},
@@ -124,6 +124,7 @@ func New(login string) *Server {
 	signedIn("GET /workspaces/{w}/targets", cloudapi.ScopeRead, s.listTargets)
 	signedIn("GET /workspaces/{w}/builds", cloudapi.ScopeRead, s.listBuilds)
 	signedIn("POST /workspaces/{w}/builds", cloudapi.ScopeBuild, s.start)
+	signedIn("POST /workspaces/{w}/builds/batch", cloudapi.ScopeBuild, s.startBatch)
 	signedIn("GET /builds/{b}", cloudapi.ScopeRead, s.showBuild)
 	signedIn("POST /builds/{b}/cancel", cloudapi.ScopeBuild, s.cancel)
 	signedIn("POST /builds/{b}/retry", cloudapi.ScopeBuild, s.retry)
@@ -371,8 +372,8 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, h func(*http.Req
 		out, err = h(r)
 	}
 	status := http.StatusOK
-	if created, ok := out.(createdBuild); ok {
-		status, out = http.StatusCreated, created.BuildDetail
+	if made, ok := out.(created); ok {
+		status, out = http.StatusCreated, made.body
 	}
 	if err != nil {
 		refused, ok := errors.AsType[*cloudapi.Error](err)
@@ -597,8 +598,8 @@ func (s *Server) listBuilds(r *http.Request, _ *token) (any, error) {
 	return out, nil
 }
 
-// createdBuild is answered with status 201.
-type createdBuild struct{ cloudapi.BuildDetail }
+// created is answered with status 201.
+type created struct{ body any }
 
 func (s *Server) detail(b *build, t *token) cloudapi.BuildDetail {
 	out := b.BuildDetail
@@ -609,8 +610,8 @@ func (s *Server) detail(b *build, t *token) cloudapi.BuildDetail {
 	return out
 }
 
-// once answers a repeated change with its first build. The caller holds the lock.
-func (s *Server) once(r *http.Request, t *token, request any, create func() (*build, error)) (any, error) {
+// once answers a repeated change with its first builds. The caller holds the lock.
+func (s *Server) once(r *http.Request, request any, create func() ([]*build, error), show func([]*build) any) (any, error) {
 	key := r.Header.Get(cloudapi.IdempotencyHeader)
 	if key == "" {
 		return nil, invalid(cloudapi.IdempotencyHeader)
@@ -620,17 +621,30 @@ func (s *Server) once(r *http.Request, t *token, request any, create func() (*bu
 		if before.request != body {
 			return nil, refuse(http.StatusConflict, cloudapi.CodeIdempotencyConflict)
 		}
-		return createdBuild{s.detail(s.build(before.build), t)}, nil
+		started := []*build{}
+		for _, id := range before.builds {
+			started = append(started, s.build(id))
+		}
+		return created{show(started)}, nil
 	}
-	b, err := create()
+	started, err := create()
 	if err != nil {
 		return nil, err
 	}
-	s.answers[key] = answer{request: body, build: b.ID}
-	if s.OnStart != nil {
-		go s.OnStart(b.Build)
+	ids := []string{}
+	for _, b := range started {
+		ids = append(ids, b.ID)
+		if s.OnStart != nil {
+			go s.OnStart(b.Build)
+		}
 	}
-	return createdBuild{s.detail(b, t)}, nil
+	s.answers[key] = answer{request: body, builds: ids}
+	return created{show(started)}, nil
+}
+
+// one shows the build of a request for a single one.
+func (s *Server) one(t *token) func([]*build) any {
+	return func(started []*build) any { return s.detail(started[0], t) }
 }
 
 func (s *Server) start(r *http.Request, t *token) (any, error) {
@@ -644,38 +658,87 @@ func (s *Server) start(r *http.Request, t *token) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.once(r, t, in, func() (*build, error) {
-		repository := slices.IndexFunc(w.repositories, func(r cloudapi.Repository) bool { return r.ID == in.RepositoryID })
-		target := slices.IndexFunc(w.targets, func(t cloudapi.Target) bool { return t.ID == in.Target })
-		if in.Pool == "" {
-			in.Pool = cloudapi.PoolPlatform
+	return s.once(r, in, func() ([]*build, error) {
+		b, err := s.check(w, in)
+		if err != nil {
+			return nil, err
 		}
-		switch {
-		case !w.mayBuild():
-			return nil, refuse(http.StatusForbidden, cloudapi.CodeForbiddenRole)
-		case w.Suspended != "":
-			return nil, refuse(http.StatusForbidden, cloudapi.CodeWorkspaceSuspended)
-		case repository < 0:
-			return nil, refuseField(http.StatusNotFound, cloudapi.CodeNotFound, "repository_id")
-		case target < 0 || !slices.Contains(w.targets[target].Pools, in.Pool):
-			return nil, refuseField(http.StatusBadRequest, cloudapi.CodeTargetUnavailable, "target")
-		case in.Channel != "" && (in.Channel != cloudapi.ChannelStore || !w.targets[target].Store):
-			return nil, invalid("channel")
-		case in.Ref == "" || strings.Contains(in.Ref, ".."):
-			return nil, invalid("ref")
-		case strings.HasPrefix(in.AppDir, "/") || strings.Contains(in.AppDir, ".."):
-			return nil, invalid("app_dir")
-		case strings.HasPrefix(in.Ref, "missing"):
-			return nil, refuseField(http.StatusBadRequest, cloudapi.CodeRefNotFound, "ref")
-		case w.Usage.IncludedCredits != nil && w.Usage.Credits+w.Usage.Reserved >= *w.Usage.IncludedCredits+max(w.Usage.Balance, 0):
-			return nil, refuse(http.StatusPaymentRequired, cloudapi.CodeCreditsExhausted)
+		return []*build{s.queue(w, b)}, nil
+	}, s.one(t))
+}
+
+func (s *Server) startBatch(r *http.Request, _ *token) (any, error) {
+	in, err := read[cloudapi.StartBuilds](r)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, err := s.workspace(r)
+	if err != nil {
+		return nil, err
+	}
+	return s.once(r, in, func() ([]*build, error) {
+		checked, started := []cloudapi.Build{}, []*build{}
+		for i, target := range in.Targets {
+			if slices.Contains(in.Targets[:i], target) {
+				return nil, invalid("target")
+			}
+			b, err := s.check(w, cloudapi.StartBuild{RepositoryID: in.RepositoryID, Ref: in.Ref, Target: target, Channel: in.Channel, AppDir: in.AppDir, Pool: in.Pool, Signing: in.Signing})
+			if err != nil {
+				return nil, err
+			}
+			checked = append(checked, b)
 		}
-		sum := sha256.Sum256([]byte(w.repositories[repository].FullName + in.Ref + strconv.Itoa(len(s.builds))))
-		return s.queue(w, cloudapi.Build{
-			Repository: w.repositories[repository].FullName, Private: w.repositories[repository].Private,
-			Ref: in.Ref, CommitSHA: hex.EncodeToString(sum[:20]), Target: in.Target, Channel: in.Channel,
-		}), nil
+		if len(checked) == 0 {
+			return nil, invalid("target")
+		}
+		for _, b := range checked {
+			started = append(started, s.queue(w, b))
+		}
+		return started, nil
+	}, func(started []*build) any {
+		page := cloudapi.Page[cloudapi.Build]{Items: []cloudapi.Build{}}
+		for _, b := range started {
+			page.Items = append(page.Items, b.Build)
+		}
+		return page
 	})
+}
+
+// check returns the build that a request asks for.
+func (s *Server) check(w *workspace, in cloudapi.StartBuild) (cloudapi.Build, error) {
+	refused := func(err error) (cloudapi.Build, error) { return cloudapi.Build{}, err }
+	repository := slices.IndexFunc(w.repositories, func(r cloudapi.Repository) bool { return r.ID == in.RepositoryID })
+	target := slices.IndexFunc(w.targets, func(t cloudapi.Target) bool { return t.ID == in.Target })
+	if in.Pool == "" {
+		in.Pool = cloudapi.PoolPlatform
+	}
+	switch {
+	case !w.mayBuild():
+		return refused(refuse(http.StatusForbidden, cloudapi.CodeForbiddenRole))
+	case w.Suspended != "":
+		return refused(refuse(http.StatusForbidden, cloudapi.CodeWorkspaceSuspended))
+	case repository < 0:
+		return refused(refuseField(http.StatusNotFound, cloudapi.CodeNotFound, "repository_id"))
+	case target < 0 || !slices.Contains(w.targets[target].Pools, in.Pool):
+		return refused(refuseField(http.StatusBadRequest, cloudapi.CodeTargetUnavailable, "target"))
+	case in.Channel != "" && (in.Channel != cloudapi.ChannelStore || !w.targets[target].Store):
+		return refused(invalid("channel"))
+	case in.Ref == "" || strings.Contains(in.Ref, ".."):
+		return refused(invalid("ref"))
+	case strings.HasPrefix(in.AppDir, "/") || strings.Contains(in.AppDir, ".."):
+		return refused(invalid("app_dir"))
+	case strings.HasPrefix(in.Ref, "missing"):
+		return refused(refuseField(http.StatusBadRequest, cloudapi.CodeRefNotFound, "ref"))
+	case w.Usage.IncludedCredits != nil && w.Usage.Credits+w.Usage.Reserved >= *w.Usage.IncludedCredits+max(w.Usage.Balance, 0):
+		return refused(refuse(http.StatusPaymentRequired, cloudapi.CodeCreditsExhausted))
+	}
+	sum := sha256.Sum256([]byte(w.repositories[repository].FullName + in.Ref + strconv.Itoa(len(s.builds))))
+	return cloudapi.Build{
+		Repository: w.repositories[repository].FullName, Private: w.repositories[repository].Private,
+		Ref: in.Ref, CommitSHA: hex.EncodeToString(sum[:20]), Target: in.Target, Channel: in.Channel,
+	}, nil
 }
 
 func (s *Server) queue(w *workspace, b cloudapi.Build) *build {
@@ -733,7 +796,7 @@ func (s *Server) retry(r *http.Request, t *token) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.once(r, t, in, func() (*build, error) {
+	return s.once(r, in, func() ([]*build, error) {
 		if !b.workspace.mayBuild() {
 			return nil, refuse(http.StatusForbidden, cloudapi.CodeForbiddenRole)
 		}
@@ -742,8 +805,8 @@ func (s *Server) retry(r *http.Request, t *token) (any, error) {
 			sum := sha256.Sum256([]byte(again.CommitSHA))
 			again.CommitSHA = hex.EncodeToString(sum[:20])
 		}
-		return s.queue(b.workspace, again), nil
-	})
+		return []*build{s.queue(b.workspace, again)}, nil
+	}, s.one(t))
 }
 
 func (s *Server) logs(r *http.Request, _ *token) (any, error) {

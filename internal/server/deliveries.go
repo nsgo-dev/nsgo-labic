@@ -103,7 +103,7 @@ func (s *Server) redeliverFailed(ctx context.Context, now time.Time) (int, error
 		}
 		asked[guid] = redeliveryAttempt{attempts + 1, now}
 		if err := s.github.RedeliverWebhook(ctx, failed.id); errors.Is(err, githubclient.ErrGone) {
-			slog.Warn("github cannot send a webhook again", "delivery", guid, "error", err)
+			slog.WarnContext(ctx, "github cannot send a webhook again", "delivery", guid, "error", err)
 			continue
 		} else if err != nil {
 			return sent, err

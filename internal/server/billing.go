@@ -221,7 +221,7 @@ func (s *Server) handlePlanPortal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) stripeFailure(w http.ResponseWriter, r *http.Request, err error) {
-	slog.Error("stripe request failed", "error", err)
+	slog.ErrorContext(r.Context(), "stripe request failed", "error", err)
 	s.fail(w, r, http.StatusBadGateway, "The payment service did not answer. Try again.")
 }
 
@@ -238,7 +238,7 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	// An error makes Stripe send the event again.
 	if err := s.applyStripeEvent(r.Context(), event); err != nil {
-		slog.Error("apply stripe event failed", "event", event.ID, "type", event.Type, "error", err)
+		slog.ErrorContext(r.Context(), "apply stripe event failed", "event", event.ID, "type", event.Type, "error", err)
 		writeJSONError(w, http.StatusInternalServerError, "could not apply the event")
 		return
 	}
@@ -261,7 +261,7 @@ func (s *Server) applyStripeEvent(ctx context.Context, event stripe.Event) error
 		return s.syncPayment(ctx, event.PaymentIntent)
 	case "radar.early_fraud_warning.created":
 		// A refund now can prevent a dispute, and a person decides about it.
-		slog.Warn("stripe reports a possibly fraudulent payment", "charge", event.Charge)
+		slog.WarnContext(ctx, "stripe reports a possibly fraudulent payment", "charge", event.Charge)
 		return nil
 	case "invoice.paid", "invoice.payment_failed":
 		return s.syncStripePlan(ctx, event.Customer)
@@ -280,13 +280,13 @@ func (s *Server) syncPurchase(ctx context.Context, sessionID string) error {
 	}
 	if purchase.Packs == 0 {
 		if purchase.Paid {
-			slog.Error("a paid checkout has no known price, so it added no credits", "session", sessionID)
+			slog.ErrorContext(ctx, "a paid checkout has no known price, so it added no credits", "session", sessionID)
 		}
 		return nil
 	}
 	workspace, err := s.store.WorkspaceByStripeCustomer(ctx, purchase.Customer)
 	if errors.Is(err, store.ErrNotFound) {
-		slog.Error("credits were paid by an unknown customer", "session", sessionID)
+		slog.ErrorContext(ctx, "credits were paid by an unknown customer", "session", sessionID)
 		return nil
 	}
 	if err != nil {
@@ -344,7 +344,7 @@ func (s *Server) syncPayment(ctx context.Context, paymentIntent string) error {
 	purchase, err := s.store.CreditPurchase(ctx, paymentIntent)
 	if errors.Is(err, store.ErrNotFound) {
 		if action != "" {
-			slog.Warn("a plan payment was refunded or disputed", "workspace", workspace.ID, "action", action)
+			slog.WarnContext(ctx, "a plan payment was refunded or disputed", "workspace", workspace.ID, "action", action)
 			s.auditWorkspace(ctx, workspace.ID, "stripe", action, "plan")
 		}
 		return nil
@@ -412,7 +412,7 @@ func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
 	if !next.Paid() {
 		if len(subscriptions) > 0 {
 			// The customer pays for something, so nothing is taken away.
-			slog.Error("a subscription has no known price", "workspace", workspace.ID)
+			slog.ErrorContext(ctx, "a subscription has no known price", "workspace", workspace.ID)
 			return nil
 		}
 		if !workspace.PlanFromStripe {
@@ -421,7 +421,7 @@ func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
 		}
 	}
 	if len(subscriptions) > 1 {
-		slog.Error("a customer has several subscriptions", "workspace", workspace.ID)
+		slog.ErrorContext(ctx, "a customer has several subscriptions", "workspace", workspace.ID)
 	}
 	failed := state.PastDue && !workspace.PlanPastDue
 	if failed {
@@ -433,6 +433,8 @@ func (s *Server) syncStripePlan(ctx context.Context, customer string) error {
 	if err := s.store.SetSubscriptionPlan(ctx, workspace.ID, next.ID, state.PastDue, state.EndsAt); err != nil {
 		return err
 	}
+	// The builds that waited for a place may start with the new plan.
+	s.scheduleBuilds()
 	if next.ID != workspace.Plan {
 		s.auditWorkspace(ctx, workspace.ID, "stripe", "plan_changed", next.ID)
 	}

@@ -197,6 +197,8 @@ With `LABIC_RUNNERS_FILE`, each queued job that asks for a class of the file get
 | `LABIC_EDITION` | no | `community` | `community` or `official` |
 | `LABIC_BRAND` | no | `Labic` | Name shown in the UI |
 | `LABIC_LISTEN` | no | `:8080` | Listen address |
+| `LABIC_METRICS_LISTEN` | no | - | Address for [Prometheus](docs/deploy.md#watch), such as `:9090`. Keep it off the internet |
+| `LABIC_LOG_FORMAT` | no | - | `json` or `text` for [logs](docs/deploy.md#watch) that name the request and leave out secrets |
 | `LABIC_BASE_URL` | no | `http://localhost:8080` | Public URL; `https` turns on secure cookies |
 | `LABIC_TRUSTED_PROXIES` | no | - | Comma-separated networks whose `X-Forwarded-For` header names the client, such as `10.42.0.0/16` |
 | `LABIC_DATABASE_URL` | yes | - | PostgreSQL connection string; direct, not through a transaction pooler |

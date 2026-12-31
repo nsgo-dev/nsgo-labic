@@ -163,7 +163,7 @@ func (s *Server) sourceRefusal(ctx context.Context, build store.Build, source st
 	case errors.Is(err, githubclient.ErrGone):
 		return "the GitHub App has no access to it there", nil
 	case errors.Is(err, githubclient.ErrRefused):
-		slog.Warn("github refused to check the access for a source repository", "build", build.ID, "error", err)
+		slog.WarnContext(ctx, "github refused to check the access for a source repository", "build", build.ID, "error", err)
 		return "GitHub did not confirm access to it", nil
 	case err != nil:
 		return "", err

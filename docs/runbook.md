@@ -42,9 +42,17 @@ kubectl -n nsgo-cloud exec deployment/labic -- labic-server check
 
 3. macOS builds wait for a [build host](build-hosts.md). `labic-server build-host` lists when each was last seen.
 4. `a build machine did not claim its build` means that machines start but do not reach the control plane: a broken image, a closed network or a wrong `LABIC_BUILD_RUNNER_URL`. Read `gcloud compute instances get-serial-port-output <name> --zone=<zone>` while the next one boots. After three such machines, a build ends without a charge, and its owner has to start it again. `a build machine speaks another protocol` means that the machine image and the control plane are of different releases: [update both](deploy.md#upgrade). When a new machine image is to blame, [go back to the previous one](builds.md#image). `prepare build failed` names what the control plane could not get for a build, such as a repository token or a signing credential.
-5. `maintenance builds failed` means that queued builds, timeouts and cleanup stand still. The error is almost always from the database.
+5. `maintenance builds failed` names in `pass` what stands still: `check` ends builds that take too long and replaces machines, `release` and `sweep` delete machines, `retention` deletes old packages and logs, and `exits` deletes what is left of deleted workspaces and accounts. The error is almost always from the database or the package store. New builds start without them.
+6. A build that waits says on its page what it waits for. Builds of workspaces that use all of their plan, and those that wait for paused signing, need nothing from you.
 
 Builds wait through an outage and start by themselves afterwards. A queued build ends without a charge after 6 hours. For a longer repair, or to stop all new machines at once, use `labic-server pause --reason "<text>"`: the wait then has no end until `labic-server resume`. Builds that have a machine go on.
+
+## Background work panics
+
+`background work panicked` is a bug. The process goes on, and the log holds the place in `stack`; `work` names what broke off. The next run of that work starts as usual, and a build whose launch broke off gets another machine after 10 minutes.
+
+1. Report the stack with the version of the server.
+2. If it comes back at every run, find what is special about the build or workspace that the lines before it name, and suspend that workspace or cancel the build until the fix is there.
 
 ## The build budget is used up
 

@@ -1,0 +1,86 @@
+# Alerts on the metrics of the control plane. A test checks that the metrics and the runbook sections exist, and CI checks the rules with promtool.
+groups:
+  - name: labic
+    rules:
+      - alert: LabicMetricsMissing
+        expr: absent(labic_database_up)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: The control plane does not answer Prometheus.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-control-plane-is-down
+      - alert: LabicDatabaseDown
+        expr: labic_database_up == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: The database does not answer the control plane.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-control-plane-is-down
+      - alert: LabicServerErrors
+        expr: sum(rate(labic_http_requests_total{code=~"5..",part!="health"}[5m])) / sum(rate(labic_http_requests_total{part!="health"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: More than 5 percent of the requests end with a server error.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-control-plane-is-down
+      - alert: LabicQueueWaits
+        expr: labic_build_queue_oldest_seconds > 1800 and on () labic_build_launches_stopped == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: A {{ $labels.os }} build has waited for more than half an hour.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicLaunchesFail
+        expr: sum(increase(labic_build_launches_total{result!="started"}[25m])) > 3
+        labels:
+          severity: critical
+        annotations:
+          summary: New build machines do not start.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicMachinesUnclaimed
+        expr: increase(labic_build_machines_unclaimed_total[1h]) > 2
+        labels:
+          severity: critical
+        annotations:
+          summary: Build machines start and do not ask for their build.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicMachinesLeft
+        expr: labic_build_machines_unneeded_oldest_seconds > 1200
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Machines that no build needs are not deleted, and cost money.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#a-machine-is-not-destroyed
+      - alert: LabicPassStopped
+        expr: time() - labic_pass_success_timestamp_seconds > 1200
+        labels:
+          severity: critical
+        annotations:
+          summary: The pass {{ $labels.pass }}, which looks after builds, has not succeeded for 20 minutes.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicPassFails
+        expr: increase(labic_passes_total{result="failed"}[20m]) > 3
+        labels:
+          severity: critical
+        annotations:
+          summary: The pass {{ $labels.pass }}, which looks after builds, fails again and again.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - alert: LabicPanic
+        expr: increase(labic_panics_total[15m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Work in the background ({{ $labels.work }}) broke off because of a bug.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#background-work-panics
+      - alert: LabicBudgetNearlyUsed
+        expr: labic_build_budget_used_ratio > 0.8
+        labels:
+          severity: warning
+        annotations:
+          summary: Build machines have used more than 80 percent of the budget of the {{ $labels.period }}.
+          runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-build-budget-is-used-up

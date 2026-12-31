@@ -1,0 +1,124 @@
+# "promtool test rules" runs these.
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: labic_database_up
+        values: 1x60
+      - series: labic_build_queue_oldest_seconds{os="linux"}
+        values: 0+60x60
+      - series: labic_build_queue_oldest_seconds{os="macos"}
+        values: 0x60
+      - series: labic_build_launches_stopped
+        values: 0x60
+      - series: labic_build_launches_total{result="started"}
+        values: 0+5x60
+      - series: labic_build_launches_total{result="failed"}
+        values: 0x60
+      - series: labic_build_launches_total{result="refused"}
+        values: 0x60
+      - series: labic_panics_total{work="scheduler"}
+        values: 0x40 1x20
+      - series: labic_http_requests_total{code="200",part="page"}
+        values: 0+100x60
+      - series: labic_http_requests_total{code="500",part="page"}
+        values: 0+1x60
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LabicQueueWaits
+      - eval_time: 40m
+        alertname: LabicQueueWaits
+        exp_alerts:
+          - exp_labels: {os: linux, severity: warning}
+            exp_annotations:
+              summary: A linux build has waited for more than half an hour.
+              runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - eval_time: 40m
+        alertname: LabicPanic
+      - eval_time: 45m
+        alertname: LabicPanic
+        exp_alerts:
+          - exp_labels: {work: scheduler, severity: critical}
+            exp_annotations:
+              summary: Work in the background (scheduler) broke off because of a bug.
+              runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#background-work-panics
+      - eval_time: 50m
+        alertname: LabicLaunchesFail
+      - eval_time: 50m
+        alertname: LabicServerErrors
+      - eval_time: 50m
+        alertname: LabicMetricsMissing
+  # Operators who stopped all launches know why builds wait.
+  - interval: 1m
+    input_series:
+      - series: labic_build_queue_oldest_seconds{os="linux"}
+        values: 0+60x60
+      - series: labic_build_launches_stopped
+        values: 1x60
+      - series: labic_build_launches_total{result="failed"}
+        values: 0+1x60
+    alert_rule_test:
+      - eval_time: 50m
+        alertname: LabicQueueWaits
+      - eval_time: 50m
+        alertname: LabicLaunchesFail
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: New build machines do not start.
+              runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - eval_time: 10m
+        alertname: LabicMetricsMissing
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: The control plane does not answer Prometheus.
+              runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#the-control-plane-is-down
+  # While launches fail, only one is tried every five minutes.
+  - interval: 1m
+    input_series:
+      - series: labic_build_launches_total{result="failed"}
+        values: 0x4 1x4 2x4 3x4 4x4 5x4 6x4 7x4 8x4 9x4 10x4 11x4
+      - series: labic_build_machines_unneeded_oldest_seconds
+        values: 60x60
+      - series: labic_pass_success_timestamp_seconds{pass="sweep"}
+        values: 0x60
+      - series: labic_pass_success_timestamp_seconds{pass="check"}
+        values: 0+60x60
+    alert_rule_test:
+      - eval_time: 48m
+        alertname: LabicLaunchesFail
+        exp_alerts: &launches
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: New build machines do not start.
+              runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+      - eval_time: 50m
+        alertname: LabicLaunchesFail
+        exp_alerts: *launches
+      - eval_time: 53m
+        alertname: LabicLaunchesFail
+        exp_alerts: *launches
+      # Machines of builds that just ended are always there on a busy day.
+      - eval_time: 50m
+        alertname: LabicMachinesLeft
+      - eval_time: 50m
+        alertname: LabicPassStopped
+        exp_alerts:
+          - exp_labels: {pass: sweep, severity: critical}
+            exp_annotations:
+              summary: The pass sweep, which looks after builds, has not succeeded for 20 minutes.
+              runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#builds-do-not-start
+  - interval: 1m
+    input_series:
+      - series: labic_build_machines_unneeded_oldest_seconds
+        values: 0+60x60
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: LabicMachinesLeft
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: Machines that no build needs are not deleted, and cost money.
+              runbook_url: https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/runbook.md#a-machine-is-not-destroyed

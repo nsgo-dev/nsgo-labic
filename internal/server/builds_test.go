@@ -231,6 +231,10 @@ func (b *buildHarness) runnerPost(t *testing.T, path, token, body string) int {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
+	// The answer to a finished build comes before the work that follows it.
+	for deadline := time.Now().Add(5 * time.Second); b.handling.Load() > 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	return resp.StatusCode
 }
 

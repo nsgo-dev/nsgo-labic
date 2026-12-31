@@ -62,46 +62,38 @@ func (s *Server) RunMaintenance(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			// It only asks for events of jobs.
-			if s.cfg.GitHub.WebhookSecret != "" && s.cfg.JobsEnabled {
-				webhookCtx, cancelWebhooks := context.WithTimeout(ctx, 2*time.Minute)
-				sent, err := s.RedeliverWebhooks(webhookCtx)
-				cancelWebhooks()
-				if err != nil {
-					slog.Warn("maintenance webhook redelivery failed", "error", err)
-				}
-				if sent > 0 {
-					slog.Info("asked github to send job events again", "count", sent)
-				}
-			}
-			runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-			reconciled, err := s.ReconcileStaleJobs(runCtx, s.now())
-			cancel()
-			if err != nil {
-				slog.Warn("maintenance reconcile failed", "error", err)
-			} else if reconciled > 0 {
-				slog.Info("reconciled stale jobs", "count", reconciled)
-			}
-			checkCtx, cancelCheck := context.WithTimeout(ctx, 30*time.Second)
-			unhealthy, err := s.CheckCloudHosts(checkCtx, s.now())
-			cancelCheck()
-			if err != nil {
-				slog.Warn("maintenance cloud host check failed", "error", err)
-			} else if unhealthy > 0 {
-				slog.Info("marked unhealthy cloud hosts", "count", unhealthy)
-			}
-			if s.cfg.Builds.Enabled {
-				buildCtx, cancelBuilds := context.WithTimeout(ctx, 5*time.Minute)
-				if err := s.MaintainBuilds(buildCtx); err != nil {
-					slog.Warn("maintenance builds failed", "error", err)
-				}
-				cancelBuilds()
-				exitCtx, cancelExits := context.WithTimeout(ctx, 5*time.Minute)
-				if err := s.MaintainExits(exitCtx); err != nil {
-					slog.Warn("maintenance of deleted workspaces and accounts failed", "error", err)
-				}
-				cancelExits()
-			}
+			s.guard("maintenance", func() { s.maintain(ctx) })
 		}
+	}
+}
+
+func (s *Server) maintain(ctx context.Context) {
+	// It only asks for events of jobs.
+	if s.cfg.GitHub.WebhookSecret != "" && s.cfg.JobsEnabled {
+		webhookCtx, cancelWebhooks := context.WithTimeout(ctx, 2*time.Minute)
+		sent, err := s.RedeliverWebhooks(webhookCtx)
+		cancelWebhooks()
+		if err != nil {
+			slog.Warn("maintenance webhook redelivery failed", "error", err)
+		}
+		if sent > 0 {
+			slog.Info("asked github to send job events again", "count", sent)
+		}
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	reconciled, err := s.ReconcileStaleJobs(runCtx, s.now())
+	cancel()
+	if err != nil {
+		slog.Warn("maintenance reconcile failed", "error", err)
+	} else if reconciled > 0 {
+		slog.Info("reconciled stale jobs", "count", reconciled)
+	}
+	checkCtx, cancelCheck := context.WithTimeout(ctx, 30*time.Second)
+	unhealthy, err := s.CheckCloudHosts(checkCtx, s.now())
+	cancelCheck()
+	if err != nil {
+		slog.Warn("maintenance cloud host check failed", "error", err)
+	} else if unhealthy > 0 {
+		slog.Info("marked unhealthy cloud hosts", "count", unhealthy)
 	}
 }

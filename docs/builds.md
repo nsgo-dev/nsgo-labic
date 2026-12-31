@@ -60,7 +60,8 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
 | `LABIC_BUILD_MINIMUM_CLIENTS` | - | Oldest clients that the [API](cloud-api.md) serves, such as `ios/1.2.0 android/1.2.0`. Older ones are told to update |
 | `LABIC_OPERATOR_GITHUB_IDS` | - | GitHub ids, with spaces between them, of the people who may use the [operator routes](cloud-api.md#routes) of the API |
-| `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines at one time across all accounts. A machine counts until it is gone |
+| `LABIC_BUILD_MAX_RUNNERS` | `10` | Machines of the platform at one time across all accounts, counted for Linux and macOS apart. A machine counts until it is gone. [Workspaces take turns](#who-gets-a-machine) |
+| `LABIC_LOG_FORMAT`, `LABIC_METRICS_LISTEN` | - | [Structured logs and metrics](deploy.md#watch) |
 | `LABIC_BUILD_DAILY_BUDGET_USD`, `LABIC_BUILD_MONTHLY_BUDGET_USD` | - | What build machines may cost in a day and a month before [free builds stop](#limit-what-machines-cost). Without them, nothing stops |
 | `LABIC_BUILD_MACHINE_HOUR_USD` | `0.15` | What a machine costs in an hour, with its disk and network. The default fits `e2-standard-4` |
 | `LABIC_BUILD_DRAIN_TIMEOUT` | `60s` | How long a control plane that stops waits for packages on their way. Keep it 20 seconds below the pod's grace period |
@@ -82,8 +83,7 @@ the site says that a credit is one Linux minute.
 
 ## Builds on push
 
-Members add triggers under **Builds → Build on push**: a repository, a branch or
-tag pattern, and a target. To use them:
+Members add triggers under **Builds → Build on push**: a repository, a branch or tag pattern, and one or more targets. Each target becomes a trigger of its own, and either all of them are added or none. To use them:
 
 1. Subscribe the GitHub App to the **Push** event and set
    `LABIC_GITHUB_WEBHOOK_SECRET`.
@@ -162,6 +162,21 @@ The plan limits what the packages of a workspace take and how much of them is do
 
 The signing is tested against the example in the S3 documentation and a stand-in bucket that checks signatures, not against a real one yet. Whether Cloudflare R2 refuses content without the signed SHA-256 is not tested either, which is why the control plane finds out by itself.
 
+## Who gets a machine
+
+One scheduler decides which queued build starts. It wakes up when a build is added, ends or is cancelled, when a machine is gone, and when a plan, a pause or signing changes. Every 10 seconds it also looks by itself, for changes that `labic-server` makes in the database.
+
+| Step | Rule |
+|------|------|
+| Who may start | Workspaces below the builds at one time of their plan. A build that waits for paused signing, for its next try or for the [budget](#limit-what-machines-cost) lets others pass |
+| Who goes first | Paid plans, then the workspace with the fewest builds under way, then the one whose last start is the longest ago, then the older build |
+| How many | Up to `LABIC_BUILD_MAX_RUNNERS` machines for each system. Free builds start only while fewer than half of them exist |
+| Build hosts | Each host asks for work, and gets builds by the same rules. A customer's own host gets only builds of its workspace |
+
+The choice and the launch are one transaction in the database under one lock, so a build never starts twice, also not while the process of a new version takes over. The control plane asks for up to 8 machines at once. Launches, deletions, checks and retention each run on their own with a time limit, so one that hangs holds up no other.
+
+A queued build says on its page and in the API what it waits for, and how many builds go before it.
+
 ## GCP launcher
 
 Each build gets an instance with no service account and no public address. The control plane deletes it when the build ends, and Compute Engine itself 30 minutes after the build's limit, which leaves time to boot and to wait for a control plane that restarts. A machine never shuts itself down, because Compute Engine drops that time limit when an instance stops. The image needs what `deploy/build-runner.Dockerfile` installs, `iptables`, `iproute2`, the runner at `/usr/local/bin/labic-build-runner` and a `builder` user.
@@ -173,7 +188,7 @@ A build does not end because Google Cloud refuses a machine or does not answer. 
 | What happens | Result |
 |--------------|--------|
 | A zone has no room, a quota is used up or a setting is wrong | The next zone is tried |
-| All zones refuse, or Google Cloud does not answer | The build returns to the queue, and no build starts for one minute, then two, four and at most five, until a launch works |
+| All zones refuse, or Google Cloud does not answer | The build returns to the queue, and no build starts for one minute, then two, four and at most five. Then a single one tries, and when it works, the others follow |
 | A machine starts but does not claim its build within 10 minutes | The build gets another machine after a minute or two, and ends without a charge after the third |
 | The control plane restarts during a launch | The build returns to the queue about a minute after the restart |
 | The control plane is away, or cannot prepare the build, when the machine asks for it | The machine asks again for 5 minutes |
@@ -348,7 +363,7 @@ stand-in only.
 | Control | How it works |
 |---------|--------------|
 | Free allowance per person | Only personal workspaces get free credits, and the GitHub account must be 30 days old. Deleting the account or converting the workspace does not give new free builds in the same month: a keyed hash of the GitHub account id stays until the month ends |
-| Capacity | Free builds start only while less than half of `LABIC_BUILD_MAX_RUNNERS` is in use |
+| Capacity | Free builds start only while less than half of `LABIC_BUILD_MAX_RUNNERS` is in use, and paid ones [go first](#who-gets-a-machine) |
 | Machines | Apple targets need a paid plan, because Macs cost the most |
 | Time | Every build has a hard limit; free builds end after 15 minutes |
 | Request rate | A person can send 60 forms per minute |
