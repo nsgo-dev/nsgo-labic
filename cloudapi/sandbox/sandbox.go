@@ -1,6 +1,6 @@
 // Package sandbox is an NSGo Cloud server in memory that speaks the contract of package cloudapi. The phone app's demo mode and the tests of clients run against it: it signs in without GitHub, keeps nothing and builds nothing.
 //
-// It serves sign-in, workspaces, builds, logs and packages. Routes for invitations, members, hosts, audit, signing, push, approval, operators and account deletion answer not_found.
+// It serves sign-in, workspaces, builds, logs and packages. Routes for invitations, members, hosts, audit, signing, push, approval and operators answer not_found.
 package sandbox
 
 import (
@@ -116,6 +116,7 @@ func New(login string) *Server {
 		})
 	}
 	signedIn("GET /me", cloudapi.ScopeRead, s.me)
+	signedIn("DELETE /me", cloudapi.ScopeAccount, s.deleteMe)
 	signedIn("GET /me/tokens", cloudapi.ScopeAccount, s.listTokens)
 	signedIn("DELETE /me/tokens/{id}", cloudapi.ScopeAccount, s.revoke)
 	signedIn("DELETE /me/tokens/"+cloudapi.CurrentToken, "", s.revoke)
@@ -473,6 +474,16 @@ func (s *Server) me(*http.Request, *token) (any, error) {
 		out.Workspaces = append(out.Workspaces, w.WorkspaceRef)
 	}
 	return out, nil
+}
+
+// deleteMe ends every sign-in and forgets the workspaces, as nobody else is in them.
+func (s *Server) deleteMe(*http.Request, *token) (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	clear(s.tokens)
+	s.workspaces, s.builds, s.invited = nil, nil, nil
+	s.wake()
+	return struct{}{}, nil
 }
 
 func (s *Server) listTokens(_ *http.Request, current *token) (any, error) {

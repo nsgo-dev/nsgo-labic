@@ -69,6 +69,8 @@ type session struct {
 	account
 	client *cloudapi.Client
 	demo   bool
+	// deleting says that the server was asked to delete the account and may have done so.
+	deleting bool
 }
 
 func newApp(cx *core.Scope, transport http.RoundTripper) *app {
@@ -218,6 +220,13 @@ func (a *app) signOut() {
 				log.Print("end the session on the server: ", err)
 			}
 		}()
+	}
+	a.clear()
+}
+
+// clear ends the session here and erases what the app saved of its account.
+func (a *app) clear() {
+	if !a.session.GetUntracked().demo {
 		a.forget()
 		a.eraseCache()
 		go cleanPackages(packageDir(a.cx), time.Now())
@@ -250,6 +259,10 @@ func (a *app) heard(s *session, err error) bool {
 	}
 	switch cloudapi.CodeOf(err) {
 	case cloudapi.CodeUnauthenticated:
+		if s.deleting {
+			a.deleted(s)
+			return true
+		}
 		// What was saved stays for the next sign-in to the same account.
 		a.forget()
 		if a.showing != nil {

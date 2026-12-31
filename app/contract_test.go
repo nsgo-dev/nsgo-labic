@@ -443,3 +443,25 @@ func TestSignInWithTheServer(t *testing.T) {
 	h.tab(settingsTab)
 	h.wait("id:account >> text:alice")
 }
+
+// TestDeleteAccountWithTheServer deletes the account on the server, which then signs the browser out too.
+func TestDeleteAccountWithTheServer(t *testing.T) {
+	c := newControl(t)
+	h := c.start(setup{storage: map[string]string{"server": persisted(c.url)}})
+	h.Press("id:pair")
+	h.Type("id:pair-code", c.find(codeLine, c.submit("/devices/pair")))
+	h.Press("id:pair-submit")
+	h.wait("id:no-builds")
+	h.tab(settingsTab)
+	h.Press("id:delete")
+	const signOutForm = `action="/logout"`
+	if !strings.Contains(c.open("/account"), signOutForm) {
+		t.Fatal("the browser is not signed in")
+	}
+	h.Press("id:delete-account")
+	h.Answer(1)
+	h.accountGone()
+	if strings.Contains(c.open("/account"), signOutForm) {
+		t.Error("the browser is still signed in")
+	}
+}

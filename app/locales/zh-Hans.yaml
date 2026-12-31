@@ -173,6 +173,18 @@ devices: 已登录的设备
 thisDevice: 本机
 lastUsed: 上次使用：{when}
 endSessionTitle: 退出 {name} 的登录？
+deleteAccount: 删除账号
+deletePersonal: 您的个人工作区
+deletePersonalBody: 其中的构建、日志、安装包和签名凭据都会被删除。
+deleteTeams: 您所在的团队
+deleteTeamsBody: 您会退出这些团队。您在其中开始的构建会保留，并显示您的名字。
+deleteCredits: 预付额度
+deleteCreditsBody: 个人工作区中剩余的预付额度会作废。
+deleteForever: 此操作无法撤销。
+deleteExport: 在浏览器中导出数据
+deleteTitle: 删除账号 {name}？
+delete: 删除
+deleted: 账号已删除
 
 # What went wrong
 errorUnreachable: 无法连接服务器。
@@ -198,5 +210,8 @@ errorRefAmbiguous: 有分支和标签同名。请在名称前加上 refs/heads/ 
 errorGitHub: GitHub 未确认您对此仓库的访问权限。
 errorAlreadyEnded: 此构建已经结束。
 errorChanged: 内容已发生变化，请查看后重试。
+errorLastOwner: "只有您是 {names} 的所有者。请先设置其他所有者，或删除该工作区。"
+errorSubscription: 您的个人工作区仍有订阅，需要等它结束。
+errorAccountInUse: 此账号仍有构建机、云账号或任务。请先在网页上移除。
 errorRateLimited: "请求过于频繁，请在 {minutes, plural, other {# 分钟}}后重试。"
 errorOutdated: 服务器需要更新版本的应用。
