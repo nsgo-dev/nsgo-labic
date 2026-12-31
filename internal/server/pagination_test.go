@@ -68,92 +68,58 @@ func countMatches(body, pattern string) int {
 	return len(regexp.MustCompile(pattern).FindAllString(body, -1))
 }
 
-func TestDashboardPagination(t *testing.T) {
+func TestListPagination(t *testing.T) {
 	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
 	seedPagedLists(t, h)
-	_, auditTotal, err := h.store.AuditPageByUser(context.Background(), 1, 1, 0)
+	_, events, err := h.store.AuditPageByUser(context.Background(), 1, 1, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	auditText := fmt.Sprintf(" · %d total", auditTotal)
-
-	resp, body := h.get(t, "/dashboard")
-	if resp.StatusCode != 200 {
-		t.Fatalf("dashboard = %d", resp.StatusCode)
-	}
-	if got := countMatches(body, `data-agent-id="`); got != 20 {
-		t.Fatalf("agents page 1 rows = %d", got)
-	}
-	if got := countMatches(body, `<a href="/jobs/[0-9]+">`); got != 20 {
-		t.Fatalf("jobs page 1 rows = %d", got)
-	}
-	if got := countMatches(body, `<td data-label="Action">`); got != 20 {
-		t.Fatalf("audit page 1 rows = %d", got)
-	}
-	for _, want := range []string{
-		"Page 1 of 2 · 21 total",
-		"Page 1 of 2 · 25 total",
-		`href="/dashboard?agents_page=2#agents" rel="next"`,
-		`href="/dashboard?jobs_page=2#jobs" rel="next"`,
-		`href="/dashboard?audit_page=2#audit" rel="next"`,
-		`aria-disabled="true">Previous`,
-		`id="agent-rows" data-page="1"`,
-	} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard is missing %q", want)
-		}
-	}
-	if !strings.Contains(body, "Page 1 of 2"+auditText) {
-		t.Fatalf("audit pager is missing for total %d", auditTotal)
-	}
-
-	// Last pages: one agent, five jobs and five audit rows.
-	resp, body = h.get(t, "/dashboard?agents_page=2&jobs_page=2&audit_page=2")
-	if resp.StatusCode != 200 {
-		t.Fatalf("dashboard page 2 = %d", resp.StatusCode)
-	}
-	if got := countMatches(body, `data-agent-id="`); got != 1 {
-		t.Fatalf("agents page 2 rows = %d", got)
-	}
-	if got := countMatches(body, `<a href="/jobs/[0-9]+">`); got != 5 {
-		t.Fatalf("jobs page 2 rows = %d", got)
-	}
-	if got := countMatches(body, `<td data-label="Action">`); got != auditTotal-20 {
-		t.Fatalf("audit page 2 rows = %d, want %d", got, auditTotal-20)
-	}
-	if !strings.Contains(body, `Page 2 of 2 · 21 total`) || !strings.Contains(body, `data-page="2"`) || !strings.Contains(body, "Page 2 of 2"+auditText) {
-		t.Fatal("second page pager is wrong")
-	}
-	// Pager links keep the other lists' page parameters.
-	if !strings.Contains(body, "jobs_page=2") || !strings.Contains(body, "audit_page=2") {
-		t.Fatal("pager links drop other page parameters")
-	}
-	if !strings.Contains(body, `href="/dashboard?audit_page=2&amp;jobs_page=2#agents" rel="prev"`) {
-		t.Fatal("agents previous link does not preserve other pages")
-	}
-	if !strings.Contains(body, `aria-disabled="true">Next`) {
-		t.Fatal("next is not disabled on the last page")
-	}
-
-	// Invalid and out-of-range pages fall back or clamp without errors.
-	for _, tc := range []struct {
-		query string
-		rows  int
-		want  string
+	for _, list := range []struct {
+		path, row string
+		total     int
 	}{
-		{"?agents_page=abc", 20, `Page 1 of 2 · 21 total`},
-		{"?agents_page=0", 20, `Page 1 of 2 · 21 total`},
-		{"?agents_page=999", 1, `Page 2 of 2 · 21 total`},
+		{"/agents", `data-agent-id="`, 21},
+		{"/jobs", `<a href="/jobs/[0-9]+">`, 25},
+		{"/events", `<td class="mono sub">`, events},
 	} {
-		resp, body = h.get(t, "/dashboard"+tc.query)
-		if resp.StatusCode != 200 {
-			t.Fatalf("%s = %d", tc.query, resp.StatusCode)
+		// Pages that do not exist fall back to the first or the last one.
+		for _, tc := range []struct {
+			query      string
+			rows, page int
+		}{{"", 20, 1}, {"?page=2", list.total - 20, 2}, {"?page=abc", 20, 1}, {"?page=0", 20, 1}, {"?page=999", list.total - 20, 2}} {
+			resp, body := h.get(t, list.path+tc.query)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s%s = %d", list.path, tc.query, resp.StatusCode)
+			}
+			if got := countMatches(body, list.row); got != tc.rows {
+				t.Errorf("%s%s has %d rows, want %d", list.path, tc.query, got, tc.rows)
+			}
+			if want := fmt.Sprintf("Page %d of 2 · %d total", tc.page, list.total); !strings.Contains(body, want) {
+				t.Errorf("%s%s is missing %q", list.path, tc.query, want)
+			}
+			links := []string{`aria-disabled="true">Previous`, `href="` + list.path + `?page=2" rel="next"`}
+			if tc.page == 2 {
+				links = []string{`href="` + list.path + `" rel="prev"`, `aria-disabled="true">Next`}
+			}
+			for _, want := range links {
+				if !strings.Contains(body, want) {
+					t.Errorf("%s%s is missing %q", list.path, tc.query, want)
+				}
+			}
 		}
-		if got := countMatches(body, `data-agent-id="`); got != tc.rows {
-			t.Fatalf("%s rows = %d, want %d", tc.query, got, tc.rows)
-		}
-		if !strings.Contains(body, tc.want) {
-			t.Fatalf("%s is missing %q", tc.query, tc.want)
+	}
+	if _, body := h.get(t, "/agents?page=2"); !strings.Contains(body, `id="agent-rows" data-page="2"`) {
+		t.Error("the script does not learn which page of the agents it refreshes")
+	}
+	// The overview has the start of each list and leads to the rest.
+	_, body := h.get(t, "/dashboard")
+	if agents, jobs := countMatches(body, `data-agent-id="`), countMatches(body, `<a href="/jobs/[0-9]+">`); agents != overviewAgents || jobs != overviewJobs {
+		t.Errorf("the overview has %d agents and %d jobs", agents, jobs)
+	}
+	for _, want := range []string{"All 21 agents", `href="/jobs">All jobs`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the overview is missing %q", want)
 		}
 	}
 }
@@ -223,7 +189,7 @@ func TestJobLedgerPagination(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("job page = %d", resp.StatusCode)
 	}
-	if got := countMatches(body, `data-label="Event"`); got != 20 {
+	if got := countMatches(body, `<td class="prime">`); got != 20 {
 		t.Fatalf("ledger page 1 rows = %d", got)
 	}
 	if !strings.Contains(body, "Page 1 of 2 · 25 total") || !strings.Contains(body, fmt.Sprintf(`href="/jobs/%d?ledger_page=2" rel="next"`, jobID)) {
@@ -234,7 +200,7 @@ func TestJobLedgerPagination(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("job page 2 = %d", resp.StatusCode)
 	}
-	if got := countMatches(body, `data-label="Event"`); got != 5 {
+	if got := countMatches(body, `<td class="prime">`); got != 5 {
 		t.Fatalf("ledger page 2 rows = %d", got)
 	}
 	if !strings.Contains(body, "Page 2 of 2 · 25 total") || !strings.Contains(body, `aria-disabled="true">Next`) {
@@ -255,12 +221,8 @@ func TestPagerScriptAndRefreshWiring(t *testing.T) {
 			t.Fatalf("pager.js is missing %q", want)
 		}
 	}
-	_, dashboard := h.get(t, "/dashboard")
-	if !strings.Contains(dashboard, "/static/pager.js") {
-		t.Fatal("dashboard does not load pager.js")
-	}
 	_, job := h.get(t, fmt.Sprintf("/jobs/%d", jobID))
-	if !strings.Contains(job, `id="ledger"`) || !strings.Contains(job, "/static/pager.js") {
+	if !strings.Contains(job, `id="ledger" class="paged"`) || !strings.Contains(job, "/static/pager.js") {
 		t.Fatal("job page is missing the ledger target or pager.js")
 	}
 	_, agents := h.get(t, "/static/agents.js")

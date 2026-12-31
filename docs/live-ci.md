@@ -55,7 +55,7 @@ The host needs the tools that the CI workflow runs:
 - PostgreSQL tools: `initdb`, `pg_ctl` and `createdb`
 
 The host also needs outbound access to GitHub and to the control plane. Generate
-an enrollment token in the dashboard, then run the installer on the host:
+an enrollment token on the Agents page, then run the installer on the host:
 
 ```bash
 curl -fsSL https://<host>/install.sh | sh -s -- --url https://<host> \
@@ -81,19 +81,18 @@ matching labels. The runner registration uses the custom label
 
 ## 3. Verify the takeover
 
-1. The dashboard Agents view shows the host online with label
-   `labic-macos-arm64` and state `ready`.
+1. The Agents page shows the host as online, with the label
+   `labic-macos-arm64`.
 2. Push a branch or open a pull request. GitHub sends `workflow_job` with
    status `queued` and labels including `self-hosted` and `labic-macos-arm64`.
-3. The Queue view shows the pending count and a desired runner. The dashboard
-   Jobs view moves the job from `pending` to `running`.
+3. The Queue page shows the pending count and a desired runner. The Jobs page moves the job from Pending to Running.
 4. The local host configures one runner, the workflow runs `make test`,
    `npm test` and `./scripts/ci-test-db.sh`, and the job completes.
 5. The job page shows the terminal conclusion, the ledger and the runner log
    tail.
 6. Trigger a second run. The same slot restarts the existing runner
    registration without running `config.sh` again.
-7. Revoke a test agent and confirm its runner appears in Runner cleanup if the
+7. Revoke a test agent and confirm its runner appears at the top of the overview if the
    GitHub delete fails, and disappears after a successful retry.
 
 ## Troubleshooting

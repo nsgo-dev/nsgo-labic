@@ -46,7 +46,7 @@ func (s *Server) setEmail(ctx context.Context, user store.User, address string) 
 	code, brand := rand.Text()[:8], oneLine(s.cfg.Brand)
 	err = s.mailer.Send(ctx, mail.Message{
 		ID: "code-" + rand.Text(), To: address, Subject: "Confirm your email address for " + brand,
-		Body: "The GitHub account " + user.Login + " wants messages from " + brand + " at this address. Enter this code on the workspace page within 30 minutes to confirm it:\n\n" +
+		Body: "The GitHub account " + user.Login + " wants messages from " + brand + " at this address. Enter this code on your account page within 30 minutes to confirm it:\n\n" +
 			code + "\n\nIf this was not you, ignore this message. No other message follows.\n",
 	})
 	if err != nil {
@@ -89,22 +89,26 @@ func (s *Server) handleMailChoices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteEmail(w http.ResponseWriter, r *http.Request) {
-	s.changeEmail(w, r, "delete", func(ctx context.Context, user store.User) error {
+	s.changeEmail(w, r, "delete-email", func(ctx context.Context, user store.User) error {
 		return s.store.DeleteUserEmail(ctx, user.ID)
 	})
 }
 
-// changeEmail runs a form of the email card. The address belongs to the user, whatever their role in the workspace is.
+// changeEmail runs a form about the email address on the account page.
 func (s *Server) changeEmail(w http.ResponseWriter, r *http.Request, form string, change func(context.Context, store.User) error) {
-	user, workspace, ok := s.workspaceUser(w, r, store.RoleViewer)
+	user, ok := s.buildUser(w, r)
 	if !ok {
 		return
 	}
 	if err := change(r.Context(), user); err != nil {
-		s.refuseOnWorkspace(w, r, user, workspace, "email", form, "Could not save your email address.", err)
+		if refused, ok := s.refusedForm(r, "email", form, "", err); ok {
+			s.renderAccount(w, r, user, refused)
+			return
+		}
+		s.buildFailure(w, r, "Could not save your email address.", err)
 		return
 	}
-	http.Redirect(w, r, "/workspace#email", http.StatusSeeOther)
+	http.Redirect(w, r, "/account#email", http.StatusSeeOther)
 }
 
 func (s *Server) handleCommitStatuses(w http.ResponseWriter, r *http.Request) {
@@ -113,8 +117,8 @@ func (s *Server) handleCommitStatuses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.allowCommitStatuses(r.Context(), user, workspace, r.PathValue("id"), r.PostFormValue("allowed") == "true"); err != nil {
-		s.refuseOnWorkspace(w, r, user, workspace, "repositories", "statuses", "Could not change the repository.", err)
+		s.refuseOnRepositories(w, r, user, workspace, "statuses", "Could not change the repository.", err)
 		return
 	}
-	http.Redirect(w, r, "/workspace#repositories", http.StatusSeeOther)
+	http.Redirect(w, r, "/repositories", http.StatusSeeOther)
 }

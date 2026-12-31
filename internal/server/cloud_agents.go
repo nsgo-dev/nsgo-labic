@@ -36,18 +36,19 @@ func (s *Server) handleProvisionCloudHost(w http.ResponseWriter, r *http.Request
 		s.fail(w, r, http.StatusBadRequest, "Unknown cloud account.")
 		return
 	}
+	form := cloudView{}.HostForm(accountID)
 	rawLabels := strings.TrimSpace(r.PostFormValue("labels"))
 	if rawLabels == "" {
 		rawLabels = "labic-linux-x64"
 	}
 	normalized := normalizeDispatchLabels(strings.Split(rawLabels, ","))
 	if len(normalized) == 0 || len(normalized) > 8 {
-		s.fail(w, r, http.StatusBadRequest, "Labels are not valid.")
+		s.refuseCloud(w, r, user, 0, form, http.StatusBadRequest, "labels", "Enter 1 to 8 labels of letters, digits and dashes, with commas between them.")
 		return
 	}
 	for _, label := range normalized {
 		if !labelPattern.MatchString(label) {
-			s.fail(w, r, http.StatusBadRequest, "Labels are not valid.")
+			s.refuseCloud(w, r, user, 0, form, http.StatusBadRequest, "labels", "Enter 1 to 8 labels of letters, digits and dashes, with commas between them.")
 			return
 		}
 	}
@@ -56,7 +57,7 @@ func (s *Server) handleProvisionCloudHost(w http.ResponseWriter, r *http.Request
 	if value := strings.TrimSpace(r.PostFormValue("max_jobs")); value != "" {
 		parsed, err := strconv.Atoi(value)
 		if err != nil || parsed < 1 || parsed > 64 {
-			s.fail(w, r, http.StatusBadRequest, "Max jobs must be between 1 and 64.")
+			s.refuseCloud(w, r, user, 0, form, http.StatusBadRequest, "max_jobs", "Enter a number from 1 to 64.")
 			return
 		}
 		maxJobs = parsed
@@ -214,7 +215,7 @@ func (s *Server) handleCloudHostPower(w http.ResponseWriter, r *http.Request, ac
 	if err := s.store.AddAudit(r.Context(), user.ID, auditAction, fmt.Sprintf("agent:%d", agent.ID)); err != nil {
 		slog.Warn("audit cloud host action failed", "action", action, "error", err)
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+	http.Redirect(w, r, "/agents", http.StatusSeeOther)
 }
 
 func (s *Server) handleAgentCleanup(w http.ResponseWriter, r *http.Request) {
@@ -248,5 +249,5 @@ func (s *Server) handleAgentCleanup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.SetAgentCleanupFailed(r.Context(), agent.ID, false)
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, "/agents", http.StatusFound)
 }

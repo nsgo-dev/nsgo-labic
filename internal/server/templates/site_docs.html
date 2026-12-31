@@ -1,9 +1,16 @@
 {{define "content"}}
-{{$site := .Site}}
+{{$site := .Site}}{{$doc := $site.Doc}}
 <div class="docs">
-  <nav class="docs-nav" aria-label="Docs">
-    {{range $site.Docs}}<a href="/docs/{{.ID}}"{{if eq .ID $site.Doc.ID}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
+  <nav class="tabs docs-nav" aria-label="Docs">
+    {{range $site.Docs}}<a href="/docs/{{.ID}}"{{if eq .ID $doc.ID}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
   </nav>
-  <article class="prose">{{$site.Doc.Body}}</article>
+  <div class="reading">
+    <article class="prose">{{$doc.Body}}</article>
+    <nav class="beside" aria-label="Other pages">
+      {{with $site.Before}}<a href="/docs/{{.ID}}">{{icon "arrow-left"}}<span><small>Previous</small>{{.Title}}</span></a>{{end}}
+      {{with $site.After}}<a class="next" href="/docs/{{.ID}}"><span><small>Next</small>{{.Title}}</span>{{icon "arrow-right"}}</a>{{end}}
+    </nav>
+  </div>
+  {{if $doc.Parts}}<nav class="on-page" aria-labelledby="on-page"><h2 id="on-page">On this page</h2>{{range $doc.Parts}}<a href="#{{.ID}}">{{.Title}}</a>{{end}}</nav>{{end}}
 </div>
 {{end}}

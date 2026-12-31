@@ -1,0 +1,12 @@
+{{define "content"}}
+{{$page := .EventsPage}}
+<div class="head"><h1>Events</h1></div>
+{{if $page.Days}}
+<table class="t events" id="events">
+<thead><tr><th scope="col">Event</th><th scope="col">Subject</th><th scope="col" class="num">Time (UTC)</th></tr></thead>
+{{range $page.Days}}<tbody class="day"><tr><th colspan="3" scope="rowgroup"><time datetime="{{.Day.Format "2006-01-02"}}">{{.Day.Format "Monday, 2 January"}}</time></th></tr></tbody>
+<tbody>{{range .Rows}}<tr><td class="prime">{{words .Action}}</td><td class="mono sub">{{.Subject}}</td><td class="num act">{{clock .CreatedAt}}</td></tr>{{end}}</tbody>
+{{end}}</table>
+{{template "pager" $page.Pager}}
+{{else}}<div class="empty" id="events">No events yet.</div>{{end}}
+{{end}}

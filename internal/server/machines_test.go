@@ -972,13 +972,13 @@ func TestPagesShowMachines(t *testing.T) {
 		return body
 	}
 	// Both ways to write the label are one row: two jobs wait and one machine is ready.
-	page("/dashboard", `<td class="mono" data-label="Labels">labic-linux</td>`, "1 / 2", `data-label="Agent">on-demand</td>`, "or name an on-demand class")
-	page("/runners", running, waiting, "c3d in a", "state-running", "state-waiting")
+	page("/queue", "1 / 2", `data-label="Agents">on-demand</td>`)
+	page("/runners", running, waiting, "c3d in a", "st st-running", "st st-queued")
 	if body := page("/runners?source=on-demand&state=running", running); strings.Contains(body, waiting) {
 		t.Error("the filter shows a waiting machine as running")
 	}
 	job, _ := h.store.JobByGitHubID(context.Background(), 501)
-	if body := page(fmt.Sprintf("/jobs/%d", job.ID), "c3d in a · running", "https://github.com/acme/one/actions/runs/500/job/501"); strings.Contains(body, "Waiting for runner output") {
+	if body := page(fmt.Sprintf("/jobs/%d", job.ID), "c3d in a, running", "https://github.com/acme/one/actions/runs/500/job/501"); strings.Contains(body, "Waiting for runner output") {
 		t.Error("the job page waits for a log that no agent sends")
 	} else if strings.Contains(body, "Accepted") {
 		t.Error("the job page shows when an agent accepted the job")
@@ -986,8 +986,8 @@ func TestPagesShowMachines(t *testing.T) {
 	h.compute.preempted[running] = true
 	h.compute.instances[running].status = "STOPPING"
 	h.pass()
-	page("/runners?state=failed", running, "preempted")
-	page(fmt.Sprintf("/jobs/%d", job.ID), "c3d in a · preempted")
+	page("/runners?state=failed", running, "Preempted")
+	page(fmt.Sprintf("/jobs/%d", job.ID), "c3d in a, preempted")
 
 	// Another person sees neither.
 	h.github.codes["bob-code"], h.github.users["bob-token"] = "bob-token", githubclient.User{ID: 2, Login: "bob"}

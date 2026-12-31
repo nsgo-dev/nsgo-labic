@@ -50,7 +50,7 @@ func oneLine(text string) string {
 
 // message builds a notification out of a subject, the page to open and paragraphs. Pages need a sign-in, so the link is useless to anyone else.
 func (s *Server) message(workspaceID, userID int64, event, subject, page string, paragraphs ...string) store.Notification {
-	paragraphs = append(paragraphs, s.cfg.BaseURL+page, "You can turn off these messages in "+oneLine(s.cfg.Brand)+": "+s.cfg.BaseURL+"/workspace#email")
+	paragraphs = append(paragraphs, s.cfg.BaseURL+page, "You can turn off these messages in "+oneLine(s.cfg.Brand)+": "+s.cfg.BaseURL+"/account#email")
 	return store.Notification{WorkspaceID: workspaceID, UserID: userID, Event: event, Subject: subject, Body: strings.Join(paragraphs, "\n\n") + "\n"}
 }
 
@@ -179,7 +179,7 @@ func (s *Server) queueCertificateMessages(ctx context.Context, now time.Time) er
 		label, ends := repoSecret{BuildSecret: secret}.Label(), secret.ExpiresAt.UTC().Format(mailDate)
 		event := fmt.Sprintf("certificate:%d:%d:%d", secret.ID, secret.ExpiresAt.Unix(), notice)
 		err = s.store.QueueNotification(ctx, s.message(secret.WorkspaceID, 0, event,
-			fmt.Sprintf("A signing credential of %s expires on %s", repository, ends), "/builds#signing",
+			fmt.Sprintf("A signing credential of %s expires on %s", repository, ends), "/signing?repository="+apiID(secret.RepositoryGitHubID),
 			fmt.Sprintf("%s\nRepository: %s\nWorkspace: %s\nExpires: %s", label, repository, oneLine(workspace.Name), ends),
 			"Builds cannot sign with it after that day. Upload a new one before."), now)
 		if err != nil {

@@ -1,43 +1,27 @@
 {{define "content"}}
-{{$site := .Site}}
-<section class="hero">
+{{$site := .Site}}{{$contact := .Support.Mail "Enterprise plan"}}
+<div class="opening">
   <h1>Pricing</h1>
-  <p class="hero-text">A credit is one minute on a Linux build machine.{{if eq .Apple "on"}} A minute on a Mac uses {{$site.MacRate}} credits.{{end}}</p>
-</section>
-
-<div class="table-wrap" tabindex="0" role="region" aria-label="Plans">
-  <table class="plans">
-    <thead>
-      <tr><td></td>{{range $site.Plans}}<th scope="col"><span class="plan-name">{{.Name}}</span><span class="plan-price">{{.Price}}</span></th>{{end}}</tr>
-    </thead>
-    <tbody>
-      <tr><th scope="row">Repositories</th>{{range $site.Plans}}<td>{{if .Private}}public and private{{else}}public{{end}}</td>{{end}}</tr>
-      <tr><th scope="row">Credits per month</th>{{range $site.Plans}}<td>{{if ge .Credits 0}}{{.Credits}}{{else}}by contract{{end}}</td>{{end}}</tr>
-      {{if eq .Apple "on"}}<tr><th scope="row">Mac minutes that buys</th>{{range $site.Plans}}<td>{{if not .Apple}}not included{{else if ge .Credits 0}}{{$site.MacMinutes .}}{{else}}by contract{{end}}</td>{{end}}</tr>
-      {{else if eq .Apple "waitlist"}}<tr><th scope="row">Apple targets</th>{{range $site.Plans}}<td>{{if .SelfHosted}}on your own Macs{{else if .Apple}}waiting list{{else}}not included{{end}}</td>{{end}}</tr>{{end}}
-      <tr><th scope="row">Builds per month</th>{{range $site.Plans}}<td>{{if ge .Builds 0}}{{.Builds}}{{else}}no fixed limit{{end}}</td>{{end}}</tr>
-      <tr><th scope="row">Builds at one time</th>{{range $site.Plans}}<td>{{.Concurrency}}</td>{{end}}</tr>
-      <tr><th scope="row">Longest build</th>{{range $site.Plans}}<td>{{.MaxMinutes}} minutes</td>{{end}}</tr>
-      <tr><th scope="row">Signing</th>{{range $site.Plans}}<td>{{if .Signing}}yes{{else}}no{{end}}</td>{{end}}</tr>
-      <tr><th scope="row">Members</th>{{range $site.Plans}}<td>{{if lt .Members 0}}no fixed limit{{else if eq .Members 1}}only you{{else}}{{.Members}}{{end}}</td>{{end}}</tr>
-      <tr><th scope="row">Packages per build</th>{{range $site.Plans}}<td>{{$site.Size .PackageBytes}}</td>{{end}}</tr>
-      <tr><th scope="row">Packages stored at one time</th>{{range $site.Plans}}<td>{{$site.Size .StorageBytes}}</td>{{end}}</tr>
-      <tr><th scope="row">Package downloads per month</th>{{range $site.Plans}}<td>{{$site.Size .DownloadBytes}}</td>{{end}}</tr>
-      <tr><th scope="row">Packages and logs kept</th>{{range $site.Plans}}<td>{{.RetentionDays}} days</td>{{end}}</tr>
-      <tr><th scope="row">Your own build machines</th>{{range $site.Plans}}<td>{{if .SelfHosted}}yes{{else}}no{{end}}</td>{{end}}</tr>
-    </tbody>
-  </table>
+  <p>A credit is one minute on a Linux build machine.{{if eq .Apple "on"}} A minute on a Mac uses {{$site.MacRate}} credits.{{end}}</p>
 </div>
-<p class="note">Prices are in US dollars and exclude tax.{{if eq .Apple "waitlist"}} No plan includes Apple targets on our machines yet.{{with .Support.Mail "Waiting list for Apple targets"}} To join the waiting list, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{end}}{{end}}</p>
-{{$contact := .Support.Mail "Enterprise plan"}}
-{{if or $contact (not $site.Preview)}}<p class="actions">
-  {{if not $site.Preview}}<a class="primary" href="{{if .User}}/billing{{else}}/auth/start{{end}}">{{if .User}}Choose a plan{{else}}Start for free{{end}}</a>{{end}}
-  {{if $contact}}<a class="ghost" href="{{$contact}}">Contact us about Enterprise</a>{{end}}
-</p>{{end}}
 
-<section class="site-section" aria-labelledby="questions">
-  <h2 id="questions">Questions</h2>
-  <dl class="facts">
+<div class="compare">
+  <ul class="row-names" aria-hidden="true">{{range (index $site.Plans 0).Rows}}<li>{{.Name}}</li>{{end}}</ul>
+  {{range $site.Plans}}<section class="offer" aria-labelledby="plan-{{.ID}}">
+    <h2 id="plan-{{.ID}}">{{.Name}}</h2>
+    <p class="price"><b>{{.Amount}}</b>{{with .Per}}<span>a {{.}}</span>{{end}}</p>
+    <dl>{{range .Rows}}<div><dt>{{.Name}}</dt><dd{{if .No}} class="no"{{end}}>{{.Value}}</dd></div>{{end}}</dl>
+    {{if .SelfHosted}}{{with $contact}}<a class="btn wide" href="{{.}}" aria-label="Contact us about Enterprise">Contact us</a>{{end}}
+    {{else if $site.Preview}}
+    {{else if $.User}}<a class="btn wide{{if eq .ID "starter"}} primary{{end}}" href="/billing">{{if .Cents}}Choose {{.Name}}{{else}}Open billing{{end}}</a>
+    {{else}}<a class="btn wide{{if not .Cents}} primary{{end}}" href="/auth/start">{{if .Cents}}Choose {{.Name}}{{else}}Start for free{{end}}</a>{{end}}
+  </section>{{end}}
+</div>
+<p class="below">Prices are in US dollars and exclude tax.{{if eq .Apple "waitlist"}} No plan includes Apple targets on our machines yet.{{with .Support.Mail "Waiting list for Apple targets"}} To join the waiting list, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{end}}{{end}}</p>
+
+<section class="part" aria-labelledby="questions">
+  <div class="part-head"><h2 id="questions">Questions</h2><a class="link" href="/docs/billing">More about plans and credits</a></div>
+  <dl class="questions">
     <div><dt>What if I run out of credits?</dt><dd>New builds are refused, and nothing is charged automatically. On Starter and Team you can buy {{$site.PackCredits}} prepaid credits for {{$site.PackPrice}}. They stay until you use them.</dd></div>
     <div><dt>What happens to prepaid credits when a plan ends?</dt><dd>They wait until the workspace has a paid plan again. In a personal workspace they also pay for what the Free plan builds.</dd></div>
     <div><dt>What if my packages reach the limit?</dt><dd>New packages are refused until older ones expire, or until next month for downloads. You keep the packages you have and can download them, and nothing is charged automatically.</dd></div>
@@ -46,6 +30,5 @@
     <div><dt>Which certificates can sign?</dt><dd>Your own: {{if ne .Apple "off"}}Apple certificates, {{end}}Android keystores, and for Windows a .pfx file or Azure Artifact Signing. Windows certificates on a USB token do not work. <a href="/docs/signing#which-windows-certificates-work">What to upload</a></dd></div>
     <div><dt>Can I cancel at any time?</dt><dd>Yes. The plan stays active until the end of the period you paid for.</dd></div>
   </dl>
-  <p><a href="/docs/billing">More about plans and credits</a></p>
 </section>
 {{end}}

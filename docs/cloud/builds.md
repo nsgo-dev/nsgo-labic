@@ -22,7 +22,7 @@ workspace. The Pricing page says whether NSGo Cloud offers Macs.
 What a package contains, such as its name, icon and version, comes from your
 `nsgo.yaml`.
 
-**Choose several targets** to start a build for each of them, all of the same commit. They are separate builds with a result and packages of their own. If one of them cannot start, for example because the plan has fewer builds or credits left, none does. To publish them as one version with updates, [merge their update lists](signing.md#sign-the-updates-of-your-app).
+**Choose several targets** under **New build** to start a build for each of them, all of the same commit. They are separate builds with a result and packages of their own. If one of them cannot start, for example because the plan has fewer builds or credits left, none does. To publish them as one version with updates, [merge their update lists](signing.md#sign-the-updates-of-your-app).
 
 ## NSGo version
 
@@ -40,13 +40,19 @@ All modules in `go.mod` are downloaded before your code runs, because access to 
 
 ## Find and repeat a build
 
-**Builds** lists the newest builds first, and filters them by repository, target and state. A build's page shows when it started, how long it ran and, for each package, its size, SHA-256 checksum and [signer](signing.md#see-what-was-signed). **Build again** starts a new build of the same commit with the same options. It signs if the branch or tag of the earlier build [may sign](signing.md#decide-what-may-sign) now.
+**Builds** lists the newest builds first, with those of one commit together, and filters them by repository, target and state. A build that runs shows its time so far, and one in the queue its place.
+
+A build's page shows when it started, how long each stop took and, for each package, its size, SHA-256 checksum and [signer](signing.md#see-what-was-signed). Above it are the other targets of the commit, and a build that succeeded also has their packages, so you can download a whole release from one page. **Build more targets** starts builds of the same commit, even when its branch has moved on.
+
+When a build failed, its page starts at the first error of the log. **Copy error** takes the errors that belong to it.
+
+**Build again** starts a new build of the same commit with the same options. It signs if the branch or tag of the earlier build [may sign](signing.md#decide-what-may-sign) now.
 
 ## Build on push
 
-Under **Builds → Build on push**, choose a repository, a branch or tag, and one or more targets. A star matches any text without a slash: `v*` matches the tag `v1.2.0`.
+Under **Triggers**, choose a repository, a branch or tag, and one or more targets. A star matches any text without a slash: `v*` matches the tag `v1.2.0`.
 
-- Each target gets a trigger of its own, which you can delete alone. Each matching push starts one build for every trigger and uses the plan's credits.
+- Each target gets a trigger of its own. The page shows those of one branch or tag in a row, and you can delete one or all of them. Each matching push starts one build for every trigger and uses the plan's credits.
 - A trigger acts for the member who made it. It stops when that person leaves the workspace or loses access to the repository.
 - **Pushes without a build**, on the same page, says why a push did not start a build.
 
@@ -62,7 +68,7 @@ GitHub shows the result of a build next to its commit if the person who started 
 
 ## Variables and files
 
-Your `nsgo.yaml` can read values that do not belong in the repository. An admin saves them under **Builds → Signing → Other variable or file**, for the [targets that need them](signing.md#decide-what-gets-a-variable-or-file). Names of variables start with `NSGO_`. The values are encrypted, and masked in logs. This needs a paid plan.
+Your `nsgo.yaml` can read values that do not belong in the repository. An admin saves them under **Signing → Variables and files**, for the [targets that need them](signing.md#decide-what-gets-a-variable-or-file). Names of variables start with `NSGO_`. The values are encrypted, and masked in logs. This needs a paid plan.
 
 ## Results
 

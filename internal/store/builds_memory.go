@@ -299,13 +299,33 @@ func (m *Memory) selectBuilds(match func(Build) bool) []Build {
 }
 
 func (m *Memory) BuildsByWorkspace(_ context.Context, workspaceID int64, f BuildFilter) ([]Build, error) {
+	out := m.filterBuilds(workspaceID, f)
+	return out[:min(len(out), f.Limit)], nil
+}
+
+// filterBuilds returns every build that matches the filter, newest first.
+func (m *Memory) filterBuilds(workspaceID int64, f BuildFilter) []Build {
 	out := m.selectBuilds(func(b Build) bool {
 		return b.WorkspaceID == workspaceID && (f.RepositoryGitHubID == 0 || b.RepositoryGitHubID == f.RepositoryGitHubID) &&
 			(f.Target == "" || b.Target == f.Target) && (len(f.Statuses) == 0 || slices.Contains(f.Statuses, b.Status)) &&
 			(f.UserID == 0 || b.UserID == f.UserID) && (f.Before == 0 || b.ID < f.Before)
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
-	return out[:min(len(out), f.Limit)], nil
+	return out
+}
+
+func (m *Memory) BuildsByCommit(_ context.Context, workspaceID int64, f BuildFilter) ([][]Build, bool, error) {
+	before := f.Before
+	f.Before = 0
+	groups := slices.DeleteFunc(groupCommits(m.filterBuilds(workspaceID, f)), func(group []Build) bool { return before != 0 && group[0].ID >= before })
+	page, more := pageOfCommits(groups, f.Limit)
+	return page, more, nil
+}
+
+func (m *Memory) CommitBuilds(_ context.Context, build Build) ([]Build, error) {
+	out := m.selectBuilds(func(b Build) bool { return b.WorkspaceID == build.WorkspaceID && sameCommit(b, build) })
+	slices.Reverse(out)
+	return out, nil
 }
 
 func (m *Memory) OpenBuilds(context.Context) ([]Build, error) {

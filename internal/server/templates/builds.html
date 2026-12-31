@@ -1,459 +1,116 @@
 {{define "content"}}
-{{$page := .BuildsPage}}{{$plan := $page.Plan}}{{$workspace := $page.Workspace}}{{$usage := $workspace.Usage}}{{$rights := $workspace.Rights}}{{$form := $page.Form}}
-<section class="head">
-  <div>
-    <h1>Builds</h1>
-    <p class="lede">Build, sign and package NSGo apps. Each build gets its own machine, which is destroyed when the build ends.</p>
-  </div>
-  <form class="switcher" method="post" action="/workspace/switch">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <label>Workspace
-      <select name="workspace">{{range $page.Workspaces}}<option value="{{.ID}}"{{if eq .ID $workspace.ID}} selected{{end}}>{{.Name}}{{if .Personal}} (personal){{end}}</option>{{end}}</select>
-    </label>
-    <button class="ghost small" type="submit">Switch</button>
+{{$page := .BuildsPage}}{{$list := $page.List}}
+{{if $page.FirstVisit}}{{template "first-visit" .}}{{else}}
+<div class="head"><h1>Builds</h1></div>
+{{with $page.First}}{{if not .NeedsPlan}}{{template "first-steps" .}}{{end}}{{end}}
+{{with $page.Composer}}{{template "composer" (args "New" . "Page" $)}}{{end}}
+{{if or $page.Commits $list.Filtered $list.NewestURL}}{{template "filters" $list}}{{end}}
+{{if $page.Commits}}{{template "build-list" $page.Commits}}
+{{else}}<div class="empty" id="builds">{{if $list.Filtered}}No builds match.<a class="link" href="/builds">Show all</a>{{else}}No builds yet.{{end}}</div>{{end}}
+{{if or $list.NewestURL $list.OlderURL}}
+<nav class="pages" aria-label="Pages of the list">
+  {{if $list.NewestURL}}<a class="btn small" href="{{$list.NewestURL}}">{{icon "arrow-left" "s14"}}Newest</a>{{end}}
+  {{if $list.OlderURL}}<a class="btn small" href="{{$list.OlderURL}}" rel="next">Older{{icon "arrow-right" "s14"}}</a>{{end}}
+</nav>
+{{end}}
+{{end}}
+<script src="/static/anchors.js" defer></script>
+{{end}}
+
+{{/* The sentence that starts a build. It has the fields of the page for a new build that people change most. */}}
+{{define "composer"}}
+{{$new := .New}}{{$page := .Page}}{{$form := $new.Form}}
+{{with $form.Above "new-build" "repository_id" "ref" "target"}}{{template "refusal" .}}{{end}}
+<form class="composer" id="new-build" method="post" action="/builds" data-minutes="{{$new.MaxMinutes}}" aria-label="Start a build">
+  <input type="hidden" name="csrf" value="{{$page.CSRF}}">
+  <input type="hidden" name="workspace" value="{{$page.BuildsPage.Workspace.ID}}">
+  <input type="hidden" name="form" value="composer">
+  <span>Build</span>
+  <label class="slot"><span class="sr">Repository</span><select name="repository" required data-branch-of="build-ref" {{$form.Invalid "new-build" "repository_id"}}>
+    {{range $new.Repos}}<option value="{{.ID}}" data-branch="{{.DefaultBranch}}"{{if eq .ID $new.Repository}} selected{{end}}>{{.FullName}}{{if .Private}} (private){{end}}</option>{{end}}
+  </select>{{icon "chevron-down" "s14"}}</label>
+  <span>at</span>
+  <label class="slot">{{icon "git-branch" "s14"}}<span class="sr">Branch, tag or commit</span><input id="build-ref" name="ref" value="{{$new.Ref}}" required maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "new-build" "ref"}}></label>
+  <span>for</span>
+  <details class="menu"><summary class="slot"><span data-count>targets</span>{{icon "chevron-down" "s14"}}</summary><div class="pop">{{template "targets" (args "Grid" $new.Grid "Rates" false)}}</div></details>
+  <span class="end"><span class="cost" data-reserves hidden>reserves up to <b data-reserved></b> credits</span><a class="btn plain" href="/builds/new">More options</a><button class="btn primary" type="submit">Start build</button></span>
+</form>
+{{with $form.At "new-build" "repository_id"}}{{template "field-error" .}}{{end}}{{with $form.At "new-build" "ref"}}{{template "field-error" .}}{{end}}{{with $form.At "new-build" "target"}}{{template "field-error" .}}{{end}}
+{{end}}
+
+{{define "filters"}}
+{{$list := .}}
+<div class="bar">
+  <a class="status" href="{{.StatusURL ""}}"{{if not .Status}} aria-current="true"{{end}}>All</a>
+  {{range .Statuses}}<a class="status" href="{{$list.StatusURL .}}"{{if eq (print .) $list.Status}} aria-current="true"{{end}}>{{state .}}</a>
+  {{end}}
+  <form method="get" action="/builds" data-auto aria-label="Filter builds">
+    <span class="pick by-status"><select name="status" aria-label="State"><option value="">All states</option>{{range .Statuses}}<option value="{{.}}"{{if eq (print .) $list.Status}} selected{{end}}>{{word .}}</option>{{end}}</select></span>
+    <span class="pick"><select name="repository" aria-label="Repository"><option value="">Repository</option>{{range .Repositories}}<option value="{{.ID}}"{{if eq .ID $list.Repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select></span>
+    <span class="pick"><select name="target" aria-label="Target"><option value="">Target</option>{{range .Targets}}<option value="{{.ID}}"{{if eq .ID $list.Target}} selected{{end}}>{{.Label}}</option>{{end}}</select></span>
+    <button class="btn small" type="submit">Apply</button>
   </form>
+</div>
+{{end}}
+
+{{define "build-list"}}
+<table class="builds" id="builds">
+<colgroup><col class="c-src"><col><col class="c-state"><col class="c-dur"><col class="c-cred"><col class="c-when"></colgroup>
+<thead><tr><th scope="col">Commit</th><th scope="col" class="go">Target</th><th scope="col">State</th><th scope="col" class="num">Duration</th><th scope="col" class="num cred">Credits</th><th scope="col" class="num">Started (UTC)</th></tr></thead>
+{{range .}}{{$group := .}}
+{{with .Day}}<tbody class="day"><tr><th colspan="6" scope="rowgroup"><time datetime="{{.Format "2006-01-02"}}">{{.Format "Monday, 2 January"}}</time></th></tr></tbody>{{end}}
+<tbody>
+{{range $i, $build := .Builds}}
+<tr{{if eq (len $group.Builds) 1}} class="solo"{{end}}>
+{{if not $i}}<th class="src" rowspan="{{len $group.Builds}}" scope="rowgroup"><b>{{icon $group.Icon}}{{$group.Name}}</b><small>{{$group.Repository}} <span class="mono">{{short $group.CommitSHA}}</span></small></th>{{end}}
+<td class="go"><a href="/builds/{{.ID}}">{{tile .Target "m"}}<span>{{target .Target}}</span> <span class="no mono">#{{.Number}}</span>{{if .Channel}}<span class="tag">App {{.Channel}}</span>{{end}}{{if .Signed}}<span class="shield" title="Signed">{{icon "shield-check"}}<span class="sr">Signed</span></span>{{end}}{{with .SigningNote}}<span class="lacks">{{.}}</span>{{end}}</a></td>
+<td class="state">{{state .Status}}{{with .Wait}}<span class="wait">{{.}}</span>{{end}}</td>
+<td class="num mono dur">{{with .Duration}}{{.}}{{end}}{{if .SoFar}}<span data-seconds="{{.Seconds}}">{{.SoFar}}</span>{{end}}</td>
+<td class="num mono cred dim">{{if .Status.Ended}}{{commas .BilledCredits}}{{end}}</td>
+{{if not $i}}<td class="when" rowspan="{{len $group.Builds}}">{{clock .CreatedAt}}<small>{{.CreatedBy}}{{if .OnPush}}, push{{end}}</small></td>{{end}}
+</tr>
+{{end}}
+</tbody>
+{{end}}
+</table>
+{{end}}
+
+{{/* A workspace that never built. The step to take now is the page. */}}
+{{define "first-visit"}}
+{{$page := .BuildsPage}}{{$plan := $page.Plan}}{{$first := $page.First}}{{$step := $first.Step}}
+<section class="hello" id="first-steps">
+<div>
+<h1>Your first package</h1>
+<ol class="track">
+{{if $first.NeedsPlan}}<li aria-current="step"><span class="n" aria-hidden="true">1</span><div><h2>Choose a plan</h2>
+<p>Team workspaces need a paid plan to build.{{if not .Shell.IsOwner}} An owner of this workspace can choose one.{{end}}</p>
+{{if .Shell.IsOwner}}<div class="do"><a class="btn primary big" href="/billing#plans">{{icon "credit-card"}}Billing</a></div>{{end}}</div></li>
+{{end}}<li{{if eq $step 1}} aria-current="step"{{else if $first.Connected}} class="done"{{end}}><span class="n" aria-hidden="true">{{if $first.Connected}}{{icon "check"}}{{else}}{{$first.Number 1}}{{end}}</span><div><h2>Connect a repository</h2>
+{{if eq $step 1}}<p>The GitHub App reads the repositories that you choose. It cannot change code.</p>
+<div class="do"><a class="btn primary big" href="/install">{{icon "github"}}Install the GitHub App</a><form method="post" action="/repositories/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn big" type="submit">{{icon "refresh-cw"}}Refresh</button></form></div>{{end}}</div></li>
+<li{{if eq $step 2}} aria-current="step"{{end}}><span class="n" aria-hidden="true">{{$first.Number 2}}</span><div><h2>Start a build</h2>
+{{if eq $step 2}}<p>Pick a repository and its targets. Each target gets a machine of its own.</p>
+<div class="do"><a class="btn primary big" href="/builds/new">{{icon "plus"}}New build</a><a class="btn big" href="/repositories">Repositories</a></div>{{end}}</div></li>
+<li><span class="n" aria-hidden="true">{{$first.Number 3}}</span><div><h2>Download the packages</h2></div></li>
+</ol>
+</div>
+{{template "scene"}}
 </section>
-
-{{template "paused" .}}
-{{if $workspace.Suspended}}
-<div class="tray"><section class="card" id="suspended">
-  <h2>Builds are stopped</h2>
-  <p class="card-desc">{{$workspace.Suspended}} You can still read builds and download packages.{{with .Support.Mail (printf "Stopped builds of workspace %s" $workspace.ID)}} <a href="{{.}}">Contact support</a>{{end}}</p>
-</section></div>
+{{if not $first.NeedsPlan}}<dl class="offer">
+<div><dt>Plan</dt><dd>{{$plan.Name}}</dd></div>
+{{if ge $plan.Credits 0}}<div><dt>Credits a month</dt><dd>{{commas $plan.Credits}}</dd></div>{{end}}
+{{if ge $plan.Builds 0}}<div><dt>Builds a month</dt><dd>{{commas $plan.Builds}}</dd></div>{{end}}
+<div><dt>Builds at a time</dt><dd>{{$plan.Concurrency}}</dd></div>
+<div><dt>Longest build</dt><dd>{{$plan.MaxMinutes}} min</dd></div>
+<div><dt>Repositories</dt><dd>{{if $plan.Private}}Public and private{{else}}Public{{end}}</dd></div>
+</dl>{{end}}
 {{end}}
 
-<div class="stat-grid">
-  <section class="card stat-card">
-    <div>
-      <p class="stat-label">Plan</p>
-      <p class="stat-value">{{$plan.Name}}</p>
-      <p class="stat-desc">{{if $plan.Private}}Public and private repositories.{{else if eq $plan.ID "none"}}Team workspaces need a paid plan to build.{{else}}Public repositories only.{{end}}{{if $rights.Manage}} <a href="/billing">Billing</a>{{end}}</p>
-    </div>
-  </section>
-  <section class="card stat-card">
-    <div>
-      <p class="stat-label">Build credits</p>
-      <p class="stat-value">{{$usage.Credits}}{{if ge $plan.Credits 0}} / {{$plan.Credits}}{{end}}</p>
-      <p class="stat-desc">{{if $usage.Reserved}}{{$usage.Reserved}} reserved by open builds. {{end}}{{if gt $usage.Balance 0}}{{$usage.Balance}} prepaid credits left. {{end}}Resets {{$usage.ResetsAt.Format "2006-01-02"}} UTC.</p>
-    </div>
-  </section>
-  <section class="card stat-card">
-    <div>
-      <p class="stat-label">Builds this month</p>
-      <p class="stat-value">{{$usage.Builds}}{{if ge $plan.Builds 0}} / {{$plan.Builds}}{{end}}</p>
-      <p class="stat-desc">{{$plan.Concurrency}} at a time, up to {{$plan.MaxMinutes}} minutes each.</p>
-    </div>
-  </section>
-</div>
-
-{{with $page.First}}
-<div class="tray">
-  <section class="card" id="first-steps">
-    <h2>Your first package</h2>
-    <ol class="steps">
-      <li{{if not .Connected}} aria-current="step"{{end}}><h3>Connect a repository</h3><p>{{if .Connected}}Done. <a href="/repositories">Add another</a>{{else}}<a href="/repositories">Install the GitHub App</a> on the repositories to build.{{end}}</p></li>
-      <li{{if and .Connected (not .Building)}} aria-current="step"{{end}}><h3>Start a build</h3><p>{{if .Latest}}<a href="/builds/{{.Latest.ID}}">Build #{{.Latest.Number}}</a>: {{.Latest.Status}}.{{else if .Connected}}<a href="#new-build">Pick a target</a> and start.{{else}}Pick a target and start.{{end}}</p></li>
-      <li{{if .Building}} aria-current="step"{{end}}><h3>Download the packages</h3><p>They appear on the page of the build.</p></li>
-    </ol>
-  </section>
-</div>
-{{end}}
-
-{{if $rights.Build}}
-<div class="tray">
-  <section class="card" id="new-build">
-    <h2>New build</h2>
-    <p class="card-desc">The build machine downloads the commit from GitHub. Source code is not stored here.{{if eq .Apple "on"}} Apple targets use macOS machines, which cost more credits per minute.{{else if eq .Apple "waitlist"}} Apple targets have a waiting list.{{with .Support.Mail "Waiting list for Apple targets"}} <a href="{{.}}">Join it</a>{{end}}{{end}}</p>
-    {{if eq $form.Section "new-build"}}{{template "refusal" $form}}{{end}}
-    {{if $page.Repos}}
-    {{$repository := $form.Value "new-build" "repository" (index $page.Repos 0).ID}}{{$branch := "main"}}
-    {{range $page.Repos}}{{if and (eq .ID $repository) .DefaultBranch}}{{$branch = .DefaultBranch}}{{end}}{{end}}
-    <form class="create" method="post" action="/builds#new-build">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <label>Repository
-        <select name="repository" required data-branch-of="build-ref">
-          {{range $page.Repos}}<option value="{{.ID}}" data-branch="{{.DefaultBranch}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}{{if .Private}} (private){{end}}</option>{{end}}
-        </select>
-      </label>
-      <label>Branch, tag or commit <input id="build-ref" name="ref" value="{{$form.Value "new-build" "ref" $branch}}" required maxlength="200" autocomplete="off" spellcheck="false"></label>
-      <fieldset class="wide scope">
-        <legend>Targets</legend>
-        {{range $page.Targets}}<label><input type="checkbox" name="target" value="{{.ID}}"{{if $form.Has "new-build" "target" .ID}} checked{{end}}> {{.Name}}</label>{{end}}
-      </fieldset>
-      <label>Package for
-        <select name="channel"><option value="">Direct download</option><option value="store"{{if eq ($form.Value "new-build" "channel" "") "store"}} selected{{end}}>App store</option></select>
-      </label>
-      {{if $page.SelfHosted}}
-      <label>Runs on
-        <select name="pool"><option value="platform">NSGo Cloud</option><option value="self"{{if eq ($form.Value "new-build" "pool" "") "self"}} selected{{end}}>Your build hosts</option></select>
-      </label>
-      {{end}}
-      <label>App directory <input name="app_dir" value="{{$form.Value "new-build" "app_dir" "."}}" maxlength="200" autocomplete="off" spellcheck="false"></label>
-      <label>Signing
-        {{$signing := $form.Value "new-build" "signing" ""}}
-        <select name="signing"><option value="">Required for app stores</option><option value="required"{{if eq $signing "required"}} selected{{end}}>Required</option><option value="optional"{{if eq $signing "optional"}} selected{{end}}>Not required</option></select>
-      </label>
-      <button class="primary" type="submit">Start build</button>
-    </form>
-    <script src="/static/build-form.js" defer></script>
-    {{else}}
-    <p class="muted">No repositories yet. <a href="/repositories">Connect GitHub</a> first.</p>
-    {{end}}
-  </section>
-</div>
-{{end}}
-
-<div class="tray">
-  <section class="card" id="builds">
-    <h2>Builds</h2>
-    {{$list := $page.List}}
-    {{if or $page.Builds $list.Filtered $list.NewestURL}}
-    <form class="create" method="get" action="/builds#builds" aria-label="Filter builds">
-      <label>Repository
-        <select name="repository"><option value="">All</option>{{range $list.Repositories}}<option value="{{.ID}}"{{if eq .ID $list.Repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-      </label>
-      <label>Target
-        <select name="target"><option value="">All</option>{{range $list.Targets}}<option{{if eq .ID $list.Target}} selected{{end}}>{{.ID}}</option>{{end}}</select>
-      </label>
-      <label>State
-        <select name="status"><option value="">All</option>{{range $list.Statuses}}<option{{if eq . $list.Status}} selected{{end}}>{{.}}</option>{{end}}</select>
-      </label>
-      <button class="ghost small" type="submit">Filter</button>
-      {{if $list.Filtered}}<a class="ghost small" href="/builds#builds">Clear</a>{{end}}
-    </form>
-    {{end}}
-    {{if $page.Builds}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Build</th><th>Repository</th><th>Target</th><th>State</th><th>Signing</th><th>Duration</th><th>Credits</th><th>Started by</th><th>Created (UTC)</th></tr></thead>
-        <tbody>
-          {{range $page.Builds}}
-          <tr>
-            <td data-label="Build"><a class="mono" href="/builds/{{.ID}}">#{{.Number}}</a></td>
-            <td data-label="Repository">{{.Repository}} <span class="muted mono">{{printf "%.7s" .CommitSHA}}</span></td>
-            <td class="mono" data-label="Target">{{.Target}}{{if .Channel}} ({{.Channel}}){{end}}</td>
-            <td data-label="State"><span class="state state-{{.Status}}">{{.Status}}</span></td>
-            <td data-label="Signing">{{.SigningText}}</td>
-            <td class="mono" data-label="Duration">{{or .Duration "-"}}</td>
-            <td class="mono" data-label="Credits">{{.BilledCredits}}</td>
-            <td data-label="Started by">{{.CreatedBy}}{{if .OnPush}} <span class="muted">(push)</span>{{end}}</td>
-            <td class="mono" data-label="Created (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{else}}
-    <p class="muted">{{if $list.Filtered}}No builds match.{{else}}No builds yet.{{end}}</p>
-    {{end}}
-    {{if or $list.NewestURL $list.OlderURL}}
-    <p class="actions">
-      {{if $list.NewestURL}}<a class="ghost small" href="{{$list.NewestURL}}">Newest</a>{{end}}
-      {{if $list.OlderURL}}<a class="ghost small" href="{{$list.OlderURL}}" rel="next">Older</a>{{end}}
-    </p>
-    {{end}}
-  </section>
-</div>
-
-<div class="tray">
-  <section class="card" id="triggers">
-    <h2>Build on push</h2>
-    <p class="card-desc">Start a build when someone pushes a matching branch or tag. A star matches any text without a slash, such as v*. Each build uses the plan's credits. A trigger stops working when the member who made it loses access to the repository.</p>
-    {{if eq $form.Section "triggers"}}{{template "refusal" $form}}{{end}}
-    {{if and $rights.Build $page.Repos}}
-    <form class="create" method="post" action="/builds/triggers#triggers">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <label>Repository
-        {{$repository := $form.Value "trigger" "repository" ""}}
-        <select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-      </label>
-      <label>When this is pushed
-        <select name="ref_kind"><option value="tag">Tag</option><option value="branch"{{if eq ($form.Value "trigger" "ref_kind" "") "branch"}} selected{{end}}>Branch</option></select>
-      </label>
-      <label>Name or pattern <input name="pattern" value="{{$form.Value "trigger" "pattern" "v*"}}" required maxlength="200" autocomplete="off"></label>
-      <fieldset class="wide scope">
-        <legend>Targets</legend>
-        {{range $page.Targets}}<label><input type="checkbox" name="target" value="{{.ID}}"{{if $form.Has "trigger" "target" .ID}} checked{{end}}> {{.Name}}</label>{{end}}
-      </fieldset>
-      <label>Package for
-        <select name="channel"><option value="">Direct download</option><option value="store"{{if eq ($form.Value "trigger" "channel" "") "store"}} selected{{end}}>App store</option></select>
-      </label>
-      {{if $page.SelfHosted}}
-      <label>Runs on
-        <select name="pool"><option value="platform">NSGo Cloud</option><option value="self"{{if eq ($form.Value "trigger" "pool" "") "self"}} selected{{end}}>Your build hosts</option></select>
-      </label>
-      {{end}}
-      <label>App directory <input name="app_dir" value="{{$form.Value "trigger" "app_dir" "."}}" maxlength="200"></label>
-      <label>Signing
-        {{$signing := $form.Value "trigger" "signing" ""}}
-        <select name="signing"><option value="">Required for app stores</option><option value="required"{{if eq $signing "required"}} selected{{end}}>Required</option><option value="optional"{{if eq $signing "optional"}} selected{{end}}>Not required</option></select>
-      </label>
-      <button class="primary" type="submit">Add trigger</button>
-    </form>
-    {{end}}
-    {{if $page.Triggers}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Repository</th><th>Push of</th><th>Target</th><th>App directory</th><th>Made by</th><th>Action</th></tr></thead>
-        <tbody>
-          {{range $page.Triggers}}
-          <tr>
-            <td data-label="Repository">{{.Repository}}</td>
-            <td data-label="Push of">{{.RefKind}} <span class="mono">{{.Pattern}}</span></td>
-            <td class="mono" data-label="Target">{{.Target}}{{if .Channel}} ({{.Channel}}){{end}}{{if eq .Pool "self"}}, own hosts{{end}}{{if .SigningPolicy}}, signing {{if eq .SigningPolicy "required"}}required{{else}}not required{{end}}{{end}}</td>
-            <td class="mono" data-label="App directory">{{.AppDir}}</td>
-            <td data-label="Made by">{{.CreatedBy}}</td>
-            <td data-label="Action">
-              {{if $rights.Build}}
-              <form method="post" action="/builds/triggers/{{.ID}}/delete#triggers">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-                <button class="ghost small" type="submit" aria-label="Delete the trigger for {{.RefKind}} {{.Pattern}}">Delete</button>
-              </form>
-              {{end}}
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{else}}
-    <p class="muted">No triggers yet.</p>
-    {{end}}
-    {{if $page.Refused}}
-    <h3>Pushes without a build</h3>
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Time (UTC)</th><th>Repository</th><th>Push of</th><th>Target</th><th>Reason</th></tr></thead>
-        <tbody>
-          {{range $page.Refused}}
-          <tr>
-            <td class="mono" data-label="Time (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
-            <td data-label="Repository">{{.Repository}}</td>
-            <td data-label="Push of">{{.RefKind}} <span class="mono">{{.Ref}} {{printf "%.7s" .CommitSHA}}</span></td>
-            <td class="mono" data-label="Target">{{.Target}}{{if .Channel}} ({{.Channel}}){{end}}{{if ne .AppDir "."}} {{.AppDir}}{{end}}</td>
-            <td data-label="Reason">{{.Reason}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{end}}
-  </section>
-</div>
-
-{{if $rights.Manage}}
-<div class="tray">
-  <section class="card" id="signing">
-    <h2>Signing</h2>
-    <p class="card-desc">Use your own certificates. They are checked, encrypted, sent only to the build machine of a target that needs them, and never shown again. Anyone who can change the code of a ref that may sign can use them.</p>
-    {{if eq $form.Section "signing"}}{{template "refusal" $form}}{{end}}
-    {{if $plan.Signing}}
-    <form class="actions" id="signing-pause" method="post" action="/builds/signing-pause#signing">
-      <input type="hidden" name="csrf" value="{{$.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      {{if $workspace.SigningPaused}}
-      <span>Signing is paused. Builds that sign wait in the queue.</span>
-      <button class="primary" type="submit" name="paused" value="false">Resume signing</button>
-      {{else}}
-      <button class="ghost small" type="submit" name="paused" value="true">Pause signing</button>
-      {{end}}
-    </form>
-    <details{{if eq $form.ID "apple_certificate"}} open{{end}}>
-      <summary>Apple certificate</summary>
-      <p class="card-desc">A .p12 file with an Apple Distribution, Developer ID Application or Mac Installer Distribution certificate and its private key.</p>
-      <form class="create" method="post" action="/builds/credentials#signing" enctype="multipart/form-data">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-        <input type="hidden" name="kind" value="apple_certificate">
-        <label>Repository
-          {{$repository := $form.Value "apple_certificate" "repository" ""}}
-          <select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-        </label>
-        <label>Certificate <input type="file" name="file" accept=".p12,.pfx" required></label>
-        <label>File password <input type="password" name="password" maxlength="200" autocomplete="off"></label>
-        <button class="primary" type="submit">Save certificate</button>
-      </form>
-    </details>
-    <details{{if eq $form.ID "apple_profile"}} open{{end}}>
-      <summary>Apple provisioning profile</summary>
-      <p class="card-desc">For App Store and ad hoc packages. Without one, an App Store Connect key can get App Store profiles during the build.</p>
-      <form class="create" method="post" action="/builds/credentials#signing" enctype="multipart/form-data">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-        <input type="hidden" name="kind" value="apple_profile">
-        <label>Repository
-          {{$repository := $form.Value "apple_profile" "repository" ""}}
-          <select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-        </label>
-        <label>Signs
-          {{$role := $form.Value "apple_profile" "role" ""}}
-          <select name="role" required>{{range $page.Profiles}}<option value="{{.ID}}"{{if eq .ID $role}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-        </label>
-        <label>Profile <input type="file" name="file" accept=".mobileprovision,.provisionprofile" required></label>
-        <button class="primary" type="submit">Save profile</button>
-      </form>
-    </details>
-    <details{{if eq $form.ID "apple_api_key"}} open{{end}}>
-      <summary>App Store Connect key</summary>
-      <p class="card-desc">A team API key. It notarizes Mac apps that a Developer ID certificate signs. For App Store packages without a profile, it registers the app's bundle IDs and creates App Store profiles in your Apple account.</p>
-      <form class="create" method="post" action="/builds/credentials#signing" enctype="multipart/form-data">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-        <input type="hidden" name="kind" value="apple_api_key">
-        <label>Repository
-          {{$repository := $form.Value "apple_api_key" "repository" ""}}
-          <select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-        </label>
-        <label>Key file <input type="file" name="file" accept=".p8" required></label>
-        <label>Key ID <input name="key_id" value="{{$form.Value "apple_api_key" "key_id" ""}}" required maxlength="10" autocomplete="off"></label>
-        <label>Issuer ID <input name="issuer" value="{{$form.Value "apple_api_key" "issuer" ""}}" required maxlength="36" autocomplete="off"></label>
-        <button class="primary" type="submit">Save key</button>
-      </form>
-    </details>
-    <details{{if eq $form.ID "windows_certificate"}} open{{end}}>
-      <summary>Windows certificate</summary>
-      <p class="card-desc">A .pfx file with a code signing certificate and its private key. Public certificate authorities keep new keys on hardware tokens or in cloud services, and those cannot be uploaded. For Azure Artifact Signing, <a href="{{$page.AzureURL}}">save its access as variables</a>.</p>
-      <form class="create" method="post" action="/builds/credentials#signing" enctype="multipart/form-data">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-        <input type="hidden" name="kind" value="windows_certificate">
-        <label>Repository
-          {{$repository := $form.Value "windows_certificate" "repository" ""}}
-          <select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-        </label>
-        <label>Certificate <input type="file" name="file" accept=".pfx,.p12" required></label>
-        <label>File password <input type="password" name="password" maxlength="200" autocomplete="off"></label>
-        <button class="primary" type="submit">Save certificate</button>
-      </form>
-    </details>
-    <details{{if eq $form.ID "android_keystore"}} open{{end}}>
-      <summary>Android keystore</summary>
-      <p class="card-desc">A JKS or PKCS#12 keystore. Keep your own copy: Google Play accepts updates only from the same key.</p>
-      <form class="create" method="post" action="/builds/credentials#signing" enctype="multipart/form-data">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-        <input type="hidden" name="kind" value="android_keystore">
-        <label>Repository
-          {{$repository := $form.Value "android_keystore" "repository" ""}}
-          <select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-        </label>
-        <label>Keystore <input type="file" name="file" accept=".jks,.keystore,.p12" required></label>
-        <label>Keystore password <input type="password" name="password" required maxlength="200" autocomplete="off"></label>
-        <label>Key alias, if the keystore has several keys <input name="alias" value="{{$form.Value "android_keystore" "alias" ""}}" maxlength="100" autocomplete="off"></label>
-        <label>Key password, if different <input type="password" name="key_password" maxlength="200" autocomplete="off"></label>
-        <button class="primary" type="submit">Save keystore</button>
-      </form>
-    </details>
-    <details{{if eq $form.ID "secret"}} open{{end}}>
-      <summary>Other variable or file</summary>
-      <p class="card-desc">For other values that your nsgo.yaml reads.</p>
-      <form class="create" method="post" action="/builds/secrets#signing" data-scopes="{{$page.SuggestedScopes}}">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-        <label>Repository
-          {{$repository := $form.Value "secret" "repository" ""}}
-          <select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-        </label>
-        <label>Type
-          <select name="kind"><option value="env">Variable</option><option value="file"{{if eq ($form.Value "secret" "kind" "") "file"}} selected{{end}}>File (base64)</option></select>
-        </label>
-        <label>Variable or file path <input name="name" value="{{$form.Value "secret" "name" ""}}" required maxlength="200" placeholder="NSGO_EXAMPLE" autocomplete="off"></label>
-        <label class="wide">Value <textarea name="value" rows="3" required autocomplete="off" spellcheck="false"></textarea></label>
-        {{template "scope" $page.NewScope}}
-        <button class="primary" type="submit">Save value</button>
-      </form>
-      <script src="/static/signing-form.js" defer></script>
-    </details>
-    <details{{if eq $form.ID "signing-refs"}} open{{end}}>
-      <summary>Branches and tags that may sign</summary>
-      <p class="card-desc">Nothing signs until you name a branch or tag. Saving replaces the earlier names of the repository. Separate names with spaces. A star matches any text without a slash, such as v*. Protect them on GitHub too.</p>
-      <form class="create" method="post" action="/builds/signing-refs#signing">
-        <input type="hidden" name="csrf" value="{{$.CSRF}}">
-        <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-        <label>Repository
-          {{$repository := $form.Value "signing-refs" "repository" ""}}
-          <select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select>
-        </label>
-        <label>Branches <input name="branches" value="{{$form.Value "signing-refs" "branches" ""}}" maxlength="500" placeholder="main" autocomplete="off"></label>
-        <label>Tags <input name="tags" value="{{$form.Value "signing-refs" "tags" ""}}" maxlength="500" placeholder="v*" autocomplete="off"></label>
-        <button class="primary" type="submit">Save branches and tags</button>
-      </form>
-    </details>
-    <ul class="list">
-      {{range $page.Signing}}
-      <li>
-        <span>{{.FullName}}</span>
-        {{if .Rules}}
-        <span class="muted">{{range $i, $rule := .Rules}}{{if $i}}, {{end}}{{$rule.RefKind}} {{$rule.Pattern}}{{end}} may sign</span>
-        {{else}}
-        <span class="muted">No branch or tag may sign yet</span>
-        {{if .DefaultBranch}}
-        <form method="post" action="/builds/signing-refs#signing">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-          <input type="hidden" name="repository" value="{{.GitHubID}}">
-          <input type="hidden" name="branches" value="{{.DefaultBranch}}">
-          <button class="ghost small" type="submit">Allow branch {{.DefaultBranch}}</button>
-        </form>
-        {{end}}
-        {{end}}
-      </li>
-      {{end}}
-    </ul>
-    {{else}}
-    <p class="muted">Signing needs a paid plan.</p>
-    {{end}}
-    {{if $page.Secrets}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Repository</th><th>Credential</th><th>Name</th><th>Builds that get it</th><th>Expires</th><th>Updated (UTC)</th><th>Action</th></tr></thead>
-        <tbody>
-          {{range $page.Secrets}}
-          <tr>
-            <td data-label="Repository">{{.Repository}}</td>
-            <td data-label="Credential">{{.Label}}</td>
-            <td data-label="Name">{{if .Detail}}{{.Detail}}{{else}}<span class="mono">{{.Name}}</span>{{end}}{{if .Unused}}<br><span class="muted">No build reads it, only the upload to a store.</span>{{end}}</td>
-            <td data-label="Builds that get it">
-              {{if .Custom}}
-              <details>
-                <summary>{{if .Everywhere}}<strong>Every target</strong>, narrow it{{else}}{{.Scope}}{{end}}</summary>
-                <form class="create" method="post" action="/builds/secrets/{{.ID}}/targets#signing">
-                  <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                  <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-                  {{template "scope" .Choice}}
-                  <button class="ghost small" type="submit" aria-label="Save the targets of {{.Name}}">Save</button>
-                </form>
-              </details>
-              {{else}}Those it signs{{end}}
-            </td>
-            <td data-label="Expires">{{if .ExpiresAt}}{{.ExpiresAt.UTC.Format "2006-01-02"}}{{if .Expiring}} <strong>(replace soon)</strong>{{end}}{{else}}-{{end}}</td>
-            <td class="mono" data-label="Updated (UTC)">{{.UpdatedAt.UTC.Format "2006-01-02 15:04"}}</td>
-            <td data-label="Action">
-              <form method="post" action="/builds/secrets/{{.ID}}/delete#signing">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-                <button class="ghost small" type="submit" aria-label="Delete {{.Label}} {{.Name}}">Delete</button>
-              </form>
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{end}}
-  </section>
-</div>
-{{end}}
-{{end}}
-{{define "scope"}}
-<fieldset class="wide scope">
-  <legend>Targets</legend>
-  {{range .All}}<label><input type="checkbox" name="systems" value="{{.ID}}"{{if $.Has .ID}} checked{{end}}> {{.Label}}</label>{{end}}
-</fieldset>
-<label>Packages for
-  <select name="packages"><option value="">Direct download and app stores</option><option value="direct"{{if eq .Packages "direct"}} selected{{end}}>Direct download</option><option value="store"{{if eq .Packages "store"}} selected{{end}}>App stores</option></select>
-</label>
+{{define "first-steps"}}
+{{$step := .Step}}
+<section class="strip" id="first-steps"><h2>Your first package</h2><ol>
+<li{{if .Connected}} class="done"{{else}} aria-current="step"{{end}}><span class="n" aria-hidden="true">{{if .Connected}}{{icon "check" "s14"}}{{else}}1{{end}}</span>{{if .Connected}}<span>Repository connected</span>{{else}}<a class="link" href="/repositories">Connect a repository</a>{{end}}</li>
+<li{{if eq $step 2}} aria-current="step"{{else if eq $step 3}} class="done"{{end}}><span class="n" aria-hidden="true">{{if eq $step 3}}{{icon "check" "s14"}}{{else}}2{{end}}</span><a class="link" href="/builds/{{.Latest.ID}}">Build #{{.Latest.Number}}</a> {{state .Latest.Status}}</li>
+<li{{if eq $step 3}} aria-current="step"{{end}}><span class="n" aria-hidden="true">3</span><span>Download the packages</span></li>
+</ol></section>
 {{end}}

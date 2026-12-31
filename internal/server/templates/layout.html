@@ -5,102 +5,131 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{{.Brand}}</title>
+<title>{{.Heading}}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/static/geist.woff2" as="font" type="font/woff2" crossorigin>
 <script src="/static/theme.js"></script>
-<link rel="stylesheet" href="/static/app.css">
+{{if .Shell}}<script src="/static/shell.js"></script>
+{{end}}<link rel="stylesheet" href="/static/app.css">
+{{range .Styles}}<link rel="stylesheet" href="/static/{{.}}.css">
+{{end}}<script src="/static/ui.js" defer></script>
 </head>
-{{if .User}}
-<body class="shell">
-<aside class="side" id="sidebar">
-  <div class="side-top">
-    <a class="brand" href="{{.Home}}"><span class="mark">{{printf "%.1s" .Brand}}</span><span class="brand-name">{{.Brand}}</span></a>
-    <button type="button" class="side-toggle" data-side-toggle aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">&lsaquo;&lsaquo;</button>
-  </div>
-  <nav class="side-nav" aria-label="Sections">
-    <p class="side-label">Workspace</p>
-    {{if .JobsEnabled}}<a href="/dashboard#overview"{{if eq .ActiveNav "dashboard"}} aria-current="page"{{end}} data-mark="D"><span class="nav-label">Dashboard</span></a>
-    <a href="/runners"{{if eq .ActiveNav "runners"}} aria-current="page"{{end}} data-mark="R"><span class="nav-label">Runners</span></a>{{end}}
-    <a href="/repositories"{{if eq .ActiveNav "repositories"}} aria-current="page"{{end}} data-mark="P"><span class="nav-label">Repositories</span></a>
-    {{if .BuildsEnabled}}<a href="/builds"{{if eq .ActiveNav "builds"}} aria-current="page"{{end}} data-mark="B"><span class="nav-label">Builds</span></a>
-    <a href="/workspace"{{if eq .ActiveNav "workspace"}} aria-current="page"{{end}} data-mark="W"><span class="nav-label">Workspace</span></a>
-    <a href="/billing"{{if eq .ActiveNav "billing"}} aria-current="page"{{end}} data-mark="$"><span class="nav-label">Billing</span></a>{{end}}
-    {{if .JobsEnabled}}<a href="/dashboard#jobs"{{if eq .ActiveNav "jobs"}} aria-current="page"{{end}} data-mark="J"><span class="nav-label">Jobs</span></a>
-    {{if .CloudEnabled}}<a href="/cloud"{{if eq .ActiveNav "cloud"}} aria-current="page"{{end}} data-mark="C"><span class="nav-label">Cloud</span></a>{{end}}
-    <a href="/dashboard#audit" data-mark="E"><span class="nav-label">Events</span></a>
-    <p class="side-label">Settings</p>
-    <a href="/dashboard#agents"{{if eq .ActiveNav "agents"}} aria-current="page"{{end}} data-mark="A"><span class="nav-label">Agents</span></a>
-    <a href="/dashboard#queue" data-mark="Q"><span class="nav-label">Queue</span></a>
-    <a href="/dashboard#groups" data-mark="G"><span class="nav-label">Groups</span></a>{{end}}
-    {{if .BuildsEnabled}}<a href="/devices"{{if eq .ActiveNav "devices"}} aria-current="page"{{end}} data-mark="S"><span class="nav-label">Devices</span></a>{{end}}
-  </nav>
-  <div class="side-foot">
-    <div class="side-user">
-      <span class="avatar" aria-hidden="true">{{printf "%.1s" .User.Login}}</span>
-      <span class="side-user-text">
-        <span class="login">{{.User.Login}}</span>
-        <span class="muted">{{.Edition}} edition</span>
-      </span>
-    </div>
-    <form method="post" action="/logout">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" class="ghost small" aria-label="Sign out"><span class="btn-text">Sign out</span><span class="btn-mark" aria-hidden="true">&rarr;</span></button>
-    </form>
-  </div>
-</aside>
-<div class="main">
-  <header class="topbar">
-    {{if .BuildsEnabled}}<a class="workspace-chip" href="/account" aria-label="Account {{.User.Login}}"{{if eq .ActiveNav "account"}} aria-current="page"{{end}}><span class="avatar small" aria-hidden="true">{{printf "%.1s" .User.Login}}</span><span class="workspace-name">{{.User.Login}}</span></a>{{else}}<span class="workspace-chip"><span class="avatar small" aria-hidden="true">{{printf "%.1s" .User.Login}}</span><span class="workspace-name">{{.User.Login}}</span></span>{{end}}
-    <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
-  </header>
-  <main class="content">
-    {{template "content" .}}
-    <footer class="foot">
-      <span>{{.Brand}}</span>
-      {{template "legal" .}}
-      <span class="muted">{{.Edition}} edition</span>
-    </footer>
-  </main>
-</div>
-<script src="/static/shell.js" defer></script>
-</body>
-{{else}}
 <body>
-<main class="wrap">
-  {{template "content" .}}
+<a class="skip" href="#main">Skip to the content</a>
+{{if .Shell}}
+<div class="shell">
+{{if .Shell.Operator}}{{template "operator-rail" .}}{{else}}{{template "rail" .}}{{end}}
+<div class="main">
+<main class="page" id="main">
+{{template "notices" .}}
+{{template "content" .}}
 </main>
 <footer class="foot">
-  <span>{{.Brand}}</span>
   {{template "legal" .}}
-  <span class="muted">{{.Edition}} edition</span>
-  <button type="button" class="ghost small" data-theme-toggle aria-pressed="false">Dark mode</button>
+  {{if .Shell.Operator}}<span class="end">{{.Edition}} edition</span>{{end}}
 </footer>
-</body>
+</div>
+</div>
+{{else}}
+<div class="frame">
+<header class="frame-bar"><a class="brand" href="/">{{icon "cloud-mark"}}<span>{{.Brand}}</span></a>{{template "theme"}}</header>
+<main id="main">
+{{template "content" .}}
+</main>
+<footer class="foot">{{template "legal" .}}</footer>
+</div>
 {{end}}
+</body>
 </html>
 {{end}}
 
-{{define "paused"}}
-{{if .BuildPause}}
-<div class="tray"><section class="card" id="paused">
-  <h2>Builds are paused</h2>
-  <p class="card-desc">{{.BuildPause}} New builds wait in the queue, and builds that run go on.</p>
-</section></div>
+{{define "rail"}}
+{{$shell := .Shell}}{{$nav := .ActiveNav}}
+<header class="rail">
+<a class="brand" href="/builds" aria-label="{{.Brand}}">{{icon "cloud-mark"}}<span>{{.Brand}}</span></a>
+<button class="fold-rail" type="button" data-side-toggle aria-expanded="true" aria-label="Side bar" title="Side bar" hidden>{{icon "panel-left"}}</button>
+{{with $shell.Workspace}}
+{{$current := .ID}}
+<details class="menu space">
+  <summary aria-label="Workspace {{.Name}}"><span class="letter" aria-hidden="true">{{printf "%.1s" .Name}}</span><span class="space-name">{{.Name}}</span>{{icon "chevrons-up-down" "s14"}}</summary>
+  <div class="pop">
+    <form method="post" action="/workspace/switch">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}">
+      <input type="hidden" name="next" value="{{$nav}}">
+      {{range $shell.Workspaces}}<button class="pop-item" type="submit" name="workspace" value="{{.ID}}"{{if eq .ID $current}} aria-current="true"{{end}}><span class="letter" aria-hidden="true">{{printf "%.1s" .Name}}</span><span class="cut">{{.Name}}</span>{{if .Personal}}<span class="dim">personal</span>{{end}}{{if eq .ID $current}}<span class="end">{{icon "check" "s14"}}</span>{{end}}</button>
+      {{end}}
+    </form>
+    <hr>
+    <a class="pop-item" href="/workspace#workspaces">{{icon "plus"}}New team workspace</a>
+  </div>
+</details>
 {{end}}
+{{if $shell.CanBuild}}<a class="btn wide new" href="/builds/new">{{icon "plus"}}<span>New build</span></a><a class="new-small" href="/builds/new" aria-label="New build"><span>{{icon "plus"}}</span></a>{{end}}
+<div class="navs">
+  <nav class="nav" aria-label="Builds">
+    <a href="/builds"{{if eq $nav "builds"}} aria-current="page"{{end}}>{{icon "package"}}<span>Builds</span></a>
+    <a href="/triggers"{{if eq $nav "triggers"}} aria-current="page"{{end}}>{{icon "git-branch"}}<span>Triggers</span></a>
+    {{if $shell.CanManage}}<a href="/signing"{{if eq $nav "signing"}} aria-current="page"{{end}}>{{icon "key-round"}}<span>Signing</span></a>{{end}}
+  </nav>
+  <nav class="nav" aria-label="Workspace">
+    <a href="/workspace"{{if eq $nav "workspace"}} aria-current="page"{{end}}>{{icon "users"}}<span>Workspace</span></a>
+    <a href="/repositories"{{if eq $nav "repositories"}} aria-current="page"{{end}}>{{icon "github"}}<span>Repositories</span></a>
+    {{if $shell.CanManage}}<a href="/billing"{{if eq $nav "billing"}} aria-current="page"{{end}}>{{icon "credit-card"}}<span>Billing</span></a>{{end}}
+  </nav>
+</div>
+<div class="rail-foot">
+  {{if and $shell.Workspace (not $shell.Credits.Unlimited)}}{{if $shell.CanManage}}<a class="usage" href="/billing">{{template "credits" $shell.Credits}}</a>{{else}}<div class="usage">{{template "credits" $shell.Credits}}</div>{{end}}{{end}}
+  {{template "account-menu" .}}
+</div>
+</header>
 {{end}}
 
-{{define "refusal"}}
-<p class="refusal" role="alert"><span>{{.Refused.Message}}</span>{{if .Fix.URL}} <a href="{{.Fix.URL}}">{{.Fix.Label}}</a>{{else if .Fix.Label}} <span>{{.Fix.Label}}</span>{{end}}</p>
+{{define "credits"}}
+<span class="usage-line"><span><b>{{commas .Left}}</b> {{if eq .Left 1}}credit{{else}}credits{{end}} left</span><span title="Starts again on {{.ResetsAt.Format "2 January 2006"}} (UTC)">{{.ResetsAt.Format "2 Jan"}}</span></span>
+{{template "meter" .}}
+{{if gt .Balance 0}}<span class="usage-line after"><span>+ {{commas .Balance}} prepaid</span></span>{{end}}
 {{end}}
 
-{{define "pager"}}
-{{if gt .Pages 1}}
-<nav class="pager" aria-label="{{.Label}}">
-  <span class="pager-meta">Page {{.Page}} of {{.Pages}} · {{.Total}} total</span>
-  <span class="pager-actions">
-    {{if .PrevURL}}<a class="ghost small" href="{{.PrevURL}}" rel="prev">Previous</a>{{else}}<span class="ghost small" aria-disabled="true">Previous</span>{{end}}
-    {{if .NextURL}}<a class="ghost small" href="{{.NextURL}}" rel="next">Next</a>{{else}}<span class="ghost small" aria-disabled="true">Next</span>{{end}}
-  </span>
-</nav>
+{{define "meter"}}<svg class="meter" role="img" aria-label="{{commas .Used}} credits used and {{commas .Reserved}} reserved of {{commas .Included}}"><rect class="used" width="{{.UsedWidth}}" height="4"/><rect class="held" x="{{.HeldStart}}" width="{{.HeldWidth}}" height="4"/></svg>{{end}}
+
+{{define "operator-rail"}}
+{{$nav := .ActiveNav}}
+<header class="rail operator">
+<a class="brand" href="{{if .JobsEnabled}}/dashboard{{else}}/repositories{{end}}" aria-label="{{.Brand}}{{if .BuildsEnabled}}, runner service{{end}}">{{icon "cloud-mark"}}<span>{{if .BuildsEnabled}}Runner service{{else}}{{.Brand}}{{end}}</span></a>
+<button class="fold-rail" type="button" data-side-toggle aria-expanded="true" aria-label="Side bar" title="Side bar" hidden>{{icon "panel-left"}}</button>
+<div class="navs">
+  <nav class="nav" aria-label="Runner service">
+    {{if .JobsEnabled}}
+    <a href="/dashboard"{{if eq $nav "dashboard"}} aria-current="page"{{end}}>{{icon "activity"}}<span>Overview</span></a>
+    <a href="/agents"{{if eq $nav "agents"}} aria-current="page"{{end}}>{{icon "server"}}<span>Agents</span></a>
+    <a href="/runners"{{if eq $nav "runners"}} aria-current="page"{{end}}>{{icon "cpu"}}<span>Runners</span></a>
+    <a href="/queue"{{if eq $nav "queue"}} aria-current="page"{{end}}>{{icon "list-ordered"}}<span>Queue</span></a>
+    <a href="/jobs"{{if eq $nav "jobs"}} aria-current="page"{{end}}>{{icon "file-text"}}<span>Jobs</span></a>
+    <a href="/groups"{{if eq $nav "groups"}} aria-current="page"{{end}}>{{icon "boxes"}}<span>Groups</span></a>
+    {{if .CloudEnabled}}<a href="/cloud"{{if eq $nav "cloud"}} aria-current="page"{{end}}>{{icon "cloud"}}<span>Cloud</span></a>{{end}}
+    <a href="/events"{{if eq $nav "events"}} aria-current="page"{{end}}>{{icon "history"}}<span>Events</span></a>
+    {{end}}
+    <a href="/repositories"{{if eq $nav "repositories"}} aria-current="page"{{end}}>{{icon "github"}}<span>Repositories</span></a>
+  </nav>
+  {{if .BuildsEnabled}}<nav class="nav" aria-label="Packages"><a href="/builds">{{icon "arrow-left"}}<span>Back to builds</span></a></nav>{{end}}
+</div>
+<div class="rail-foot">{{template "account-menu" .}}</div>
+</header>
 {{end}}
+
+{{define "account-menu"}}
+<details class="menu account">
+  <summary aria-label="Account {{.User.Login}}"><span class="letter round" aria-hidden="true">{{printf "%.1s" .User.Login}}</span><span class="space-name">{{.User.Login}}</span>{{icon "chevrons-up-down" "s14"}}</summary>
+  <div class="pop">
+    {{if .BuildsEnabled}}
+    <a class="pop-item" href="/account"{{if eq .ActiveNav "account"}} aria-current="page"{{end}}>{{icon "circle-user"}}Account</a>
+    <a class="pop-item" href="/devices"{{if eq .ActiveNav "devices"}} aria-current="page"{{end}}>{{icon "smartphone"}}Devices</a>
+    {{if and .JobsEnabled (not .Shell.Operator)}}<a class="pop-item" href="/dashboard">{{icon "server"}}Runner service</a>{{end}}
+    <hr>
+    {{end}}
+    {{template "theme"}}
+    <hr>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="pop-item" type="submit">{{icon "log-out"}}Sign out</button></form>
+  </div>
+</details>
 {{end}}

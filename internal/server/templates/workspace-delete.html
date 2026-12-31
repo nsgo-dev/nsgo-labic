@@ -1,29 +1,19 @@
 {{define "content"}}
-{{$page := .WorkspaceExit}}{{$workspace := $page.Current}}
-<section class="head">
-  <div>
-    <h1>Delete {{$workspace.Name}}</h1>
-    <p class="lede">This cannot be undone. <a href="/workspace/export">Export the data</a> first if you need it.</p>
-  </div>
+{{$page := .WorkspaceExit}}{{$workspace := $page.Current}}{{$form := $page.Form}}
+<nav class="crumb" aria-label="Path"><a href="/workspace">Workspace</a><i>/</i><span>Delete</span></nav>
+<div class="head"><div><h1>Delete {{$workspace.Name}}</h1><p class="facts"><span>This cannot be undone.</span></p></div><div class="head-actions"><a class="btn" href="/workspace/export">{{icon "download"}}Export as JSON</a></div></div>
+<section class="narrow" id="delete">
+{{with $form.Above "delete" "name"}}{{template "refusal" .}}{{end}}
+<dl class="terms">
+<div><dt>At once</dt><dd>All members lose access. Builds that run are stopped. Signing credentials, triggers, repositories and invitations are deleted, and build hosts are disconnected.{{if gt $workspace.Usage.Balance 0}} <strong class="bad">{{commas $workspace.Usage.Balance}} prepaid credits are lost.</strong>{{end}}</dd></div>
+<div><dt>Within a few hours</dt><dd>Packages, logs, builds, the names of build hosts and the audit log. Database backups hold the data until they expire.</dd></div>
+<div><dt>What stays</dt><dd>Invoices and payment data at Stripe. Records of payments and of the terms accepted at checkout, without the workspace's name. Results that GitHub shows next to commits.</dd></div>
+</dl>
+<form class="inline confirm" method="post" action="/workspace/delete#delete">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="workspace" value="{{$workspace.ID}}">
+<label class="field"><span>Type {{$workspace.Name}} to confirm</span><input name="name" required maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" {{$form.Invalid "delete" "name"}}></label>
+<button class="btn danger" type="submit">Delete workspace</button>
+{{with $form.At "delete" "name"}}{{template "field-error" .}}{{end}}
+</form>
 </section>
-
-<div class="tray">
-  <section class="card" id="delete">
-    {{if $page.Form.Section}}{{template "refusal" $page.Form}}{{end}}
-    <dl class="outcome">
-      <dt>At once</dt>
-      <dd>All members lose access. Builds that run are stopped. Signing credentials, triggers, repositories and invitations are deleted, and build hosts are disconnected.{{if gt $workspace.Usage.Balance 0}} <strong>{{$workspace.Usage.Balance}} prepaid credits are lost.</strong>{{end}}</dd>
-      <dt>Within a few hours</dt>
-      <dd>Packages, logs, builds, the names of build hosts and the audit log. Database backups hold the data until they expire.</dd>
-      <dt>What stays</dt>
-      <dd>Invoices and payment data at Stripe. Records of payments and of the terms accepted at checkout, without the workspace's name. Results that GitHub shows next to commits.</dd>
-    </dl>
-    <form class="create" method="post" action="/workspace/delete#delete">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <label>Type {{$workspace.Name}} to confirm <input name="name" required maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      <button class="danger" type="submit">Delete workspace</button>
-    </form>
-  </section>
-</div>
 {{end}}

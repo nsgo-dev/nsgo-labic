@@ -25,7 +25,7 @@ class](on-demand-runners.md) in the labels create work. Jobs
 for repositories the App has not installed, or for another installation, are
 ignored. A queued job for an installation whose repository is not connected is
 recorded in `ignored_jobs` (keyed by GitHub job id with an occurrence counter
-and last seen time) and shown on the dashboard as **Ignored jobs** for the
+and last seen time) and shown on the Jobs page as **Ignored jobs** for the
 installation owner, with a reminder to connect the repository and rerun the
 workflow. A queued job for a repository that is installed but paused is
 recorded the same way with reason `repository is not active`; activate the
@@ -46,17 +46,16 @@ Events can come late and in any order. When a queued event is about a job that i
 
 ## Who sees and owns an installation
 
-Everyone who has access to an installation on GitHub can use it here. Each person sees only the repositories that GitHub lists for their own token. The list is read at sign-in, when GitHub returns to `/setup`, and by **Refresh repositories**. A webhook removes and renames repositories, and never adds one: it covers the whole installation, and some members cannot read all of it.
+Everyone who has access to an installation on GitHub can use it here. Each person sees only the repositories that GitHub lists for their own token. The list is read at sign-in, when GitHub returns to `/setup`, and by **Refresh** on the Repositories page. A webhook removes and renames repositories, and never adds one: it covers the whole installation, and some members cannot read all of it.
 
-Jobs run for one person, whose agents and credits they use: the first who chose **Install App on GitHub** or **Connect repositories** here. Signing in, refreshing, or connecting later does not change that. To move the jobs, uninstall the App and connect again. A job of a repository that this person cannot read is ignored as not connected.
+Jobs run for one person, whose agents and credits they use: the first who chose **Connect on GitHub** here. Signing in, refreshing, or connecting later does not change that. To move the jobs, uninstall the App and connect again. A job of a repository that this person cannot read is ignored as not connected.
 
 A repository that leaves the installation disappears for everyone. Its jobs and ledger stay.
 
 ## Repository activation
 
 Repositories synced from an installation start active. The Repositories page
-lists every connected repository with an Active switch and offers an Activate
-control for paused repositories. Each person pauses for themselves, and the
+lists every connected repository with an Active switch. Each person pauses for themselves, and the
 flag is stored in `user_repositories.active`. Jobs follow the flag of the
 person they run for.
 
@@ -107,7 +106,7 @@ source of truth for which runner executed which job.
 
 ### Group targets
 
-A pool can be bound to one agent group from the dashboard Groups card
+A pool can be bound to one agent group on the Groups page
 (repository, labels and group). Capacity requests for that pool then go only
 to matching agents in that group; other agents are released back to zero.
 Removing the target returns the pool to the default behaviour: matching agents
@@ -138,7 +137,7 @@ labic-agent --url https://<host> --register-token <enrollment-token> \
   failed move starts a cooldown (default two minutes; a failed unregistration
   also backs off for 30 seconds) so slots do not bounce between pools. If
   unregistration fails the old binding stays in place and the failure is
-  visible in the dashboard runner cleanup list. The platform audits
+  visible on the overview and the Agents page. The platform audits
   `runner_rebalanced` for each moved slot.
 - Omitting `--runner-dir` keeps the agent in monitoring mode. It reports
   metrics but rejects capacity requests.
@@ -197,7 +196,7 @@ write) to find the repository runner by name and delete it; a runner that is
 already gone counts as removed. The `agent_runners` row records
 `removal_state` (`removed` or `failed`), `removal_error` and `removed_at`.
 Failures return 502, are audited as `runner_unregister_failed` and stay in the
-dashboard **Runner cleanup** list until **Retry cleanup** succeeds. Revoking an
+list at the top of the overview and the Agents page until **Retry cleanup** succeeds. Revoking an
 agent unregisters all of its recorded runners the same way; successful
 removals audit `runner_unregistered`, and a `rebalance` reason also audits
 `runner_rebalanced`. A new runner event for the same name clears the removal
@@ -238,22 +237,15 @@ The agent's `finished` result is recorded in the ledger. It does not override
 the GitHub conclusion. If the webhook never arrives, the job stays `running`;
 the ledger still shows the local result.
 
-## Dashboard
+## Pages
 
-The Queue view lists every pool with its pending count, `actual / desired`
-runners and assigned agents. The Jobs view lists each job with its repository,
-labels, runner, state and ledger summary. The job page shows the full ledger.
-The Agents view shows the declared labels, the slot limit and the current job
-count. There is no manual runner form.
+- **Overview** (`/dashboard`): what needs an action, the counts, the agents, the queue and the latest jobs. Each part leads to its page.
+- **Queue** (`/queue`): every pool with its pending count, `actual / desired` runners and agents, then the pending jobs.
+- **Jobs** (`/jobs`): each job with its repository, labels, runner, state and duration. The page of a job has its log and the full ledger.
+- **Agents** (`/agents`): the declared labels, the usage, the slot limit and the current job count.
+- **Runners** (`/runners`): active, registered and failed runners, with a search by runner, repository, agent or labels, and filters for state, source and repository. A runner that GitHub did not remove shows why.
 
-The workspace shell groups the pages in the sidebar. The Dashboard keeps the
-existing sections. The Runners page shows active, registered and failed runner
-counts with search by runner, repository, agent or labels, filters for state,
-source and repository, and ten runners per page. A runner card expands to show
-its agent, source, labels, state and removal error. The Repositories page
-connects the GitHub App, activates paused repositories and toggles each
-repository Active switch. The shell collapses through the sidebar toggle and
-keeps that choice in `localStorage` under `labic-sidebar`.
+No runner is created by hand. The side bar collapses with its button and keeps that choice in `localStorage` under `labic-sidebar`.
 
 ## Failure handling
 

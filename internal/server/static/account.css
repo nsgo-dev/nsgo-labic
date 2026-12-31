@@ -1,0 +1,217 @@
+/* Workspace, repositories, billing, account and devices, and the pages of one question around the console: sign-in, authorization, pairing, terms, farewell and errors. The parts that all pages share are in app.css and described in DESIGN.md. */
+
+/* ---- Lists of a workspace ---- */
+
+.tabs + .section { padding-top: 0; margin-top: 0; border-top: 0; }
+.section.bare { border-top: 0; margin-top: 14px; }
+.section > .lead { max-width: 760px; text-wrap: pretty; }
+.name { font-weight: 500; overflow-wrap: anywhere; }
+a.name:hover { color: var(--accent-ink); }
+.with > svg { color: var(--ink-3); }
+.with .tag svg { width: 12px; height: 12px; }
+.add { margin-bottom: 14px; }
+.add > .err, .add > .hint, .sets .err { flex-basis: 100%; }
+.field.short { flex-basis: 150px; }
+.field.wide-field { flex-basis: 340px; }
+.named { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.letter.open { background: none; border: 1.5px dashed var(--control); }
+.hint a, .as-link { color: var(--accent-ink); }
+/* A button in a sentence, for a link that has to be sent as a form. */
+.as-link { padding: 0; border: 0; background: none; font: inherit; }
+.hint a:hover, .as-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hint.below { margin-top: 14px; max-width: 680px; }
+
+/* A value of a row that can be changed looks like text until the pointer is over the row. */
+.pick.bare select { height: 32px; margin-left: -9px; padding-left: 8px; max-width: 220px; border-color: transparent; background-color: transparent; color: var(--ink); font-size: 14px; }
+tr:hover .pick.bare select { border-color: var(--line-strong); }
+.bare select:focus-visible { border-color: var(--accent); }
+
+.members th:nth-child(2), .members td:nth-child(2) { width: 46%; }
+.roles { margin-top: 14px; }
+.roles > summary { color: var(--ink-2); font-weight: 500; font-size: 13px; }
+.roles dl { max-width: 720px; }
+
+.audit td { height: 36px; }
+.audit .mono.dim, .audit .who { white-space: nowrap; }
+.audit th:nth-child(1) { width: 168px; }
+.audit th:nth-child(2) { width: 132px; }
+.audit th:nth-child(3) { width: 200px; }
+.audit .brk { overflow-wrap: anywhere; }
+
+/* ---- Settings: the name of a thing at the left, what changes it at the right ---- */
+
+.set { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 8px 32px; padding: 18px 0; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+.set > h3 { padding-top: 8px; font-weight: 500; }
+.set .inline .field { flex-basis: 300px; }
+.set .hint { margin-top: 10px; max-width: 620px; }
+.set .line { display: flex; align-items: center; gap: 10px; min-height: 36px; overflow-wrap: anywhere; }
+.set .refusal { margin-bottom: 12px; }
+.choose { display: grid; gap: 12px; justify-items: start; padding-top: 8px; }
+.section .sets:first-of-type > .set:first-child { border-top-color: var(--line); }
+
+/* What a deletion does, and what the roles may do. */
+.terms > div { display: grid; grid-template-columns: 156px minmax(0, 1fr); gap: 4px 24px; padding: 12px 0; border-top: 1px solid var(--line); }
+.terms > div:last-child { border-bottom: 1px solid var(--line); }
+.terms dt { font-weight: 500; }
+.terms dd { color: var(--ink-2); }
+.narrow { max-width: 760px; }
+.confirm { margin-top: 24px; }
+.confirm .field { flex-basis: 300px; }
+.confirm .err { flex-basis: 100%; }
+.needs { margin: 24px 0 8px; }
+
+/* Text that a person takes along, with the button that copies it. */
+.copied { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.copied > .code { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.copied > code { min-width: 0; overflow-wrap: anywhere; }
+.secret { display: grid; gap: 10px; margin-bottom: 20px; padding: 18px; border: 1px solid var(--accent-line); border-radius: var(--r-3); background: var(--accent-soft); }
+.secret h3 { font-weight: 500; }
+.secret .copied + h3 { margin-top: 8px; }
+.secret .code { background: var(--canvas); font-size: 12px; }
+
+/* ---- Billing ---- */
+
+.gauges { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin-bottom: -36px; border-top: 1px solid var(--line-strong); }
+.gauges > li { padding: 18px 20px 20px; border-left: 1px solid var(--line); }
+.gauges > li:first-child { padding-left: 0; border-left: 0; }
+.gauges > li:last-child { padding-right: 0; }
+.gauge { display: block; margin: 8px 0 14px; font-size: 24px; line-height: 28px; font-weight: 600; letter-spacing: -0.03em; white-space: nowrap; }
+.gauge small, .price small, .balance small { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--ink-3); }
+.gauges .hint { margin-top: 10px; }
+.gauges .hint + .hint { margin-top: 2px; }
+.gauges .full .hint { color: var(--bad); }
+.key { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 2px; background: var(--accent); }
+
+.prepaid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 28px 56px; align-items: start; }
+.balance { font-size: 34px; line-height: 40px; font-weight: 600; letter-spacing: -0.04em; }
+.balance + .hint { margin-top: 2px; }
+.buy { display: grid; gap: 14px; margin-top: 20px; }
+.buy .packs { flex: 1 1 140px; }
+.prepaid .num { white-space: nowrap; }
+
+/* Plans side by side. Every row has one height, so the names at the left stand beside the values of all plans. */
+.plans { display: grid; grid-template-columns: 176px; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); align-items: start; }
+.names > ul { padding-top: 92px; }
+.names li, .plan dl > div { display: flex; align-items: center; height: 40px; border-top: 1px solid var(--line); white-space: nowrap; }
+.names li:last-child, .plan dl > div:last-child { height: 41px; border-bottom: 1px solid var(--line); }
+.names li { color: var(--ink-3); }
+.names .check { margin-top: 20px; padding-right: 20px; font-size: 13px; line-height: 18px; }
+.names .check input { margin-top: 1px; }
+.plan { height: 100%; border-radius: var(--r-3); }
+.plan > h3 { display: flex; align-items: center; gap: 8px; height: 40px; padding: 14px 16px 0; font-size: 15px; }
+.plan > .price { height: 52px; padding: 6px 16px 0; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -0.035em; white-space: nowrap; }
+.plan dl > div { padding: 0 16px; }
+.plan dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.plan dl { position: relative; }
+.foot-act { padding: 20px 16px 16px; }
+.plan.now { background: var(--accent-soft); box-shadow: inset 0 2px var(--accent); }
+.plan.now dl > div { border-color: var(--accent-line); }
+
+/* ---- Devices ---- */
+
+.pairing { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: 20px 32px; align-items: start; padding: 24px; border: 1px solid var(--accent-line); border-radius: var(--r-3); background: var(--accent-soft); }
+.pairing h2 { font-size: 20px; line-height: 28px; letter-spacing: -0.02em; }
+.pairing p { color: var(--ink-2); }
+.pairing .terms { margin: 18px 0 12px; }
+.pairing .terms > div, .pairing .terms > div:last-child { grid-template-columns: 140px minmax(0, 1fr); align-items: center; border-color: var(--accent-line); }
+.pairing .terms code { flex: 1; }
+.pairing form { margin-top: 16px; }
+.pairing.start { grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 20px 24px; }
+.pairing.start form { margin: 0; }
+.pair-qr { display: block; width: 100%; height: auto; border-radius: 8px; }
+.pairing .pair-code { margin: 10px 0 2px; font: 600 30px/40px var(--mono); letter-spacing: 0.02em; color: var(--ink); overflow-wrap: anywhere; }
+
+/* A device and the cloud with a line between them. */
+.ends { display: inline-flex; align-items: center; }
+.ends > svg.i { width: 48px; height: 48px; }
+.end-tile { display: grid; place-items: center; width: 48px; height: 48px; border: 1px solid var(--line-strong); border-radius: 13px; background: var(--canvas); color: var(--ink); }
+.end-tile > svg.i { width: 24px; height: 24px; }
+.ends > i { width: 36px; margin: 0 6px; border-top: 3px dotted var(--accent-line); }
+
+/* ---- One question on a page of its own ---- */
+
+.gate { width: 100%; max-width: 400px; }
+.gate.centered { margin: auto; }
+.page > .gate.centered { margin-top: 10vh; }
+.gate .mark { display: block; width: 56px; height: 56px; margin-bottom: 28px; }
+.gate .mark, .ends > svg.i { border-radius: 23%; box-shadow: 0 0 0 1px var(--line-strong); }
+.gate .ends { margin-bottom: 26px; }
+.gate h1 { font-size: 30px; line-height: 36px; letter-spacing: -0.035em; overflow-wrap: anywhere; }
+.gate h1 + p { margin-top: 8px; }
+.gate p { color: var(--ink-2); font-size: 15px; line-height: 22px; }
+.gate .hint { margin-top: 16px; font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.gate form { margin-top: 24px; }
+.gate form.hint { margin-top: 16px; }
+.gate .check + .btn { margin-top: 20px; }
+.gate .note { margin: 20px 0 0; }
+.gate .code-no { margin-bottom: 6px; font-weight: 500; color: var(--ink-3); }
+.pair-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
+.pair-acts .btn { height: auto; min-height: 42px; max-width: 100%; padding-block: 8px; line-height: 20px; white-space: normal; text-align: center; }
+form.pair-acts .btn { flex: 1; }
+.grants { margin-top: 16px; }
+.grants li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.grants li:last-child { border-bottom: 1px solid var(--line); }
+.grants svg { margin-top: 2px; color: var(--accent-ink); }
+
+.welcome { flex: 1; display: grid; grid-template-columns: minmax(0, 400px) minmax(0, 1fr); gap: 40px 88px; align-items: center; }
+.welcome.alone { grid-template-columns: minmax(0, 400px); justify-content: center; }
+.welcome h1 { font-size: 34px; line-height: 40px; letter-spacing: -0.04em; }
+.welcome .btn { margin-top: 28px; }
+.welcome .scene { max-width: 600px; justify-self: end; }
+
+/* ---- Narrow windows ---- */
+
+@media (max-width: 1160px) {
+  .plans { display: grid; grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .names { grid-column: 1 / -1; }
+  .names > ul { display: none; }
+  .names .check { margin: 0; font-size: 14px; }
+  .plan { border: 1px solid var(--line-strong); padding-bottom: 6px; }
+  .plan.now { order: -1; border-color: var(--accent-line); }
+  .names { order: -2; }
+  .plan dl > div, .plan dl > div:last-child { justify-content: space-between; height: 36px; border-bottom: 0; margin: 0 16px; padding: 0; }
+  .plan dt { position: static; width: auto; height: auto; overflow: visible; clip-path: none; color: var(--ink-3); }
+  .foot-act { padding: 12px 16px 10px; }
+}
+@media (max-width: 1080px) {
+  .gauges { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .gauges > li:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .gauges > li:nth-child(even) { padding-right: 0; }
+  .gauges > li:nth-child(n+3) { border-top: 1px solid var(--line); }
+  .prepaid { grid-template-columns: minmax(0, 1fr); }
+  .prepaid > div:first-child { max-width: 420px; }
+  .welcome { gap: 32px 48px; }
+}
+@media (max-width: 960px) {
+  .set { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 16px 0; }
+  .set > h3 { padding: 0; }
+  .set .inline .field, .confirm .field, .field.short, .field.wide-field { flex-basis: 100%; }
+  .set .acts .btn { width: 100%; }
+  .terms > div, .pairing .terms > div, .pairing .terms > div:last-child { grid-template-columns: minmax(0, 1fr); }
+  .pick.bare select { height: 36px; font-size: 15px; }
+  .members .sub { flex-basis: 100%; padding-left: 34px !important; }
+  .hosts .prime { flex-basis: 70% !important; }
+  .repos .sub { flex: 1 1 50%; }
+  .repos .on { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .audit .who::before { content: "by "; }
+  .prepaid .packs { flex: 1 1 0; }
+  .prepaid .inline { flex-wrap: nowrap; }
+  .prepaid .inline .btn { width: auto; }
+  .prepaid > div:first-child { max-width: none; }
+  .copied { flex-wrap: wrap; }
+  .copied > .code { flex-basis: 100%; }
+  .pairing, .pairing.start { grid-template-columns: minmax(0, 1fr); padding: 18px 16px; }
+  .pair-qr { max-width: 232px; margin: 0 auto; }
+  .pairing form .btn { width: 100%; }
+  .welcome, .welcome.alone { grid-template-columns: minmax(0, 1fr); align-content: start; justify-items: center; gap: 28px; }
+  .welcome .scene { max-width: 260px; order: -1; justify-self: center; }
+  .welcome .mark { display: none; }
+  .gate h1, .welcome h1 { font-size: 30px; line-height: 35px; }
+  .gate.centered, .page > .gate.centered { margin-block: 24px auto; }
+}
+@media (max-width: 640px) {
+  .plans { grid-template-columns: minmax(0, 1fr); }
+  .gauges > li:nth-child(n) { padding-inline: 0 12px; }
+  .gauges > li:nth-child(even) { padding-inline: 16px 0; }
+  .gauge { white-space: normal; }
+}

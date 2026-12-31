@@ -1,44 +1,55 @@
 {{define "content"}}
-{{$site := .Site}}
+{{$site := .Site}}{{$apple := eq .Apple "on"}}
 <section class="hero">
-  <h1>Your NSGo app, {{if eq .Apple "on"}}packaged for every platform{{else}}built, signed and packaged{{end}}</h1>
-  <p class="hero-text">Connect a GitHub repository and pick a target. NSGo Cloud builds, signs and packages the app on a machine that exists only for that build.</p>
-  <p class="actions">
-    {{if $site.Preview}}<a class="primary" href="/docs">Read the docs</a>{{else}}<a class="primary" href="/auth/start">Start for free</a>{{end}}
-    <a class="ghost" href="/pricing">See pricing</a>
-  </p>
+  <div>
+    <h1>Your NSGo app, {{if $apple}}packaged for every platform{{else}}built, signed and packaged{{end}}</h1>
+    <p>Connect a GitHub repository and pick a target. NSGo Cloud builds, signs and packages the app on a machine that exists only for that build.</p>
+    <div class="acts">{{if $site.Preview}}<a class="btn primary big" href="/docs">Read the docs</a>{{else}}<a class="btn primary big" href="/auth/start">{{icon "github"}}Start for free</a>{{end}}<a class="btn big" href="/pricing">See pricing</a></div>
+  </div>
+  {{if $apple}}{{template "scene"}}{{else}}{{template "scene-short"}}{{end}}
 </section>
 
-<section class="site-section" aria-labelledby="how">
+<section class="part" aria-labelledby="how">
   <h2 id="how">From commit to installer</h2>
   <ol class="steps">
-    <li><h3>Connect a repository</h3><p>Install the GitHub App on the repositories you choose. It reads your code{{if .CommitStatus}}, and writes nothing but the result of a build on a commit{{else}} and writes nothing{{end}}.</p></li>
-    <li><h3>Build or push</h3><p>Start a build by hand, or on every push of a branch or tag. There is no workflow file to write.</p></li>
-    <li><h3>Download packages</h3><p>Get installers and store packages with checksums, and the full log of the build.</p></li>
+    <li>{{icon "github"}}<h3>Connect a repository</h3><p>Install the GitHub App on the repositories you choose. It reads your code{{if .CommitStatus}}, and writes nothing but the result of a build on a commit{{else}} and writes nothing{{end}}.</p></li>
+    <li>{{icon "git-branch"}}<h3>Build or push</h3><p>Start a build by hand, or on every push of a branch or tag. There is no workflow file to write.</p></li>
+    <li>{{icon "download"}}<h3>Download packages</h3><p>Get installers and store packages with checksums, and the full log of the build.</p></li>
   </ol>
 </section>
 
-<section class="site-section" aria-labelledby="targets">
-  <h2 id="targets">Targets</h2>
-  <p class="site-text">One project file, <span class="mono">nsgo.yaml</span>, describes every package.</p>
-  <ul class="targets">{{range $site.Targets}}<li>{{.Label}}</li>{{end}}</ul>
-  {{if eq .Apple "on"}}<p class="note">Apple targets need a paid plan, and are offered while Macs are available.</p>
-  {{else if eq .Apple "waitlist"}}<p class="note">Apple targets: waiting list.{{with .Support.Mail "Waiting list for Apple targets"}} To join it, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{end}}</p>{{end}}
+<section class="part" aria-labelledby="targets">
+  <div class="part-head"><h2 id="targets">Targets</h2><p>One project file, <span class="mono">nsgo.yaml</span>, describes every package.</p></div>
+  <ul class="systems">{{range $site.Systems}}<li>{{tile .ID "xl"}}<b>{{.Name}}</b>{{with .Variants}}<span>{{.}}</span>{{end}}</li>{{end}}</ul>
+  {{if $apple}}<p class="below">Apple targets need a paid plan, and are offered while Macs are available.</p>
+  {{else if eq .Apple "waitlist"}}<p class="below">Apple targets: waiting list.{{with .Support.Mail "Waiting list for Apple targets"}} To join it, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{end}}</p>{{end}}
 </section>
 
-<section class="site-section" aria-labelledby="private">
-  <h2 id="private">Built for private code</h2>
-  <dl class="facts">
-    <div><dt>One machine per build</dt><dd>It is destroyed afterwards. It is never reused or shared with another customer.</dd></div>
-    <div><dt>Source is not stored</dt><dd>The machine reads one commit directly from GitHub, with a token that is revoked before your build starts.</dd></div>
-    <div><dt>Your own certificates</dt><dd>They are encrypted, and sent once to a build that needs them. You decide which branches and tags may sign.</dd></div>
-    <div><dt>Roles and audit log</dt><dd>Decide who can build, sign and pay. See who did what, and export it.</dd></div>
+<section class="part" aria-labelledby="private">
+  <div class="part-head"><h2 id="private">Built for private code</h2><a class="link" href="/docs/security">How private code is protected</a></div>
+  <dl class="promises">
+    <div>{{icon "server"}}<dt>One machine per build</dt><dd>It is destroyed afterwards. It is never reused or shared with another customer.</dd></div>
+    <div>{{icon "lock"}}<dt>Source is not stored</dt><dd>The machine reads one commit directly from GitHub, with a token that is revoked before your build starts.</dd></div>
+    <div>{{icon "file-key"}}<dt>Your own certificates</dt><dd>They are encrypted, and sent once to a build that needs them. You decide which branches and tags may sign.</dd></div>
+    <div>{{icon "history"}}<dt>Roles and audit log</dt><dd>Decide who can build, sign and pay. See who did what, and export it.</dd></div>
   </dl>
-  <p><a href="/docs/security">How private code is protected</a></p>
 </section>
 
-<section class="site-section" aria-labelledby="cost">
-  <h2 id="cost">No surprise bills</h2>
-  <p class="site-text">Public repositories build for free within a monthly allowance. Paid plans add {{if eq .Apple "on"}}private repositories, signing and Apple targets{{else}}private repositories and signing{{end}}. When credits run out, builds stop until you decide what to do. <a href="/pricing">Compare plans</a></p>
+<section class="part" aria-labelledby="cost">
+  <div class="part-head"><h2 id="cost">No surprise bills</h2><a class="link" href="/pricing">Compare plans</a></div>
+  <ul class="prices">{{range $site.Plans}}<li><span>{{.Name}}</span><b>{{.Amount}}{{with .Per}}<small> a {{.}}</small>{{end}}</b><span class="dim">{{if ge .Credits 0}}{{commas .Credits}} credits a month{{else}}Credits by contract{{end}}</span></li>{{end}}</ul>
+  <p class="below">Public repositories build for free within a monthly allowance. Paid plans add {{if $apple}}private repositories, signing and Apple targets{{else}}private repositories and signing{{end}}. When credits run out, builds stop until you decide what to do.</p>
 </section>
+{{end}}
+
+{{/* The drawing of the first page without the systems that are not offered. */}}
+{{define "scene-short"}}
+<svg class="scene" viewBox="0 0 620 574" role="img" aria-label="One cloud delivers packages for Android, Windows, Linux and web">
+<path class="ray" d="M114 300V400M240 300V470M372 300V414M500 300V462"/>
+<svg x="22" y="0" width="576" height="377" viewBox="168 266 688 450"><path class="cloud" d="M320 716c-88 0-152-62-152-144 0-76 56-136 130-143 24-96 108-163 212-163 112 0 203 76 220 181 72 10 126 66 126 137 0 76-62 132-142 132z"/><path class="cut" d="M452 442l-92 92 92 92M572 442l92 92-92 92"/></svg>
+<rect class="f-android" x="74" y="412" width="80" height="80" rx="40"/><svg class="on" x="89" y="427" width="50" height="50"><use href="/static/icons.svg#p-android"/></svg>
+<rect class="f-windows" x="206" y="482" width="68" height="68" rx="9.5"/><svg class="on windows" x="222" y="498" width="36" height="36"><use href="/static/icons.svg#p-windows"/></svg>
+<rect class="f-linux" x="330" y="426" width="84" height="84" rx="23.5"/><svg class="on" x="346" y="442" width="52" height="52"><use href="/static/icons.svg#p-linux"/></svg>
+<rect class="f-web" x="464" y="474" width="72" height="72" rx="36"/><svg class="on" x="480" y="490" width="40" height="40"><use href="/static/icons.svg#globe"/></svg>
+</svg>
 {{end}}

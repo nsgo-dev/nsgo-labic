@@ -1,0 +1,162 @@
+/* Triggers, signing, workspace, repositories, billing, account and devices. The parts that all pages share are in app.css and described in DESIGN.md. */
+
+/* ---- Triggers and signing: names at the left, what belongs to them on one axis ---- */
+
+.band { display: grid; grid-template-columns: 244px minmax(0, 1fr); padding: 20px 0; border-top: 1px solid var(--line-strong); scroll-margin-top: 16px; }
+.cover + .band { padding-top: 0; border-top: 0; }
+.band > h2 { min-height: 32px; line-height: 32px; }
+.band > h2.sys { align-items: flex-start; font-weight: 600; }
+.band > h2.sys:has(br) { line-height: 16px; }
+.band > div { min-width: 0; }
+.tile.l > svg.i { stroke: none; }
+
+/* An icon that is a button by itself. */
+.btn.only { padding: 0 6px; color: var(--ink-3); }
+.btn.only > svg { margin: 0; }
+.btn.only:hover { color: var(--ink); }
+.btn.only:hover > svg { color: inherit; }
+
+/* The button of a form with what to know before it is pressed. */
+.send { gap: 14px; align-items: flex-start; }
+.send .btn { flex: none; }
+.send .hint { align-self: center; max-width: 560px; }
+.send .hint b { color: var(--ink); font-weight: 500; }
+
+/* ---- Triggers ---- */
+
+.pushes .c-ref { width: 244px; }
+.pushes td { padding-block: 10px; vertical-align: top; }
+.pushes .ref { padding-right: 20px; }
+.ref b { display: flex; align-items: center; gap: 7px; font-size: 16px; line-height: 22px; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.ref b svg { width: 15px; height: 15px; color: var(--ink-3); }
+.ref .kind { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--ink-3); }
+.ref small { display: block; font-size: 13px; line-height: 20px; color: var(--ink-3); overflow-wrap: anywhere; }
+.goals { display: flex; flex-wrap: wrap; gap: 10px 12px; padding: 5px 0; }
+/* The names are as long as they are, and those of common targets still stand below each other. */
+.goals li { display: flex; align-items: center; gap: 10px; min-width: 168px; font-weight: 500; white-space: nowrap; }
+.goals li > .btn { margin-left: -4px; }
+.pushes .opts { width: 1%; padding-top: 21px; text-align: right; white-space: nowrap; }
+.opts .tag + .tag { margin-left: 6px; }
+.pushes .act { width: 44px; padding-top: 17px; }
+.pushes .act > .btn { margin-right: -6px; }
+.pushes .dialog { font-weight: 400; text-align: left; white-space: normal; }
+.refusals .goals { display: flex; flex-direction: column; flex-wrap: nowrap; padding: 0; white-space: nowrap; }
+.refusals .goals li { min-width: 0; }
+.refusals td:nth-child(n + 2) { padding-top: 11px; }
+.refusals td:nth-child(2) { padding-top: 9px; padding-right: 28px; }
+.refusals .when { white-space: nowrap; color: var(--ink-3); }
+
+/* A form that opens where its title is. */
+.opener { position: relative; scroll-margin-top: 16px; }
+.opener > summary { display: flex; align-items: center; gap: 7px; min-height: 52px; list-style: none; cursor: default; border-radius: var(--r-1); }
+.opener > summary::-webkit-details-marker { display: none; }
+.opener > summary > svg { width: 15px; height: 15px; color: var(--accent-ink); transition: transform .15s; }
+.opener > summary:hover { color: var(--accent-ink); }
+.opener[open] > summary { position: absolute; top: 14px; left: 0; width: 220px; }
+.opener[open] > summary > svg { transform: rotate(45deg); color: var(--ink-3); }
+.opener > form { padding: 24px 0 0 244px; }
+.push-of { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+
+/* ---- Signing ---- */
+
+.repo-menu { width: fit-content; margin-bottom: 20px; }
+.repo-menu .pop { left: 0; top: calc(100% + 5px); width: 320px; max-height: 60vh; overflow-y: auto; }
+
+/* The systems with what each still needs. */
+.cover { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-bottom: 26px; border: 1px solid var(--line-strong); border-radius: var(--r-3); }
+.cover li { display: flex; flex-direction: column; align-items: flex-start; padding: 16px 14px 14px; font-size: 13px; line-height: 18px; }
+.cover li + li { border-left: 1px solid var(--line); }
+.cover b { margin-top: 12px; font-size: 14px; line-height: 20px; }
+.cover .ready { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-3); }
+.cover .ready svg { color: var(--good); }
+.cover .lacks { color: var(--accent-ink); }
+.cover .lacks.warn { color: var(--warn); font-weight: 500; }
+.cover .lacks:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.upsell { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.upsell > svg { color: var(--accent-ink); }
+.upsell p { font-size: 15px; font-weight: 500; }
+.upsell .btn { margin-left: auto; }
+
+.tag.big { height: 28px; padding: 0 9px; gap: 6px; border-radius: var(--r-2); color: var(--ink); }
+.tag.big svg { color: var(--ink-3); }
+.refs > summary { display: flex; align-items: flex-start; gap: 16px; min-height: 32px; padding-top: 2px; list-style: none; cursor: default; border-radius: var(--r-1); }
+.refs > summary::-webkit-details-marker { display: none; }
+.refs > summary > .btn { margin: 0 -11px 0 auto; }
+.refs.others > summary > .btn { margin: 0 0 0 -11px; }
+.refs[open] > summary > .btn { color: var(--ink); }
+.refs > form { padding: 14px 0 4px; }
+.refs .form, .adder .form { gap: 18px; }
+.none { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 32px; }
+.none p { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+
+.creds > li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; }
+.creds > li + li { border-top: 1px solid var(--line); }
+.creds > li:first-child { padding-top: 0; }
+.creds:last-child > li:last-child { padding-bottom: 0; }
+.creds > li > svg { margin-top: 2px; color: var(--ink-3); }
+.creds .what { flex: 1; min-width: 0; }
+.creds .what > b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.creds .what > small { display: block; font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.creds .what > small.warn { color: var(--warn); }
+.creds .until { flex: none; padding: 4px 0; color: var(--ink-3); font-size: 13px; white-space: nowrap; }
+.creds .until > span { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; }
+.creds > li > .btn, .creds > li > .acts { margin-block: 0; }
+.creds > li > .btn.only:last-of-type { margin-right: -6px; }
+.creds .gap .what > b { color: var(--ink-2); }
+
+.scope > summary { display: inline-flex; align-items: center; gap: 5px; list-style: none; cursor: default; font-size: 13px; line-height: 18px; color: var(--ink-3); border-radius: var(--r-1); }
+.scope > summary::-webkit-details-marker { display: none; }
+.scope > summary:hover { color: var(--ink); }
+.scope > summary b { color: var(--warn); font-weight: 500; }
+.scope > summary svg { transition: transform .15s; }
+.scope[open] > summary svg { transform: rotate(180deg); }
+.scope > form { padding: 14px 0 6px; gap: 16px; }
+.scope .field select { max-width: 320px; }
+
+/* Buttons in a row, of which the open one becomes a form below them. */
+.adders { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin: 2px 0 0 -10px; }
+.adder { scroll-margin-top: 16px; }
+.adders > .btn { margin-left: -1px; }
+.adder > summary { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: var(--r-2); list-style: none; cursor: default; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+.adder > summary::-webkit-details-marker { display: none; }
+.adder > summary:hover { background: var(--hover); color: var(--ink); }
+.adder > summary > svg { color: var(--accent-ink); }
+.adder > summary > svg:last-child { display: none; }
+.adder.offered:not([open], :has(:target)) { display: none; }
+.adder[open] { order: 1; flex: 1 0 calc(100% - 10px); margin: 6px 0 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.adder[open] > summary { display: flex; padding: 0; margin-bottom: 14px; font-size: 14px; color: var(--ink); background: none; }
+.adder[open] > summary > svg:first-child { display: none; }
+.adder[open] > summary > svg:last-child { display: block; margin-left: auto; color: var(--ink-3); }
+
+/* A narrow page has a line for each system. */
+@media (max-width: 1240px) {
+  .band { grid-template-columns: 176px minmax(0, 1fr); }
+  .opener > form { padding-left: 176px; }
+  .opener[open] > summary { width: 160px; }
+  .pushes .c-ref { width: 220px; }
+  .cover { grid-template-columns: minmax(0, 1fr); border-inline: 0; border-radius: 0; border-color: var(--line); }
+  .cover li { flex-direction: row; align-items: center; gap: 12px; padding: 9px 0; font-size: 14px; }
+  .cover li + li { border-left: 0; border-top: 1px solid var(--line); }
+  .cover b { margin: 0; min-width: 120px; }
+}
+@media (max-width: 960px) {
+  .band { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .opener > form { padding: 6px 0 24px; }
+  .opener[open] > summary { position: static; width: auto; }
+  .push-of { grid-template-columns: minmax(0, 1fr); }
+  .goals { gap: 10px 8px; }
+  .goals li { gap: 8px; min-width: 150px; }
+  .send { flex-direction: column; align-items: stretch; gap: 10px; }
+  .send .hint { align-self: start; }
+  .refs.others > summary > .btn { margin-left: -13px; }
+  .adders > .btn { margin-left: -3px; }
+  /* The name with the button to delete, and below it until when, or what adds two of them. */
+  .creds > li { flex-wrap: wrap; row-gap: 4px; }
+  .creds > li:not(.gap) > .what { flex: 1 1 calc(100% - 78px); }
+  .creds > li > .until { order: 1; margin-left: 28px; }
+  .creds > li > a.btn { order: 2; margin-left: auto; }
+  .creds > .gap > .what { flex-basis: 170px; }
+  .creds > .gap:has(.acts > .btn + .btn) > .what { flex-basis: calc(100% - 28px); }
+  .creds > .gap > .acts:has(.btn + .btn) { margin-left: 28px; }
+}

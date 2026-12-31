@@ -1,9 +1,8 @@
 {{define "content"}}
-<div class="tray">
-  <section class="card center">
-    <h1>Your account is deleted</h1>
-    <p class="lede">The GitHub App is still installed on the repositories you chose. <a href="https://github.com/settings/installations">Uninstall it on GitHub</a>.</p>
-    <a class="primary" href="/">Back to the start</a>
-  </section>
+<div class="gate centered">
+<svg class="mark" aria-hidden="true"><use href="/static/icons.svg#mark"/></svg>
+<h1>Your account is deleted</h1>
+<p>The GitHub App is still installed on the repositories you chose.</p>
+<div class="pair-acts"><a class="btn big" href="/">Back to the start</a><a class="btn big" href="https://github.com/settings/installations">{{icon "github"}}Uninstall it on GitHub</a></div>
 </div>
 {{end}}

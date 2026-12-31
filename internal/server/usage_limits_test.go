@@ -95,7 +95,7 @@ func TestFullWorkspaceKeepsItsPackages(t *testing.T) {
 	if resp, body := h.get(t, packageLinks.FindString(page)); resp.StatusCode != http.StatusOK || body != "package" {
 		t.Fatalf("download = %d %q", resp.StatusCode, body)
 	}
-	if _, page := h.get(t, "/billing"); !strings.Contains(page, "25 GiB / 2 GiB") || !strings.Contains(page, "New packages are refused until older ones expire") {
+	if _, page := h.get(t, "/billing"); !strings.Contains(page, "25 GiB <small>of 2 GiB</small>") || !strings.Contains(page, "New packages are refused until older ones expire") {
 		t.Fatal("billing does not show that the storage is full")
 	}
 }

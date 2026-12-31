@@ -1,133 +1,78 @@
 {{define "content"}}
 {{$page := .BillingPage}}{{$plan := $page.Plan}}{{$workspace := $page.Workspace}}
-<section class="head">
-  <div>
-    <h1>Billing</h1>
-    <p class="lede">Plan, credits and invoices of {{$workspace.Name}}. Only owners can buy or change something.</p>
-  </div>
-</section>
-
-{{template "paused" .}}
-{{if and $page.Prices (not $page.Live)}}<p class="note">Payments run in Stripe test mode. No real card is charged.</p>{{end}}
+<div class="head"><div>
+<h1>Billing</h1>
+<p class="facts">{{if eq $plan.ID "none"}}<span>No plan</span><span>A team workspace needs one to build.</span>{{else}}<span><b class="ink">{{$plan.Name}}</b> plan</span><span>{{$page.PlanPrice}}</span>{{end}}{{with $workspace.PlanEndsAt}}<span class="warn">ends {{date .}}</span>{{end}}</p>
+</div>
+{{if $page.Managed}}<form class="head-actions" method="post" action="/billing/manage">{{template "billing-fields" .}}<button class="btn" type="submit">Subscription and invoices{{icon "external-link" "s14"}}</button></form>{{end}}</div>
+{{if and $page.Prices (not $page.Live)}}<div class="note">{{icon "triangle-alert"}}<div>Payments run in Stripe test mode. No real card is charged.</div></div>{{end}}
 {{if $workspace.PlanPastDue}}
-<div class="tray"><section class="card" id="past-due">
-  <h2>The last payment failed</h2>
-  <p class="card-desc">Stripe tries again during the next days. The plan ends if every try fails. Update the payment method under Manage subscription.</p>
-</section></div>
+<div class="note bad" id="past-due">{{icon "credit-card"}}<div><b>The last payment failed.</b> Stripe tries again during the next days. The plan ends if every try fails.</div>{{if $page.Managed}}<form method="post" action="/billing/manage" class="acts">{{template "billing-fields" .}}<button class="btn small" type="submit">Update the payment method</button></form>{{end}}</div>
 {{end}}
 
-{{if $workspace.Suspended}}
-<div class="tray"><section class="card" id="suspended">
-  <h2>Builds are stopped</h2>
-  <p class="card-desc">{{$workspace.Suspended}} You can still read builds and download packages.{{with .Support.Mail (printf "Stopped builds of workspace %d" $workspace.ID)}} <a href="{{.}}">Contact support</a>{{end}}</p>
-</section></div>
+<ul class="gauges">
+{{range $page.Gauges}}
+<li{{if .Full}} class="full"{{end}}><span class="label">{{.Label}}</span>
+<span class="gauge">{{.Value}}{{with .Limit}} <small>of {{.}}</small>{{end}}</span>
+{{if .Limit}}<svg class="meter" role="img" aria-label="{{.Value}} of {{.Limit}}{{if .Reserved}}, {{commas .Reserved}} reserved{{end}}"><rect class="{{if .Full}}over{{else}}used{{end}}" width="{{.Used}}" height="4"/>{{if .Reserved}}<rect class="held" x="{{.HeldStart}}" width="{{.Held}}" height="4"/>{{end}}</svg>{{end}}
+{{if .Reserved}}<p class="hint"><i class="key"></i>{{commas .Reserved}} reserved by open builds</p>{{end}}
+<p class="hint">{{.Hint}}</p></li>
+{{end}}
+</ul>
+
+{{if $plan.Paid}}{{template "prepaid" .}}{{template "plans" .}}{{else}}{{template "plans" .}}{{if or $page.Entries (ne $page.Usage.Balance 0)}}{{template "prepaid" .}}{{end}}{{end}}
 {{end}}
 
-<div class="stat-grid">
-  <section class="card stat-card"><div>
-    <p class="stat-label">Plan</p>
-    <p class="stat-value">{{$plan.Name}}</p>
-    <p class="stat-desc">{{$plan.Price}}{{if $workspace.PlanEndsAt}}, ends {{$workspace.PlanEndsAt.UTC.Format "2006-01-02"}}{{end}}</p>
-  </div></section>
-  <section class="card stat-card"><div>
-    <p class="stat-label">Credits used this month</p>
-    <p class="stat-value">{{$page.Usage.Credits}}{{if ge $plan.Credits 0}} / {{$plan.Credits}}{{end}}</p>
-    <p class="stat-desc">{{if $page.Usage.PrepaidUsed}}{{$page.Usage.PrepaidUsed}} of them prepaid. {{end}}The plan's credits, builds and downloads follow the calendar month and start again on {{$page.Resets.Format "2006-01-02"}} UTC.</p>
-  </div></section>
-  <section class="card stat-card"><div>
-    <p class="stat-label">Prepaid credits</p>
-    <p class="stat-value">{{$page.Usage.Balance}}</p>
-    <p class="stat-desc">Used after the plan's credits. They stay until you use them.</p>
-  </div></section>
-  <section class="card stat-card"><div>
-    <p class="stat-label">Packages stored</p>
-    <p class="stat-value">{{$page.Size $page.Packages.Stored}} / {{$page.Size $plan.StorageBytes}}</p>
-    <p class="stat-desc">{{if ge $page.Packages.Stored $plan.StorageBytes}}New packages are refused until older ones expire. You can still download all of them.{{else}}Deleted after {{$plan.RetentionDays}} days.{{end}}</p>
-  </div></section>
-  <section class="card stat-card"><div>
-    <p class="stat-label">Downloads this month</p>
-    <p class="stat-value">{{$page.Size $page.Packages.Downloaded}} / {{$page.Size $plan.DownloadBytes}}</p>
-    {{if ge $page.Packages.Downloaded $plan.DownloadBytes}}<p class="stat-desc">New packages are refused until next month. You can still download the ones you have.</p>{{end}}
-  </div></section>
-</div>
+{{define "billing-fields"}}<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="workspace" value="{{.BillingPage.Workspace.ID}}">{{end}}
 
-<div class="tray">
-  <section class="card" id="plans">
-    <h2>Plans</h2>
-    <p class="card-desc">Prices are in US dollars and exclude tax.{{if eq .Apple "waitlist"}} No plan includes Apple targets on our machines yet.{{with .Support.Mail "Waiting list for Apple targets"}} <a href="{{.}}">Join the waiting list</a>{{end}}{{end}}</p>
-    {{if and $page.Prices (not $plan.Paid) $page.CanPay}}
-    {{if $workspace.Personal}}<p class="card-desc">A personal workspace is for one person. To pay for a team, <a href="/workspace#team">convert it to a team</a> first.</p>{{end}}
-    <form class="accept" id="choose-plan" method="post" action="/billing/plan">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      {{if .TermsVersion}}<input type="hidden" name="terms_version" value="{{.TermsVersion}}">{{template "accept" .}}{{end}}
-    </form>
-    {{end}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Plan</th><th>Price</th><th>Credits</th><th>Builds</th><th>Repositories</th><th>Action</th></tr></thead>
-        <tbody>
-          {{range $page.Plans}}
-          <tr>
-            <td data-label="Plan">{{.Name}}</td>
-            <td data-label="Price">{{.Price}}</td>
-            <td class="mono" data-label="Credits">{{if ge .Credits 0}}{{.Credits}}{{else}}by contract{{end}}</td>
-            <td class="mono" data-label="Builds">{{if ge .Builds 0}}{{.Builds}}{{else}}no limit{{end}}</td>
-            <td data-label="Repositories">{{if .Private}}public and private{{else}}public{{end}}</td>
-            <td data-label="Action">
-              {{if eq .ID $plan.ID}}Current plan
-              {{else if and (index $page.Prices .ID) (not $plan.Paid) $page.CanPay}}
-              <button class="primary" type="submit" form="choose-plan" name="plan" value="{{.ID}}">Choose {{.Name}}</button>
-              {{else if and .SelfHosted ($.Support.Mail "")}}<a class="ghost small" href="{{$.Support.Mail "Enterprise plan"}}">Contact us</a>
-              {{else}}<span class="muted">&mdash;</span>{{end}}
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{if and $page.Prices $workspace.StripeCustomer $page.CanPay}}
-    <form method="post" action="/billing/manage">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      <button class="ghost small" type="submit">Manage subscription and invoices</button>
-    </form>
-    {{end}}
-  </section>
+{{define "plans"}}
+{{$page := .BillingPage}}{{$plan := $page.Plan}}{{$buying := $page.Buying}}{{$contact := .Support.Mail "Enterprise plan"}}
+<section class="section" id="plans">
+<div class="sec-head"><h2>Plans</h2><span class="dim">US dollars, without tax</span></div>
+{{if and $buying $page.Workspace.Personal}}<p class="lead">A personal workspace is for one person. To pay for a team, <a class="link" href="/workspace#team">convert it to a team</a> first.</p>{{end}}
+{{if eq .Apple "waitlist"}}<p class="lead">No plan includes Apple targets on our machines yet.{{with .Support.Mail "Waiting list for Apple targets"}} <a class="link" href="{{.}}">Join the waiting list</a>{{end}}</p>{{end}}
+{{if and $page.Prices (not $page.CanPay)}}<p class="lead">Only an owner of the workspace can change the plan or buy credits.</p>{{end}}
+<div class="plans">
+<div class="names">
+{{with index $page.Plans 0}}<ul aria-hidden="true">{{range .Rows}}<li>{{.Name}}</li>{{end}}</ul>{{end}}
+{{if $buying}}<form id="choose-plan" method="post" action="/billing/plan">{{template "billing-fields" .}}{{if .TermsVersion}}<input type="hidden" name="terms_version" value="{{.TermsVersion}}">{{template "accept" .}}{{end}}</form>{{end}}
 </div>
+{{range $page.Plans}}
+<section class="plan{{if .Current}} now{{end}}" aria-label="{{.Name}}">
+<h3>{{.Name}}{{if .Current}}<span class="tag accent">Current</span>{{end}}</h3>
+<p class="price">{{.Amount}}{{if .Per}} <small>a {{.Per}}</small>{{end}}</p>
+<dl>{{range .Rows}}<div><dt>{{.Name}}</dt><dd{{if .No}} class="dim"{{end}}>{{.Value}}</dd></div>{{end}}</dl>
+{{if .Buyable}}<div class="foot-act"><button class="btn wide{{if .First}} primary{{end}}" type="submit" form="choose-plan" name="plan" value="{{.ID}}">Choose {{.Name}}</button></div>
+{{else if and .SelfHosted $contact (not .Current)}}<div class="foot-act"><a class="btn wide" href="{{$contact}}">Contact us</a></div>{{end}}
+</section>
+{{end}}
+</div>
+</section>
+{{end}}
 
-<div class="tray">
-  <section class="card" id="credits">
-    <h2>Prepaid credits</h2>
-    {{if and $page.Prices $plan.Paid (ge $plan.Credits 0) $page.CanPay}}
-    <p class="card-desc">One pack holds {{$page.PackCredits}} credits and costs {{$page.PackPrice}} before tax. While prepaid credits are left, the plan's monthly number of builds does not limit you.</p>
-    <p class="card-desc">{{$page.CreditTerms}}</p>
-    <form class="create" method="post" action="/billing/credits">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="workspace" value="{{$workspace.ID}}">
-      {{if .TermsVersion}}<input type="hidden" name="terms_version" value="{{.TermsVersion}}">{{template "accept" .}}{{end}}
-      <label>Packs <input type="number" name="packs" value="1" min="1" max="{{$page.MaxPacks}}" required></label>
-      <button class="primary" type="submit">Buy credits</button>
-    </form>
-    {{end}}
-    {{if $page.Entries}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Date (UTC)</th><th>Reason</th><th>Credits</th></tr></thead>
-        <tbody>
-          {{range $page.Entries}}
-          <tr>
-            <td class="mono" data-label="Date (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
-            <td data-label="Reason">{{.Description}}</td>
-            <td class="mono" data-label="Credits">{{printf "%+d" .Credits}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{else}}
-    <p class="muted">No prepaid credits yet.</p>
-    {{end}}
-  </section>
+{{define "prepaid"}}
+{{$page := .BillingPage}}
+<section class="section" id="credits">
+<div class="sec-head"><h2>Prepaid credits</h2></div>
+<div class="prepaid">
+<div>
+<p class="balance">{{commas $page.Usage.Balance}} <small>left</small></p>
+<p class="hint">Used after the credits of the plan.{{if not $page.SellsCredits}} They stay until you use them.{{end}}</p>
+{{if $page.SellsCredits}}
+<form class="buy" method="post" action="/billing/credits">
+{{template "billing-fields" .}}
+{{if .TermsVersion}}<input type="hidden" name="terms_version" value="{{.TermsVersion}}">{{template "accept" .}}{{end}}
+<div class="inline"><label class="field packs"><span>Packs of {{commas $page.PackCredits}} for {{$page.PackPrice}}</span><input type="number" name="packs" value="1" min="1" max="{{$page.MaxPacks}}" required></label><button class="btn primary" type="submit">Buy credits</button></div>
+<p class="hint">{{$page.CreditTerms}} While some are left, the monthly number of builds does not limit you. Prices exclude tax.</p>
+</form>
+{{end}}
 </div>
+{{if $page.Entries}}
+<table class="t">
+<thead><tr><th scope="col">Date (UTC)</th><th scope="col">Reason</th><th scope="col" class="num">Credits</th></tr></thead>
+<tbody>{{range $page.Entries}}<tr><td class="mono mid sub brk">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td><td class="prime">{{.Description}}</td><td class="num act">{{if gt .Credits 0}}+{{end}}{{commas .Credits}}</td></tr>{{end}}</tbody>
+</table>
+{{else}}<div class="empty">No purchases yet.</div>{{end}}
+</div>
+</section>
 {{end}}

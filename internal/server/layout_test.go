@@ -51,49 +51,40 @@ func TestDashboardUsesSidebarAndSections(t *testing.T) {
 		t.Fatalf("dashboard = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		`class="side"`,
-		`aria-label="Sections"`,
-		`href="/dashboard#overview"`,
-		`href="/dashboard#agents"`,
-		`href="/dashboard#queue"`,
-		`href="/dashboard#groups"`,
-		`href="/dashboard#jobs"`,
-		`href="/dashboard#audit"`,
-		`id="overview"`,
-		`id="agents"`,
-		`id="queue"`,
-		`id="groups"`,
-		`id="jobs"`,
-		`id="audit"`,
-		`class="agents"`,
-		`data-label="Usage"`,
-		`data-label="Pool"`,
-		`data-field="cpu"`,
-		`data-field="memory"`,
-		`data-field="disk"`,
-		`data-field="seen"`,
-		`data-field="state"`,
+		`class="rail operator"`, `aria-label="Runner service"`,
+		`href="/dashboard" aria-current="page"`, `href="/agents"`, `href="/queue"`, `href="/groups"`, `href="/jobs"`, `href="/events"`,
+		`id="overview"`, `id="agents"`, `id="queue"`, `id="jobs"`, `id="connections"`,
+		`data-field="cpu-percent"`, `data-field="memory-percent"`, `data-field="state"`,
 	} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard is missing %s", want)
+			t.Errorf("the overview is missing %s", want)
+		}
+	}
+	_, body = h.get(t, "/agents")
+	for _, want := range []string{`href="/agents" aria-current="page"`, `data-field="cpu"`, `data-field="memory"`, `data-field="disk"`, `data-field="seen"`, `data-field="state"`, `data-bar="disk"`, `name="group_id"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the page for agents is missing %s", want)
 		}
 	}
 }
 
 func TestDashboardHasNoManualRunnerCreation(t *testing.T) {
 	h := repoHarness(t, func(cfg *config.Config, gh *fakeGitHub) { singleUser(t, gh) })
-	resp, body := h.get(t, "/dashboard")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("dashboard = %d", resp.StatusCode)
-	}
-	for _, banned := range []string{`action="/runners"`, "Create runner", "one-off token"} {
-		if strings.Contains(body, banned) {
-			t.Fatalf("dashboard still offers manual runner creation: %q", banned)
+	for _, path := range []string{"/dashboard", "/agents", "/jobs", "/runners"} {
+		resp, body := h.get(t, path)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s = %d", path, resp.StatusCode)
+		}
+		for _, banned := range []string{`method="post" action="/runners"`, "Create runner", "one-off token"} {
+			if strings.Contains(body, banned) {
+				t.Fatalf("%s still offers manual runner creation: %q", path, banned)
+			}
 		}
 	}
+	_, body := h.get(t, "/jobs")
 	for _, want := range []string{`id="jobs"`, "No jobs yet", "--labels", "--max-jobs"} {
 		if !strings.Contains(body, want) {
-			t.Fatalf("dashboard is missing %q", want)
+			t.Fatalf("the page for jobs is missing %q", want)
 		}
 	}
 }
@@ -114,7 +105,7 @@ func TestLoginPageHasNoSidebar(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("login = %d", resp.StatusCode)
 	}
-	if strings.Contains(body, `class="side"`) {
+	if strings.Contains(body, `class="rail`) {
 		t.Fatal("the sign-in page rendered the signed-in shell")
 	}
 }
@@ -125,7 +116,7 @@ func TestAgentPageKeepsSidebar(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("agent token page = %d", resp.StatusCode)
 	}
-	for _, want := range []string{`class="side"`, `href="/dashboard#agents"`, `id="agent-token"`} {
+	for _, want := range []string{`class="rail operator"`, `href="/agents"`, `id="agent-token"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("agent page is missing %s", want)
 		}
@@ -143,11 +134,10 @@ func TestStylesheetKeepsSidebarResponsive(t *testing.T) {
 		t.Fatalf("stylesheet = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		"body.shell",
-		".side-nav",
+		".shell {",
+		".rail {",
+		".side-collapsed .rail",
 		"@media (max-width: 960px)",
-		"table.agents thead",
-		"table-layout: fixed",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("stylesheet is missing %q", want)

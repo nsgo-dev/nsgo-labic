@@ -146,7 +146,7 @@ func (s *Server) sendStatus(ctx context.Context, status store.CommitStatus) *tim
 	state, description, page := "pending", "The build is queued or running.", "/builds/"+apiID(status.BuildID)
 	switch status.State {
 	case "":
-		state, description, page = "error", "No build was started. Open NSGo Cloud for the reason.", "/builds#triggers"
+		state, description, page = "error", "No build was started. Open NSGo Cloud for the reason.", "/triggers"
 	case store.BuildSucceeded:
 		state, description = "success", "The packages are ready."
 		switch status.Signing {

@@ -38,7 +38,7 @@ The plan limits how much the packages of a workspace take at one time, and how m
 
 ## Change or cancel a plan
 
-An owner opens **Billing → Manage subscription and invoices**. That page is run by
+An owner opens **Billing → Subscription and invoices**. That page is run by
 Stripe, which handles all card data. There you can change the plan, update the card,
 download invoices, and cancel.
 

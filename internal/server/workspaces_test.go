@@ -86,7 +86,7 @@ func TestTeamWorkspace(t *testing.T) {
 	if got := mallory.send(t, accept, nil); got != http.StatusNotFound {
 		t.Fatalf("mallory accepted bob's invitation: %d", got)
 	}
-	if _, page := bob.get(t, "/workspace"); !strings.Contains(page, "invites you to <strong>Acme</strong>") {
+	if _, page := bob.get(t, "/workspace"); !strings.Contains(page, "invites you to join <b>Acme</b>") {
 		t.Fatal("the invitation is not shown")
 	}
 	if got := bob.send(t, accept, nil); got != http.StatusSeeOther {
@@ -164,6 +164,9 @@ func TestTeamWorkspace(t *testing.T) {
 	resp, csv := bob.get(t, "/workspace/audit.csv")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(csv, "member_invited") || !strings.Contains(csv, ",alice,") {
 		t.Fatalf("audit = %d\n%s", resp.StatusCode, csv)
+	}
+	if _, log := bob.get(t, "/workspace"); !strings.Contains(log, `<td class="prime">Member invited</td>`) {
+		t.Error("the page has no words for an action")
 	}
 	if got := h.send(t, alicePath+"/remove", in(nil)); got != http.StatusConflict {
 		t.Fatalf("the last owner left: %d", got)

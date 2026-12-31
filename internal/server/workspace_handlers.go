@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -42,10 +43,46 @@ type runnerView struct {
 	Source       string
 	UpdatedAgo   string
 	UpdatedLabel string
+	updated      time.Time
 	RemovalState string
 	RemovalError string
 	// Machine is the type and zone of an on-demand machine.
 	Machine string
+	// System is the tile of the machine that has the runner. It is empty for an agent that is gone.
+	System string
+}
+
+// runnerGlyphs are the glyphs of the states of a runner that differ in name from those of a build.
+var runnerGlyphs = map[string]string{"waiting": "queued", "unknown": "queued", "configured": "succeeded", "stopped": "cancelled"}
+
+func (v runnerView) Mark() mark {
+	glyph := v.StateKey
+	if own, ok := runnerGlyphs[glyph]; ok {
+		glyph = own
+	}
+	return mark{glyph, words(v.StateLabel)}
+}
+
+// rank puts the failed runners before the live ones, and both before those that have ended.
+func (v runnerView) rank() int {
+	switch v.StateKey {
+	case "failed":
+		return 0
+	case "running", "launching":
+		return 1
+	case "stopped":
+		return 3
+	default:
+		return 2
+	}
+}
+
+// RunsOn is the machine that has the runner.
+func (v runnerView) RunsOn() string {
+	if v.Machine != "" {
+		return v.Machine
+	}
+	return v.AgentName
 }
 
 // machineView shows an on-demand machine as the runner that it is.
@@ -58,7 +95,7 @@ func machineView(m store.Machine, now time.Time) runnerView {
 	}
 	view := runnerView{
 		RunnerName: m.Name, StateKey: string(m.State), StateLabel: string(m.State), Repository: m.RepositoryFullName, Labels: m.Class, Source: "on-demand",
-		UpdatedAgo: relativeTime(now, updated), UpdatedLabel: updated.UTC().Format("2006-01-02 15:04") + " UTC",
+		UpdatedAgo: relativeTime(now, updated), UpdatedLabel: updated.UTC().Format("2006-01-02 15:04") + " UTC", updated: updated,
 	}
 	if m.Zone != "" {
 		view.Machine = m.MachineType + " in " + m.Zone
@@ -118,28 +155,35 @@ func relativeTime(now, at time.Time) string {
 	}
 }
 
-func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.currentUser(r)
-	if !ok {
-		http.Redirect(w, r, "/login", http.StatusFound)
-		return
-	}
-	rows, err := s.store.AgentRunnersByUser(r.Context(), user.ID)
+// runnersView is the list of runners, with those of ended machines of the last day.
+type runnersView struct {
+	Stats  runnerStats
+	Filter runnerFilter
+	Repos  []string
+	Rows   []runnerView
+	Pager  pagerView
+}
+
+// States and Sources are what the filters offer.
+func (runnersView) States() []string {
+	return []string{"running", "waiting", "configured", "stopped", "failed"}
+}
+func (runnersView) Sources() []string { return []string{"user", "cloud", "on-demand"} }
+
+// runnerViews are all runners of a person with their counts, and the repositories they are for.
+func (s *Server) runnerViews(ctx context.Context, userID int64) ([]runnerView, runnerStats, []string, error) {
+	stats := runnerStats{}
+	rows, err := s.store.AgentRunnersByUser(ctx, userID)
 	if err != nil {
-		slog.ErrorContext(r.Context(), "load runners failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your runners.")
-		return
+		return nil, stats, nil, err
 	}
-	agents, err := s.store.AgentsByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.WarnContext(r.Context(), "load agents for runners failed", "error", err)
-	}
+	agents, err := s.store.AgentsByUser(ctx, userID)
+	optional(ctx, "agents", err)
 	agentByID := make(map[int64]store.Agent, len(agents))
 	for _, agent := range agents {
 		agentByID[agent.ID] = agent
 	}
 	now := s.now()
-	stats := runnerStats{}
 	repoSet := map[string]bool{}
 	views := make([]runnerView, 0, len(rows))
 	for _, row := range rows {
@@ -154,10 +198,12 @@ func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
 			Source:       "user",
 			UpdatedAgo:   relativeTime(now, row.UpdatedAt),
 			UpdatedLabel: row.UpdatedAt.UTC().Format("2006-01-02 15:04") + " UTC",
+			updated:      row.UpdatedAt,
 			RemovalState: row.RemovalState,
 			RemovalError: row.RemovalError,
 		}
 		if agent, ok := agentByID[row.AgentID]; ok {
+			view.System = systemOf(agent.OS)
 			if agent.Source != "" {
 				view.Source = agent.Source
 			}
@@ -175,15 +221,16 @@ func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
 		views = append(views, view)
 	}
 
-	machines, err := s.store.MachinesByUser(r.Context(), user.ID, now.Add(-24*time.Hour))
+	machines, err := s.store.MachinesByUser(ctx, userID, now.Add(-24*time.Hour))
 	if err != nil {
-		slog.ErrorContext(r.Context(), "load runner machines failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your runners.")
-		return
+		return nil, stats, nil, err
 	}
 	machineViews := make([]runnerView, 0, len(machines))
 	for _, machine := range machines {
 		view := machineView(machine, now)
+		if class, ok := s.cfg.Runners.Class(machine.Class); ok {
+			view.System = class.OS
+		}
 		repoSet[view.Repository] = true
 		if machine.State != store.MachineEnded {
 			stats.Registered++
@@ -196,7 +243,31 @@ func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
 		}
 		machineViews = append(machineViews, view)
 	}
+	repos := make([]string, 0, len(repoSet))
+	for name := range repoSet {
+		repos = append(repos, name)
+	}
+	sort.Strings(repos)
 	views = append(machineViews, views...)
+	sort.SliceStable(views, func(i, j int) bool {
+		if a, b := views[i].rank(), views[j].rank(); a != b {
+			return a < b
+		}
+		return views[i].updated.After(views[j].updated)
+	})
+	return views, stats, repos, nil
+}
+
+func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
+	user, ok := s.operator(w, r)
+	if !ok {
+		return
+	}
+	views, stats, repos, err := s.runnerViews(r.Context(), user.ID)
+	if err != nil {
+		s.notLoaded(w, r, "runners", err)
+		return
+	}
 
 	filter := runnerFilter{
 		Q:          strings.TrimSpace(r.URL.Query().Get("q")),
@@ -240,22 +311,9 @@ func (s *Server) handleRunners(w http.ResponseWriter, r *http.Request) {
 	if page < pages {
 		pager.NextURL = pageURL(r, "/runners", "page", page+1, "")
 	}
-	repos := make([]string, 0, len(repoSet))
-	for name := range repoSet {
-		repos = append(repos, name)
-	}
-	sort.Strings(repos)
-
-	s.render(w, "runners", pageData{
-		Status:       http.StatusOK,
-		User:         &user,
-		ActiveNav:    "runners",
-		Runners:      matched[start:end],
-		RunnerStats:  stats,
-		RunnerFilter: filter,
-		RunnerRepos:  repos,
-		RunnerPager:  pager,
-		CSRF:         s.ensureCSRF(w, r),
+	s.render(w, r, "runners", pageData{
+		Status: http.StatusOK, User: &user, ActiveNav: "runners", CSRF: s.ensureCSRF(w, r),
+		operatorPages: operatorPages{RunnersPage: &runnersView{Stats: stats, Filter: filter, Repos: repos, Rows: matched[start:end], Pager: pager}},
 	})
 }
 
@@ -268,28 +326,7 @@ func (s *Server) handleRepositories(w http.ResponseWriter, r *http.Request) {
 	if !s.termsAccepted(w, r, user) {
 		return
 	}
-	repos, err := s.store.RepositoriesByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "load repositories failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your repositories.")
-		return
-	}
-	inactive := 0
-	for _, repo := range repos {
-		if !repo.Active {
-			inactive++
-		}
-	}
-	s.allowGitHubRedirect(w)
-	s.render(w, "repositories", pageData{
-		Status:           http.StatusOK,
-		User:             &user,
-		ActiveNav:        "repositories",
-		Repos:            repos,
-		InactiveRepos:    inactive,
-		InstallRequested: r.URL.Query().Get("requested") != "",
-		CSRF:             s.ensureCSRF(w, r),
-	})
+	s.renderRepositories(w, r, user, formState{})
 }
 
 func (s *Server) handleRepositoryActive(w http.ResponseWriter, r *http.Request) {

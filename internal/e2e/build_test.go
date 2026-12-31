@@ -371,7 +371,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 	b := &browser{t: t, base: base, client: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	b.throughGitHub("/auth/start")
 	b.throughGitHub("/install")
-	if resp, body := b.do("GET", "/builds", nil); resp.StatusCode != 200 || !strings.Contains(body, repoName+" (private)") {
+	if resp, body := b.do("GET", "/builds/new", nil); resp.StatusCode != 200 || !strings.Contains(body, repoName+" (private)") {
 		t.Fatalf("the private repository is not connected: %d", resp.StatusCode)
 	}
 
@@ -460,9 +460,9 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		"macos_x64":   {".dmg", ""},
 	}
 	out := env(t, "E2E_OUT_DIR")
-	link := regexp.MustCompile(`href="(/builds/\d+/packages/\d+)">([^<]+)</a><br><span class="muted">SHA-256 <span class="mono">([0-9a-f]{64})<`)
+	link := regexp.MustCompile(`href="(/builds/\d+/packages/\d+)" aria-label="Download ([^"]+)" title="SHA-256 ([0-9a-f]{64})"`)
 	_, body := b.do("GET", pages[stranger], nil)
-	if !strings.Contains(body, "state-failed") || !strings.Contains(body, "acme/shared does not exist, or is private and not open to builds of this repository") {
+	if !strings.Contains(body, `id="build-state"><span class="st st-failed"`) || !strings.Contains(body, "acme/shared does not exist, or is private and not open to builds of this repository") {
 		t.Fatalf("a build read a repository that nobody allowed:\n%s", body)
 	}
 	delete(pages, stranger)
@@ -473,7 +473,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(out, "build-"+target+".html"), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(body, "state-succeeded") {
+		if !strings.Contains(body, `id="build-state"><span class="st st-succeeded"`) {
 			t.Fatalf("%s did not succeed:\n%s", target, body)
 		}
 		if strings.Contains(body, secret) {
@@ -482,7 +482,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 		if strings.Contains(body, filePassword) {
 			t.Fatalf("%s: the page shows the password of a certificate", target)
 		}
-		if version := versions[build.repository]; !strings.Contains(body, "\nnsgo "+version+"\n") {
+		if version := versions[build.repository]; !strings.Contains(body, ">nsgo "+version+"<") {
 			t.Fatalf("%s: the log does not say that NSGo %s built it:\n%s", target, version, body)
 		}
 		found, scripts := false, false
@@ -510,7 +510,7 @@ func TestPrivateRepositoryToDownload(t *testing.T) {
 						t.Fatalf("%s: %s is signed by %s, want %s: %v", target, match[2], got, expected, err)
 					}
 					// The machine reads the signature on its own, from the same file.
-					if !strings.Contains(body, `certificate SHA-256 <span class="mono">`+got) {
+					if !strings.Contains(body, `<dt>Certificate</dt><dd class="mono mid">`+got) {
 						t.Fatalf("%s: the page does not show the signer of %s", target, match[2])
 					}
 					t.Logf("%s: signed by the uploaded certificate, SHA-256 %s", target, got)

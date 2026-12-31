@@ -206,7 +206,7 @@ func TestCloudHostStopAndStart(t *testing.T) {
 	instanceName := h.gcp.created[0].Name
 	agentPath := "/agents/" + strconv.FormatInt(agentID, 10) + "/cloud/"
 
-	_, dashboard := h.get(t, "/dashboard")
+	_, dashboard := h.get(t, "/agents")
 	for _, action := range []string{agentPath + "stop", agentPath + "start"} {
 		if !strings.Contains(dashboard, `action="`+action+`"`) {
 			t.Fatalf("dashboard is missing %s form", action)
@@ -242,7 +242,7 @@ func TestCloudHostStopAndStart(t *testing.T) {
 
 	form := url.Values{"csrf": {h.cookie(t, csrfCookie)}}
 	resp, _ := h.postFormBody(t, agentPath+"stop", form)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/dashboard" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/agents" {
 		t.Fatalf("stop = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if len(h.gcp.stopped) != 1 || h.gcp.stopped[0] != instanceName {
@@ -252,21 +252,22 @@ func TestCloudHostStopAndStart(t *testing.T) {
 	if len(agents) != 1 || agents[0].Online {
 		t.Fatalf("stopped agent still online: %+v", agents)
 	}
-	_, dashboard = h.get(t, "/dashboard")
-	if !strings.Contains(dashboard, "state-offline") || !strings.Contains(dashboard, "cloud_host_stopped") {
-		t.Fatal("dashboard does not show the stopped agent offline with audit")
+	_, dashboard = h.get(t, "/agents")
+	_, history := h.get(t, "/events")
+	if !strings.Contains(dashboard, `<span class="word">Offline</span>`) || !strings.Contains(history, "Cloud host stopped") {
+		t.Fatal("the pages do not show the stopped agent offline with an event")
 	}
 
 	resp, _ = h.postFormBody(t, agentPath+"start", form)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/dashboard" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/agents" {
 		t.Fatalf("start = %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if len(h.gcp.started) != 1 || h.gcp.started[0] != instanceName {
 		t.Fatalf("started = %+v", h.gcp.started)
 	}
-	_, dashboard = h.get(t, "/dashboard")
-	if !strings.Contains(dashboard, "cloud_host_started") {
-		t.Fatal("dashboard is missing cloud_host_started audit")
+	_, history = h.get(t, "/events")
+	if !strings.Contains(history, "Cloud host started") {
+		t.Fatal("the events do not say that the host was started")
 	}
 	events, err := h.store.AuditByUser(ctx, 1, 20)
 	if err != nil {

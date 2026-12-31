@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"fmt"
+	"html"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -27,6 +28,27 @@ type siteDoc struct {
 	ID    string
 	Title string
 	Body  template.HTML
+	// Parts are the headings of the page, for the list beside it.
+	Parts []docPart
+}
+
+type docPart struct{ ID, Title string }
+
+// siteSystem is a system that packages can be for, with its variants as the console names them.
+type siteSystem struct{ ID, Name, Variants string }
+
+// sitePlan is one column of the comparison of the plans.
+type sitePlan struct {
+	plans.Plan
+	// Amount and Per are the price and what it is for.
+	Amount, Per string
+	Rows        []planRow
+}
+
+// planRow is one line of the comparison, on the page of prices and on the one for billing. No marks what a plan does not have.
+type planRow struct {
+	Name, Value string
+	No          bool
 }
 
 type siteView struct {
@@ -35,31 +57,103 @@ type siteView struct {
 	Active string
 	// Preview marks a service that is not on sale yet.
 	Preview     bool
-	Plans       []plans.Plan
-	Targets     []buildTarget
+	Plans       []sitePlan
+	Systems     []siteSystem
 	MacRate     int64
 	PackCredits int
 	PackPrice   string
 	Docs        []siteDoc
 	Doc         siteDoc
+	// Before and After are the pages beside this one.
+	Before, After *siteDoc
 }
 
-func (siteView) Size(bytes int64) string { return store.SizeText(bytes) }
+// planRows compares the plans. The names of the rows are the same for every plan, so that the columns stand beside each other.
+func planRows(plan plans.Plan, apple string, macRate int64) []planRow {
+	number := func(n int64, unlimited string) string {
+		if n < 0 {
+			return unlimited
+		}
+		return commas(n)
+	}
+	const macs = "Spent on a Mac"
+	has := func(name string, ok bool) planRow {
+		if ok {
+			return planRow{Name: name, Value: "Yes"}
+		}
+		return planRow{Name: name, Value: "No", No: true}
+	}
+	rows := []planRow{{Name: "Credits a month", Value: number(plan.Credits, "By contract")}}
+	switch {
+	case apple == config.AppleOn && !plan.Apple:
+		rows = append(rows, planRow{Name: macs, Value: "Not included", No: true})
+	case apple == config.AppleOn && plan.Credits < 0:
+		rows = append(rows, planRow{Name: macs, Value: "By contract"})
+	case apple == config.AppleOn:
+		rows = append(rows, planRow{Name: macs, Value: commas(plan.Credits/macRate) + " min"})
+	case apple == config.AppleWaitlist && plan.SelfHosted:
+		rows = append(rows, planRow{Name: "Apple targets", Value: "On your own Macs"})
+	case apple == config.AppleWaitlist && plan.Apple:
+		rows = append(rows, planRow{Name: "Apple targets", Value: "Waiting list"})
+	case apple == config.AppleWaitlist:
+		rows = append(rows, planRow{Name: "Apple targets", Value: "Not included", No: true})
+	}
+	return append(rows,
+		planRow{Name: "Builds a month", Value: number(plan.Builds, "No limit")},
+		planRow{Name: "Builds at a time", Value: commas(int64(plan.Concurrency))},
+		planRow{Name: "Longest build", Value: commas(plan.MaxMinutes) + " min"},
+		has("Private repositories", plan.Private),
+		has("Signing", plan.Signing),
+		planRow{Name: "Members", Value: number(int64(plan.Members), "No limit")},
+		planRow{Name: "Packages of a build", Value: store.SizeText(plan.PackageBytes)},
+		planRow{Name: "Packages stored", Value: store.SizeText(plan.StorageBytes)},
+		planRow{Name: "Downloads a month", Value: store.SizeText(plan.DownloadBytes)},
+		planRow{Name: "Packages and logs kept", Value: commas(int64(plan.RetentionDays)) + " days"},
+		has("Your own build hosts", plan.SelfHosted),
+	)
+}
 
-// MacMinutes is how many minutes on a Mac the plan's credits buy.
-func (v siteView) MacMinutes(plan plans.Plan) int64 { return plan.Credits / v.MacRate }
+// macRate is the credits that a minute on a Mac uses.
+func (s *Server) macRate() int64 {
+	if rate, ok := s.cfg.RateForOS(store.OSMacOS); ok && rate > 0 {
+		return rate
+	}
+	return 1
+}
+
+// siteSystems names the systems of the targets, each once, in the order of the targets.
+func siteSystems(targets []buildTarget) []siteSystem {
+	var systems []siteSystem
+	for _, target := range targets {
+		id, _, _ := strings.Cut(target.ID, "_")
+		name, variant, _ := strings.Cut(target.Label, " ")
+		at := slices.IndexFunc(systems, func(s siteSystem) bool { return s.ID == id })
+		if at < 0 {
+			systems = append(systems, siteSystem{ID: id, Name: name, Variants: variant})
+			continue
+		}
+		systems[at].Variants += ", " + variant
+	}
+	return systems
+}
 
 // docLink matches links between the Markdown files, which work on GitHub too.
 var docLink = regexp.MustCompile(`href="([a-z-]+)\.md(#[^"]*)?"`)
 
+// docHeading matches the headings of the parts of a page, as goldmark writes them, and htmlTag what is formatted in them.
+var (
+	docHeading = regexp.MustCompile(`<h2 id="([^"]+)">(.*?)</h2>`)
+	htmlTag    = regexp.MustCompile(`<[^>]*>`)
+)
+
 // loadSite prepares the product pages: landing page, prices and user docs.
 func (s *Server) loadSite() error {
 	for _, name := range []string{"home", "pricing", "docs"} {
-		page, err := template.ParseFS(assets, "templates/site.html", "templates/support.html", "templates/site_"+name+".html")
+		page, err := parseTemplates("site", "parts", "support", "site_"+name)
 		if err != nil {
 			return fmt.Errorf("parse site %s template: %w", name, err)
 		}
-		s.pages["site_"+name] = page
+		s.pages["site_"+name], s.specs["site_"+name] = page, pageSpec{name: "site_" + name, styles: []string{"site"}}
 	}
 	markdown := goldmark.New(goldmark.WithExtensions(extension.Table), goldmark.WithParserOptions(parser.WithAutoHeadingID()))
 	s.docs = map[string]siteDoc{}
@@ -73,8 +167,12 @@ func (s *Server) loadSite() error {
 		if err := markdown.Convert(source, &body); err != nil {
 			return fmt.Errorf("render docs %s: %w", id, err)
 		}
+		var parts []docPart
+		for _, match := range docHeading.FindAllStringSubmatch(body.String(), -1) {
+			parts = append(parts, docPart{ID: match[1], Title: html.UnescapeString(htmlTag.ReplaceAllString(match[2], ""))})
+		}
 		s.docs[id] = siteDoc{
-			ID: id, Title: strings.TrimPrefix(heading, "# "),
+			ID: id, Parts: parts, Title: strings.TrimPrefix(heading, "# "),
 			// The Markdown is part of this program, and goldmark drops raw HTML.
 			Body: template.HTML(docLink.ReplaceAllString(body.String(), `href="/docs/$1$2"`)),
 		}
@@ -88,16 +186,18 @@ func (s *Server) renderSite(w http.ResponseWriter, r *http.Request, page string,
 		data.User = &user
 	}
 	view.Preview = s.cfg.Builds.Site == config.SitePreview
-	view.Plans, view.Targets = plans.All, allBuildTargets
+	targets := allBuildTargets
 	if !s.sellsApple() {
-		view.Targets = slices.DeleteFunc(slices.Clone(allBuildTargets), func(t buildTarget) bool { return t.OS == store.OSMacOS })
+		targets = slices.DeleteFunc(slices.Clone(allBuildTargets), func(t buildTarget) bool { return t.OS == store.OSMacOS })
 	}
+	view.Systems = siteSystems(targets)
 	view.PackCredits, view.PackPrice = plans.PackCredits, plans.Dollars(plans.PackCents)
-	view.MacRate = 1
-	if rate, ok := s.cfg.RateForOS(store.OSMacOS); ok && rate > 0 {
-		view.MacRate = rate
+	view.MacRate = s.macRate()
+	for _, plan := range plans.All {
+		amount, per, _ := strings.Cut(plan.Price(), "/")
+		view.Plans = append(view.Plans, sitePlan{Plan: plan, Amount: amount, Per: per, Rows: planRows(plan, s.cfg.Builds.Apple, view.MacRate)})
 	}
-	s.render(w, "site_"+page, data)
+	s.render(w, r, "site_"+page, data)
 }
 
 func (s *Server) handlePricing(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +217,13 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	view := siteView{Title: doc.Title, Active: "docs", Doc: doc}
 	for _, id := range siteDocs {
 		view.Docs = append(view.Docs, s.docs[id])
+	}
+	at := slices.Index(siteDocs, id)
+	if at > 0 {
+		view.Before = &view.Docs[at-1]
+	}
+	if at+1 < len(view.Docs) {
+		view.After = &view.Docs[at+1]
 	}
 	s.renderSite(w, r, "docs", view)
 }

@@ -1,0 +1,223 @@
+/* The pages for self-hosted runners. The parts that all pages share are in app.css and described in DESIGN.md. */
+
+/* ---- Names with a tile, and the second line of a cell ---- */
+
+.unit { display: inline-flex; align-items: center; gap: 10px; min-width: 0; vertical-align: middle; }
+.unit > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.t td small, .unit small, .rows small { display: block; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-3); }
+.t td small.bad, .unit small.bad { color: var(--bad); }
+.t small.mono, .rows small.mono { font-size: 12px; }
+.unit .tag { margin-left: 4px; height: 18px; padding: 0 5px; }
+.t .strong { font-weight: 500; font-size: 13px; }
+.t thead th, .t .num { white-space: nowrap; }
+.model { padding-left: 34px; }
+.names { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.names > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; overflow-wrap: anywhere; }
+.names svg { color: var(--ink-3); }
+.names .tile svg { color: inherit; }
+
+/* ---- Needs action: always the first thing under the title ---- */
+
+.todo { margin-bottom: 22px; border: 1px solid var(--warn-line); border-radius: 8px; background: var(--warn-soft); }
+.todo > li { display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; }
+.todo > li + li { border-top: 1px solid var(--warn-line); }
+.todo > li > svg { align-self: flex-start; margin-top: 2px; color: var(--warn); }
+.todo > li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.todo p { font-size: 13px; line-height: 18px; color: var(--ink-2); }
+.todo .btn { flex: none; }
+
+/* ---- Numbers: links to the lists they count ---- */
+
+.stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); border-block: 1px solid var(--line-strong); }
+.stats.three { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 20px; }
+.stats li + li { border-left: 1px solid var(--line); }
+.stats li > * { display: block; height: 100%; padding: 13px 14px 12px; }
+.stats li:first-child > * { padding-left: 0; }
+.stats span { display: block; font-size: 13px; line-height: 16px; color: var(--ink-3); }
+.stats b { display: block; margin-top: 5px; font-size: 24px; line-height: 28px; font-weight: 500; letter-spacing: -0.03em; }
+.stats small { font-size: 14px; font-weight: 400; letter-spacing: 0; color: var(--ink-3); }
+.stats a:hover { background: var(--hover); }
+.stats a:hover span { color: var(--ink); }
+.stats .lost b { color: var(--bad); }
+/* Lists end with a line of their own, so only space separates the sections. */
+.section { margin-top: 40px; padding-top: 0; border-top: 0; }
+.section.top { margin-top: 0; }
+.section.first { margin-top: 28px; }
+
+/* ---- Machines ---- */
+
+.gauge { display: grid; grid-template-columns: 56px 64px auto; align-items: center; justify-content: start; gap: 10px; font-size: 13px; line-height: 20px; white-space: nowrap; }
+.gauge > span:first-child { color: var(--ink-3); }
+.gauge .meter { width: 64px; }
+.fleet .gauge { grid-template-columns: 64px auto; }
+.fleet .gauge > span:first-child { display: none; }
+.agents td { padding-block: 12px; vertical-align: top; }
+.agents .num, .agents .state, .agents .labels { padding-top: 14px; }
+.agents .unit { align-items: flex-start; }
+.agents .prime { width: 244px; }
+.agents .prime .tag { margin-left: 2px; }
+.agents .gauge { grid-template-columns: 50px 52px auto; gap: 8px; }
+.agents .gauge .meter { width: 52px; }
+.agents .group { width: 1%; }
+.agents .act { width: 40px; }
+.state { text-align: left; white-space: nowrap; }
+.labels { line-height: 18px; }
+.group .pick { display: flex; align-items: center; gap: 6px; }
+.group .btn { height: 30px; }
+.more > summary { width: 30px; padding: 0; }
+.more > summary > svg { margin: 0; }
+.more[open] > summary { background: var(--pressed); color: var(--ink); }
+.more .pop { right: 0; top: calc(100% + 4px); min-width: 180px; text-align: left; }
+.act .more > .btn.plain { margin-right: -8px; }
+.pop-item.bad, .pop-item.bad > svg { color: var(--bad); }
+.act .dialog { text-align: left; white-space: normal; }
+/* A value that the script has just written again. */
+.changed { animation: changed 1.2s ease-out; }
+@keyframes changed { from { color: var(--accent-ink); } }
+
+/* ---- Pools, jobs, runners and events ---- */
+
+.pools td.mono, .jobs td.mono { color: var(--ink-2); }
+.jobs .go, .waits .go { position: relative; }
+.jobs .go a { font-weight: 500; overflow-wrap: anywhere; }
+/* The whole cell opens the job. */
+.jobs .go a::after { content: ""; position: absolute; inset: 0; }
+.jobs tr:hover > .go a { color: var(--accent-ink); }
+.t .day th { height: 46px; padding-top: 16px; border-top: 0; color: var(--ink); font-weight: 600; font-size: 14px; }
+.t .day:first-of-type th { height: 34px; padding-top: 6px; }
+.t .day + tbody > tr:first-child > * { border-top-color: var(--line-strong); }
+.fold.ignored { margin-bottom: 26px; }
+.ignored .warn { max-width: 380px; }
+.ignored .warn .dim { white-space: nowrap; }
+.find { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.find .in { width: auto; height: 34px; }
+.find input.in { flex: 1 1 220px; min-width: 0; }
+.find select.in { flex: 0 1 150px; min-width: 0; }
+
+/* ---- Overview: accounts with their repositories ---- */
+
+.rows > li { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: center; gap: 6px 20px; min-height: 52px; padding: 8px 0; border-top: 1px solid var(--line); }
+.rows > li:last-child { border-bottom: 1px solid var(--line); }
+.rows .unit > svg { color: var(--ink-3); }
+
+/* ---- Groups ---- */
+
+.pool-form { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 2fr) auto; align-items: start; gap: 12px; margin-top: 20px; }
+.pool-form .btn { height: 36px; margin-top: 22px; }
+
+/* ---- A new agent ---- */
+
+.secret { padding: 16px; border: 1px solid var(--line-strong); border-radius: var(--r-3); background: var(--sunken); }
+.secret .sec-head { min-height: 20px; margin-bottom: 10px; }
+.copy { display: flex; align-items: center; gap: 12px; padding: 7px 7px 7px 12px; border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--canvas); }
+.copy code { flex: 1; min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
+.copy .btn { flex: none; }
+.secret .hint { margin-top: 10px; color: var(--ink-2); }
+.install h2 { display: flex; align-items: center; gap: 8px; }
+.does { display: grid; gap: 10px; counter-reset: step; }
+.does li { position: relative; padding-left: 34px; counter-increment: step; line-height: 22px; }
+.does li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--pressed); color: var(--ink-2); font-size: 12px; font-weight: 600; text-align: center; }
+.does.start { margin-top: 24px; max-width: 720px; color: var(--ink-2); }
+.does code { padding: 1px 5px; border-radius: var(--r-1); background: var(--sunken); color: var(--ink); }
+
+/* ---- Cloud accounts ---- */
+
+.cloud-account { margin-bottom: 20px; border: 1px solid var(--line-strong); border-radius: var(--r-3); scroll-margin-top: 16px; }
+.cloud-main { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.cloud-main > svg { width: 24px; height: 24px; color: var(--ink-3); }
+.cloud-main .acts { margin-left: auto; }
+.cloud-main h2 { overflow-wrap: anywhere; }
+.cloud-facts { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); border-block: 1px solid var(--line); }
+.cloud-facts > div { padding: 10px 16px; }
+.cloud-facts > div + div { border-left: 1px solid var(--line); }
+.cloud-facts dt { font-size: 13px; line-height: 18px; color: var(--ink-3); }
+.cloud-facts dd { overflow-wrap: anywhere; }
+.host-form { display: grid; grid-template-columns: minmax(0, 360px) 132px auto; align-items: start; justify-content: start; gap: 12px; padding: 14px 16px 16px; }
+.host-form .btn { height: 36px; margin-top: 22px; }
+#gcp-connect .form { max-width: 760px; gap: 18px; }
+.others { margin-top: 16px; }
+
+/* ---- Narrow windows ---- */
+
+@media (max-width: 1200px) {
+  /* The runner of a job is on the page of the job. */
+  .jobs .unit small { display: none; }
+  .fleet .gauge .meter { width: 40px; }
+  .fleet .gauge { grid-template-columns: 40px auto; }
+  .agents .prime { width: 200px; }
+  .agents .gauge { grid-template-columns: 50px 32px auto; }
+  .agents .gauge .meter { width: 32px; }
+}
+/* An agent has more to say than a row holds beside the side bar, so its labels go below its name, and its usage below its state. */
+@media (min-width: 961px) and (max-width: 1200px) {
+  .agents, .agents tbody { display: block; }
+  .agents thead { display: none; }
+  .agents tr { display: grid; grid-template-columns: minmax(0, 1fr) 268px 132px 36px; gap: 6px 20px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .agents tr:first-child { border-top: 1px solid var(--line); }
+  .t.agents tr > td { width: auto; height: auto; padding: 0; border: 0 !important; }
+  .agents .prime { grid-area: 1 / 1; }
+  .agents .labels { grid-area: 2 / 1; padding-left: 34px !important; }
+  .agents .state { grid-area: 1 / 2; }
+  .agents .use { grid-area: 2 / 2; }
+  .agents .group { grid-area: 1 / 3; }
+  .agents .num { grid-area: 2 / 3; text-align: left; }
+  .agents .num::before { content: attr(data-label) " "; color: var(--ink-3); }
+  .agents .act { grid-area: 1 / 4; }
+}
+
+@media (max-width: 960px) {
+  .stats, .stats.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stats li > *, .stats li:first-child > * { padding: 11px 10px 10px 12px; }
+  .stats li:nth-child(3n + 1) { border-left: 0; }
+  .stats li:nth-child(3n + 1) > * { padding-left: 0; }
+  .stats li:nth-child(n + 4) { border-top: 1px solid var(--line); }
+  .stats b { font-size: 22px; }
+  .todo > li { flex-wrap: wrap; }
+  .todo > li > div { flex: 1 1 70%; }
+  .todo > li > :is(form, .btn) { margin-left: 28px; }
+  .head-actions { flex: 0 1 auto; flex-wrap: wrap; }
+  .head-actions form { display: contents; }
+  .t .use { flex: 1 1 40%; }
+  .t .use:empty { display: none; }
+  .fleet .use .gauge { grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; margin-top: 4px; }
+  .fleet .use .gauge > span:first-child { display: block; }
+  .fleet .use .gauge .meter { width: 100%; }
+  .agents .use .gauge { grid-template-columns: 56px 72px minmax(0, 1fr); margin-block: 3px; }
+  .agents .use .gauge .meter { width: 72px; }
+  .t:not(.wide-t) .state { order: -1; }
+  .t.agents .sub.state { margin-left: 0; flex-basis: 100%; order: 0; display: flex; align-items: center; gap: 10px; padding-left: 34px; }
+  .t:not(.wide-t).agents td { flex: 0 1 auto; }
+  .t:not(.wide-t).agents .prime { flex: 1 0 60%; }
+  .t:not(.wide-t).agents .brk, .t:not(.wide-t).agents .labels { flex-basis: 100%; }
+  .t:not(.wide-t).agents .group { width: auto; margin-left: auto; }
+  .agents .prime { width: auto; }
+  .t:not(.wide-t).agents tr { gap: 6px 14px; padding: 14px 0; }
+  .t:not(.wide-t) td.sub.mono { font-size: 13px; }
+  .t:not(.wide-t).fleet .labels { flex: 1 0 60%; }
+  .t:not(.wide-t).waits .labels, .events td.sub { flex-basis: 100%; }
+  .t:not(.wide-t) .day tr { padding: 18px 0 8px; border-top: 0; }
+  .t:not(.wide-t) .day + tbody > tr:first-child { border-top-color: var(--line-strong); }
+  .more > summary { width: 40px; }
+  .pick select { height: 36px; font-size: 14px; }
+  .group .btn { height: 36px; }
+  .fold.ignored > summary { flex-wrap: wrap; }
+  .fold.ignored > summary .end { margin-left: 22px; flex: 1 1 100%; }
+  .ignored .warn { max-width: none; }
+  .find input.in { flex: 1 1 100%; }
+  .find .in { height: 44px; }
+  .find select.in { flex: 1 1 40%; }
+  .find .btn { flex: 1; height: 44px; }
+  .rows > li { grid-template-columns: minmax(0, 1fr); padding: 12px 0; }
+  .names { gap: 6px 16px; }
+  .pool-form, .host-form { grid-template-columns: minmax(0, 1fr); }
+  .pool-form .btn, .host-form .btn { height: 44px; margin-top: 0; }
+  .copy { flex-wrap: wrap; }
+  .copy code { flex: 1 1 100%; padding: 6px 0; }
+  .copy .btn { flex: 1; }
+  .cloud-main { flex-wrap: wrap; }
+  .cloud-main > div:first-of-type { flex: 1; }
+  .cloud-main .acts { width: 100%; margin-left: 0; }
+  .cloud-facts { grid-auto-flow: row; grid-template-columns: 1fr 1fr; }
+  .cloud-facts > div:nth-child(3) { border-left: 0; }
+  .cloud-facts > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
+}

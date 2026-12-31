@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 	"fmt"
+	"html/template"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -126,7 +127,7 @@ func (s *Server) fixFor(refused *cloudapi.Error, role store.Role) pageLink {
 		return pageLink{Label: "An admin of this workspace can change the plan."}
 	case cloudapi.CodeSigningRequired:
 		if role.AtLeast(store.RoleAdmin) {
-			return pageLink{URL: "/builds#signing", Label: "Open signing"}
+			return pageLink{URL: "/signing", Label: "Open signing"}
 		}
 		return pageLink{Label: "An admin of this workspace can change signing."}
 	case cloudapi.CodeNotFound:
@@ -158,6 +159,30 @@ func (f formState) Value(id, field, fallback string) string {
 // Has reports whether the person chose a value of a field that takes several.
 func (f formState) Has(id, field, value string) bool {
 	return f.Refused != nil && f.ID == id && slices.Contains(f.values[field], value)
+}
+
+// At returns the refusal of a field, to show under it, or nil. The fields have the names of the API, such as repository_id.
+func (f formState) At(id, field string) *formState {
+	if f.Refused == nil || f.ID != id || f.Refused.Field != field {
+		return nil
+	}
+	return &f
+}
+
+// Above returns the refusal of a form, to show above it, or nil. The fields are those that show a refusal themselves with At.
+func (f formState) Above(id string, fields ...string) *formState {
+	if f.Refused == nil || f.ID != id || slices.Contains(fields, f.Refused.Field) {
+		return nil
+	}
+	return &f
+}
+
+// Invalid marks the control of a refused field for screen readers. The partial field-error has the id.
+func (f formState) Invalid(id, field string) template.HTMLAttr {
+	if f.At(id, field) == nil {
+		return ""
+	}
+	return `aria-invalid="true" aria-describedby="refused"`
 }
 
 // status is what the page with the form answers.

@@ -57,9 +57,9 @@ func TestPoolGroupHandlers(t *testing.T) {
 	if err != nil || len(targets) != 1 || targets[0].Labels != "linux,self-hosted" || targets[0].GroupName != "builders" {
 		t.Fatalf("targets = %+v err = %v", targets, err)
 	}
-	_, body := h.get(t, "/dashboard")
-	if !strings.Contains(body, "acme/one · linux,self-hosted → builders") || !strings.Contains(body, "Target pool") {
-		t.Fatal("dashboard does not show the pool target or form")
+	_, body := h.get(t, "/groups")
+	if !strings.Contains(readable(body), "acme/one linux,self-hosted builders") || !strings.Contains(body, "Use only this group") {
+		t.Fatal("the page for groups does not show the pool target or form")
 	}
 	for _, form := range []url.Values{
 		{"csrf": {csrf}, "repository": {"acme/missing"}, "labels": {"linux"}, "group_id": {groupID}},

@@ -57,6 +57,7 @@ type Server struct {
 	box              *secretbox.Box
 	now              func() time.Time
 	pages            map[string]*template.Template
+	specs            map[string]pageSpec
 	docs             map[string]siteDoc
 	handler          http.Handler
 	agents           *agentHub
@@ -131,6 +132,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		now:              time.Now,
 		started:          time.Now(),
 		pages:            map[string]*template.Template{},
+		specs:            map[string]pageSpec{},
 		agents:           newAgentHub(limits.MaxStreams),
 		enrollLimiter:    newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),
 		metricsLimiter:   newRateLimiter(limits.MetricsPerMinute, agentBurst(limits.MetricsPerMinute), 4096),
@@ -147,14 +149,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		metrics:          newMetrics(),
 	}
 	s.background = s.inGoroutine
-	for _, name := range []string{"login", "dashboard", "runners", "repositories", "cloud", "agent", "job", "builds", "build", "workspace", "billing", "authorize", "devices", "pair", "error", "account", "farewell", "terms", "workspace-delete"} {
-		page, err := template.ParseFS(assets, "templates/layout.html", "templates/support.html", "templates/source_repositories.html", "templates/"+name+".html")
-		if err != nil {
-			return nil, fmt.Errorf("parse %s template: %w", name, err)
-		}
-		s.pages[name] = page
+	if err := s.loadPages(); err != nil {
+		return nil, err
 	}
-
 	if cfg.Builds.Site != "" {
 		if err := s.loadSite(); err != nil {
 			return nil, err
@@ -180,6 +177,11 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	mux.HandleFunc("POST /api/v1/github/webhook", s.handleGitHubWebhook)
 	if cfg.JobsEnabled {
 		mux.HandleFunc("GET /dashboard", s.handleDashboard)
+		mux.HandleFunc("GET /agents", s.handleAgentsPage)
+		mux.HandleFunc("GET /groups", s.handleGroupsPage)
+		mux.HandleFunc("GET /queue", s.handleQueuePage)
+		mux.HandleFunc("GET /jobs", s.handleJobsPage)
+		mux.HandleFunc("GET /events", s.handleEventsPage)
 		mux.HandleFunc("GET /runners", s.handleRunners)
 		mux.HandleFunc("GET /jobs/{id}", s.handleJobPage)
 		mux.HandleFunc("GET /jobs/{id}/logs", s.handleJobLogsAPI)
@@ -217,6 +219,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	if cfg.Builds.Enabled {
 		mux.HandleFunc("GET /builds", s.handleBuildsPage)
 		mux.HandleFunc("POST /builds", s.handleCreateBuild)
+		mux.HandleFunc("GET /builds/new", s.handleNewBuildPage)
+		mux.HandleFunc("GET /triggers", s.handleTriggersPage)
+		mux.HandleFunc("GET /signing", s.handleSigningPage)
 		mux.HandleFunc("GET /builds/{id}", s.handleBuildPage)
 		mux.HandleFunc("GET /builds/{id}/logs", s.handleBuildLogsAPI)
 		mux.HandleFunc("POST /builds/{id}/cancel", s.handleCancelBuild)
@@ -224,6 +229,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("GET /builds/{id}/packages/{artifact}", s.handleDownloadArtifact)
 		mux.HandleFunc("POST /builds/triggers", s.handleCreateTrigger)
 		mux.HandleFunc("POST /builds/triggers/{id}/delete", s.handleDeleteTrigger)
+		mux.HandleFunc("POST /triggers/delete", s.handleDeleteTriggers)
 		mux.HandleFunc("POST /builds/secrets", s.handleSetBuildSecret)
 		mux.HandleFunc("POST /builds/credentials", s.handleSetCredential)
 		mux.HandleFunc("POST /builds/signing-refs", s.handleSetSigningRules)
@@ -322,91 +328,71 @@ func securityHeaders(next http.Handler, https bool) http.Handler {
 }
 
 type pageData struct {
-	Brand               string
-	Edition             string
-	User                *store.User
-	Installations       []store.Installation
-	Repos               []store.Repository
-	Events              []store.AuditEvent
-	Agents              []store.Agent
-	CleanupAgents       []store.Agent
-	IgnoredJobs         []store.IgnoredJob
-	RunnerCleanup       []store.AgentRunner
-	AgentPager          pagerView
-	JobPager            pagerView
-	AuditPager          pagerView
-	LedgerPager         pagerView
-	AgentGroups         []store.AgentGroup
-	PoolGroups          []store.PoolGroup
-	AgentOnline         map[int64]bool
-	AgentBusy           map[int64]bool
-	AgentActive         map[int64]int
-	OnDemand            bool
-	Pools               []poolView
-	Jobs                []store.Job
-	Job                 *store.Job
-	JobMachine          *runnerView
-	JobLedger           []store.JobLedgerEntry
-	JobLogs             []store.JobLogLine
-	JobLogsAfter        int64
-	AgentToken          string
-	AgentCommand        string
-	AgentCommandWindows string
-	CloudAccounts       []store.CloudAccount
-	CloudEnabled        bool
-	BuildsEnabled       bool
-	JobsEnabled         bool
-	CommitStatus        bool
+	Brand string
+	// Title is the text of the browser's tab, without the brand. The page's own title stands for an empty one.
+	Title string
+	// Styles are the style sheets of the page besides app.css.
+	Styles []string
+	// Shell is set by render for a signed-in person.
+	Shell   *shellView
+	Edition string
+	User    *store.User
+	operatorPages
+	Repos         []store.Repository
+	CloudEnabled  bool
+	BuildsEnabled bool
+	JobsEnabled   bool
+	CommitStatus  bool
 	// Home is where the brand in the navigation leads.
 	Home string
 	// Apple is the state of Apple targets on the platform: config.AppleOff, AppleWaitlist or AppleOn.
-	Apple      string
-	Support    supportView
-	BuildsPage *buildsView
+	Apple        string
+	Support      supportView
+	BuildsPage   *buildsView
+	NewBuild     *newBuildView
+	TriggersPage *triggersView
+	SigningPage  *signingView
 	// BuildPause says why all builds wait. It is empty when they do not.
 	BuildPause    string
 	Build         *buildView
 	WorkspacePage *workspaceView
 	BillingPage   *billingView
 	AccountPage   *accountView
+	Repositories  *repositoriesView
 	WorkspaceExit *workspaceExitView
 	TermsPage     *termsView
 	// TermsVersion is what a purchase accepts. It is empty when the server asks for nothing.
-	TermsVersion     string
-	Site             *siteView
-	Consent          *consentView
-	DevicesPage      *devicesView
-	CloudFormMode    string
-	CloudEdit        *store.CloudAccount
-	OnPremAgents     []onPremAgent
-	Balance          int64
-	MaxActive        int
-	ActiveNav        string
-	Runners          []runnerView
-	RunnerStats      runnerStats
-	RunnerFilter     runnerFilter
-	RunnerRepos      []string
-	RunnerPager      pagerView
-	InactiveRepos    int
-	InstallRequested bool
-	CSRF             string
-	Message          string
+	TermsVersion string
+	Site         *siteView
+	Consent      *consentView
+	DevicesPage  *devicesView
+	ActiveNav    string
+	CSRF         string
+	Message      string
 	// Fix is what a person can do about the message of an error page.
 	Fix    pageLink
 	Status int
 }
 
-func (s *Server) render(w http.ResponseWriter, page string, data pageData) {
+func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, data pageData) {
+	tmpl, ok := s.pages[page]
+	if !ok {
+		http.Error(w, "unknown page", http.StatusInternalServerError)
+		return
+	}
+	spec := s.specs[page]
 	data.Brand = s.cfg.Brand
 	data.Edition = string(s.cfg.Edition)
 	data.CloudEnabled = s.cfg.CloudEnabled
 	data.BuildsEnabled, data.JobsEnabled = s.cfg.Builds.Enabled, s.cfg.JobsEnabled
 	data.CommitStatus, data.Apple, data.TermsVersion = s.cfg.Builds.CommitStatus, s.cfg.Builds.Apple, s.cfg.Builds.TermsVersion
 	data.Home, data.Support = s.homePage(), s.support()
-	tmpl, ok := s.pages[page]
-	if !ok {
-		http.Error(w, "unknown page", http.StatusInternalServerError)
-		return
+	if data.Title == "" {
+		data.Title = spec.title
+	}
+	data.Styles = append(data.Styles, spec.styles...)
+	if data.User != nil && data.Site == nil && !spec.alone {
+		data.Shell = s.shellOf(r, *data.User, spec.operator)
 	}
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", data); err != nil {
@@ -432,7 +418,7 @@ func (s *Server) failWith(w http.ResponseWriter, r *http.Request, status int, me
 	if user, ok := s.currentUser(r); ok {
 		data.User = &user
 	}
-	s.render(w, "error", data)
+	s.render(w, r, "error", data)
 }
 
 func randomToken() (string, error) {

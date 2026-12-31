@@ -91,12 +91,12 @@ func TestFirstSteps(t *testing.T) {
 			}
 		}
 	}
-	check("signed in", `aria-current="step"><h3>Connect a repository</h3><p><a href="/repositories">Install the GitHub App</a>`)
+	check("signed in", `aria-current="step"><span class="n" aria-hidden="true">1</span><div><h2>Connect a repository</h2>`, `href="/install"`, "Install the GitHub App", `action="/repositories/refresh"`)
 	h.github.insts["alice-token"] = installations
 	if got := alice.send(t, "/repositories/refresh", nil); got != http.StatusSeeOther {
 		t.Fatalf("refresh = %d", got)
 	}
-	check("connected", `id="first-steps"`, "Add another", `href="#new-build"`)
+	check("connected", `id="first-steps"`, `aria-current="step"><span class="n" aria-hidden="true">2</span><div><h2>Start a build</h2>`, `href="/builds/new"`, `href="/repositories">Repositories</a>`)
 	if got := alice.send(t, "/builds", url.Values{"repository": {"101"}, "ref": {"main"}, "target": {"linux_x64"}, "app_dir": {"."}}); got != http.StatusSeeOther {
 		t.Fatalf("start = %d", got)
 	}
@@ -107,9 +107,9 @@ func TestFirstSteps(t *testing.T) {
 		t.Fatalf("builds = %+v, %v", builds, err)
 	}
 	id := apiID(builds[0].ID)
-	check("building", `<a href="/builds/`+id+`">Build #`+id+`</a>`, `aria-current="step"><h3>Download the packages`)
+	check("building", `<a class="link" href="/builds/`+id+`">Build #`+id+`</a>`, `aria-current="step"><span class="n" aria-hidden="true">3</span><span>Download the packages`)
 	h.app.endBuild(ctx, builds[0].ID, store.BuildFailed, "The app does not compile.")
-	check("failed", `id="first-steps"`, ": failed.", `aria-current="step"><h3>Start a build`)
+	check("failed", `id="first-steps"`, `aria-current="step"><span class="n" aria-hidden="true">2</span><a class="link" href="/builds/`+id+`">Build #`+id+`</a> <span class="st st-failed">`)
 	if _, body := alice.get(t, "/builds/"+id); !strings.Contains(body, `href="mailto:support@example.com?subject=Build%20%23`+id+`"`) {
 		t.Fatalf("a failed build does not lead to support:\n%s", body)
 	}

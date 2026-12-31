@@ -192,7 +192,7 @@ func TestSubscriptionSetsPlan(t *testing.T) {
 	}
 	fake.subscriptions = subscription("active", "price_team", time.Date(2027, 1, 20, 0, 0, 0, 0, time.UTC).Unix())
 	h.stripeEvent(t, "customer.subscription.updated", customer, "whsec", false)
-	if _, page := h.get(t, "/billing"); !strings.Contains(page, "ends 2027-01-20") {
+	if _, page := h.get(t, "/billing"); !strings.Contains(page, ">20 January 2027</time>") {
 		t.Fatal("the end of a cancelled plan is not shown")
 	}
 	if resp := h.postForm(t, "/billing/plan", h.form(t, url.Values{"plan": {"starter"}})); resp.StatusCode != http.StatusConflict {
@@ -227,7 +227,7 @@ func TestPrepaidCredits(t *testing.T) {
 			t.Fatalf("%s packs = %d", packs, resp.StatusCode)
 		}
 	}
-	if _, page := h.get(t, "/billing"); !strings.Contains(page, creditTerms(store.Workspace{PersonalUserID: 1})) || !strings.Contains(page, "costs $15 before tax") {
+	if _, page := h.get(t, "/billing"); !strings.Contains(page, creditTerms(store.Workspace{PersonalUserID: 1})) || !strings.Contains(page, "Packs of 1,000 for $15") {
 		t.Fatal("the page does not say what happens to credits without a plan")
 	}
 	if resp := buy("2"); resp.Header.Get("Location") != "https://checkout.stripe.com/c/1" {
@@ -290,7 +290,7 @@ func TestPrepaidCredits(t *testing.T) {
 	if balance() != 1000 {
 		t.Fatal("another product added credits")
 	}
-	if _, page := h.get(t, "/billing"); !strings.Contains(page, "Refunded or disputed purchase") || !strings.Contains(page, "2000") {
+	if _, page := h.get(t, "/billing"); !strings.Contains(page, "Refunded or disputed purchase") || !strings.Contains(page, "+2,000") {
 		t.Fatal("the page does not list the entries")
 	}
 	if resp, _ := h.asUser(t, "bob", 2).get(t, "/billing"); resp.StatusCode != http.StatusOK {

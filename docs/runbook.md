@@ -66,7 +66,7 @@ After a restart, the control plane reports the same day or month once more.
 
 ## Pushes start no builds
 
-1. **Builds** in the workspace lists refused pushes with the reason. For all workspaces, and for pushes that wait for GitHub:
+1. **Triggers** in the workspace lists refused pushes with the reason. For all workspaces, and for pushes that wait for GitHub:
 
    ```sql
    select created_at, workspace_id, repository, ref, target, reason from trigger_runs where build_id is null order by created_at desc limit 20;
@@ -115,7 +115,7 @@ Compute Engine deletes every running machine by itself, 30 minutes after the lim
    select class, state, count(*) from runner_machines where instance_deleted_at is null group by class, state;
    ```
 
-4. A job that is not on the dashboard was never announced. Lost events [come again](jobs.md#lost-events) by themselves for six hours, and `maintenance webhook redelivery failed` in the log says why they do not. For an older job, redeliver its event under **Advanced** in the GitHub App, or start it again. Under **Ignored jobs**, the dashboard gives the reason why nothing runs a job.
+4. A job that is not on the Jobs page was never announced. Lost events [come again](jobs.md#lost-events) by themselves for six hours, and `maintenance webhook redelivery failed` in the log says why they do not. For an older job, redeliver its event under **Advanced** in the GitHub App, or start it again. Under **Ignored jobs**, the dashboard gives the reason why nothing runs a job.
 
 To stop all on-demand machines, remove the accounts from the runners file and restart. Jobs that run go on.
 

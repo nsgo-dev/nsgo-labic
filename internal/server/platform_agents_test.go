@@ -73,7 +73,7 @@ func TestPlatformAgentBadgeOnOperatorDashboard(t *testing.T) {
 	}
 	enrollPlatformAgent(t, h, alice.ID, []string{"labic-linux-x64"}, 1)
 	_, body := h.get(t, "/dashboard")
-	if !strings.Contains(body, `class="pill">platform</span>`) {
+	if !strings.Contains(body, `class="tag">platform</span>`) {
 		t.Fatal("dashboard has no platform badge for a platform agent")
 	}
 }

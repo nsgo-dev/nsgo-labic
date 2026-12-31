@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,29 +58,15 @@ func TestCloudPageProvidersAndEmptyState(t *testing.T) {
 		t.Fatalf("/cloud = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		"<h1>Cloud credentials</h1>",
-		"Google Cloud", "AWS", "Azure", "Oracle Cloud", "OpenStack", "Vast.ai",
-		"Not connected", `href="/cloud#gcp-connect"`,
+		"<h1>Cloud</h1>", "Connect Google Cloud",
 		`action="/cloud/gcp"`, `name="name"`, `name="project"`, `name="zone"`,
 		`name="machine_type"`, `name="image"`, `name="network"`, `name="subnet"`, `name="credentials"`,
-		"No on-prem runners connected in the last hour.",
-		`aria-current="page"`, `href="/cloud"`,
+		"No machine of yours reported in the last hour.",
+		"AWS, Azure, Oracle Cloud, OpenStack and Vast.ai are not available yet.",
+		`href="/cloud" aria-current="page"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("cloud page is missing %q", want)
-		}
-	}
-	if got := strings.Count(body, "Not available yet"); got != 5 {
-		t.Fatalf("unavailable provider cards = %d, want 5", got)
-	}
-	cardPattern := regexp.MustCompile(`(?s)<section class="card provider-card" id="provider-(aws|azure|oracle|openstack|vast)">.*?</section>`)
-	cards := cardPattern.FindAllString(body, -1)
-	if len(cards) != 5 {
-		t.Fatalf("unavailable provider cards found = %d", len(cards))
-	}
-	for _, card := range cards {
-		if strings.Contains(card, "<form") || strings.Contains(card, ">Connect<") {
-			t.Fatalf("unavailable provider card has an action: %s", card)
 		}
 	}
 }
@@ -95,7 +80,7 @@ func TestCloudPageConnectedAccount(t *testing.T) {
 		t.Fatalf("/cloud = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		"Connected", "gcp-builder", "demo-project / us-central1-a",
+		"gcp-builder", "demo-project", "us-central1-a",
 		`href="/cloud?edit=` + id + `#gcp-connect"`,
 		`action="/cloud/gcp/` + id + `/revoke"`,
 		`action="/cloud/gcp/` + id + `/hosts"`,
@@ -131,10 +116,10 @@ func TestCloudPageEditAndUpdateCredentials(t *testing.T) {
 		t.Fatalf("edit page = %d", resp.StatusCode)
 	}
 	for _, want := range []string{
-		"Update Google Cloud credentials", `action="/cloud/gcp/` + id + `/update"`,
+		"Update gcp-builder", `action="/cloud/gcp/` + id + `/update"`,
 		`value="gcp-builder"`, `value="demo-project"`, `value="us-central1-a"`,
 		`value="e2-standard-4"`, `value="projects/demo-project/global/images/labic-runner"`,
-		"Leave the credentials field empty to keep the saved key.",
+		"Leave it empty to keep the saved key.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("edit form is missing %q", want)
@@ -406,7 +391,7 @@ func TestOnPremRunnersCard(t *testing.T) {
 	if !strings.Contains(body, "onprem-recent") || !strings.Contains(body, "onprem-edge") {
 		t.Fatal("on-prem card is missing recent hosts")
 	}
-	if !strings.Contains(body, "seen 2026-12-17 11:30 UTC") {
+	if !strings.Contains(body, `datetime="2026-12-17T11:30:00Z"`) {
 		t.Fatal("on-prem card does not show the last seen time")
 	}
 	for _, hidden := range []string{"onprem-old", "cloud-box", "onprem-revoked"} {
@@ -414,7 +399,7 @@ func TestOnPremRunnersCard(t *testing.T) {
 			t.Fatalf("on-prem card shows %s", hidden)
 		}
 	}
-	if strings.Contains(body, "No on-prem runners connected in the last hour.") {
+	if strings.Contains(body, "No machine of yours reported in the last hour.") {
 		t.Fatal("on-prem card shows the empty state with hosts present")
 	}
 }

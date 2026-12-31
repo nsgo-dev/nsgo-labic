@@ -41,18 +41,18 @@ func (s *Server) handleCreateCloudAccount(w http.ResponseWriter, r *http.Request
 	subnet := strings.TrimSpace(r.PostFormValue("subnet"))
 	credentials := strings.TrimSpace(r.PostFormValue("credentials"))
 
-	if message := validateCloudFields(name, project, zone, machineType, image, network, subnet); message != "" {
-		s.fail(w, r, http.StatusBadRequest, message)
+	if field, message := validateCloudFields(name, project, zone, machineType, image, network, subnet); message != "" {
+		s.refuseCloud(w, r, user, 0, "account", http.StatusBadRequest, field, message)
 		return
 	}
 	if credentials == "" {
-		s.fail(w, r, http.StatusBadRequest, "All fields are required, and the name follows the machine name rules.")
+		s.refuseCloud(w, r, user, 0, "account", http.StatusBadRequest, "credentials", "This field is required.")
 		return
 	}
 
 	if err := s.gcp.Validate(r.Context(), []byte(credentials), project, zone, machineType, image); err != nil {
 		slog.Warn("gcp validation failed", "error", err)
-		s.fail(w, r, http.StatusBadGateway, "Could not validate the GCP credentials or resources. Nothing was saved.")
+		s.refuseCloud(w, r, user, 0, "account", http.StatusBadGateway, "", "Could not validate the GCP credentials or resources. Nothing was saved.")
 		return
 	}
 	ciphertext, err := s.box.Seal([]byte(credentials))
@@ -105,7 +105,7 @@ func (s *Server) handleRevokeCloudAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(openAgents) > 0 {
-		s.fail(w, r, http.StatusConflict, "Revoke the cloud hosts on this account before revoking it.")
+		s.refuseCloud(w, r, user, 0, "disconnect", http.StatusConflict, "", "Revoke the cloud hosts on this account before revoking it.")
 		return
 	}
 	account, err := s.store.RevokeCloudAccount(r.Context(), user.ID, owned.ID, s.now())

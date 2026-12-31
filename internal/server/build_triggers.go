@@ -19,7 +19,7 @@ import (
 
 const (
 	maxTriggers = 50
-	// maxRefusedPushes is how many the page of builds shows.
+	// maxRefusedPushes is how many the page of triggers shows.
 	maxRefusedPushes = 20
 	// githubActor marks audit events that a push caused.
 	githubActor = "github"
@@ -135,7 +135,7 @@ func (s *Server) startTriggers(ctx context.Context, push store.PushEvent) error 
 	return failed
 }
 
-// refusePush records why a trigger starts no build, for the page of builds and the audit log.
+// refusePush records why a trigger starts no build, for the page of triggers and the audit log.
 func (s *Server) refusePush(ctx context.Context, trigger store.BuildTrigger, push store.PushEvent, refusal *cloudapi.Error, commitStatus string) error {
 	recorded, err := s.store.RefusePush(ctx, push, trigger, store.Refusal{Code: refusal.Code, Reason: refusal.Message, CommitStatus: commitStatus}, s.now())
 	if recorded {
@@ -215,10 +215,10 @@ func (s *Server) handleCreateTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, pattern := r.PostFormValue("ref_kind"), strings.TrimSpace(r.PostFormValue("pattern"))
 	if err := s.addTriggers(r.Context(), user, workspace, buildForm(r), kind, pattern); err != nil {
-		s.refuseOnBuilds(w, r, user, workspace, "triggers", "trigger", "Could not save the trigger.", err)
+		s.refuseOnTriggers(w, r, user, workspace, "trigger", "Could not save the trigger.", err)
 		return
 	}
-	http.Redirect(w, r, "/builds#triggers", http.StatusSeeOther)
+	http.Redirect(w, r, "/triggers", http.StatusSeeOther)
 }
 
 // addTriggers builds the targets at every push of a matching branch or tag, with one trigger for each, or adds none. The ref of the request is not used.
@@ -274,10 +274,10 @@ func (s *Server) handleDeleteTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.deleteTrigger(r.Context(), user, workspace, r.PathValue("id")); err != nil {
-		s.refuseOnBuilds(w, r, user, workspace, "triggers", "delete", "Could not delete the trigger.", err)
+		s.refuseOnTriggers(w, r, user, workspace, "delete", "Could not delete the trigger.", err)
 		return
 	}
-	http.Redirect(w, r, "/builds#triggers", http.StatusSeeOther)
+	http.Redirect(w, r, "/triggers", http.StatusSeeOther)
 }
 
 func (s *Server) deleteTrigger(ctx context.Context, user store.User, workspace store.Membership, id string) error {

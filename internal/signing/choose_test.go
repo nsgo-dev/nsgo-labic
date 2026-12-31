@@ -137,6 +137,17 @@ func TestChooseWithoutEverything(t *testing.T) {
 		if !strings.Contains(got, tc.has) || tc.hasNot != "" && strings.Contains(got+" ", tc.hasNot) || choice.State != tc.state || choice.Missing != tc.missing {
 			t.Errorf("%s: %s, missing %q, gets %s", tc.name, choice.State, choice.Missing, got)
 		}
+		// A page offers to add each part of what is missing.
+		needs := []string{}
+		for _, need := range choice.Needs {
+			needs = append(needs, need.Text)
+			if need.Kind == "" || need.Expired != (choice.State == cloudapi.SigningExpired) {
+				t.Errorf("%s: need = %+v", tc.name, need)
+			}
+		}
+		if parts := strings.Join(needs, " and "); parts != choice.Missing {
+			t.Errorf("%s: needs %q of %q", tc.name, parts, choice.Missing)
+		}
 		if choice.Azure != (tc.name == "Azure") {
 			t.Errorf("%s: Azure = %v", tc.name, choice.Azure)
 		}

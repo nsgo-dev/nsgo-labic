@@ -1,11 +1,12 @@
 {{define "content"}}
-<div class="tray">
-  <section class="card center">
-    <p class="eyebrow">{{if .JobsEnabled}}GitHub-native CI{{else}}Builds for NSGo apps{{end}}</p>
-    <h1>Sign in to {{.Brand}}</h1>
-    <p class="lede">{{.Brand}} talks to GitHub on your behalf. Repository access follows the repositories you select when you install the app.</p>
-    <a class="primary" href="/auth/start">Continue with GitHub</a>
-    {{if eq .Edition "official"}}<p class="note">{{with .Support.Mail (printf "Access to %s" .Brand)}}Access is by invitation. To ask for it, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{else}}Access is limited to allowlisted accounts.{{end}}</p>{{end}}
-  </section>
+<div class="welcome{{if not .BuildsEnabled}} alone{{end}}">
+<div class="gate">
+<svg class="mark" aria-hidden="true"><use href="/static/icons.svg#mark"/></svg>
+<h1>Sign in to {{.Brand}}</h1>
+<p>It reads only the repositories that you select when you install the GitHub App.</p>
+<a class="btn primary big wide" href="/auth/start">{{icon "github"}}Continue with GitHub</a>
+{{if eq .Edition "official"}}<p class="hint">{{with .Support.Mail (printf "Access to %s" .Brand)}}Access is by invitation. To ask for it, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{else}}Access is limited to allowlisted accounts.{{end}}</p>{{end}}
+</div>
+{{if .BuildsEnabled}}{{template "scene"}}{{end}}
 </div>
 {{end}}

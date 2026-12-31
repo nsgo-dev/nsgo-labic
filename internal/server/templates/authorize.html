@@ -1,23 +1,15 @@
 {{define "content"}}
 {{$consent := .Consent}}
-<div class="tray">
-  <section class="card center">
-    <p class="eyebrow">{{$consent.Client}}</p>
-    <h1>Sign in on {{$consent.Device}}?</h1>
-    <p class="lede">You are signed in as <strong>{{$consent.Login}}</strong>. This lets it:</p>
-    <ul class="list">
-      {{range $consent.Scopes}}
-      <li>{{.}}</li>
-      {{end}}
-    </ul>
-    <p class="note">{{if $consent.Local}}Continue only if you just started this sign-in in a terminal on this computer.{{else}}Continue only if you just started this sign-in in the app on this device.{{end}}</p>
-    <form class="actions" method="post" action="/oauth/authorize">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <input type="hidden" name="user" value="{{$consent.UserID}}">
-      <input type="hidden" name="request" value="{{$consent.Request}}">
-      <button class="primary" type="submit" name="answer" value="allow">Sign in</button>
-      <button class="ghost" type="submit" name="answer" value="deny">Cancel</button>
-    </form>
-  </section>
+<div class="gate centered">
+<span class="ends" aria-hidden="true"><span class="end-tile">{{if $consent.Local}}{{icon "laptop"}}{{else}}{{icon "smartphone"}}{{end}}</span><i></i>{{icon "mark"}}</span>
+<h1>Sign in on {{$consent.Device}}?</h1>
+<p><b class="ink">{{$consent.Client}}</b> will act as <strong>{{$consent.Login}}</strong>. This lets it:</p>
+<ul class="grants">{{range $consent.Scopes}}<li>{{icon "check"}}<span>{{.}}</span></li>{{end}}</ul>
+<div class="note">{{icon "triangle-alert"}}<div>{{if $consent.Local}}Continue only if you just started this sign-in in a terminal on this computer.{{else}}Continue only if you just started this sign-in in the app on this device.{{end}}</div></div>
+<form class="pair-acts" method="post" action="/oauth/authorize">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="user" value="{{$consent.UserID}}"><input type="hidden" name="request" value="{{$consent.Request}}">
+<button class="btn big" type="submit" name="answer" value="deny">Cancel</button>
+<button class="btn primary big" type="submit" name="answer" value="allow">Sign in</button>
+</form>
 </div>
 {{end}}

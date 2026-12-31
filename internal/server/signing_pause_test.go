@@ -161,7 +161,7 @@ func TestSigningPauseForm(t *testing.T) {
 	if status := h.send(t, "/workspace/switch", url.Values{"workspace": {apiID(h.team.ID)}}); status != http.StatusSeeOther {
 		t.Fatalf("switch = %d", status)
 	}
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, "Resume signing") {
+	if _, page := h.get(t, "/signing"); !strings.Contains(page, "Resume signing") {
 		t.Error("the page does not show the pause")
 	}
 	h.person(t, "bob", 2)
@@ -178,7 +178,7 @@ func TestSigningPauseForm(t *testing.T) {
 	if status := form(h.harness, "false"); status != http.StatusSeeOther {
 		t.Fatalf("resume = %d", status)
 	}
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, "Pause signing") {
+	if _, page := h.get(t, "/signing"); !strings.Contains(page, "Pause signing") {
 		t.Error("the page still shows the pause")
 	}
 }

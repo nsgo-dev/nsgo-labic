@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -238,14 +239,9 @@ func (s *Server) handleCreateAgentToken(w http.ResponseWriter, r *http.Request) 
 	}
 	command := fmt.Sprintf("curl -fsSL %s/install.sh | sh -s -- --url %s --token %s --labels labic-linux-x64 --max-jobs 1", s.cfg.BaseURL, s.cfg.BaseURL, raw)
 	commandWindows := fmt.Sprintf(`powershell -NoProfile -ExecutionPolicy Bypass -Command "irm %s/install.ps1 -OutFile $env:TEMP\labic-install.ps1; & $env:TEMP\labic-install.ps1 -Url %s -Token %s -Labels labic-linux-x64 -MaxJobs 1"`, s.cfg.BaseURL, s.cfg.BaseURL, raw)
-	s.render(w, "agent", pageData{
-		Status:              http.StatusOK,
-		User:                &user,
-		ActiveNav:           "agents",
-		AgentToken:          raw,
-		AgentCommand:        command,
-		AgentCommandWindows: commandWindows,
-		CSRF:                s.ensureCSRF(w, r),
+	s.render(w, r, "agent", pageData{
+		Status: http.StatusOK, User: &user, ActiveNav: "agents", CSRF: s.ensureCSRF(w, r),
+		operatorPages: operatorPages{EnrollPage: &enrollView{Token: raw, Command: command, WindowsCommand: commandWindows, ExpiresAt: token.ExpiresAt}},
 	})
 }
 
@@ -495,7 +491,7 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) {
 	s.clearAgentAllocations(agent.ID)
 	go s.scheduleForAgent(agent)
 	go s.agents.disconnect(agent.ID, "agent revoked")
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, "/agents", http.StatusFound)
 }
 
 func (s *Server) handleCreateAgentGroup(w http.ResponseWriter, r *http.Request) {
@@ -510,14 +506,14 @@ func (s *Server) handleCreateAgentGroup(w http.ResponseWriter, r *http.Request) 
 	}
 	name := strings.TrimSpace(r.PostFormValue("name"))
 	if !machineNamePattern.MatchString(name) {
-		s.fail(w, r, http.StatusBadRequest, "Group names use letters, digits, spaces, dots, dashes and underscores, up to 40 characters.")
+		s.refuseGroup(w, r, user, "group", cloudapi.CodeInvalidField, "name", "Group names use letters, digits, spaces, dots, dashes and underscores, up to 40 characters.")
 		return
 	}
 	ctx, cancel := contextWithTimeout(r, 5*time.Second)
 	defer cancel()
 	group, err := s.store.CreateAgentGroup(ctx, user.ID, name)
 	if errors.Is(err, store.ErrConflict) {
-		s.fail(w, r, http.StatusConflict, "That group already exists.")
+		s.refuseGroup(w, r, user, "group", cloudapi.CodeAlreadyExists, "name", "That group already exists.")
 		return
 	}
 	if err != nil {
@@ -528,7 +524,7 @@ func (s *Server) handleCreateAgentGroup(w http.ResponseWriter, r *http.Request) 
 	if err := s.store.AddAudit(ctx, user.ID, "agent_group_created", fmt.Sprintf("agent-group:%d", group.ID)); err != nil {
 		slog.Warn("audit agent group failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, "/groups", http.StatusFound)
 }
 
 func (s *Server) handleAssignAgentGroup(w http.ResponseWriter, r *http.Request) {
@@ -570,7 +566,7 @@ func (s *Server) handleAssignAgentGroup(w http.ResponseWriter, r *http.Request) 
 	if err := s.store.AddAudit(ctx, user.ID, "agent_group_assigned", fmt.Sprintf("agent:%d", agent.ID)); err != nil {
 		slog.Warn("audit agent group assignment failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard", http.StatusFound)
+	http.Redirect(w, r, "/agents", http.StatusFound)
 }
 
 func (s *Server) handleAgentsAPI(w http.ResponseWriter, r *http.Request) {
@@ -708,29 +704,29 @@ func (s *Server) handleSetPoolGroup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !known {
-		s.fail(w, r, http.StatusBadRequest, "Choose one of your repositories.")
+		s.refuseGroup(w, r, user, "pool", cloudapi.CodeInvalidField, "repository", "Choose one of your repositories.")
 		return
 	}
 	labels := normalizeDispatchLabels(strings.Split(r.PostFormValue("labels"), ","))
 	if len(labels) == 0 || len(labels) > 8 {
-		s.fail(w, r, http.StatusBadRequest, "Labels are not valid.")
+		s.refuseGroup(w, r, user, "pool", cloudapi.CodeInvalidField, "labels", "Enter 1 to 8 labels of letters, digits and dashes, with commas between them.")
 		return
 	}
 	for _, label := range labels {
 		if !labelPattern.MatchString(label) {
-			s.fail(w, r, http.StatusBadRequest, "Labels are not valid.")
+			s.refuseGroup(w, r, user, "pool", cloudapi.CodeInvalidField, "labels", "Enter 1 to 8 labels of letters, digits and dashes, with commas between them.")
 			return
 		}
 	}
 	groupID, err := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("group_id")), 10, 64)
 	if err != nil || groupID <= 0 {
-		s.fail(w, r, http.StatusBadRequest, "Choose a group.")
+		s.refuseGroup(w, r, user, "pool", cloudapi.CodeInvalidField, "group_id", "Choose a group.")
 		return
 	}
 	labelsText := canonicalLabels(labels)
 	group, err := s.store.SetPoolGroup(r.Context(), user.ID, repository, labelsText, groupID)
 	if errors.Is(err, store.ErrNotFound) {
-		s.fail(w, r, http.StatusBadRequest, "Choose a group.")
+		s.refuseGroup(w, r, user, "pool", cloudapi.CodeInvalidField, "group_id", "Choose a group.")
 		return
 	}
 	if err != nil {
@@ -741,7 +737,7 @@ func (s *Server) handleSetPoolGroup(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.AddAudit(r.Context(), user.ID, "pool_group_set", group.Repository+"|"+group.Labels); err != nil {
 		slog.Warn("audit pool group failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard#groups", http.StatusFound)
+	http.Redirect(w, r, "/groups#pools", http.StatusFound)
 }
 
 func (s *Server) handleDeletePoolGroup(w http.ResponseWriter, r *http.Request) {
@@ -771,5 +767,5 @@ func (s *Server) handleDeletePoolGroup(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.AddAudit(r.Context(), user.ID, "pool_group_deleted", fmt.Sprintf("pool-group:%d", id)); err != nil {
 		slog.Warn("audit pool group delete failed", "error", err)
 	}
-	http.Redirect(w, r, "/dashboard#groups", http.StatusFound)
+	http.Redirect(w, r, "/groups#pools", http.StatusFound)
 }

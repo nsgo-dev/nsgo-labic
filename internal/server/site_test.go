@@ -58,7 +58,7 @@ func TestSitePreviewSellsNothing(t *testing.T) {
 func TestPricingShowsThePlans(t *testing.T) {
 	h := siteHarness(t, config.SitePreview)
 	_, body := h.get(t, "/pricing")
-	for _, want := range []string{"$19/month", "$149/month", "<td>4000</td>", "<td>666</td>", "<td>not included</td>", "uses 6 credits", "1000 prepaid credits for $15", "<td>25 GiB</td>", "<td>400 GiB</td>"} {
+	for _, want := range []string{"<b>$19</b><span>a month", "<b>$149</b><span>a month", "<dd>4,000</dd>", "<dd>666 min</dd>", `<dd class="no">Not included</dd>`, "uses 6 credits", "1000 prepaid credits for $15", "<dd>25 GiB</dd>", "<dd>400 GiB</dd>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the pricing page lacks %q", want)
 		}

@@ -21,7 +21,7 @@ import (
 )
 
 var (
-	listedBuild = regexp.MustCompile(`<a class="mono" href="/builds/(\d+)">`)
+	listedBuild = regexp.MustCompile(`<td class="go"><a href="/builds/(\d+)">`)
 	olderLink   = regexp.MustCompile(`href="([^"]+)" rel="next">Older`)
 )
 
@@ -53,7 +53,7 @@ func TestEveryBuildIsReachable(t *testing.T) {
 	ctx := context.Background()
 	want := map[string][]string{}
 	for i := range 51 {
-		build := store.Build{WorkspaceID: h.workspaceID, UserID: 1, RepositoryGitHubID: 101, Repository: "acme/one", Ref: "main", CommitSHA: "abc", AppDir: ".",
+		build := store.Build{WorkspaceID: h.workspaceID, UserID: 1, RepositoryGitHubID: 101, Repository: "acme/one", Ref: "main", CommitSHA: strconv.Itoa(1000 + i), AppDir: ".",
 			Target: "linux_x64", HostOS: store.OSLinux, Pool: store.PoolPlatform}
 		if i%2 == 1 {
 			build.RepositoryGitHubID, build.Target = 102, "web"
@@ -82,7 +82,7 @@ func TestEveryBuildIsReachable(t *testing.T) {
 			t.Errorf("%s has %d pages", address, len(pages))
 		}
 	}
-	if _, page := h.get(t, "/builds?target=ios"); !strings.Contains(page, "No builds match.") || !strings.Contains(page, `<option selected>ios</option>`) {
+	if _, page := h.get(t, "/builds?target=ios"); !strings.Contains(page, "No builds match.") || !strings.Contains(page, `<option value="ios" selected>iOS</option>`) {
 		t.Error("an empty result does not show its filter")
 	}
 	if resp, _ := h.get(t, "/builds?before=x"); resp.StatusCode != http.StatusBadRequest {
@@ -100,7 +100,7 @@ func TestWrongAppFolderKeepsTheForm(t *testing.T) {
 	}
 	for _, want := range []string{
 		"acme/one has no apps/note/nsgo.yaml at release/1.", `name="app_dir" value="apps/note"`, `name="ref" value="release/1"`,
-		`name="target" value="windows_x64" checked`, `<option value="store" selected>`, `role="alert"`,
+		`name="target" value="windows_x64" checked`, `name="channel" value="store" checked`, `role="alert"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %s", want)
@@ -139,7 +139,7 @@ func TestRefusalLeadsToTheFix(t *testing.T) {
 		t.Errorf("unknown repository = %d, without a link to repositories", resp.StatusCode)
 	}
 	resp, page := h.get(t, "/builds/999")
-	if resp.StatusCode != http.StatusNotFound || !strings.Contains(page, `class="side"`) || !strings.Contains(page, `href="/repositories"`) {
+	if resp.StatusCode != http.StatusNotFound || !strings.Contains(page, `class="rail"`) || !strings.Contains(page, `href="/repositories"`) {
 		t.Errorf("an unknown build = %d, without the navigation", resp.StatusCode)
 	}
 }
@@ -152,10 +152,10 @@ func TestRefusedFormsKeepWhatWasTyped(t *testing.T) {
 		want []string
 	}{
 		"trigger": {"/builds/triggers", url.Values{"ref_kind": {"branch"}, "pattern": {"rel ease"}, "target": {"web"}},
-			[]string{`name="pattern" value="rel ease"`, `<option value="branch" selected>`, `name="target" value="web" checked`}},
+			[]string{`name="pattern" value="rel ease"`, `name="ref_kind" value="branch" checked`, `name="target" value="web" checked`}},
 		"variable": {"/builds/secrets", url.Values{"kind": {"file"}, "name": {"/abs"}, "value": {"typed-value"}},
-			[]string{`<details open>`, `name="name" value="/abs"`, `<option value="file" selected>`}},
-		"signing refs": {"/builds/signing-refs", url.Values{"branches": {"main"}, "tags": {"v* ["}}, []string{`<details open>`, `name="branches" value="main"`, `name="tags" value="v* ["`}},
+			[]string{`<details class="adder" name="credential" open><summary>`, `name="name" value="/abs"`, `<option value="file" selected>`}},
+		"signing refs": {"/builds/signing-refs", url.Values{"branches": {"main"}, "tags": {"v* ["}}, []string{`id="signing-refs"`, `name="branches" value="main"`, `name="tags" value="v* ["`}},
 		"workspace":    {"/workspaces", url.Values{"name": {"-Acme"}}, []string{`name="name" value="-Acme"`}},
 		"host":         {"/workspace/hosts", url.Values{"name": {"-mac"}, "os": {"linux"}}, []string{`name="name" value="-mac"`, `<option value="linux" selected>`}},
 	} {
@@ -184,14 +184,14 @@ func TestDefaultBranchIsProposed(t *testing.T) {
 	if got := h.send(t, "/repositories/refresh", nil); got != http.StatusSeeOther {
 		t.Fatalf("refresh = %d", got)
 	}
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, `name="ref" value="main"`) || strings.Contains(page, `data-branch="main"`) {
+	if _, page := h.get(t, "/builds/new"); !strings.Contains(page, `name="ref" value="main"`) || strings.Contains(page, `data-branch="main"`) {
 		t.Fatal("a repository without a known branch does not propose main")
 	}
 	h.github.repos["alice-token"][10] = []githubclient.Repo{{ID: 101, FullName: "acme/one", Private: true, DefaultBranch: "trunk"}}
 	if got := h.send(t, "/repositories/refresh", nil); got != http.StatusSeeOther {
 		t.Fatalf("refresh = %d", got)
 	}
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, `name="ref" value="trunk"`) || !strings.Contains(page, `data-branch="trunk"`) {
+	if _, page := h.get(t, "/builds/new"); !strings.Contains(page, `name="ref" value="trunk"`) || !strings.Contains(page, `data-branch="trunk"`) {
 		t.Fatal("the default branch is not proposed")
 	}
 	h.start(t)
@@ -367,7 +367,7 @@ func TestBuildPageDescribesTheResult(t *testing.T) {
 	ctx := context.Background()
 	build := h.start(t)
 	path := "/builds/" + strconv.FormatInt(build.ID, 10)
-	if _, page := h.get(t, path); !strings.Contains(page, `data-badge="build-state"`) || !strings.Contains(page, `id="build-state">launching<`) {
+	if _, page := h.get(t, path); !strings.Contains(page, `data-state="launching"`) || !strings.Contains(page, `id="build-state"><span class="st st-launching">`) {
 		t.Fatal("the state cannot follow the log")
 	}
 	if _, err := h.store.ClaimBuild(ctx, hashToken(h.machines.last(t).LaunchToken), "session", h.clock); err != nil {
@@ -384,12 +384,12 @@ func TestBuildPageDescribesTheResult(t *testing.T) {
 	h.clock = h.clock.Add(2*time.Minute + 5*time.Second)
 	h.app.endBuild(ctx, build.ID, store.BuildFailed, "nsgo build failed: exit status 1")
 	_, page := h.get(t, path)
-	for _, want := range []string{"2m5s", "2026-12-10 12:00", "18.7 MB", ">" + digest + "<", `href="/docs/builds#when-a-build-fails"`} {
+	for _, want := range []string{"2m 05s", "10 Dec 2026, 12:00 UTC", "18.7 MB", ">" + digest + "<", `href="/docs/builds#when-a-build-fails"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has no %s", want)
 		}
 	}
-	if _, page := h.get(t, "/builds"); !strings.Contains(page, "2m5s") {
+	if _, page := h.get(t, "/builds"); !strings.Contains(page, "2m 05s") {
 		t.Error("the list has no duration")
 	}
 	if _, page := h.get(t, "/docs/builds"); !strings.Contains(page, `id="when-a-build-fails"`) {

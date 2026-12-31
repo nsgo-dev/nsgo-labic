@@ -1,363 +1,63 @@
 {{define "content"}}
-<section class="head" id="overview">
-  <div>
-    <p class="eyebrow">Control plane</p>
-    <h1>{{.User.Login}}</h1>
-    <p class="lede">Repositories available to {{.Brand}} through your GitHub App installations.</p>
-    <p class="note">Credits <span class="mono">{{.Balance}}</span></p>
-  </div>
-  <a class="primary" href="/install">Connect repositories</a>
-</section>
+{{$page := .OverviewPage}}
+<div class="head" id="overview"><h1>Overview</h1><div class="head-actions">
+<a class="btn" href="/install">{{icon "github"}}Connect repositories</a>
+{{template "enroll" .}}
+</div></div>
 
-<div class="grid">
-  <div class="tray">
-    <section class="card">
-      <header class="card-head">
-        <div>
-          <h2>Installations</h2>
-          <p class="card-desc">GitHub App installations that grant repository access.</p>
-        </div>
-      </header>
-      {{if .Installations}}
-      <ul class="list">
-        {{range .Installations}}
-        <li><span class="mono">{{.AccountLogin}}</span><span class="muted">#{{.GitHubID}}</span></li>
-        {{end}}
-      </ul>
-      {{else}}
-      <p class="muted">No installation yet. Connect the app to choose repositories.</p>
-      {{end}}
-    </section>
-  </div>
-  <div class="tray">
-    <section class="card">
-      <header class="card-head">
-        <div>
-          <h2>Repositories</h2>
-          <p class="card-desc">Repositories the app may create runners for.</p>
-        </div>
-      </header>
-      {{if .Repos}}
-      <ul class="list">
-        {{range .Repos}}
-        <li><span class="mono">{{.FullName}}</span>{{if .Private}}<span class="pill">private</span>{{end}}</li>
-        {{end}}
-      </ul>
-      {{else}}
-      <p class="muted">No repositories yet.</p>
-      {{end}}
-    </section>
-  </div>
-</div>
-
-{{if .IgnoredJobs}}
-<div class="tray">
-  <section class="card" id="ignored">
-    <header class="card-head">
-      <div>
-        <h2>Ignored jobs</h2>
-        <p class="card-desc">Queued jobs that nothing runs here. Connect the repository or change the labels, then rerun the workflow.</p>
-      </div>
-    </header>
-    <ul class="list">
-      {{range .IgnoredJobs}}
-      <li>
-        <span class="mono">{{.Repository}} · {{.JobName}}{{if .Labels}} · {{.Labels}}{{end}}</span>
-        <span class="muted">{{.Reason}} · {{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{if gt .Occurrences 1}} · {{.Occurrences}}×{{end}}</span>
-      </li>
-      {{end}}
-    </ul>
-  </section>
-</div>
+{{if $page.NeedsAction}}
+<ul class="todo" id="attention" aria-label="Needs action">
+{{template "cleanup" (args "View" $page.Cleanup "CSRF" .CSRF)}}
+{{range $page.Broken}}<li>{{icon "triangle-alert"}}<div><b>{{.Name}}</b><p>{{.ProvisionError}}</p></div><a class="btn small" href="/agents" aria-label="Show {{.Name}}">Show agent</a></li>
+{{end}}{{if $page.Ignored}}<li>{{icon "triangle-alert"}}<div><b>{{count $page.Ignored "queued job" "queued jobs"}}</b><p>Nothing here runs {{if eq $page.Ignored 1}}it{{else}}them{{end}}.</p></div><a class="btn small" href="/jobs#ignored">Show why</a></li>{{end}}
+</ul>
 {{end}}
 
-<div class="tray">
-  <section class="card" id="agents">
-    <header class="card-head">
-      <div>
-        <h2>Agents</h2>
-        <p class="card-desc">Enrolled hosts report hardware and metrics, keep a WebSocket stream open, and run the GitHub jobs whose labels they serve.</p>
-      </div>
-      <form class="inline-form" method="post" action="/agent-tokens">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button class="primary small" type="submit">Generate enrollment token</button>
-      </form>
-    </header>
-    {{if .Agents}}
-    <div class="table-wrap">
-      <table class="agents">
-        <colgroup>
-          <col class="col-agent">
-          <col class="col-pool">
-          <col class="col-usage">
-          <col class="col-group">
-          <col class="col-state">
-          <col class="col-actions">
-        </colgroup>
-        <thead><tr><th>Agent</th><th>Pool</th><th>Usage</th><th>Group</th><th>State</th><th></th></tr></thead>
-        <tbody id="agent-rows" data-page="{{.AgentPager.Page}}">
-          {{range .Agents}}
-          {{$agent := .}}
-          <tr data-agent-id="{{.ID}}">
-            <td data-label="Agent">
-              <div class="agent-name">
-                <span class="name-row"><span class="entity-dot" aria-hidden="true"></span><span class="mono">{{.Name}}</span>{{if eq .Source "platform"}}<span class="pill">platform</span>{{else if eq .Source "cloud"}}<span class="pill">cloud</span>{{end}}</span>
-                {{if .Arch}}<span class="sub">{{.OS}}/{{.Arch}} · {{.CPUCores}} cores · {{.MemoryType}} · {{.DiskType}}</span>
-                {{if .CPUModel}}<span class="sub">{{.CPUModel}}</span>{{end}}{{else if .ProvisionError}}<span class="sub error-text">{{.ProvisionError}} · <a href="https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/gcp.md">docs/gcp.md</a></span>{{else}}<span class="sub">waiting for first report</span>{{end}}
-                <span class="sub">seen <span data-field="seen">{{if .LastSeenAt}}{{.LastSeenAt.UTC.Format "2006-01-02 15:04"}}{{else}}never{{end}}</span></span>
-              </div>
-            </td>
-            <td data-label="Pool">
-              <div class="agent-name">
-                <span class="mono" data-field="labels">{{if .Labels}}{{.Labels}}{{else}}self-hosted,{{.OS}},{{.Arch}}{{end}}</span>
-                <span class="sub"><span data-field="active">{{index $.AgentActive .ID}}/{{if .MaxJobs}}{{.MaxJobs}}{{else}}1{{end}}</span> jobs</span>
-                <span class="sub">{{.Tags}}</span>
-              </div>
-            </td>
-            <td data-label="Usage">
-              <div class="metric"><span class="label">CPU</span><span class="mono" data-field="cpu">{{printf "%.1f" .CPUPercent}}% · load {{printf "%.2f" .Load1}}</span></div>
-              <div class="metric"><span class="label">Mem</span><span class="mono" data-field="memory">{{.MemoryUsage}} ({{printf "%.1f" .MemoryPercent}}%)</span></div>
-              <div class="metric"><span class="label">Disk</span><span class="mono" data-field="disk">{{.DiskUsage}} ({{printf "%.1f" .DiskPercent}}%)</span></div>
-            </td>
-            <td data-label="Group">
-              <form class="row-form" method="post" action="/agents/{{.ID}}/group">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <select name="group_id">
-                  <option value="">none</option>
-                  {{range $.AgentGroups}}<option value="{{.ID}}"{{if $agent.HasGroup .ID}} selected{{end}}>{{.Name}}</option>{{end}}
-                </select>
-                <button class="ghost small" type="submit">Assign</button>
-              </form>
-            </td>
-            <td data-label="State"><span class="state state-{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}" data-field="state">{{if index $.AgentOnline .ID}}online{{else}}offline{{end}}</span> <span class="pill" data-field="busy"{{if not (index $.AgentBusy .ID)}} hidden{{end}}>busy</span></td>
-            <td data-label="Actions">
-              {{if .CleanupFailed}}
-              <form method="post" action="/agents/{{.ID}}/cleanup">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <button class="ghost small" type="submit">Retry cleanup</button>
-              </form>
-              {{end}}
-              {{if and (eq .Source "cloud") .IsOpen}}
-              <form method="post" action="/agents/{{.ID}}/cloud/stop">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <button class="ghost small" type="submit">Stop</button>
-              </form>
-              <form method="post" action="/agents/{{.ID}}/cloud/start">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <button class="ghost small" type="submit">Start</button>
-              </form>
-              {{end}}
-              {{if .IsOpen}}
-              <form method="post" action="/agents/{{.ID}}/revoke">
-                <input type="hidden" name="csrf" value="{{$.CSRF}}">
-                <button class="ghost small" type="submit">Revoke</button>
-              </form>
-              {{end}}
-            </td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{else}}
-    <p class="muted">No agents yet. Generate an enrollment token, then run the host agent.</p>
-    {{end}}
-    {{template "pager" .AgentPager}}
-    {{if .RunnerCleanup}}
-    <ul class="list">
-      {{range .RunnerCleanup}}
-      <li>
-        <span class="mono">{{.RunnerName}} · {{.AgentName}} · {{.Repository}} · cleanup failed{{if .RemovalError}} — {{.RemovalError}}{{end}}</span>
-        <form method="post" action="/agents/{{.AgentID}}/runners/{{.RunnerName}}/cleanup">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="ghost small" type="submit">Retry cleanup</button>
-        </form>
-      </li>
-      {{end}}
-    </ul>
-    {{end}}
-    {{if .CleanupAgents}}
-    <ul class="list">
-      {{range .CleanupAgents}}
-      <li>
-        <span class="mono">{{.Name}} · cleanup pending</span>
-        <form method="post" action="/agents/{{.ID}}/cleanup">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="ghost small" type="submit">Retry cleanup</button>
-        </form>
-      </li>
-      {{end}}
-    </ul>
-    {{end}}
-    <footer class="card-foot">
-      <span>{{len .Agents}} enrolled</span>
-      <span class="actions muted">Live metrics every 20 seconds</span>
-    </footer>
-  </section>
-</div>
+<ul class="stats">
+<li><a href="/agents"><span>Agents online</span><b>{{$page.Online}} <small>of {{$page.Total}}</small></b></a></li>
+<li><a href="/queue"><span>Pending jobs</span><b>{{$page.Pending}}</b></a></li>
+<li><a href="/runners?state=running"><span>Active runners</span><b>{{$page.Stats.Active}}</b></a></li>
+<li><a href="/runners"><span>Registered runners</span><b>{{$page.Stats.Registered}}</b></a></li>
+<li><a href="/runners?state=failed"{{if $page.Stats.Failed}} class="lost"{{end}}><span>Failed runners</span><b>{{$page.Stats.Failed}}</b></a></li>
+<li><div><span>Credits</span><b>{{commas $page.Balance}}</b></div></li>
+</ul>
 
-<div class="tray">
-  <section class="card" id="groups">
-    <header class="card-head">
-      <div>
-        <h2>Groups</h2>
-        <p class="card-desc">Groups collect hosts for the operator. An agent belongs to one group.</p>
-      </div>
-    </header>
-    {{if .AgentGroups}}
-    <ul class="list">
-      {{range .AgentGroups}}
-      <li><span class="mono">{{.Name}}</span><span class="muted">group #{{.ID}}</span></li>
-      {{end}}
-    </ul>
-    {{else}}
-    <p class="muted">No groups yet.</p>
-    {{end}}
-    <form class="create" method="post" action="/agent-groups">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Group name
-        <input name="name" placeholder="build-pool" required>
-      </label>
-      <button class="primary" type="submit">Create group</button>
-    </form>
-    {{if .PoolGroups}}
-    <ul class="list">
-      {{range .PoolGroups}}
-      <li>
-        <span class="mono">{{.Repository}} · {{.Labels}} → {{.GroupName}}</span>
-        <form method="post" action="/agent-groups/targets/{{.ID}}/delete">
-          <input type="hidden" name="csrf" value="{{$.CSRF}}">
-          <button class="ghost small" type="submit">Remove</button>
-        </form>
-      </li>
-      {{end}}
-    </ul>
-    {{end}}
-    {{if .Repos}}{{if .AgentGroups}}
-    <form class="create" method="post" action="/agent-groups/targets">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <label>Repository
-        <select name="repository">
-          {{range .Repos}}<option value="{{.FullName}}">{{.FullName}}</option>{{end}}
-        </select>
-      </label>
-      <label>Labels
-        <input name="labels" value="self-hosted,linux" required>
-      </label>
-      <label>Group
-        <select name="group_id">
-          {{range .AgentGroups}}<option value="{{.ID}}">{{.Name}}</option>{{end}}
-        </select>
-      </label>
-      <button class="primary" type="submit">Target pool</button>
-    </form>
-    <p class="muted">A targeted pool sends capacity requests only to agents in its group. Pools without a target use every matching agent.</p>
-    {{end}}{{end}}
-  </section>
-</div>
+<section class="section first" id="agents">
+<div class="sec-head"><h2>Agents</h2>{{if gt $page.Total (len $page.Agents)}}<a class="btn small plain" href="/agents">All {{$page.Total}} agents{{icon "arrow-right" "s14"}}</a>{{end}}</div>
+{{if $page.Agents}}
+<table class="t fleet">
+<thead><tr><th scope="col">Agent</th><th scope="col">State</th><th scope="col">Labels</th><th scope="col">CPU</th><th scope="col">Memory</th><th scope="col" class="num">Jobs</th></tr></thead>
+<tbody id="agent-rows" data-page="1">
+{{range $page.Agents}}<tr data-agent-id="{{.ID}}">
+<td class="prime">{{template "agent-name" .}}</td>
+<td class="act state" data-field="state">{{.State.HTML}}</td>
+<td class="mono sub labels" data-field="labels">{{labels .RunsOn}}</td>
+<td class="use">{{if .Arch}}{{template "gauge" (args "Name" "CPU" "Field" "cpu-percent" "Text" (printf "%.1f%%" .CPUPercent) "Width" .CPUWidth)}}{{end}}</td>
+<td class="use">{{if .Arch}}{{template "gauge" (args "Name" "Memory" "Field" "memory-percent" "Text" (printf "%.1f%%" .MemoryPercent) "Width" .MemoryWidth)}}{{end}}</td>
+<td class="num sub" data-label="Jobs"><span class="ink" data-field="active">{{.Active}}/{{.Slots}}</span></td>
+</tr>{{end}}
+</tbody></table>
+{{else}}<div class="empty">No agents yet. Enroll the first machine to run jobs on it.</div>{{end}}
+</section>
 
-<div class="tray">
-  <section class="card" id="queue">
-    <header class="card-head">
-      <div>
-        <h2>Runner queue</h2>
-        <p class="card-desc">The platform sizes runner capacity from the pending queue. One repository and label set is one pool.</p>
-      </div>
-    </header>
-    {{if .Pools}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Repository</th><th>Labels</th><th>Pending</th><th>Runners</th><th>Agents</th></tr></thead>
-        <tbody>
-          {{range .Pools}}
-          <tr>
-            <td class="mono" data-label="Repository">{{.Repository}}</td>
-            <td class="mono" data-label="Labels">{{.Labels}}</td>
-            <td class="mono" data-label="Pending">{{.Pending}}</td>
-            <td class="mono" data-label="Runners">{{.Actual}} / {{.Desired}}</td>
-            <td class="mono" data-label="Agents">{{if .Agents}}{{.Agents}}{{else}}—{{end}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{else}}
-    <p class="muted">No pending jobs. No runner capacity is requested.</p>
-    {{end}}
-  </section>
-</div>
+<section class="section" id="queue">
+<div class="sec-head"><h2>Queue</h2>{{if $page.Pending}}<a class="btn small plain" href="/queue">Pending jobs{{icon "arrow-right" "s14"}}</a>{{end}}</div>
+{{if $page.Pools}}{{template "pools" $page.Pools}}{{else}}<div class="empty">No pending jobs.</div>{{end}}
+</section>
 
-<div class="tray">
-  <section class="card" id="jobs">
-    <header class="card-head">
-      <div>
-        <h2>Jobs</h2>
-        <p class="card-desc">GitHub queues self-hosted jobs here. The platform offers each job to a matching agent; the agent accepts when it has capacity.{{if .OnDemand}} A job that names an on-demand class gets a machine of its own.{{end}}</p>
-      </div>
-    </header>
-    {{if .Jobs}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>Job</th><th>Repository</th><th>Labels</th><th>Agent</th><th>Runner</th><th>State</th><th>Updated (UTC)</th></tr></thead>
-        <tbody>
-          {{range .Jobs}}
-          <tr>
-            <td data-label="Job">
-              <a href="/jobs/{{.ID}}">{{if .JobName}}{{.JobName}}{{else}}job {{.GitHubJobID}}{{end}}</a>
-              {{if .WorkflowName}}<div class="sub">{{.WorkflowName}}</div>{{end}}
-              {{if .LedgerCount}}<div class="sub">{{.LedgerCount}} ledger events · last {{.LastLedger}}</div>{{end}}
-            </td>
-            <td class="mono" data-label="Repository">{{.RepositoryFullName}}</td>
-            <td class="mono" data-label="Labels">{{.Labels}}</td>
-            <td class="mono" data-label="Agent">{{if .AgentName}}{{.AgentName}}{{else if .RunnerClass}}on-demand{{else}}—{{end}}</td>
-            <td class="mono" data-label="Runner">{{if .RunnerName}}{{.RunnerName}}{{else}}—{{end}}</td>
-            <td data-label="State"><span class="state state-{{.State}}">{{.State}}</span>{{if .Conclusion}}<div class="sub">{{.Conclusion}}</div>{{end}}</td>
-            <td class="mono" data-label="Updated (UTC)">{{.UpdatedAt.UTC.Format "2006-01-02 15:04"}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{template "pager" .JobPager}}
-    {{else}}
-    <p class="muted">No jobs yet. A queued self-hosted workflow job appears here automatically.</p>
-    {{end}}
-    <footer class="card-foot">
-      <span>Labels must match an agent pool{{if .OnDemand}} or name an on-demand class{{end}}. Start {{if .OnDemand}}an{{else}}the{{end}} agent with <span class="mono">--labels</span> and <span class="mono">--max-jobs</span>; no manual runner creation is needed.</span>
-    </footer>
-  </section>
-</div>
+<section class="section" id="jobs">
+<div class="sec-head"><h2>Latest jobs</h2>{{if $page.Jobs}}<a class="btn small plain" href="/jobs">All jobs{{icon "arrow-right" "s14"}}</a>{{end}}</div>
+{{if $page.Jobs}}<table class="t jobs"><thead><tr>{{template "job-head"}}</tr></thead><tbody>{{range $page.Jobs}}{{template "job-row" .}}{{end}}</tbody></table>
+{{else}}<div class="empty">No jobs yet.</div>{{end}}
+</section>
 
-<div class="tray">
-  <section class="card" id="audit">
-    <header class="card-head">
-      <div>
-        <h2>Audit</h2>
-        <p class="card-desc">Account activity, newest first.</p>
-      </div>
-    </header>
-    {{if .Events}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>When (UTC)</th><th>Action</th><th>Subject</th></tr></thead>
-        <tbody>
-          {{range .Events}}
-          <tr>
-            <td class="mono" data-label="When (UTC)">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td>
-            <td data-label="Action">{{.Action}}</td>
-            <td data-label="Subject">{{.Subject}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{template "pager" .AuditPager}}
-    {{else}}
-    <p class="muted">No events yet.</p>
-    {{end}}
-  </section>
-</div>
-
+<section class="section" id="connections">
+<div class="sec-head"><h2>Repositories</h2><a class="btn small plain" href="/repositories">Open repositories{{icon "arrow-right" "s14"}}</a></div>
+{{if $page.Connections}}
+<ul class="rows">{{range $page.Connections}}<li><span class="unit">{{icon "github"}}<span><b>{{.AccountLogin}}</b><small class="mono">#{{.GitHubID}}</small></span></span>
+<span class="names">{{range .Repos}}<span>{{if .Private}}<span title="Private">{{icon "lock" "s14"}}<span class="sr">private</span></span>{{end}}{{.FullName}}</span>{{else}}<span class="dim">No repositories yet.</span>{{end}}{{if .More}}<a class="link" href="/repositories">and {{.More}} more</a>{{end}}</span></li>{{end}}</ul>
+{{else}}<div class="empty">No repositories yet. Install the GitHub App to choose some.</div>{{end}}
+</section>
+<script src="/static/anchors.js" defer></script>
 <script src="/static/agents.js" defer></script>
-<script src="/static/pager.js" defer></script>
 {{end}}

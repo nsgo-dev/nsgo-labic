@@ -1,0 +1,47 @@
+{{/* The parts that only the pages for runners share. */}}
+
+{{/* A machine by its tile and its name. Takes an agentRow. */}}
+{{define "agent-name"}}<span class="unit">{{tile .System "m"}}<span><b>{{.Name}}</b>{{if eq .Source "platform"}} <span class="tag">platform</span>{{else if eq .Source "cloud"}} <span class="tag">cloud</span>{{end}}
+{{- if .ProvisionError}}<small class="bad">{{.ProvisionError}} <a class="link" href="https://github.com/nsgo-dev/nsgo-labic/blob/main/docs/gcp.md">docs/gcp.md</a></small>{{else if .Arch}}<small>{{.Profile}}</small>{{else}}<small>waiting for first report</small>{{end}}</span></span>{{end}}
+
+{{/* One resource of a machine. Takes args "Name" "Field" "Text" "Width". The script writes the text and the width again. */}}
+{{define "gauge"}}<span class="gauge"><span>{{.Name}}</span><svg class="meter" aria-hidden="true"><rect class="used" width="{{.Width}}" height="4" data-bar="{{.Field}}"/></svg><span class="mono" data-field="{{.Field}}">{{.Text}}</span></span>{{end}}
+
+{{/* What GitHub or the cloud still has of runners and agents that are gone. Takes args "View" cleanupView "CSRF" string. */}}
+{{define "cleanup"}}{{$csrf := .CSRF}}
+{{range .View.Runners}}<li>{{icon "triangle-alert"}}<div><b>{{.RunnerName}}</b> <span class="dim">{{.AgentName}}, {{.Repository}}</span><p>GitHub still lists this runner: cleanup {{.RemovalState}}.{{with .RemovalError}} {{.}}{{end}}</p></div>
+<form method="post" action="/agents/{{.AgentID}}/runners/{{.RunnerName}}/cleanup"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn small" type="submit" aria-label="Retry cleanup of {{.RunnerName}}">Retry cleanup</button></form></li>
+{{end}}{{range .View.Agents}}<li>{{icon "triangle-alert"}}<div><b>{{.Name}}</b><p>The machine of this agent was not deleted. It can still cost money.</p></div>
+<form method="post" action="/agents/{{.ID}}/cleanup"><input type="hidden" name="csrf" value="{{$csrf}}"><button class="btn small" type="submit" aria-label="Retry cleanup of {{.Name}}">Retry cleanup</button></form></li>
+{{end}}{{end}}
+
+{{/* The pools with the jobs that wait and the runners for them. Takes a list of poolView. */}}
+{{define "pools"}}
+<table class="t pools">
+<thead><tr><th scope="col">Repository</th><th scope="col">Labels</th><th scope="col">Agents</th><th scope="col" class="num">Pending jobs</th><th scope="col" class="num" title="Runners that started, of those that the queue needs">Runners</th></tr></thead>
+<tbody>
+{{range .}}<tr>
+<td class="prime"><b>{{.Repository}}</b></td>
+<td class="mono brk">{{labels .Labels}}</td>
+<td class="sub" data-label="Agents">{{or .Agents "none"}}</td>
+<td class="num sub" data-label="Pending"><span class="ink">{{.Pending}}</span></td>
+<td class="num sub" data-label="Runners"><span class="{{if lt .Actual .Desired}}warn{{else}}ink{{end}}">{{.Actual}} / {{.Desired}}</span></td>
+</tr>{{end}}
+</tbody></table>
+{{end}}
+
+{{/* The columns of a list of jobs, and one job in it. Takes a jobRow. */}}
+{{define "job-head"}}<th scope="col">Job</th><th scope="col">State</th><th scope="col">Runs on</th><th scope="col">Labels</th><th scope="col" class="num">Duration</th><th scope="col" class="num">Queued (UTC)</th>{{end}}
+{{define "job-row"}}<tr>
+<td class="prime go"><a href="/jobs/{{.ID}}">{{.Name}}</a><small>{{.RepositoryFullName}}{{with .WorkflowName}}, {{.}}{{end}}</small></td>
+<td class="act state">{{.Mark.HTML}}</td>
+<td class="sub">{{if .Where}}<span class="unit">{{if .System}}{{tile .System "s"}}{{end}}<span>{{.Where}}{{with .RunnerName}}<small class="mono">{{.}}</small>{{end}}</span></span>{{end}}</td>
+<td class="mono sub labels">{{labels .Labels}}</td>
+<td class="num sub">{{if and .SoFar (not .StartedAt)}}waiting {{end}}{{template "job-time" .}}</td>
+<td class="num sub">{{clock .CreatedAt}}</td>
+</tr>{{end}}
+
+{{define "job-time"}}{{if .SoFar}}<span data-seconds="{{.Seconds}}">{{.SoFar}}</span>{{else}}{{.Took}}{{end}}{{end}}
+
+{{/* The button that makes a token for a new agent. Takes the page. */}}
+{{define "enroll"}}<form method="post" action="/agent-tokens"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit" title="Makes an enrollment token for one machine">{{icon "plus"}}Enroll an agent</button></form>{{end}}

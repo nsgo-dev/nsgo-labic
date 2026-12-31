@@ -1,99 +1,70 @@
 {{define "content"}}
-<section class="head" id="job">
-  <div>
-    <p class="eyebrow">Job</p>
-    <h1>{{if .Job.JobName}}{{.Job.JobName}}{{else}}Job {{.Job.GitHubJobID}}{{end}}</h1>
-    <p class="lede">{{.Job.RepositoryFullName}}{{if .Job.WorkflowName}} · {{.Job.WorkflowName}}{{end}}</p>
-  </div>
-  <span class="state state-{{.Job.State}}">{{.Job.State}}</span>
+{{$job := .JobPage}}{{$mark := $job.Mark}}{{$ended := $job.Job.State.Terminal}}
+<nav class="crumb" aria-label="Breadcrumb"><a href="/jobs">Jobs</a><i aria-hidden="true">/</i><span>{{$job.RepositoryFullName}}</span>{{with $job.WorkflowName}}<i aria-hidden="true">/</i><span>{{.}}</span>{{end}}</nav>
+<div class="head" id="job">
+  <div class="title">{{tile $job.System "xl"}}<div>
+    <div class="ref"><h1>{{$job.Name}}</h1><span id="job-state">{{$mark.HTML}}</span></div>
+    <p class="facts"><span>{{icon "github"}}{{$job.RepositoryFullName}}</span>{{if $job.Where}}<span>{{icon "server"}}{{$job.Where}}</span>{{end}}</p>
+  </div></div>
+  <div class="head-actions"><a class="btn" href="{{$job.URL}}">{{icon "arrow-up-right"}}{{if $job.RunnerClass}}Log on GitHub{{else}}Open on GitHub{{end}}</a></div>
+</div>
+
+<div class="cols">
+<div class="stack">
+{{if $job.Log.Error}}
+<section class="failure" aria-labelledby="why">
+<header>{{icon "s-failed"}}<h2 id="why">{{range $job.Log.Lines}}{{if .First}}{{.Text}}{{end}}{{end}}</h2><div class="acts"><button class="btn small" type="button" data-copy="{{$job.Log.Error}}" hidden>{{icon "copy" "s14"}}<span>Copy error</span></button></div></header>
+{{if $job.Log.Earlier}}<details class="earlier"><summary>{{icon "chevron-down" "s14"}}{{count (len $job.Log.Earlier) "earlier line" "earlier lines"}}</summary><ol class="log">{{template "log-lines" $job.Log.Earlier}}</ol></details>{{end}}
+{{template "job-log" $job}}
 </section>
-
-<div class="grid">
-  <div class="tray">
-    <section class="card">
-      <header class="card-head">
-        <div>
-          <h2>Assignment</h2>
-          <p class="card-desc">Labels and the host that runs this job.</p>
-        </div>
-      </header>
-      <ul class="list">
-        <li><span class="muted">Labels</span><span class="mono">{{.Job.Labels}}</span></li>
-        {{if .Job.RunnerClass}}<li><span class="muted">Machine</span><span class="mono">{{with .JobMachine}}{{.Machine}} · {{.StateLabel}}{{else}}—{{end}}</span></li>
-        {{else}}<li><span class="muted">Agent</span><span class="mono">{{if .Job.AgentName}}{{.Job.AgentName}}{{else}}—{{end}}</span></li>
-        {{end}}        <li><span class="muted">Runner</span><span class="mono">{{if .Job.RunnerName}}{{.Job.RunnerName}}{{else}}—{{end}}</span></li>
-        <li><span class="muted">GitHub job</span>{{if .Job.RunnerClass}}<a class="mono" href="https://github.com/{{.Job.RepositoryFullName}}/actions/runs/{{.Job.RunID}}/job/{{.Job.GitHubJobID}}">Log on GitHub</a>{{else}}<span class="mono">{{.Job.GitHubJobID}}</span>{{end}}</li>
-        <li><span class="muted">GitHub run</span><span class="mono">{{.Job.RunID}}</span></li>
-        <li><span class="muted">Conclusion</span><span class="mono">{{if .Job.Conclusion}}{{.Job.Conclusion}}{{else}}—{{end}}</span></li>
-      </ul>
-    </section>
-  </div>
-  <div class="tray">
-    <section class="card">
-      <header class="card-head">
-        <div>
-          <h2>Timeline (UTC)</h2>
-          <p class="card-desc">When the job entered each stage.</p>
-        </div>
-      </header>
-      <ul class="list">
-        <li><span class="muted">Queued</span><span class="mono">{{.Job.CreatedAt.UTC.Format "2006-01-02 15:04"}}</span></li>
-        {{if not .Job.RunnerClass}}<li><span class="muted">Accepted</span><span class="mono">{{if .Job.AcceptedAt}}{{.Job.AcceptedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>{{end}}
-        <li><span class="muted">Started</span><span class="mono">{{if .Job.StartedAt}}{{.Job.StartedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>
-        <li><span class="muted">Finished</span><span class="mono">{{if .Job.FinishedAt}}{{.Job.FinishedAt.UTC.Format "2006-01-02 15:04"}}{{else}}—{{end}}</span></li>
-      </ul>
-    </section>
-  </div>
-</div>
-
-{{if not .Job.RunnerClass}}
-<div class="tray">
-  <section class="card" id="logs">
-    <header class="card-head">
-      <div>
-        <h2>Runner logs</h2>
-        <p class="card-desc">The latest output reported by the runner. Lines are capped and credential-shaped strings are redacted.</p>
-      </div>
-    </header>
-    <pre class="logs" id="job-log" data-job="{{.Job.ID}}" data-after="{{.JobLogsAfter}}" data-state="{{.Job.State}}">{{range .JobLogs}}{{.Text}}
-{{end}}</pre>
-    <p class="muted" id="job-log-empty"{{if .JobLogs}} hidden{{end}}>Waiting for runner output.</p>
-  </section>
-</div>
-
-<div class="tray">
-  <section class="card" id="ledger">
-    <header class="card-head">
-      <div>
-        <h2>Execution ledger</h2>
-        <p class="card-desc">Events reported by the agent after it accepts the job.</p>
-      </div>
-    </header>
-    {{if .JobLedger}}
-    <div class="table-wrap">
-      <table class="data-table">
-        <thead><tr><th>When (UTC)</th><th>Event</th><th>Runner</th><th>Result</th><th>Message</th></tr></thead>
-        <tbody>
-          {{range .JobLedger}}
-          <tr>
-            <td class="mono" data-label="When (UTC)">{{.OccurredAt.UTC.Format "2006-01-02 15:04:05"}}</td>
-            <td data-label="Event"><span class="state state-{{.Event}}">{{.Event}}</span></td>
-            <td class="mono" data-label="Runner">{{if .RunnerName}}{{.RunnerName}}{{else}}—{{end}}</td>
-            <td class="mono" data-label="Result">{{if .Result}}{{.Result}}{{else}}—{{end}}</td>
-            <td data-label="Message">{{if .Message}}{{.Message}}{{else}}—{{end}}</td>
-          </tr>
-          {{end}}
-        </tbody>
-      </table>
-    </div>
-    {{template "pager" .LedgerPager}}
-    {{else}}
-    <p class="muted">No ledger events yet. The agent reports them after it accepts the job.</p>
-    {{end}}
-  </section>
-</div>
-
 {{end}}
+
+<ol class="stops" aria-label="Progress">
+{{range $job.Steps}}<li{{if .Now}} class="now" aria-current="step"{{else if .At}} class="done"{{end}}><b>{{.Name}}</b>{{with .At}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UTC.Format "15:04:05"}}</time>{{end}}{{if .After}} <span class="on-wide">after {{.After}}</span>{{end}}</li>
+{{end}}</ol>
+
+{{if $job.RunnerClass}}<p class="wait-line">{{icon "github"}}<span>This job has a machine of its own. Its log is on GitHub.</span></p>
+{{else if not $job.Log.Error}}
+<section id="logs"><div class="sec-head"><h2>Log</h2>{{if $job.Cut}}<span class="dim">Only the last lines are kept</span>{{end}}</div>
+<div class="logbox"{{if not $job.Log.Count}} hidden{{end}}>{{template "job-log" $job}}</div>
+<p class="dim" id="job-log-empty"{{if $job.Log.Count}} hidden{{end}}>{{if $ended}}No log.{{else}}Waiting for runner output.{{end}}</p></section>
+{{end}}
+
+{{if not $job.RunnerClass}}
+<section id="ledger" class="paged">
+<div class="sec-head"><h2>Reports of the agent</h2></div>
+{{if $job.Ledger}}
+<table class="t">
+<thead><tr><th scope="col">Event</th><th scope="col">Result</th><th scope="col">Message</th><th scope="col">Runner</th><th scope="col" class="num">Time (UTC)</th></tr></thead>
+<tbody>
+{{range $job.Ledger}}<tr>
+<td class="prime">{{words .Event}}</td>
+<td class="sub">{{words .Result}}</td>
+<td class="brk">{{.Message}}</td>
+<td class="mono sub">{{.RunnerName}}</td>
+<td class="num sub"><time datetime="{{.OccurredAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.OccurredAt.UTC.Format "2 Jan, 15:04:05"}}</time></td>
+</tr>{{end}}
+</tbody></table>
+{{template "pager" $job.Pager}}
+{{else}}<div class="empty">None yet. The agent reports after it accepts the job.</div>{{end}}
+</section>
+{{end}}
+</div>
+
+<aside class="sheet" aria-label="Details"><dl>
+  <div><dt>Queued</dt><dd>{{moment $job.CreatedAt}}</dd></div>
+  <div><dt>{{if or $ended $job.StartedAt}}Duration{{else}}Waiting for{{end}}</dt><dd>{{if and $ended (not $job.Took)}}-{{else}}{{template "job-time" $job.Row}}{{end}}</dd></div>
+  {{with $job.Conclusion}}<div><dt>Conclusion</dt><dd>{{words .}}</dd></div>{{end}}
+  <div><dt>Labels</dt><dd class="mono">{{labels $job.Labels}}</dd></div>
+  {{if $job.RunnerClass}}<div><dt>Machine</dt><dd>{{with $job.Machine}}{{.Machine}}, {{.StateLabel}}{{else}}-{{end}}</dd></div>
+  {{else}}<div><dt>Agent</dt><dd>{{or $job.AgentName "-"}}</dd></div>{{end}}
+  <div><dt>Runner</dt><dd class="mono">{{or $job.RunnerName "-"}}</dd></div>
+  <div><dt>GitHub job</dt><dd class="mono">{{$job.GitHubJobID}}</dd></div>
+  <div><dt>GitHub run</dt><dd class="mono">{{$job.RunID}}</dd></div>
+</dl></aside>
+</div>
 <script src="/static/pager.js" defer></script>
-<script src="/static/job-log.js" defer></script>
+{{if not $job.RunnerClass}}<script src="/static/job-log.js" defer></script>{{end}}
 {{end}}
+
+{{define "job-log"}}<ol class="log" id="job-log" tabindex="0" aria-label="Log" data-url="/jobs/{{.ID}}/logs" data-after="{{.Log.Next}}" data-lines="{{.Log.Count}}" data-state="{{.Job.State}}">{{template "log-lines" .Log.Lines}}</ol>{{end}}

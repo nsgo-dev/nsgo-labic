@@ -208,7 +208,7 @@ func (c *control) page(resp *http.Response, err error) string {
 
 var (
 	hiddenField = regexp.MustCompile(`<input type="hidden" name="([a-z]+)" value="([^"]*)">`)
-	addressLine = regexp.MustCompile(`<pre class="logs">([^<]+)</pre>`)
+	addressLine = regexp.MustCompile(`<dt>Address to paste</dt><dd class="copied"><code>([^<]+)</code>`)
 	codeLine    = regexp.MustCompile(`<p class="pair-code">([^<]+)</p>`)
 	endSignIn   = regexp.MustCompile(`action="(/devices/\d+/revoke)"`)
 )

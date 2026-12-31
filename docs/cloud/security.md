@@ -68,7 +68,7 @@ You always sign with your own certificates. [Signing](signing.md) explains how t
 - Your build runs your code and its dependencies. They can read the credentials of that build. Review new dependencies, let only protected branches and tags sign, and save variables only for the targets that need them.
 - Remove NSGo Cloud from a repository at any time in your GitHub settings. New
   builds then stop.
-- Delete a credential on the **Builds** page. The next build no longer gets it.
+- Delete a credential on the **Signing** page. The next build no longer gets it.
 - Sign out a phone or a command line tool on the **Devices** page. It loses access at once, so do this when you lose a phone.
 
 ## Open source

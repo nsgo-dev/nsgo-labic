@@ -117,7 +117,7 @@ func (h *apiHarness) formFor(t *testing.T, targets []string) string {
 func TestFormStartsSeveralTargets(t *testing.T) {
 	h := newBuildHarness(t, "", "starter")
 	resp := h.postForm(t, "/builds", h.form(t, url.Values{"target": {"linux_x64", "web"}}))
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/builds#builds" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/builds" {
 		t.Fatalf("start = %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	builds, err := h.store.BuildsByWorkspace(t.Context(), h.workspaceID, store.BuildFilter{Limit: 10})

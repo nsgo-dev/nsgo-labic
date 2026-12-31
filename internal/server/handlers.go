@@ -50,7 +50,7 @@ func (s *Server) handleLoginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.homePage(), http.StatusFound)
 		return
 	}
-	s.render(w, "login", pageData{Status: http.StatusOK, CSRF: s.ensureCSRF(w, r)})
+	s.render(w, r, "login", pageData{Status: http.StatusOK, CSRF: s.ensureCSRF(w, r)})
 }
 
 // handleAuthStart asks GitHub for an authorization. A signed-in user comes here
@@ -185,130 +185,6 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	s.clearCookie(w, sessionCookie)
 	http.Redirect(w, r, "/login", http.StatusFound)
-}
-
-func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
-	user, ok := s.currentUser(r)
-	if !ok {
-		http.Redirect(w, r, "/login", http.StatusFound)
-		return
-	}
-	installations, err := s.store.InstallationsByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Error("load installations failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your repositories.")
-		return
-	}
-	repos, err := s.store.RepositoriesByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Error("load repositories failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your repositories.")
-		return
-	}
-	events, auditPager, err := pagedList(r, "/dashboard", "audit_page", "audit", "Audit pagination",
-		func(limit, offset int) ([]store.AuditEvent, int, error) {
-			return s.store.AuditPageByUser(r.Context(), user.ID, limit, offset)
-		})
-	if err != nil {
-		slog.Warn("load audit failed", "error", err)
-		events = []store.AuditEvent{}
-		auditPager = buildPager(r, "/dashboard", "audit_page", "audit", "Audit pagination", 1, 0)
-	}
-	balance, err := s.store.Balance(r.Context(), user.ID)
-	if err != nil {
-		slog.Error("load balance failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your credits.")
-		return
-	}
-	jobs, jobPager, err := pagedList(r, "/dashboard", "jobs_page", "jobs", "Jobs pagination",
-		func(limit, offset int) ([]store.Job, int, error) {
-			return s.store.JobsPageByUser(r.Context(), user.ID, limit, offset)
-		})
-	if err != nil {
-		slog.Error("load jobs failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your jobs.")
-		return
-	}
-	activeJobs, err := s.store.ActiveJobsByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Warn("load active jobs failed", "error", err)
-	}
-	pendingJobs, err := s.store.PendingJobs(r.Context(), user.ID)
-	if err != nil {
-		slog.Warn("load pending jobs failed", "error", err)
-	}
-	agents, agentPager, err := pagedList(r, "/dashboard", "agents_page", "agents", "Agents pagination",
-		func(limit, offset int) ([]store.Agent, int, error) {
-			return s.store.AgentsPageByUser(r.Context(), user.ID, limit, offset)
-		})
-	if err != nil {
-		slog.Error("load agents failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your agents.")
-		return
-	}
-	allAgents, err := s.store.AgentsByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Error("load agents failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your agents.")
-		return
-	}
-	platformAgents, err := s.store.PlatformAgents(r.Context())
-	if err != nil {
-		slog.Warn("load platform agents failed", "error", err)
-	}
-	poolAgents := append(append([]store.Agent{}, allAgents...), platformAgents...)
-	cleanupAgents, err := s.store.CleanupAgentsByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Warn("load cleanup agents failed", "error", err)
-	}
-	runnerCleanup, err := s.store.AgentRunnersPendingRemovalByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Warn("load runner cleanup failed", "error", err)
-	}
-	ignoredJobs, err := s.store.IgnoredJobsByUser(r.Context(), user.ID, 10)
-	if err != nil {
-		slog.Warn("load ignored jobs failed", "error", err)
-	}
-	machines, err := s.store.MachinesByUser(r.Context(), user.ID, s.now())
-	if err != nil {
-		slog.Warn("load runner machines failed", "error", err)
-	}
-	agentGroups, err := s.store.AgentGroupsByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Error("load agent groups failed", "error", err)
-		s.fail(w, r, http.StatusInternalServerError, "Could not load your agent groups.")
-		return
-	}
-	poolGroups, err := s.store.PoolGroupsByUser(r.Context(), user.ID)
-	if err != nil {
-		slog.Warn("load pool groups failed", "error", err)
-	}
-	s.render(w, "dashboard", pageData{
-		Status:        http.StatusOK,
-		User:          &user,
-		ActiveNav:     "dashboard",
-		Installations: installations,
-		Repos:         repos,
-		Events:        events,
-		Jobs:          jobs,
-		Agents:        agents,
-		CleanupAgents: cleanupAgents,
-		RunnerCleanup: runnerCleanup,
-		IgnoredJobs:   ignoredJobs,
-		AgentPager:    agentPager,
-		JobPager:      jobPager,
-		AuditPager:    auditPager,
-		AgentGroups:   agentGroups,
-		PoolGroups:    poolGroups,
-		AgentOnline:   s.agents.onlineIDs(),
-		AgentBusy:     busyAgentIDs(activeJobs),
-		AgentActive:   activeAgentJobs(activeJobs),
-		Pools:         s.poolViews(pendingJobs, poolAgents, machines),
-		Balance:       balance,
-		MaxActive:     s.cfg.RunnerMaxActive,
-		OnDemand:      s.cfg.Runners.Enabled(),
-		CSRF:          s.ensureCSRF(w, r),
-	})
 }
 
 func (s *Server) handleInstall(w http.ResponseWriter, r *http.Request) {

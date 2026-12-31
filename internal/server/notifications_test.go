@@ -87,7 +87,7 @@ func TestFailedBuildSendsOneMessage(t *testing.T) {
 		t.Fatalf("sent = %q", mailer.take())
 	}
 	m, page := mailer.sent[0], "http://example.test/builds/"+apiID(failed.ID)
-	if m.To != "alice@example.com" || m.Subject != "Build "+apiID(failed.ID)+" failed: acme/one" || !strings.Contains(m.Body, page+"\n") || !strings.Contains(m.Body, "http://example.test/workspace#email") {
+	if m.To != "alice@example.com" || m.Subject != "Build "+apiID(failed.ID)+" failed: acme/one" || !strings.Contains(m.Body, page+"\n") || !strings.Contains(m.Body, "http://example.test/account#email") {
 		t.Fatalf("message = %+v", m)
 	}
 	if strings.Contains(m.Body, "secret detail") || strings.Contains(m.Body, "?") {
@@ -335,7 +335,7 @@ func TestExpiringCertificateMessages(t *testing.T) {
 			t.Fatalf("%s: sent %q", when, got)
 		}
 		for _, m := range sent {
-			if !strings.HasPrefix(m.Subject, "A signing credential of acme/one expires on ") || !strings.Contains(m.Body, "http://example.test/builds#signing") {
+			if !strings.HasPrefix(m.Subject, "A signing credential of acme/one expires on ") || !strings.Contains(m.Body, "http://example.test/signing?repository=101") {
 				t.Fatalf("%s: %+v", when, m)
 			}
 		}
@@ -359,7 +359,7 @@ func TestExpiringCertificateMessages(t *testing.T) {
 
 func TestMemberConfirmsAnAddress(t *testing.T) {
 	h, ctx := newBuildHarness(t, "", "starter"), context.Background()
-	if _, page := h.get(t, "/workspace"); strings.Contains(page, "Your email") {
+	if _, page := h.get(t, "/account"); strings.Contains(page, "Your email") {
 		t.Fatal("a deployment without mail asks for an address")
 	}
 	if got := h.send(t, "/workspace/email", url.Values{"address": {"a@example.com"}}); got != http.StatusNotFound {
@@ -380,7 +380,7 @@ func TestMemberConfirmsAnAddress(t *testing.T) {
 	if got := h.send(t, "/workspace/email", url.Values{"address": {"a@example.com"}}); got != http.StatusBadGateway {
 		t.Fatalf("an address while the mail server is down = %d", got)
 	}
-	if _, page := h.get(t, "/workspace"); strings.Contains(page, "Code sent to") {
+	if _, page := h.get(t, "/account"); strings.Contains(page, "Code sent to") {
 		t.Fatal("the page asks for a code that was not sent")
 	}
 	mailer.err = nil
@@ -389,7 +389,7 @@ func TestMemberConfirmsAnAddress(t *testing.T) {
 	}
 	code := regexp.MustCompile(`(?m)^[A-Z2-7]{8}$`).FindString(mailer.sent[0].Body)
 	mailer.take()
-	if _, page := h.get(t, "/workspace"); !strings.Contains(page, "Code sent to a@example.com") || code == "" || strings.Contains(page, code) {
+	if _, page := h.get(t, "/account"); !strings.Contains(page, "Code sent to a@example.com") || code == "" || strings.Contains(page, code) {
 		t.Fatalf("the page does not ask for the code %q, or shows it", code)
 	}
 	h.app.endBuild(ctx, h.start(t).ID, store.BuildFailed, "")
@@ -426,7 +426,7 @@ func TestMemberConfirmsAnAddress(t *testing.T) {
 	if got := h.send(t, "/workspace/email/choices", nil); got != http.StatusNotFound {
 		t.Fatalf("choices without an address = %d", got)
 	}
-	if _, page := h.get(t, "/workspace"); strings.Contains(page, "a@example.com") {
+	if _, page := h.get(t, "/account"); strings.Contains(page, "a@example.com") {
 		t.Fatal("the page still shows the deleted address")
 	}
 }

@@ -317,7 +317,7 @@ func testBuildSent(t *testing.T, st Store) {
 }
 
 func TestSizeText(t *testing.T) {
-	for bytes, want := range map[int64]string{0: "0 MiB", 1: "1 MiB", 5 << 20: "5 MiB", 1<<30 - 1<<20: "1023 MiB", 1<<30 - 1: "1 GiB", 1 << 30: "1 GiB", 1<<30 + 1: "1.1 GiB", 5 << 30: "5 GiB", 1 << 40: "1024 GiB"} {
+	for bytes, want := range map[int64]string{0: "0 MiB", 1: "1 MiB", 5 << 20: "5 MiB", 1<<30 - 1<<20: "1023 MiB", 1<<30 - 1: "1 GiB", 1 << 30: "1 GiB", 1<<30 + 1: "1.1 GiB", 5 << 30: "5 GiB", 1<<40 - 1: "1024 GiB", 1 << 40: "1 TiB", 3 << 39: "1.5 TiB", 1<<41 + 1: "2.1 TiB"} {
 		if got := SizeText(bytes); got != want {
 			t.Errorf("SizeText(%d) = %q, want %q", bytes, got, want)
 		}
