@@ -328,7 +328,7 @@ and must not run builds from more than one customer.
 
 ## API and phone app
 
-Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. It exists only while builds are on. The operations check the member's role for the pages and the API alike, and the API checks the token's scope before them. Approvals and deleting an account are in the contract and not in the server yet.
+Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. It exists only while builds are on. The operations check the member's role for the pages and the API alike, and the API checks the token's scope before them. Approvals are in the contract and not in the server yet.
 
 - **One build per key.** The row of an idempotency key is taken in one statement and gets its build in the transaction that creates it, so two servers that receive the same key at once start one build, or one for each target of the request. A server that dies in between loses the key after a minute.
 - **Waiting for a log** is a query every half second and holds no database connection in between.

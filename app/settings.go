@@ -15,9 +15,14 @@ import (
 
 func (s *shell) settingsTab(cx *core.Scope) core.Node {
 	stack := base.NewNav(cx, route{})
+	end := newDeletion(cx, s)
 	return stack.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, r route, _ func() int) base.NavPage {
-		if r.Page == pageDevices {
-			return s.devices(cx, func() { stack.Pop(1) })
+		back := func() { stack.Pop(1) }
+		switch r.Page {
+		case pageDevices:
+			return s.devices(cx, back)
+		case pageDelete:
+			return end.page(cx, back)
 		}
 		m := locales.For(cx)
 		name, server := s.s.User.Login, hostOf(s.s.Server)
@@ -28,20 +33,25 @@ func (s *shell) settingsTab(cx *core.Scope) core.Node {
 		if s.s.demo {
 			leave.Title, leave.OnPress = m.LeaveDemo(), s.a.signOut
 		}
-		end := group(cx, leave)
-		end.Footer = version(m)
-		var links core.Node
+		last := group(cx, leave)
+		var links, remove core.Node
 		if !s.s.demo {
 			links = group(cx,
 				ui.FormRow{Icon: lucide.Smartphone, Symbol: "iphone", IconVariant: ui.FormRowIconPlain, Title: m.Devices(), TestID: "devices", OnPress: func() { stack.Push(route{Page: pageDevices}) }},
 				ui.FormRow{Icon: lucide.Compass, Symbol: "safari", IconVariant: ui.FormRowIconPlain, Title: m.OpenWeb(), TestID: "settings-web", Accessory: ui.FormRowAccessoryExternal, OnPress: func() { s.browse("/") }},
 			)
+			gone := group(cx, ui.FormRow{Title: m.DeleteAccount(), TestID: "delete", OnPress: func() { stack.Push(route{Page: pageDelete}) }})
+			gone.Footer = version(m)
+			remove = gone
+		} else {
+			last.Footer = version(m)
 		}
 		return page{title: m.Settings(), testID: "settings-page"}.scrolling(cx, nil, nil,
 			group(cx, ui.FormRow{Icon: lucide.CircleUserRound, Symbol: "person.crop.circle.fill", IconColor: core.ColorTextMuted, IconVariant: ui.FormRowIconPlain, Title: name, Detail: server, TestID: "account"}),
 			links,
 			group(cx, languageRow(cx, s.a), appearanceRow(cx, s.a)),
-			end,
+			last,
+			remove,
 		)
 	})
 }

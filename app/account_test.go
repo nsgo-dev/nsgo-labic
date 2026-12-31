@@ -115,6 +115,76 @@ func TestSignOutWithoutAConnection(t *testing.T) {
 	h.until("the token is gone", func() bool { _, ok := h.savedAccount(); return !ok })
 }
 
+func TestDeleteAccount(t *testing.T) {
+	h := start(t, setup{})
+	h.wait(`text:/ #4$/`)
+	h.tab(settingsTab)
+	h.Press("id:delete")
+	h.wait("id:delete-page")
+	h.Press("id:delete-account")
+	h.Answer(0)
+	if h.net.count(http.MethodDelete, "/me") != 0 {
+		t.Fatal("the account was deleted without a yes")
+	}
+
+	// Refusals stay on the page and say what to do.
+	for _, c := range []struct {
+		code          cloudapi.Code
+		details, says string
+	}{
+		{cloudapi.CodeLastOwner, `,"details":[{"id":"7","name":"acme"},{"id":"8","name":"tools"}]`, "only owner of acme, tools"},
+		{cloudapi.CodeSubscriptionActive, "", "still has a subscription"},
+		{cloudapi.CodeAccountInUse, "", "still has agents"},
+	} {
+		h.net.set(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodDelete {
+				return nil, nil
+			}
+			return response(r, http.StatusConflict, `{"error":{"code":"`+string(c.code)+`","message":"no"`+c.details+`}}`), nil
+		})
+		h.Press("id:delete-account")
+		h.Answer(1)
+		h.wait("id:delete-problem >> text:" + c.says)
+	}
+
+	h.net.set(nil)
+	h.Press("id:delete-account")
+	h.Answer(1)
+	h.accountGone()
+}
+
+// accountGone waits until the app left a deleted account and kept nothing of it.
+func (h *harness) accountGone() {
+	h.t.Helper()
+	h.wait("id:welcome")
+	h.until("the token is gone", func() bool { _, ok := h.savedAccount(); return !ok })
+	if h.Exists("id:sign-in-problem") {
+		h.t.Error("the app says that the sign-in ended")
+	}
+	for _, key := range h.Storage().Keys() {
+		if strings.HasPrefix(key, cachePrefix) {
+			h.t.Errorf("%q is still stored", key)
+		}
+	}
+}
+
+// TestDeleteAccountWithoutAnAnswer loses the answers to a deletion that the server carried out. The session that ended with it tells that the account is gone.
+func TestDeleteAccountWithoutAnAnswer(t *testing.T) {
+	h := start(t, setup{})
+	h.wait(`text:/ #4$/`)
+	h.tab(settingsTab)
+	h.Press("id:delete")
+	h.wait("id:delete-page")
+	h.net.lose("/me", true)
+	h.Press("id:delete-account")
+	h.Answer(1)
+	h.wait("id:delete-problem")
+	h.net.set(nil)
+	h.Press("id:delete-account")
+	h.Answer(1)
+	h.accountGone()
+}
+
 func TestDevices(t *testing.T) {
 	h := start(t, setup{})
 	other := h.cloud.Token(cloudapi.AppScopes...)

@@ -80,7 +80,9 @@ var Parameters = map[string][]string{
 	"Version":            {"version"},
 	"LastUsed":           {"when"},
 	"EndSessionTitle":    {"name"},
+	"DeleteTitle":        {"name"},
 	"ErrorServerRequest": {"request"},
+	"ErrorLastOwner":     {"names"},
 	"ErrorRateLimited":   {"minutes"},
 }
 
@@ -109,7 +111,9 @@ type Translation struct {
 	Version            func(version string) string
 	LastUsed           func(when string) string
 	EndSessionTitle    func(name string) string
+	DeleteTitle        func(name string) string
 	ErrorServerRequest func(request string) string
+	ErrorLastOwner     func(names string) string
 	ErrorRateLimited   func(minutes int) string
 }
 
@@ -259,6 +263,17 @@ const (
 	textSignOutBody
 	textDevices
 	textThisDevice
+	textDeleteAccount
+	textDeletePersonal
+	textDeletePersonalBody
+	textDeleteTeams
+	textDeleteTeamsBody
+	textDeleteCredits
+	textDeleteCreditsBody
+	textDeleteForever
+	textDeleteExport
+	textDelete
+	textDeleted
 	textErrorUnreachable
 	textErrorTimeout
 	textErrorNotAServer
@@ -281,6 +296,8 @@ const (
 	textErrorGitHub
 	textErrorAlreadyEnded
 	textErrorChanged
+	textErrorSubscription
+	textErrorAccountInUse
 	textErrorOutdated
 	numTexts
 )
@@ -428,6 +445,17 @@ var keyOfText = [numTexts]string{
 	"signOutBody",
 	"devices",
 	"thisDevice",
+	"deleteAccount",
+	"deletePersonal",
+	"deletePersonalBody",
+	"deleteTeams",
+	"deleteTeamsBody",
+	"deleteCredits",
+	"deleteCreditsBody",
+	"deleteForever",
+	"deleteExport",
+	"delete",
+	"deleted",
 	"errorUnreachable",
 	"errorTimeout",
 	"errorNotAServer",
@@ -450,6 +478,8 @@ var keyOfText = [numTexts]string{
 	"errorGitHub",
 	"errorAlreadyEnded",
 	"errorChanged",
+	"errorSubscription",
+	"errorAccountInUse",
 	"errorOutdated",
 }
 
@@ -595,6 +625,17 @@ Sign out?
 What the app saved on this device is erased.
 Signed-in devices
 This device
+Delete account
+Your personal workspace
+Its builds, logs, packages and signing credentials are deleted.
+Your teams
+You leave them. Builds that you started there stay, with your name.
+Prepaid credits
+Those of your personal workspace are lost.
+This cannot be undone.
+Export the data in the browser
+Delete
+The account was deleted
 The server cannot be reached.
 The server took too long to answer.
 No NSGo Cloud server answers at this address.
@@ -617,6 +658,8 @@ A branch and a tag have this name. Enter refs/heads/ or refs/tags/ before it.
 GitHub did not confirm your access to the repository.
 The build has already ended.
 It changed in the meantime. Check it and try again.
+Your personal workspace still has a subscription. It has to end first.
+The account still has agents, cloud accounts or jobs. Remove them on the web first.
 The server needs a newer version of this app.
 `)
 
@@ -762,6 +805,17 @@ NSGo Cloud
 应用在此设备上保存的内容会被清除。
 已登录的设备
 本机
+删除账号
+您的个人工作区
+其中的构建、日志、安装包和签名凭据都会被删除。
+您所在的团队
+您会退出这些团队。您在其中开始的构建会保留，并显示您的名字。
+预付额度
+个人工作区中剩余的预付额度会作废。
+此操作无法撤销。
+在浏览器中导出数据
+删除
+账号已删除
 无法连接服务器。
 服务器响应超时。
 此地址没有 NSGo Cloud 服务器响应。
@@ -784,6 +838,8 @@ NSGo Cloud
 GitHub 未确认您对此仓库的访问权限。
 此构建已经结束。
 内容已发生变化，请查看后重试。
+您的个人工作区仍有订阅，需要等它结束。
+此账号仍有构建机、云账号或任务。请先在网页上移除。
 服务器需要更新版本的应用。
 `)
 
@@ -876,7 +932,9 @@ func init() {
 		i18n.MessageSpec{Key: "version", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "lastUsed", Params: []i18n.Param{{Name: "when", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "endSessionTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "deleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "errorServerRequest", Params: []i18n.Param{{Name: "request", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "errorLastOwner", Params: []i18n.Param{{Name: "names", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "errorRateLimited", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamInt}}},
 	)
 }
@@ -968,8 +1026,14 @@ func Supply(lang string, t Translation) {
 	if t.EndSessionTitle != nil {
 		s.EndSessionTitle = t.EndSessionTitle
 	}
+	if t.DeleteTitle != nil {
+		s.DeleteTitle = t.DeleteTitle
+	}
 	if t.ErrorServerRequest != nil {
 		s.ErrorServerRequest = t.ErrorServerRequest
+	}
+	if t.ErrorLastOwner != nil {
+		s.ErrorLastOwner = t.ErrorLastOwner
 	}
 	if t.ErrorRateLimited != nil {
 		s.ErrorRateLimited = t.ErrorRateLimited
@@ -2799,6 +2863,126 @@ func (msgs Messages) EndSessionTitle(name string) string {
 	}
 }
 
+// DeleteAccount says "Delete account"
+// in the language the app shows under cx.
+func DeleteAccount(cx *core.Scope) string { return textFor(cx, textDeleteAccount) }
+
+// DeleteAccount is the package's DeleteAccount in the language of msgs.
+func (msgs Messages) DeleteAccount() string { return msgs.text(textDeleteAccount) }
+
+// DeletePersonal says "Your personal workspace"
+// in the language the app shows under cx.
+func DeletePersonal(cx *core.Scope) string { return textFor(cx, textDeletePersonal) }
+
+// DeletePersonal is the package's DeletePersonal in the language of msgs.
+func (msgs Messages) DeletePersonal() string { return msgs.text(textDeletePersonal) }
+
+// DeletePersonalBody says "Its builds, logs, packages and signing credentials are deleted."
+// in the language the app shows under cx.
+func DeletePersonalBody(cx *core.Scope) string { return textFor(cx, textDeletePersonalBody) }
+
+// DeletePersonalBody is the package's DeletePersonalBody in the language of msgs.
+func (msgs Messages) DeletePersonalBody() string { return msgs.text(textDeletePersonalBody) }
+
+// DeleteTeams says "Your teams"
+// in the language the app shows under cx.
+func DeleteTeams(cx *core.Scope) string { return textFor(cx, textDeleteTeams) }
+
+// DeleteTeams is the package's DeleteTeams in the language of msgs.
+func (msgs Messages) DeleteTeams() string { return msgs.text(textDeleteTeams) }
+
+// DeleteTeamsBody says "You leave them. Builds that you started there stay, with your name."
+// in the language the app shows under cx.
+func DeleteTeamsBody(cx *core.Scope) string { return textFor(cx, textDeleteTeamsBody) }
+
+// DeleteTeamsBody is the package's DeleteTeamsBody in the language of msgs.
+func (msgs Messages) DeleteTeamsBody() string { return msgs.text(textDeleteTeamsBody) }
+
+// DeleteCredits says "Prepaid credits"
+// in the language the app shows under cx.
+func DeleteCredits(cx *core.Scope) string { return textFor(cx, textDeleteCredits) }
+
+// DeleteCredits is the package's DeleteCredits in the language of msgs.
+func (msgs Messages) DeleteCredits() string { return msgs.text(textDeleteCredits) }
+
+// DeleteCreditsBody says "Those of your personal workspace are lost."
+// in the language the app shows under cx.
+func DeleteCreditsBody(cx *core.Scope) string { return textFor(cx, textDeleteCreditsBody) }
+
+// DeleteCreditsBody is the package's DeleteCreditsBody in the language of msgs.
+func (msgs Messages) DeleteCreditsBody() string { return msgs.text(textDeleteCreditsBody) }
+
+// DeleteForever says "This cannot be undone."
+// in the language the app shows under cx.
+func DeleteForever(cx *core.Scope) string { return textFor(cx, textDeleteForever) }
+
+// DeleteForever is the package's DeleteForever in the language of msgs.
+func (msgs Messages) DeleteForever() string { return msgs.text(textDeleteForever) }
+
+// DeleteExport says "Export the data in the browser"
+// in the language the app shows under cx.
+func DeleteExport(cx *core.Scope) string { return textFor(cx, textDeleteExport) }
+
+// DeleteExport is the package's DeleteExport in the language of msgs.
+func (msgs Messages) DeleteExport() string { return msgs.text(textDeleteExport) }
+
+// DeleteTitle says "Delete the account {name}?"
+// in the language the app shows under cx.
+func DeleteTitle(cx *core.Scope, name string) string { return For(cx).DeleteTitle(name) }
+
+// DeleteTitle is the package's DeleteTitle in the language of msgs.
+func (msgs Messages) DeleteTitle(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DeleteTitle(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "deleteTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DeleteTitle; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "deleteTitle", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DeleteTitle; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Delete the account " + msgs.arg(name) + "?"
+		case "zh-Hans":
+			return "删除账号 " + name + "？"
+		}
+	}
+}
+
+// Delete says "Delete"
+// in the language the app shows under cx.
+func Delete(cx *core.Scope) string { return textFor(cx, textDelete) }
+
+// Delete is the package's Delete in the language of msgs.
+func (msgs Messages) Delete() string { return msgs.text(textDelete) }
+
+// Deleted says "The account was deleted"
+// in the language the app shows under cx.
+func Deleted(cx *core.Scope) string { return textFor(cx, textDeleted) }
+
+// Deleted is the package's Deleted in the language of msgs.
+func (msgs Messages) Deleted() string { return msgs.text(textDeleted) }
+
 // ErrorUnreachable says "The server cannot be reached."
 // in the language the app shows under cx.
 func ErrorUnreachable(cx *core.Scope) string { return textFor(cx, textErrorUnreachable) }
@@ -2997,6 +3181,63 @@ func ErrorChanged(cx *core.Scope) string { return textFor(cx, textErrorChanged) 
 
 // ErrorChanged is the package's ErrorChanged in the language of msgs.
 func (msgs Messages) ErrorChanged() string { return msgs.text(textErrorChanged) }
+
+// ErrorLastOwner says "You are the only owner of {names}. Make someone else an owner, or delete the workspace first."
+// in the language the app shows under cx.
+func ErrorLastOwner(cx *core.Scope, names string) string { return For(cx).ErrorLastOwner(names) }
+
+// ErrorLastOwner is the package's ErrorLastOwner in the language of msgs.
+func (msgs Messages) ErrorLastOwner(names string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ErrorLastOwner(names))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "errorLastOwner", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ErrorLastOwner; f != nil {
+					return f(names)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "errorLastOwner", names); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ErrorLastOwner; f != nil {
+					return f(names)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "You are the only owner of " + msgs.arg(names) + ". Make someone else an owner, or delete the workspace first."
+		case "zh-Hans":
+			return "只有您是 " + names + " 的所有者。请先设置其他所有者，或删除该工作区。"
+		}
+	}
+}
+
+// ErrorSubscription says "Your personal workspace still has a subscription. It has to end first."
+// in the language the app shows under cx.
+func ErrorSubscription(cx *core.Scope) string { return textFor(cx, textErrorSubscription) }
+
+// ErrorSubscription is the package's ErrorSubscription in the language of msgs.
+func (msgs Messages) ErrorSubscription() string { return msgs.text(textErrorSubscription) }
+
+// ErrorAccountInUse says "The account still has agents, cloud accounts or jobs. Remove them on the web first."
+// in the language the app shows under cx.
+func ErrorAccountInUse(cx *core.Scope) string { return textFor(cx, textErrorAccountInUse) }
+
+// ErrorAccountInUse is the package's ErrorAccountInUse in the language of msgs.
+func (msgs Messages) ErrorAccountInUse() string { return msgs.text(textErrorAccountInUse) }
 
 // ErrorRateLimited says "{minutes, plural, one {Too many requests. Try again in # minute.} other {Too many requests. Try again in # minutes.}}"
 // in the language the app shows under cx.

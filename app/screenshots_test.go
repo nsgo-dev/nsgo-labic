@@ -59,6 +59,10 @@ func (h *harness) screens(shot func(name string)) {
 	h.wait("id:devices-page >> text:/^(This device|本机)$/")
 	shot("devices")
 	h.Back()
+	h.Press("id:delete")
+	h.wait("id:delete-account")
+	shot("delete")
+	h.Back()
 
 	// A workspace without builds, and one without machines.
 	h.tab(0)

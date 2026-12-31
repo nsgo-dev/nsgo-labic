@@ -57,4 +57,4 @@ An owner opens **Workspace → Delete workspace**, reads what goes and what stay
 
 ## Delete your account
 
-Open **Account** in the menu under your name, and go to **Delete the account**. Your personal workspace goes with it. If you are the only owner of a team, make someone else an owner or delete the team first. Builds that you started in teams stay there, with your GitHub user name. The triggers that you made there stop, and builds there can no longer read the private repositories that you allowed. [Security](security.md#what-stays-after-a-deletion) lists what is kept.
+Open **Account** in the menu under your name, and go to **Delete the account**, or in the phone app open **Settings → Delete account**. Your personal workspace goes with it. If you are the only owner of a team, make someone else an owner or delete the team first. Builds that you started in teams stay there, with your GitHub user name. The triggers that you made there stop, and builds there can no longer read the private repositories that you allowed. [Security](security.md#what-stays-after-a-deletion) lists what is kept.

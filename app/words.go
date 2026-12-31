@@ -58,6 +58,12 @@ func describe(m locales.Messages, err error) string {
 			return m.ErrorAlreadyEnded()
 		case cloudapi.CodeApprovalMismatch, cloudapi.CodeIdempotencyConflict:
 			return m.ErrorChanged()
+		case cloudapi.CodeLastOwner:
+			return m.ErrorLastOwner(soleOwnerOf(refused))
+		case cloudapi.CodeSubscriptionActive:
+			return m.ErrorSubscription()
+		case cloudapi.CodeAccountInUse:
+			return m.ErrorAccountInUse()
 		case cloudapi.CodeRateLimited:
 			return m.ErrorRateLimited(max(int(math.Ceil(refused.RetryAfter.Minutes())), 1))
 		case cloudapi.CodeClientOutdated:

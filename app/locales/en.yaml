@@ -177,6 +177,18 @@ devices: Signed-in devices
 thisDevice: This device
 lastUsed: Last used {when}
 endSessionTitle: Sign out {name}?
+deleteAccount: Delete account
+deletePersonal: Your personal workspace
+deletePersonalBody: Its builds, logs, packages and signing credentials are deleted.
+deleteTeams: Your teams
+deleteTeamsBody: You leave them. Builds that you started there stay, with your name.
+deleteCredits: Prepaid credits
+deleteCreditsBody: Those of your personal workspace are lost.
+deleteForever: This cannot be undone.
+deleteExport: Export the data in the browser
+deleteTitle: Delete the account {name}?
+delete: Delete
+deleted: The account was deleted
 
 # What went wrong
 errorUnreachable: The server cannot be reached.
@@ -202,5 +214,8 @@ errorRefAmbiguous: A branch and a tag have this name. Enter refs/heads/ or refs/
 errorGitHub: GitHub did not confirm your access to the repository.
 errorAlreadyEnded: The build has already ended.
 errorChanged: It changed in the meantime. Check it and try again.
+errorLastOwner: "You are the only owner of {names}. Make someone else an owner, or delete the workspace first."
+errorSubscription: Your personal workspace still has a subscription. It has to end first.
+errorAccountInUse: The account still has agents, cloud accounts or jobs. Remove them on the web first.
 errorRateLimited: "{minutes, plural, one {Too many requests. Try again in # minute.} other {Too many requests. Try again in # minutes.}}"
 errorOutdated: The server needs a newer version of this app.

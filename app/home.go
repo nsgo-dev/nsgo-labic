@@ -112,6 +112,7 @@ const (
 	pageBuild   = "build"
 	pageLog     = "log"
 	pageDevices = "devices"
+	pageDelete  = "delete"
 	// pageRepository chooses the repository to build.
 	pageRepository = "repository"
 )
