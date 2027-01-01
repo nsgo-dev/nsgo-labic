@@ -58,6 +58,7 @@ func (s *Server) apiConnectProject(r *http.Request, caller apiCaller, ws store.M
 // projectAtHead reads the actual project from GitHub. A client cannot supply a bundle ID, trigger pattern or machine pool.
 func (s *Server) projectAtHead(ctx context.Context, ws store.Membership, repo store.WorkspaceRepository, in cloudapi.ProjectRequest) (cloudapi.Project, error) {
 	var out cloudapi.Project
+	out.PublishingAvailable = s.cfg.Builds.Publishing
 	b, err := buildRequest(cloudapi.StartBuild{AppDir: in.AppDir, Target: in.Target, Channel: channelStore})
 	if err != nil {
 		return out, err
