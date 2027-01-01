@@ -224,6 +224,12 @@ func TestLegalPages(t *testing.T) {
 				t.Errorf("site %q: the Japanese terms have no %s", mode, want)
 			}
 		}
+		if resp, _ := inBrowser(t, h.client, h.server.URL+"/legal/terms", "ja"); resp.Header.Get("Location") != "/ja/legal/terms" {
+			t.Errorf("site %q: a Japanese browser is led to %q", mode, resp.Header.Get("Location"))
+		}
+		if _, body := inBrowser(t, h.client, h.server.URL+"/legal/terms?lang=en", "ja"); !strings.Contains(body, "Terms of Service | NSGo Cloud") || !strings.Contains(body, `<html lang="en">`) {
+			t.Errorf("site %q: a Japanese browser does not get the English terms", mode)
+		}
 		// A page without a translation stays English, and says so to screen readers.
 		if _, body := h.get(t, "/ja/legal/privacy"); !strings.Contains(body, `<article class="prose" lang="en"><h1`) || !strings.Contains(body, `<html lang="ja">`) {
 			t.Errorf("site %q: the page without a translation is %s", mode, body)

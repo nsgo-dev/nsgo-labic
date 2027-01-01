@@ -204,7 +204,7 @@ With `LABIC_RUNNERS_FILE`, each queued job that asks for a class of the file get
 | `LABIC_SIGNUP_ALLOWLIST` | official | - | Comma-separated GitHub logins that may [sign in](#who-may-sign-in) |
 | `LABIC_JOBS_ENABLED` | no | `true` | `false` leaves out GitHub Actions jobs: no pages for runners, jobs and agents, and no agent API. Needs `LABIC_BUILDS_ENABLED=true` |
 | `LABIC_SUPPORT_EMAIL` | with a [product site](docs/builds.md#product-site) | - | Address that pages name to people without access, with stopped builds or with a failed build |
-| `LABIC_LEGAL_DIR` | - | - | Directory with your `terms.md`, `privacy.md` and other legal pages in Markdown. `terms.ja.md` and `terms.zh-Hans.md` are translations of `terms.md`. The server shows them under `/legal/` and uses them instead of the two addresses below |
+| `LABIC_LEGAL_DIR` | - | - | Directory with your `terms.md`, `privacy.md` and other legal pages in Markdown. `terms.ja.md` and `terms.zh-Hans.md` are translations of `terms.md`, which they can link to as `/legal/terms?lang=en`. The server shows them under `/legal/` and uses them instead of the two addresses below |
 | `LABIC_TERMS_URL`, `LABIC_PRIVACY_URL` | with a [product site](docs/builds.md#product-site) | - | https addresses of your terms and privacy policy, shown in every footer |
 | `LABIC_TERMS_VERSION` | with a [product site](docs/builds.md#product-site) | - | Version of both that people [accept](docs/builds.md#acceptance-of-the-terms), such as `2027-01-15`. Has no effect without builds |
 | `LABIC_GITHUB_API_BASE_URL` | no | `https://api.github.com` | Override for tests |

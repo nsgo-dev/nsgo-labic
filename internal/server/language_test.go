@@ -359,6 +359,7 @@ func TestLanguageMenuReturnsToThePage(t *testing.T) {
 		{"/zh-hans/", i18n.Japanese, "/ja/"},
 		{"/pricing", i18n.Japanese, "/pricing"}, // It leads on to /ja/pricing.
 		{"/japan", i18n.English, "/japan"},
+		{"/legal/terms?lang=en", i18n.Japanese, "/legal/terms"},
 		{"", i18n.Japanese, "/ja/"},
 		{"https://evil.example/", i18n.English, "/"},
 		{"//evil.example/", i18n.English, "/"},

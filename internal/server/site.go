@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"html"
@@ -342,6 +343,10 @@ func (s *Server) handleLegal(w http.ResponseWriter, r *http.Request) {
 	if at < 0 {
 		s.fail(w, r, http.StatusNotFound, "That page does not exist.")
 		return
+	}
+	// The English text decides, so a translation links to it as /legal/terms?lang=en, which shows it to readers of every language.
+	if _, chosen := r.Context().Value(languageKey{}).(i18n.Lang); !chosen && r.URL.Query().Get("lang") == string(i18n.English) {
+		r = r.WithContext(context.WithValue(r.Context(), languageKey{}, i18n.English))
 	}
 	lang := s.languageOf(r)
 	s.renderDocs(w, r, siteView{Path: config.LegalPath + s.cfg.Support.Pages[at], Base: lang.Path() + config.LegalPath, DocsName: "Legal", Docs: s.legal[lang]}, at)
