@@ -64,7 +64,7 @@ func demoCloud(now func() time.Time) *sandbox.Server {
 		}
 	}
 	cancelled := cloudapi.Build{Number: 1280, Repository: "acme/player", Ref: "feature/queue", CommitSHA: "b51d90e44c", Target: "windows_x64", Status: cloudapi.BuildCancelled, CreatedBy: "sam"}
-	add(cancelled, 26*time.Hour, 70*time.Second, cloudapi.BuildDetail{Reason: "Cancelled by sam."}, demoLog(cancelled, 1)...)
+	add(cancelled, 26*time.Hour, 70*time.Second, cloudapi.BuildDetail{Reason: "Cancelled by sam.", CancelledBy: "sam"}, demoLog(cancelled, 1)...)
 	store := cloudapi.Build{Number: 1281, Repository: "acme/weather", Ref: "v2.3.0", CommitSHA: "7c0e1f9a12", Target: "ios", Channel: cloudapi.ChannelStore, Status: cloudapi.BuildSucceeded, CreatedBy: "lin"}
 	add(store, 5*time.Hour, 7*time.Minute+12*time.Second, cloudapi.BuildDetail{Packages: []cloudapi.Package{demoPackage("Weather-2.3.0.ipa", 18_400_000, n.Add(6*day))}}, demoLog(store, 3)...)
 	good := cloudapi.Build{Number: 1282, Repository: "acme/notes", Ref: "main", CommitSHA: "91ab44d0c7", Target: "android_arm64", Status: cloudapi.BuildSucceeded, CreatedBy: "ada", OnPush: true}

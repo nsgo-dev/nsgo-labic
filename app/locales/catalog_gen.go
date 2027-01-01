@@ -70,6 +70,7 @@ var Parameters = map[string][]string{
 	"BuildNumber":        {"number"},
 	"BuildLabel":         {"name", "target", "ref", "status", "when", "by"},
 	"OnlyRepository":     {"name"},
+	"CancelledBy":        {"name"},
 	"StartInRepository":  {"name"},
 	"RepositoryNamed":    {"name"},
 	"TargetForStore":     {"target"},
@@ -103,6 +104,7 @@ type Translation struct {
 	BuildNumber        func(number int) string
 	BuildLabel         func(name string, target string, ref string, status string, when string, by string) string
 	OnlyRepository     func(name string) string
+	CancelledBy        func(name string) string
 	StartInRepository  func(name string) string
 	RepositoryNamed    func(name string) string
 	TargetForStore     func(target string) string
@@ -942,6 +944,7 @@ func init() {
 		i18n.MessageSpec{Key: "buildNumber", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "buildLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "target", Kind: i18n.ParamString}, {Name: "ref", Kind: i18n.ParamString}, {Name: "status", Kind: i18n.ParamString}, {Name: "when", Kind: i18n.ParamString}, {Name: "by", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "onlyRepository", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "cancelledBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "startInRepository", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNamed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "targetForStore", Params: []i18n.Param{{Name: "target", Kind: i18n.ParamString}}},
@@ -1017,6 +1020,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.OnlyRepository != nil {
 		s.OnlyRepository = t.OnlyRepository
+	}
+	if t.CancelledBy != nil {
+		s.CancelledBy = t.CancelledBy
 	}
 	if t.StartInRepository != nil {
 		s.StartInRepository = t.StartInRepository
@@ -1989,6 +1995,49 @@ func StatusCancelled(cx *core.Scope) string { return textFor(cx, textStatusCance
 
 // StatusCancelled is the package's StatusCancelled in the language of msgs.
 func (msgs Messages) StatusCancelled() string { return msgs.text(textStatusCancelled) }
+
+// CancelledBy says "Cancelled by {name}."
+// in the language the app shows under cx.
+func CancelledBy(cx *core.Scope, name string) string { return For(cx).CancelledBy(name) }
+
+// CancelledBy is the package's CancelledBy in the language of msgs.
+func (msgs Messages) CancelledBy(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CancelledBy(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "cancelledBy", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CancelledBy; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "cancelledBy", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CancelledBy; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Cancelled by " + msgs.arg(name) + "."
+		case "zh-Hans":
+			return "由 " + name + " 取消。"
+		}
+	}
+}
 
 // StatusError says "Platform error"
 // in the language the app shows under cx.

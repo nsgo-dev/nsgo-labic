@@ -41,6 +41,26 @@ func (h *harness) noPrices() {
 	}
 }
 
+// TestUsageStaysCurrent looks at the usage again after a build started, and waits on the page for it to end.
+func TestUsageStaysCurrent(t *testing.T) {
+	h := start(t, setup{})
+	use := func(credits, reserved int64) {
+		h.cloud.UpdateWorkspace("w1", func(w *cloudapi.Workspace) { w.Usage.Credits, w.Usage.Reserved = credits, reserved })
+	}
+	h.wait(`text:/ #4$/`)
+	h.tab(usageTab)
+	h.says("id:used-credits", "268 / 600")
+	h.tab(0)
+	use(270, 15)
+	h.tab(usageTab)
+	h.says("id:used-credits", "270 / 600")
+	h.says("id:left-credits", "315")
+	use(273, 0)
+	h.Advance(listEvery)
+	h.says("id:used-credits", "273 / 600")
+	h.says("id:left-credits", "327")
+}
+
 func TestUsageWithoutLimits(t *testing.T) {
 	h := start(t, setup{})
 	h.cloud.UpdateWorkspace("w1", func(w *cloudapi.Workspace) {

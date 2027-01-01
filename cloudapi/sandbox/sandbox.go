@@ -791,7 +791,7 @@ func (s *Server) cancel(r *http.Request, t *token) (any, error) {
 		return nil, refuse(http.StatusConflict, cloudapi.CodeAlreadyEnded)
 	}
 	now := s.now()
-	b.Status, b.FinishedAt, b.Reason = cloudapi.BuildCancelled, &now, "Cancelled by "+s.User.Login+"."
+	b.Status, b.FinishedAt, b.Reason, b.CancelledBy = cloudapi.BuildCancelled, &now, "Cancelled by "+s.User.Login+".", s.User.Login
 	s.wake()
 	return s.detail(b, t), nil
 }
