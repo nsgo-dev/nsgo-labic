@@ -63,7 +63,7 @@ func (h *harness) screens(shot func(name string)) {
 	h.wait("id:appearance")
 	shot("settings")
 	h.Press("id:devices")
-	h.wait("id:devices-page >> text:/^(This device|本机)$/")
+	h.wait("id:devices-page >> text:/^(This device|本机|このデバイス)$/")
 	shot("devices")
 	h.Back()
 	h.Press("id:delete")
