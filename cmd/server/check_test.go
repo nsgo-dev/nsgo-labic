@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -191,6 +192,9 @@ func TestCheckStripe(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 		}
 	})
+	mux.HandleFunc("GET /v1/billing_portal/configurations/{id}", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"active":%t}`, r.PathValue("id") == "bpc_own")
+	})
 	mux.HandleFunc("GET /v1/webhook_endpoints", func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"data":[{"url":"`+cloudURL+`/api/v1/stripe/webhook","status":"disabled","enabled_events":["*"]},
 			{"url":"`+cloudURL+`/api/v1/stripe/webhook","status":"enabled","enabled_events":[`+events+`]}]}`)
@@ -206,7 +210,21 @@ func TestCheckStripe(t *testing.T) {
 	out := &strings.Builder{}
 	r := &report{out: out}
 	checkStripe(context.Background(), r, cfg, client)
-	expect(t, r, out, 0, "ok    Stripe prices: on sale, for what the pages say", "ok    Stripe webhook: sends the events it needs")
+	expect(t, r, out, 0, "ok    Stripe prices: on sale, for what the pages say", "ok    Stripe webhook: sends the events it needs", "warn  Stripe portal: uses the account's default, so set LABIC_STRIPE_PORTAL if the account has other products")
+	for id, want := range map[string]string{"bpc_own": "ok    Stripe portal: has its own configuration", "bpc_old": "FAIL  Stripe portal: the configuration is not active"} {
+		own, err := stripe.New(stripe.Options{Key: "rk_test_hidden", Portal: id, Base: api.URL}, api.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.Builds.StripePortal = id
+		out.Reset()
+		checkStripe(context.Background(), &report{out: out}, cfg, own)
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("%s:\n%s", id, out)
+		}
+	}
+	cfg.Builds.StripePortal = ""
+	out.Reset()
 
 	// The pages would show another price than Stripe charges.
 	cfg.Builds.StripePrices = map[string]string{"starter": "price_changed", "team": "price_yearly", "credits": "price_euro"}

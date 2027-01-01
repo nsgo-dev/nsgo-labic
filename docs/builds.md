@@ -295,7 +295,7 @@ With Stripe, owners buy plans and packs of 1,000 prepaid credits on the
 **Billing** page. They change or cancel the plan, update the card and read
 invoices in Stripe's customer portal.
 
-`scripts/stripe-sandbox.sh KEY_FILE BASE_URL` does steps 1, 2 and 4 in a sandbox.
+`scripts/stripe-setup.sh KEY_FILE BASE_URL` does steps 1, 2 and 4, in a sandbox or, with `LIVE=yes`, in the live account.
 
 1. Create a Stripe sandbox with three products and one price each: Starter and
    Team (monthly), and Build credits (one-time, for one pack).
@@ -317,9 +317,10 @@ invoices in Stripe's customer portal.
 
 | Variable | Purpose |
 |----------|---------|
-| `LABIC_STRIPE_KEY` | Restricted key that can write customers, Checkout sessions, portal sessions and subscriptions, and read PaymentIntents, charges and disputes. It writes subscriptions only to cancel one that was bought while its workspace was deleted. `labic-server check` also reads prices and webhook endpoints |
+| `LABIC_STRIPE_KEY` | Restricted key that can write customers, Checkout sessions, portal sessions and subscriptions, and read PaymentIntents, charges and disputes. It writes subscriptions only to cancel one that was bought while its workspace was deleted. `labic-server check` also reads prices, portal configurations and webhook endpoints |
 | `LABIC_STRIPE_WEBHOOK_SECRET` | Signing secret of the webhook endpoint |
 | `LABIC_STRIPE_PRICE_STARTER`, `LABIC_STRIPE_PRICE_TEAM`, `LABIC_STRIPE_PRICE_CREDITS` | Price ids. To change a price, put the new id first and keep the old ones after it, separated by spaces: subscriptions keep the price they started with |
+| `LABIC_STRIPE_PORTAL` | Id of the customer portal configuration (`bpc_…`). Without it, customers get the account's default portal, so set it when the Stripe account sells other products too |
 | `LABIC_STRIPE_TAX` | `true` lets Stripe Tax add tax, and collects addresses and tax ids |
 | `LABIC_STRIPE_LIVE` | `true` accepts a restricted live key and charges real cards. Leave it unset until launch |
 

@@ -90,7 +90,7 @@ func TestDocumentShowsThePlans(t *testing.T) {
 
 // The script creates the prices that "labic-server check" compares with this package.
 func TestSandboxPrices(t *testing.T) {
-	data, err := os.ReadFile("../../scripts/stripe-sandbox.sh")
+	data, err := os.ReadFile("../../scripts/stripe-setup.sh")
 	if err != nil {
 		t.Fatal(err)
 	}

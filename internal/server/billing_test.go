@@ -1,12 +1,15 @@
 package server
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -26,7 +29,9 @@ type fakeStripe struct {
 	price         string
 	refunded      int
 	dispute       string
-	checkouts     []url.Values
+	// customer is who paid. Empty is the workspace's customer.
+	customer  string
+	checkouts []url.Values
 	// sessions are the open Checkout sessions.
 	sessions  []string
 	expired   []string
@@ -73,11 +78,11 @@ func (f *fakeStripe) start(t *testing.T) *httptest.Server {
 		if r.PathValue("id") == "cs_plan" {
 			mode = "subscription"
 		}
-		fmt.Fprintf(w, `{"mode":%q,"payment_status":%q,"customer":"cus_1","payment_intent":"pi_1","line_items":{"data":[{"quantity":%d,"price":{"id":%q}}]}}`,
-			mode, f.paid, f.quantity, f.price)
+		fmt.Fprintf(w, `{"mode":%q,"payment_status":%q,"customer":%q,"payment_intent":"pi_1","line_items":{"data":[{"quantity":%d,"price":{"id":%q}}]}}`,
+			mode, f.paid, cmp.Or(f.customer, "cus_1"), f.quantity, f.price)
 	})
 	mux.HandleFunc("GET /v1/payment_intents/{id}", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"customer":"cus_1","latest_charge":{"amount":3000,"amount_refunded":%d,"disputed":%t}}`, f.refunded, f.dispute != "")
+		fmt.Fprintf(w, `{"customer":%q,"latest_charge":{"amount":3000,"amount_refunded":%d,"disputed":%t}}`, cmp.Or(f.customer, "cus_1"), f.refunded, f.dispute != "")
 	})
 	mux.HandleFunc("GET /v1/disputes", func(w http.ResponseWriter, r *http.Request) {
 		if f.dispute == "" {
@@ -313,5 +318,32 @@ func TestDisputeWonGivesAllCreditsBack(t *testing.T) {
 		if usage.Balance != want {
 			t.Fatalf("%s: balance = %d, want %d", status, usage.Balance, want)
 		}
+	}
+}
+
+// A Stripe account can sell other products too, whose sales are no problem of NSGo Cloud and must not raise its alerts.
+func TestOtherProductsOfTheStripeAccount(t *testing.T) {
+	h, fake := newStripeHarness(t, false)
+	if err := h.store.SetStripeCustomer(context.Background(), h.workspaceID, "cus_1", false); err != nil {
+		t.Fatal(err)
+	}
+	logged := &bytes.Buffer{}
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(logged, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	fake.paid, fake.quantity, fake.price = "paid", 1, "price_other"
+	events := func() {
+		h.stripeEvent(t, "checkout.session.completed", `{"id":"cs_1","customer":"cus_2"}`, "whsec", false)
+		h.stripeEvent(t, "radar.early_fraud_warning.created", `{"id":"issfr_1","charge":"ch_1","payment_intent":"pi_1"}`, "whsec", false)
+	}
+	fake.customer = "cus_2"
+	events()
+	if logged.Len() > 0 {
+		t.Fatalf("another product logged %s", logged)
+	}
+	fake.customer = ""
+	events()
+	if !strings.Contains(logged.String(), "no known price") || !strings.Contains(logged.String(), "fraudulent") {
+		t.Fatalf("our own customer logged %q", logged)
 	}
 }

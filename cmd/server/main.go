@@ -470,7 +470,7 @@ func newBucket(cfg config.BuildsS3) (*blob.S3, error) {
 
 func newStripe(cfg config.Builds) (*stripe.Client, error) {
 	return stripe.New(stripe.Options{
-		Key: cfg.StripeKey, WebhookSecret: cfg.StripeWebhookSecret, Live: cfg.StripeLive, Tax: cfg.StripeTax,
+		Key: cfg.StripeKey, WebhookSecret: cfg.StripeWebhookSecret, Live: cfg.StripeLive, Tax: cfg.StripeTax, Portal: cfg.StripePortal,
 	}, &http.Client{Timeout: 15 * time.Second})
 }
 

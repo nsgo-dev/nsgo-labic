@@ -435,6 +435,16 @@ func checkStripe(ctx context.Context, r *report, cfg config.Config, client *stri
 	}
 	r.result(prices, "on sale, for what the pages say", problems)
 
+	if cfg.Builds.StripePortal == "" {
+		r.warn("Stripe portal", "uses the account's default, so set LABIC_STRIPE_PORTAL if the account has other products")
+	} else if active, err := client.PortalActive(ctx); err != nil {
+		r.fail("Stripe portal", err.Error())
+	} else if !active {
+		r.fail("Stripe portal", "the configuration is not active")
+	} else {
+		r.ok("Stripe portal", "has its own configuration")
+	}
+
 	endpoints, err := client.WebhookEndpoints(ctx)
 	if err != nil {
 		r.fail(webhook, err.Error())
