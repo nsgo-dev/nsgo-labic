@@ -13,7 +13,7 @@
 <form class="choose" method="post" action="/workspace/email/choices">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label class="check"><input type="checkbox" name="builds" value="on"{{if .BuildMail}} checked{{end}}><span>Your failed builds</span></label>
-<label class="check"><input type="checkbox" name="workspace_mail" value="on"{{if .WorkspaceMail}} checked{{end}}><span>Credits, payments and expiring certificates of workspaces that you manage</span></label>
+<label class="check"><input type="checkbox" name="workspace_mail" value="on"{{if .WorkspaceMail}} checked{{end}}><span>Approvals, credits, payments and expiring certificates of workspaces that you manage</span></label>
 <button class="btn" type="submit">Save</button>
 </form></div></div>
 {{end}}

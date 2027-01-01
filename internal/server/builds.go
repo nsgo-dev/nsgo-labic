@@ -310,10 +310,10 @@ func (s *Server) checkLaunch(ctx context.Context, build store.Build, now time.Ti
 // the control plane began to listen or its database came back, because its own downtime is not a runner's
 // silence, and a build that ended in that time still has to report. A lost runner is charged: the build's code can stop it on purpose, and
 // an operator can give credits back after a real fault. The time in the queue
-// starts again after a pause.
+// starts again after a pause, and with an approval.
 func overdueBuild(b store.Build, pause store.BuildPause, started, now time.Time) (store.BuildStatus, string, bool) {
 	switch {
-	case b.Status == store.BuildQueued && pause.Reason == "" && now.Sub(b.CreatedAt) > buildQueueTimeout && now.Sub(pause.ChangedAt) > buildQueueTimeout:
+	case b.Status == store.BuildQueued && pause.Reason == "" && now.Sub(b.QueuedSince()) > buildQueueTimeout && now.Sub(pause.ChangedAt) > buildQueueTimeout:
 		return store.BuildError, "No build machine became free in time. This build was not charged.", true
 	case b.Status == store.BuildRunning && b.ClaimedAt != nil && now.Sub(*b.ClaimedAt) > time.Duration(b.MaxMinutes)*time.Minute+buildGrace && now.Sub(started) > store.LostAfter+buildGrace:
 		return store.BuildFailed, fmt.Sprintf("The build reached its limit of %d minutes.", b.MaxMinutes), true
@@ -406,6 +406,13 @@ func (s *Server) checkBuild(ctx context.Context, workspace store.Workspace, buil
 	if workspace.Suspended != "" {
 		s.endBuild(ctx, build.ID, store.BuildCancelled, "Builds of this workspace were stopped.")
 		return nil
+	}
+	if build.Status == store.BuildAwaitingApproval {
+		if now.Sub(build.WaitsSince()) <= approvalTimeout {
+			return nil
+		}
+		_, err := s.refuseBuild(ctx, build.ID, nobodyApproved)
+		return err
 	}
 	held, err := s.holds(ctx, workspace, build)
 	if err != nil {

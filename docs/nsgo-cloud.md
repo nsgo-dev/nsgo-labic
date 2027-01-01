@@ -297,7 +297,7 @@ and must not run builds from more than one customer.
 
 ## API and phone app
 
-Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. It exists only while builds are on. The operations check the member's role for the pages and the API alike, and the API checks the token's scope before them. Approvals are in the contract and not in the server yet.
+Clients other than the web pages use a JSON API with bearer tokens. The contract is in [`cloud-api.md`](cloud-api.md) and the Go package `cloudapi`, which the server, the phone app and command line tools share. It exists only while builds are on. The operations check the member's role for the pages and the API alike, and the API checks the token's scope before them.
 
 - **One build per key.** The row of an idempotency key is taken in one statement and gets its build in the transaction that creates it, so two servers that receive the same key at once start one build, or one for each target of the request. A server that dies in between loses the key after a minute.
 - **Waiting for a log** is a query every half second and holds no database connection in between.
@@ -325,6 +325,5 @@ The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`]
 | 1. Private beta | Items 1 to 3 above, terms and a privacy policy, invited customers |
 | 2. Paid launch | Items 4 to 7, build caches isolated per repository |
 | 3. Apple | Contracted macOS hosts, TestFlight upload |
-| 4. Teams | Approval of single builds before they sign |
-| 5. Enterprise | SSO, SLA |
-| 6. Distribution | Update feeds, release channels and install pages, bundled into plans |
+| 4. Enterprise | SSO, SLA |
+| 5. Distribution | Update feeds, release channels and install pages, bundled into plans |

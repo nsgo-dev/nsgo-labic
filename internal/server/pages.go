@@ -108,7 +108,7 @@ func tile(target, size string) template.HTML {
 
 // stateWords are the names of the states of a build. The keys are also the names of the glyphs.
 var stateWords = map[string]string{
-	string(store.BuildQueued): "Queued", string(store.BuildLaunching): "Launching", string(store.BuildRunning): "Running", string(store.BuildSucceeded): "Succeeded",
+	string(store.BuildAwaitingApproval): "Waiting for approval", string(store.BuildQueued): "Queued", string(store.BuildLaunching): "Launching", string(store.BuildRunning): "Running", string(store.BuildSucceeded): "Succeeded",
 	string(store.BuildFailed): "Failed", string(store.BuildCancelled): "Cancelled", string(store.BuildError): "Error",
 }
 

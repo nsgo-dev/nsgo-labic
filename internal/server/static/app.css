@@ -321,6 +321,7 @@ fieldset.field > legend { margin-bottom: 6px; }
 
 .st { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; vertical-align: middle; }
 .st-queued, .st-cancelled { color: var(--ink-3); }
+.st-awaiting_approval { color: var(--warn); }
 .st-launching, .st-running { color: var(--accent-ink); }
 .st-succeeded { color: var(--good); }
 .st-failed { color: var(--bad); }

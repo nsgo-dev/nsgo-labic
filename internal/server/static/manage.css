@@ -8,6 +8,7 @@
 .band > h2.sys { align-items: flex-start; font-weight: 600; }
 .band > h2.sys:has(br) { line-height: 16px; }
 .band > div { min-width: 0; }
+.switch-row { display: flex; align-items: center; gap: 12px; min-height: 32px; }
 .tile.l > svg.i { stroke: none; }
 
 /* An icon that is a button by itself. */

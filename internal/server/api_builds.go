@@ -33,6 +33,8 @@ func (s *Server) routeBuildAPI(accepted signedInRoute) {
 	accepted("POST /workspaces/{w}/builds/batch", cloudapi.ScopeBuild, s.inWorkspace(s.apiStartBuilds))
 	accepted("GET /builds/{id}", cloudapi.ScopeRead, s.apiShowBuild)
 	accepted("POST /builds/{id}/cancel", cloudapi.ScopeBuild, s.apiCancelBuild)
+	accepted("POST /builds/{id}/approve", cloudapi.ScopeApprove, s.apiDecideBuild(true))
+	accepted("POST /builds/{id}/reject", cloudapi.ScopeApprove, s.apiDecideBuild(false))
 	accepted("POST /builds/{id}/retry", cloudapi.ScopeBuild, s.apiRetryBuild)
 	accepted("GET /builds/{id}/logs", cloudapi.ScopeRead, s.apiBuildLog)
 	accepted("POST /builds/{id}/packages/{p}/link", cloudapi.ScopeRead, s.apiPackageLink)
@@ -85,6 +87,7 @@ func (s *Server) callerDetail(ctx context.Context, caller apiCaller, build store
 	if !caller.may(cloudapi.ScopeBuild) {
 		detail.Rights.Cancel, detail.Rights.Retry = false, false
 	}
+	detail.Rights.Approve = detail.Rights.Approve && caller.may(cloudapi.ScopeApprove)
 	switch build.Status {
 	case store.BuildQueued:
 		detail.Reason, err = s.waitReason(ctx, build)

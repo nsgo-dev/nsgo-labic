@@ -110,6 +110,15 @@ func (h *apiHarness) newBuild(t *testing.T) store.Build {
 	return build
 }
 
+// hold takes the machine of a build away and makes it wait for an approval.
+func (h *apiHarness) hold(t *testing.T, build store.Build) {
+	t.Helper()
+	build, err := h.store.BuildByID(t.Context(), h.team.ID, build.ID)
+	h.must(t, err)
+	_, err = h.store.HoldBuild(t.Context(), build.ID, build.RunnerID, h.clock)
+	h.must(t, err)
+}
+
 func (h *apiHarness) end(t *testing.T, build store.Build, status store.BuildStatus) {
 	t.Helper()
 	_, changed, err := h.store.FinishBuild(t.Context(), build.ID, status, "", h.clock)
@@ -204,6 +213,18 @@ type apiRoute struct {
 func (h *apiHarness) routes(t *testing.T, carol store.User, other store.Workspace) []apiRoute {
 	team := func(store.User) []string { return []string{apiID(h.team.ID)} }
 	build := func(store.User) []string { return []string{apiID(h.newBuild(t).ID)} }
+	waiting := func(who store.User) []string {
+		id := build(who)
+		for held := false; !held; {
+			next, err := h.store.LaunchNextBuild(t.Context(), h.team.ID, store.Launch{WorkspaceMax: 1 << 20, PlatformMax: 1 << 20, TokenHash: cloudapi.NewIdempotencyKey(), RunnerSuffix: "run"}, h.clock)
+			h.must(t, err)
+			if held = apiID(next.ID) == id[0]; held {
+				h.hold(t, next)
+			}
+		}
+		return id
+	}
+	decision := `{"commit_sha":"` + strings.Repeat("a", 40) + `","target":"linux_x64","channel":""}`
 	member := func(store.User) []string {
 		_ = h.store.RemoveMember(t.Context(), h.team.ID, carol.ID)
 		h.join(t, h.team, carol, store.RoleViewer)
@@ -255,6 +276,8 @@ func (h *apiHarness) routes(t *testing.T, carol store.User, other store.Workspac
 		{"GET /builds/{id}", cloudapi.ScopeRead, store.RoleViewer, "", 200, build},
 		{"POST /builds/{id}/cancel", cloudapi.ScopeBuild, store.RoleDeveloper, "", 200, build},
 		{"POST /builds/{id}/retry", cloudapi.ScopeBuild, store.RoleDeveloper, `{"same_commit":true}`, 201, build},
+		{"POST /builds/{id}/approve", cloudapi.ScopeApprove, store.RoleAdmin, decision, 200, waiting},
+		{"POST /builds/{id}/reject", cloudapi.ScopeApprove, store.RoleAdmin, decision, 200, waiting},
 		{"GET /builds/{id}/logs", cloudapi.ScopeRead, store.RoleViewer, "", 200, build},
 		{"POST /builds/{id}/packages/{p}/link", cloudapi.ScopeRead, store.RoleViewer, `{"purpose":"install"}`, 200, func(store.User) []string {
 			build := h.newBuild(t)
@@ -429,7 +452,7 @@ func TestOldClientsMustUpdate(t *testing.T) {
 	}
 	_, err = client("ios/1.9.3").Pair(t.Context(), cloudapi.PairRequest{Code: "x", Client: cloudapi.ClientApp})
 	wantCode(t, "pairing of an old client", err, cloudapi.CodeClientOutdated)
-	_, err = client("ios/1.9.3").ApproveBuild(t.Context(), "1", cloudapi.Approval{}, cloudapi.NewIdempotencyKey())
+	_, err = client("ios/1.9.3").ApproveBuild(t.Context(), "1", cloudapi.Approval{})
 	wantCode(t, "a missing route for an old client", err, cloudapi.CodeClientOutdated)
 	if meta, err := client("ios/1.9.3").Meta(t.Context()); err != nil || meta.MinimumClients["ios"] != "1.10.0" {
 		t.Errorf("meta for an old client = %+v, %v", meta, err)

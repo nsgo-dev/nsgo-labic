@@ -100,6 +100,8 @@ type WorkspaceRepository struct {
 	DefaultBranch string
 	// CommitStatuses is set when an admin of the repository allows results on commits from members who cannot push to it.
 	CommitStatuses bool
+	// SigningApproval is set when a build gets signing credentials only after an admin approved it.
+	SigningApproval bool
 }
 
 // SigningRule names refs of a repository whose builds may use its signing credentials. A repository without rules signs nothing.
@@ -157,11 +159,14 @@ type WorkspaceStore interface {
 	DeclineInvitation(ctx context.Context, invitationID, githubID int64) error
 	DeleteInvitation(ctx context.Context, workspaceID, invitationID int64) error
 
-	// SaveWorkspaceRepository keeps the stored default branch when repo has none, and never changes CommitStatuses.
+	// SaveWorkspaceRepository keeps the stored default branch when repo has none, and never changes CommitStatuses and SigningApproval.
 	SaveWorkspaceRepository(ctx context.Context, repo WorkspaceRepository) error
 	// SetSigningRules replaces the rules of one repository, which must differ from each other.
 	SetSigningRules(ctx context.Context, workspaceID, githubID int64, rules []SigningRule) error
 	SigningRules(ctx context.Context, workspaceID int64) ([]SigningRule, error)
+	// SetSigningApproval returns ErrNotFound for a repository that is not in the workspace, and SigningApproval false.
+	SetSigningApproval(ctx context.Context, workspaceID, githubID int64, required bool) error
+	SigningApproval(ctx context.Context, workspaceID, githubID int64) (bool, error)
 	WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error)
 	DeleteWorkspaceRepository(ctx context.Context, workspaceID, githubID int64) error
 

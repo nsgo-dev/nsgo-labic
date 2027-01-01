@@ -114,12 +114,16 @@ type buildKind int
 
 const (
 	kindLive buildKind = iota
+	// kindWaiting is a build that an owner or admin has to approve.
+	kindWaiting
 	kindFailed
 	kindEnded
 )
 
 func kindOf(s cloudapi.BuildStatus) buildKind {
 	switch {
+	case s == cloudapi.BuildAwaitingApproval:
+		return kindWaiting
 	case !s.Ended():
 		return kindLive
 	case s == cloudapi.BuildFailed || s == cloudapi.BuildError:
@@ -140,6 +144,8 @@ func (p *buildPage) content(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return len(p.build().Packages) > 0 }, Then: p.packages},
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			switch kind.Get() {
+			case kindWaiting:
+				return core.Group{p.approval(cx), p.details(cx), p.cancelRow(cx)}
 			case kindLive:
 				return core.Group{p.live(cx), p.details(cx), p.cancelRow(cx)}
 			case kindFailed:
@@ -164,6 +170,9 @@ func (p *buildPage) details(cx *core.Scope) core.Node {
 				return m.OnPush(b.CreatedBy)
 			}
 			return p.build().CreatedBy
+		}},
+		core.Show{When: func() bool { return p.build().ApprovedBy != "" }, Then: func(*core.Scope) core.Node {
+			return ui.FormRow{Title: m.ApprovedBy(), TestID: "approved-by", Value: func() string { return p.build().ApprovedBy }}
 		}},
 		core.Show{When: func() bool { return p.build().Status.Ended() }, Then: func(cx *core.Scope) core.Node {
 			return ui.FormRow{Title: m.Credits(), TestID: "credits", Value: func() string { return i18n.FormatInteger(cx.Env().Locale(), float64(p.build().BilledCredits)) }}
@@ -243,13 +252,11 @@ func (p *buildPage) live(cx *core.Scope) core.Node {
 				if err := cmp.Or(p.feed.refused.Get(), p.feed.broken()); err != nil {
 					return describe(m, err)
 				}
-				switch s := p.build().Status; {
+				switch {
 				case !p.feed.tail.get().known:
 					return m.Loading()
 				case p.feed.lost.Get():
 					return m.Reconnecting()
-				case s == cloudapi.BuildAwaitingApproval:
-					return lookOf(m, s).word
 				}
 				return m.WaitingForMachine()
 			}}
@@ -280,13 +287,48 @@ func (p *buildPage) excerpt() string {
 	return all.String()
 }
 
-// reason is why the build waits or how it ended. The server says it in English, but who cancelled a build is in the app's language.
+// reason is why the build waits or how it ended. The server says it in English, but what people decided about a build is in the app's language.
 func (p *buildPage) reason(cx *core.Scope) string {
-	b := p.build()
-	if b.CancelledBy != "" {
-		return locales.For(cx).CancelledBy(b.CancelledBy)
+	m, b := locales.For(cx), p.build()
+	switch {
+	case b.CancelledBy != "":
+		return m.CancelledBy(b.CancelledBy)
+	case b.Rejection != nil && b.Rejection.Reason != "":
+		return m.RejectedBecause(b.Rejection.By, b.Rejection.Reason)
+	case b.Rejection != nil:
+		return m.RejectedBy(b.Rejection.By)
+	case b.Status == cloudapi.BuildAwaitingApproval && b.Rights.Approve:
+		// The rows that decide say it.
+		return ""
+	case b.Status == cloudapi.BuildAwaitingApproval:
+		return m.ApprovalNeeded()
 	}
 	return b.Reason
+}
+
+// approval is what a build that waits would get, and the decision for those who may make it.
+func (p *buildPage) approval(cx *core.Scope) core.Node {
+	m := locales.For(cx)
+	key := core.NewMemo(cx, func() string { return strings.Join(p.build().SignedWith, "\n") })
+	return core.Group{
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if key.Get() == "" {
+				return nil
+			}
+			var rows []core.Node
+			for _, name := range strings.Split(key.Get(), "\n") {
+				rows = append(rows, ui.FormRow{Icon: lucide.KeyRound, Symbol: "key", IconVariant: ui.FormRowIconPlain, Title: name, TestID: "signed-with"})
+			}
+			section := group(cx, rows...)
+			section.Title = m.SigningCredentials()
+			return section
+		}),
+		core.Show{When: func() bool { return p.build().Rights.Approve }, Then: func(cx *core.Scope) core.Node {
+			return group(cx,
+				ui.FormRow{Title: m.Approve(), Variant: ui.FormRowAccent, TestID: "approve", Disabled: p.blocked, OnPress: p.confirmApprove, Control: p.ring("approve")},
+				ui.FormRow{Title: m.Reject(), Variant: ui.FormRowDanger, TestID: "reject", Disabled: p.blocked, OnPress: p.confirmReject, Control: p.ring("reject")})
+		}},
+	}
 }
 
 // failure is why the build failed, with the lines of the log that say it.
@@ -332,7 +374,8 @@ func (p *buildPage) againRow(cx *core.Scope) core.Node {
 }
 
 func (p *buildPage) cancelRow(cx *core.Scope) core.Node {
-	return core.Show{When: func() bool { return p.build().Rights.Cancel }, Then: func(cx *core.Scope) core.Node {
+	// Rejecting a build that waits is how its approvers cancel it.
+	return core.Show{When: func() bool { r := p.build().Rights; return r.Cancel && !r.Approve }, Then: func(cx *core.Scope) core.Node {
 		return group(cx, ui.FormRow{Title: locales.For(cx).CancelBuild(), Variant: ui.FormRowDanger, TestID: "cancel", Disabled: p.blocked, OnPress: p.confirmCancel, Control: p.ring("cancel")})
 	}}
 }
@@ -376,6 +419,40 @@ func (p *buildPage) confirmCancel() {
 	}}, func(choice int) {
 		if choice == 1 {
 			change(p, "cancel", func(ctx context.Context) (cloudapi.BuildDetail, error) { return p.h.s.client.CancelBuild(ctx, p.id) }, p.changed)
+		}
+	})
+}
+
+// decision names what the page shows, so that the server refuses it for anything else.
+func (p *buildPage) decision() cloudapi.Approval {
+	b := p.detail.now().value
+	return cloudapi.Approval{CommitSHA: b.CommitSHA, Target: b.Target, Channel: b.Channel}
+}
+
+func (p *buildPage) confirmApprove() {
+	m, in := locales.For(p.cx), p.decision()
+	p.cx.ShowAlert(core.AlertConfig{Title: m.ApproveTitle(), Message: m.ApproveBody(), Actions: []core.AlertAction{
+		{Label: m.Cancel(), Role: core.AlertCancel}, {Label: m.Approve()},
+	}}, func(choice int) {
+		if choice == 1 {
+			change(p, "approve", func(ctx context.Context) (cloudapi.BuildDetail, error) {
+				return p.h.s.client.ApproveBuild(ctx, p.id, in)
+			}, p.changed)
+		}
+	})
+}
+
+func (p *buildPage) confirmReject() {
+	m, in := locales.For(p.cx), p.decision()
+	reason := &core.AlertInput{Placeholder: m.RejectReason()}
+	p.cx.ShowAlert(core.AlertConfig{Title: m.RejectTitle(), Input: reason, Actions: []core.AlertAction{
+		{Label: m.Cancel(), Role: core.AlertCancel}, {Label: m.Reject(), Role: core.AlertDestructive},
+	}}, func(choice int) {
+		if choice == 1 {
+			in.Reason = reason.Value
+			change(p, "reject", func(ctx context.Context) (cloudapi.BuildDetail, error) {
+				return p.h.s.client.RejectBuild(ctx, p.id, in)
+			}, p.changed)
 		}
 	})
 }

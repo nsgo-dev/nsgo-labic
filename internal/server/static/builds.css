@@ -109,6 +109,14 @@
 .stops .now b { color: var(--accent-ink); }
 .stops li.done b { color: var(--ink); }
 
+.stops.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.approval { padding: 16px; border: 1px solid var(--warn-line); border-radius: var(--r-3); background: var(--warn-soft); }
+.approval > header { display: flex; align-items: flex-start; gap: 10px; }
+.approval > header svg { margin-top: 2px; color: var(--warn); }
+.approval > ul { margin: 8px 0 0 28px; color: var(--ink-2); overflow-wrap: anywhere; }
+.approval > p { margin: 8px 0 0 28px; color: var(--ink-2); }
+.approval > .acts { margin: 16px 0 0 28px; }
+.approval .dialog .field { margin-top: 16px; }
 .wait-line { display: flex; align-items: flex-start; gap: 10px; color: var(--ink-2); }
 .wait-line svg { margin-top: 2px; color: var(--ink-3); }
 
@@ -284,6 +292,7 @@
   .pkg-proof dt, .pkg-proof dd { grid-column: 1; }
   .pkg-proof .btn { grid-column: 2; grid-row: 1 / 3; align-self: center; margin: 0; }
   .stops { grid-template-columns: repeat(4, auto); }
+  .stops.five { grid-template-columns: repeat(5, auto); }
   .stops li { font-size: 12px; padding-right: 8px; }
   .stops b { font-size: 13px; }
   .stops .on-wide { display: none; }

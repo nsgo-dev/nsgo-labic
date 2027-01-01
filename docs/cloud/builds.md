@@ -74,12 +74,13 @@ Your `nsgo.yaml` can read values that do not belong in the repository. An admin 
 
 | State | Meaning | Uses credits |
 |-------|---------|--------------|
+| `awaiting_approval` | An owner or admin has to [approve it](signing.md#approve-builds-before-they-sign) | no |
 | `queued` | Waits for a free slot or machine | no |
 | `launching` | The machine is starting | no |
 | `running` | Your build runs | counted when it ends |
 | `succeeded` | Packages are ready | yes |
 | `failed` | `nsgo build` failed, ran out of time, or stopped the machine from responding | yes |
-| `cancelled` | Someone cancelled it | for the time it ran |
+| `cancelled` | Someone cancelled or rejected it, or nobody approved it in time | for the time it ran |
 | `error` | A fault of NSGo Cloud, GitHub no longer gives it access to the repository, or the packages [must be signed](signing.md#when-a-build-cannot-be-signed) and cannot be | no |
 
 Packages and logs are deleted when your plan's retention ends. Keep a copy of

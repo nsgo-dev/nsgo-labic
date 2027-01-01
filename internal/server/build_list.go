@@ -15,7 +15,7 @@ import (
 
 // statusFilters are the states that the list of builds can be narrowed to. The one that people look for comes first.
 var statusFilters = []store.BuildStatus{
-	store.BuildFailed, store.BuildRunning, store.BuildQueued, store.BuildLaunching, store.BuildSucceeded, store.BuildCancelled, store.BuildError,
+	store.BuildAwaitingApproval, store.BuildFailed, store.BuildRunning, store.BuildQueued, store.BuildLaunching, store.BuildSucceeded, store.BuildCancelled, store.BuildError,
 }
 
 // buildsView is the page with the list of builds.
@@ -317,6 +317,19 @@ func (s *Server) renderBuilds(w http.ResponseWriter, r *http.Request, user store
 		return
 	}
 	view.List.Repositories = apiAll(joined, apiRepository)
+	// Most workspaces never have a build that waits for an approval. One can still wait after approvals were turned off.
+	waits := view.List.Status == string(store.BuildAwaitingApproval) || slices.ContainsFunc(joined, func(repo store.WorkspaceRepository) bool { return repo.SigningApproval })
+	if !waits {
+		waiting, err := s.store.BuildsByWorkspace(ctx, workspace.ID, store.BuildFilter{Statuses: []store.BuildStatus{store.BuildAwaitingApproval}, Limit: 1})
+		if err != nil {
+			s.buildFailure(w, r, "Could not load your builds.", err)
+			return
+		}
+		waits = len(waiting) > 0
+	}
+	if !waits {
+		view.List.Statuses = slices.DeleteFunc(slices.Clone(statusFilters), func(status store.BuildStatus) bool { return status == store.BuildAwaitingApproval })
+	}
 	if workspace.Role.AtLeast(store.RoleDeveloper) {
 		composer, err := s.newBuild(ctx, user, workspace, form)
 		if err != nil {

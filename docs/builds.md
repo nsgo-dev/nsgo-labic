@@ -113,6 +113,7 @@ With a mail server, the control plane sends plain text messages:
 | A build failed or could not run | The member who started it or made its trigger | Each build |
 | 80% and 100% of the plan's credits are used | Owners and admins | Each month and plan |
 | A payment failed | Owners and admins | Each time the subscription becomes past due |
+| A build waits for an [approval](cloud/signing.md#approve-builds-before-they-sign) | Owners and admins | Each build |
 | A signing credential expires in 30 and in 7 days | Owners and admins | Each date |
 
 - The GitHub App gives the control plane no email addresses. A member enters one under **Account → Your email** and confirms it with a code; nothing else goes to it before. Members choose what they get, and can remove the address. To use the addresses that GitHub has verified instead, the App would need the account permission **Email addresses: read**, which it does not have.

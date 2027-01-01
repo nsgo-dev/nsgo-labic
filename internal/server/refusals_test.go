@@ -206,6 +206,10 @@ func TestEveryRefusalHasACode(t *testing.T) {
 			_, err = c.app.cancelBuild(c.ctx, c.user, id)
 			return err
 		}},
+		{"approval of another commit", "starter", cloudapi.CodeApprovalMismatch, "", func(t *testing.T, c *refusalCase) error {
+			_, _, err := c.app.decideBuild(c.ctx, c.user, apiID(c.used(t, 1, 1).ID), cloudapi.Approval{CommitSHA: "other"}, true)
+			return err
+		}},
 		{"a key for another request", "starter", cloudapi.CodeIdempotencyConflict, "", func(t *testing.T, c *refusalCase) error {
 			start := func(ref string) error {
 				r := httptest.NewRequest(http.MethodPost, "/", nil)
@@ -534,10 +538,11 @@ func TestOperationsCheckTheRole(t *testing.T) {
 		"save a credential": {store.RoleDeveloper, func(in store.Membership) error {
 			return c.app.setCredential(c.ctx, bob, in, "101", signing.Credential{})
 		}},
-		"set signing refs": {store.RoleDeveloper, func(in store.Membership) error { return c.app.setSigningRules(c.ctx, bob, in, "101", "main", "") }},
-		"narrow a secret":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.setSecretScope(c.ctx, bob, in, "9", signing.Scope{}) }},
-		"pause signing":    {store.RoleDeveloper, func(in store.Membership) error { return c.app.pauseSigning(c.ctx, bob, in, true) }},
-		"delete a secret":  {store.RoleDeveloper, func(in store.Membership) error { return c.app.deleteBuildSecret(c.ctx, bob, in, "9") }},
+		"set signing refs":    {store.RoleDeveloper, func(in store.Membership) error { return c.app.setSigningRules(c.ctx, bob, in, "101", "main", "") }},
+		"narrow a secret":     {store.RoleDeveloper, func(in store.Membership) error { return c.app.setSecretScope(c.ctx, bob, in, "9", signing.Scope{}) }},
+		"pause signing":       {store.RoleDeveloper, func(in store.Membership) error { return c.app.pauseSigning(c.ctx, bob, in, true) }},
+		"ask for an approval": {store.RoleDeveloper, func(in store.Membership) error { return c.app.requireApproval(c.ctx, bob, in, "101", true) }},
+		"delete a secret":     {store.RoleDeveloper, func(in store.Membership) error { return c.app.deleteBuildSecret(c.ctx, bob, in, "9") }},
 		"add a host": {store.RoleDeveloper, func(in store.Membership) error {
 			_, err := c.app.addBuildHost(c.ctx, bob, in, "mac", store.OSMacOS)
 			return err

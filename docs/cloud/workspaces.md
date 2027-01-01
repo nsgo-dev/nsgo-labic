@@ -16,7 +16,7 @@ A team needs a paid plan to build. A workspace on the Free plan can become a tea
 |------|-----|
 | Viewer | Read builds and logs, download packages |
 | Developer | Also start and cancel builds, and manage triggers |
-| Admin | Also manage members, repositories and signing credentials, and read the audit log |
+| Admin | Also manage members, repositories and signing credentials, approve builds that sign, and read the audit log |
 | Owner | Also manage billing, the workspace's name and other owners, export its data and delete it |
 
 A workspace always has at least one owner.

@@ -18,13 +18,17 @@ import (
 func receivePackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDetail, commit string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
-	id := b.ID
+	id, asked := b.ID, false
 	for !b.Status.Ended() {
-		if b.Status == cloudapi.BuildAwaitingApproval {
-			return errors.New("the project owner must approve this build")
+		if said := approvalNeeded(b); said != "" && !asked {
+			asked = true
+			fmt.Println(said)
 		}
 		select {
 		case <-ctx.Done():
+			if b.Status == cloudapi.BuildAwaitingApproval {
+				return fmt.Errorf("nobody has approved the build yet; once it is approved, its package is at %s/builds/%s", server, b.ID)
+			}
 			return ctx.Err()
 		case <-time.After(5 * time.Second):
 		}
@@ -92,6 +96,14 @@ func receivePackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDet
 	}
 	fmt.Printf("Verified %s  SHA-256 %s\n", file, pkg.SHA256)
 	return nil
+}
+
+// approvalNeeded says where to approve a build that waits for it.
+func approvalNeeded(b cloudapi.BuildDetail) string {
+	if b.Status != cloudapi.BuildAwaitingApproval {
+		return ""
+	}
+	return fmt.Sprintf("Build %s waits until an owner or admin approves it: %s/builds/%s", b.ID, server, b.ID)
 }
 
 func storeVerified(dir, ext string, src io.Reader, pkg cloudapi.Package) (string, error) {

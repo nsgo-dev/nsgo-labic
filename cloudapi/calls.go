@@ -147,12 +147,13 @@ func (c *Client) RetryBuild(ctx context.Context, id string, r RetryBuild, key st
 	return send[BuildDetail](ctx, c, call{method: http.MethodPost, path: path("builds", id, "retry"), body: r, key: key})
 }
 
-func (c *Client) ApproveBuild(ctx context.Context, id string, a Approval, key string) (BuildDetail, error) {
-	return send[BuildDetail](ctx, c, call{method: http.MethodPost, path: path("builds", id, "approve"), body: a, key: key})
+// ApproveBuild lets a build use the signing credentials. It is safe to repeat, and so is RejectBuild.
+func (c *Client) ApproveBuild(ctx context.Context, id string, a Approval) (BuildDetail, error) {
+	return post[BuildDetail](ctx, c, a, "builds", id, "approve")
 }
 
-func (c *Client) RejectBuild(ctx context.Context, id string, a Approval, key string) (BuildDetail, error) {
-	return send[BuildDetail](ctx, c, call{method: http.MethodPost, path: path("builds", id, "reject"), body: a, key: key})
+func (c *Client) RejectBuild(ctx context.Context, id string, a Approval) (BuildDetail, error) {
+	return post[BuildDetail](ctx, c, a, "builds", id, "reject")
 }
 
 // PackageLink returns a short-lived address of a package. Ask for it right before using it.

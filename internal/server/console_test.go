@@ -269,6 +269,9 @@ func TestStepsOf(t *testing.T) {
 		"succeeded":       {store.Build{Status: store.BuildSucceeded, LaunchedAt: at(2), ClaimedAt: at(21), FinishedAt: at(145)}, "Queued Machine 2s Building 19s Packages 2m 04s"},
 		"failed":          {store.Build{Status: store.BuildFailed, LaunchedAt: at(2), ClaimedAt: at(21), FinishedAt: at(22)}, "Queued Machine 2s Building 19s Failed 1s"},
 		"cancelled early": {store.Build{Status: store.BuildCancelled, FinishedAt: at(9)}, "Queued Machine- Building- Cancelled 9s"},
+		"waiting":         {store.Build{Status: store.BuildAwaitingApproval, ApprovalAskedAt: at(0)}, "[Approval] Queued- Machine- Building- Packages-"},
+		"approved":        {store.Build{Status: store.BuildLaunching, ApprovalAskedAt: at(0), ApprovedAt: at(60), LaunchedAt: at(62)}, "Approval Queued 1m 00s [Machine 2s] Building- Packages-"},
+		"rejected":        {store.Build{Status: store.BuildCancelled, ApprovalAskedAt: at(0), FinishedAt: at(9)}, "Approval Queued- Machine- Building- Cancelled 9s"},
 	} {
 		tc.build.CreatedAt = start
 		got := []string{}

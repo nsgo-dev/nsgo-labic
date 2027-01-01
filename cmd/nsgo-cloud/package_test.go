@@ -32,3 +32,13 @@ func TestStoreVerified(t *testing.T) {
 		t.Fatal("missing artifact")
 	}
 }
+
+func TestApprovalNeeded(t *testing.T) {
+	b := cloudapi.BuildDetail{Build: cloudapi.Build{ID: "7", Status: cloudapi.BuildAwaitingApproval}}
+	if got, want := approvalNeeded(b), "Build 7 waits until an owner or admin approves it: https://cloud.nsgo.dev/builds/7"; got != want {
+		t.Errorf("waiting = %q, want %q", got, want)
+	}
+	if b.Status = cloudapi.BuildQueued; approvalNeeded(b) != "" {
+		t.Error("a queued build asks for an approval")
+	}
+}

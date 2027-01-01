@@ -1,6 +1,6 @@
 # Phone app
 
-NSGo Cloud on iOS and Android, in [`app/`](../app): follow builds, read their logs, start, cancel and repeat them, and install packages on Android. It is a module of its own on NSGo v0.8.0, with the app ID `dev.nsgo.cloud`.
+NSGo Cloud on iOS and Android, in [`app/`](../app): follow builds, read their logs, start, approve, cancel and repeat them, and install packages on Android. It is a module of its own on NSGo v0.8.0, with the app ID `dev.nsgo.cloud`.
 
 The app speaks the contract in [`cloud-api.md`](cloud-api.md), which a server with builds answers. Its demo and most of its tests run against `cloudapi/sandbox`, a server in memory. `contract_test.go` runs it against the server and the build runner themselves, over HTTPS, with stand-ins only for GitHub, the build machine and `nsgo`. It signs in through the browser or with a code from the **Devices** page.
 
@@ -58,5 +58,5 @@ Run on a phone or emulator, `TestScreenshots` saves the main screens in both lan
 ## Missing
 
 - On Android with NSGo 0.8.0 the system tab bar follows the phone's light or dark mode, not the app's own setting.
-- App links to `cloud.nsgo.dev`, notifications and approvals wait for the server. The app has no pages yet for members, invitations, the audit log, the signing pause and operators, which the server answers.
+- App links to `cloud.nsgo.dev` and notifications wait for the server. The app has no pages yet for members, invitations, the audit log, the signing pause and operators, which the server answers.
 - `nsgo.yaml` asks for `REQUEST_INSTALL_PACKAGES`, which Google Play accepts only from apps whose purpose needs it. NSGo cannot leave a permission out of one store's build yet, so decide this before a Play release.

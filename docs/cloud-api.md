@@ -2,7 +2,7 @@
 
 The contract between an NSGo Cloud server and its clients: the [phone app](phone-app.md), command line tools and other programs. The Go package [`cloudapi`](../cloudapi) holds its types, error codes and a client, on the standard library only.
 
-The server answers it when it runs with builds, and has no such routes otherwise. **One part waits for the feature behind it** and gets `not_found` so far: `/builds/{id}/approve` and `/reject`. No build waits for approval yet, and `rights.approve` is always false.
+The server answers it when it runs with builds, and has no such routes otherwise.
 
 The clients run their tests and the demo against `cloudapi/sandbox`, a server in memory that speaks this contract for sign-in, workspaces, builds, logs and packages. One test runs the same steps against both, and [`app/contract_test.go`](../app/contract_test.go) runs the phone app against the server.
 
@@ -18,7 +18,7 @@ The clients run their tests and the demo against `cloudapi/sandbox`, a server in
 | Errors | `{"error": {"code", "message", "field"?, "details"?, "request_id"}}`. Clients branch on `code` and show their own words. `message` is a fixed text per code and repeats nothing that somebody wrote |
 | Lists | `{"items", "next"}`. Builds and the audit log come newest first in pages, `?limit=30&before=<cursor>`, with `limit` at most 100. Other lists come whole. An empty `next` is the end |
 | Format | IDs are strings, times RFC 3339 in UTC, and a limit that does not apply is `null` |
-| Repeats | Starting a build, building again and approving need an `Idempotency-Key`. It has up to 200 printable ASCII characters without spaces, and the server keeps it for 24 hours per person, whatever device it came from. The same key and body return the builds that the first request made with status 201, another body `idempotency_conflict`. A repeat waits up to 10 seconds for a first request that still runs, and then gets status 503 with `Retry-After`. A refused request leaves its key free |
+| Repeats | Starting a build and building again need an `Idempotency-Key`. It has up to 200 printable ASCII characters without spaces, and the server keeps it for 24 hours per person, whatever device it came from. The same key and body return the builds that the first request made with status 201, another body `idempotency_conflict`. A repeat waits up to 10 seconds for a first request that still runs, and then gets status 503 with `Retry-After`. A refused request leaves its key free |
 | Versions | `NSGo-Cloud-Client: ios/1.2.0` names the client. One older than [`LABIC_BUILD_MINIMUM_CLIENTS`](builds.md#settings) gets status 426 and `client_outdated`, except from `/meta`. A client without a name is served |
 | Limits | Reads 120 a minute per token, changes 60 a minute per person, sign-in 10 a minute per IP address, and 2 waiting log requests per token. Beyond them, status 429 with `Retry-After` in seconds. When 200 log requests wait on one server, further ones are answered at once |
 
@@ -85,7 +85,7 @@ The same page lists the signed-in devices and signs them out. A person keeps at 
 | `GET /builds/{id}` | viewer, `read` | `BuildDetail` |
 | `POST /builds/{id}/cancel` | developer, `build` | → `BuildDetail` |
 | `POST /builds/{id}/retry` | developer, `build` | `RetryBuild` → 201 `BuildDetail` |
-| `POST /builds/{id}/approve`, `/reject` | per repository, `approve` | `Approval` → `BuildDetail` |
+| `POST /builds/{id}/approve`, `/reject` | admin, `approve` | `Approval` → `BuildDetail`, see [approval](#approval) |
 | `GET /builds/{id}/logs` | viewer, `read` | [Logs](#logs) |
 | `POST /builds/{id}/packages/{p}/link` | viewer, `read` | `{"purpose": "download" or "install"}` → `PackageLink` |
 | `GET /workspaces/{w}/members` | viewer, `read` | `Member` list |
@@ -98,12 +98,19 @@ The same page lists the signed-in devices and signs them out. A person keeps at 
 | `POST /operator/workspaces/{w}/suspend`, `/resume` | `operator` | `{"reason"}` |
 | `PUT /operator/launches` | `operator` | `Launches` |
 
-The types are in [`cloudapi/api.go`](../cloudapi/api.go). Four parts of `BuildDetail` need a word:
+The types are in [`cloudapi/api.go`](../cloudapi/api.go). Some parts of `BuildDetail` need a word:
 
 - `rights` is what this token may do now, from the role, the scopes and the state of the build.
-- `reason` says why a build ended, or what a queued one waits for: a stop, paused signing, the budget, the plan's builds at one time, a next try, or a free machine with the number of builds before it. It is a text for people and changes while the build waits. It is empty when the build starts at this moment.
-- `cancelled_by` is the login of who cancelled the build, for apps that say it in their own language. `reason` says it in English.
+- `reason` says why a build ended, or what a queued one waits for: an approval, a stop, paused signing, the budget, the plan's builds at one time, a next try, or a free machine with the number of builds before it. It is a text for people and changes while the build waits. It is empty when the build starts at this moment.
+- `cancelled_by` is the login of who cancelled the build, and `rejection` has who rejected it with what they wrote, for apps that say it in their own language. `reason` says it in English.
+- `signed_with` names what signs the packages. While the build waits for an approval, it names all that the build would get, its own variables and files included.
 - `failure_excerpt` has up to 20 lines around the last error of a failed build, with the ids and the masked text of the log. It is empty for other builds and after the log is deleted.
+
+### Approval
+
+In a repository that [asks for it](cloud/signing.md#approve-builds-before-they-sign), a build that would get signing credentials has the status `awaiting_approval` and no machine, until an owner or admin decides. After 7 days it is `cancelled`. A build can also come back to this status from `launching`, when a credential or the setting was added after it started.
+
+`Approval` repeats `commit_sha`, `target` and `channel` of the build that the person saw, and `reason` may explain a rejection in up to 300 characters. Anything else than the build's own values gets `approval_mismatch`, as does a decision about a build that does not wait or that someone else approved. The same decision of the same person again returns the build as it is, so it needs no `Idempotency-Key`. An approved build continues in the queue with `approved_by`, and a rejected one is `cancelled` with `rejection`.
 
 ### Several targets
 

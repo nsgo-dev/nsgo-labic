@@ -47,7 +47,7 @@ type siblingPackage struct {
 	Build buildRow
 }
 
-// buildStep is one of the four stops of a build.
+// buildStep is one of the stops of a build.
 type buildStep struct {
 	Name string
 	// At is nil until the build gets there.
@@ -70,6 +70,7 @@ func packageViews(all []cloudapi.Package) []packageView {
 func stepsOf(b store.Build) []buildStep {
 	steps := []buildStep{{Name: "Queued", At: &b.CreatedAt}, {Name: "Machine", At: b.LaunchedAt}, {Name: "Building", At: b.ClaimedAt}, {Name: "Packages"}}
 	switch b.Status {
+	case store.BuildAwaitingApproval:
 	case store.BuildQueued:
 		// The time of a machine that did not start says nothing.
 		steps[0].Now, steps[1].At = true, nil
@@ -81,6 +82,11 @@ func stepsOf(b store.Build) []buildStep {
 		steps[3].At = b.FinishedAt
 	default:
 		steps[3] = buildStep{Name: stateWords[string(b.Status)], At: b.FinishedAt}
+	}
+	// An approval comes before the queue.
+	if b.ApprovalAskedAt != nil {
+		steps[0].At = b.ApprovedAt
+		steps = slices.Insert(steps, 0, buildStep{Name: "Approval", At: b.ApprovalAskedAt, Now: b.Status == store.BuildAwaitingApproval})
 	}
 	last := b.CreatedAt
 	for i := range steps {
@@ -180,6 +186,7 @@ func (s *Server) renderBuild(w http.ResponseWriter, r *http.Request, user store.
 			return
 		}
 	}
+	view.Signing = view.Detail.Signing
 	packages, files := cloudapi.SortPackages(view.Detail.Packages)
 	view.Packages, view.Files = packageViews(packages), packageViews(files)
 	if err := s.loadSiblings(ctx, view, workspace, pause != ""); err != nil {

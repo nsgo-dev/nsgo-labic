@@ -246,6 +246,7 @@ type captureBuild struct {
 	set                 string // Builds with the same one are of the same commit.
 	size                int64
 	launched, unclaimed bool
+	waits               bool // for an approval
 }
 
 func (b captureBuild) kind() string {
@@ -345,12 +346,15 @@ func (c *capturer) build(workspace int64, plan plans.Plan, user store.User, n in
 	if b.push {
 		actor = githubActor
 	}
-	system := targetOS(b.target)
+	system, waiting := targetOS(b.target), store.BuildStatus("")
+	if b.waits {
+		waiting = store.BuildAwaitingApproval
+	}
 	rate, _ := c.cfg.RateForOS(system)
 	build, err := c.store.CreateBuild(ctx, store.Build{
 		WorkspaceID: workspace, UserID: user.ID, CreatedBy: b.by, RepositoryGitHubID: b.app.id, Repository: b.app.name, InstallationGitHubID: b.app.installation, Private: b.app.private,
 		Ref: b.ref, RefKind: b.kind(), CommitSHA: commit, NSGoVersion: "v0.8.0", AppDir: ".", Target: b.target, Channel: b.channel, HostOS: system, Pool: store.PoolPlatform,
-		CreditsPerMinute: rate, RetentionDays: plan.RetentionDays, OnPush: b.push,
+		CreditsPerMinute: rate, RetentionDays: plan.RetentionDays, OnPush: b.push, Status: waiting,
 	}, store.BuildLimits{Credits: plan.Credits, Builds: plan.Builds, MaxMinutes: plan.MaxMinutes}, buildPeriodStart(time.Now()), time.Now())
 	c.ok(err)
 	c.app.auditWorkspace(ctx, workspace, actor, "build_created", buildSubject(build.ID))
@@ -703,6 +707,17 @@ func captureCustomer(t *testing.T, dir string) {
 	maren.open(team)
 	maren.page("builds-error", "/builds")
 	maren.page("build-error", "/builds/"+apiID(broken))
+
+	// A repository whose builds wait for an approval before they sign.
+	c.ok(c.store.SetSigningApproval(ctx, team, trails.id, true))
+	waiting := today(-time.Minute, captureBuild{app: trails, ref: "v2.5.1", target: "ios", channel: signing.ChannelStore, by: "priya-nand", waits: true})
+	maren.page("builds-approval", "/builds")
+	maren.page("build-approval", "/builds/"+apiID(waiting))
+	maren.page("signing-approval", "/signing?repository="+apiID(trails.id))
+	build, err := c.store.BuildByID(ctx, team, waiting)
+	c.ok(err)
+	c.ok(c.app.rejectBuild(ctx, members["jonas-weir"], build, "v2.5.1 still misses the release notes."))
+	maren.page("build-rejected", "/builds/"+apiID(waiting))
 	c.captureAccounts(maren, noor, team, personal, trails.id)
 }
 

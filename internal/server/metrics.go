@@ -104,7 +104,7 @@ func (m *metrics) wait(build store.Build, paid bool, now time.Time) {
 	if paid {
 		plan = "paid"
 	}
-	m.waited.WithLabelValues(build.HostOS, plan).Observe(now.Sub(build.CreatedAt).Seconds())
+	m.waited.WithLabelValues(build.HostOS, plan).Observe(now.Sub(build.QueuedSince()).Seconds())
 }
 
 func (m *metrics) ended(build store.Build) {
@@ -190,9 +190,9 @@ func (s *Server) stateMetrics(ctx context.Context) ([]prometheus.Metric, error) 
 	if err != nil {
 		return nil, err
 	}
-	created := map[int64]time.Time{}
+	queued := map[int64]time.Time{}
 	for _, build := range open {
-		created[build.ID] = build.CreatedAt
+		queued[build.ID] = build.QueuedSince()
 	}
 	var out []prometheus.Metric
 	gauge := func(desc *prometheus.Desc, value float64, labels ...string) {
@@ -214,11 +214,11 @@ func (s *Server) stateMetrics(ctx context.Context) ([]prometheus.Metric, error) 
 			if workspace.SigningPaused || workspace.Running >= runningPlan(workspace.Workspace).Concurrency {
 				continue
 			}
-			if at, ok := created[workspace.Builds[0].ID]; ok {
+			if at, ok := queued[workspace.Builds[0].ID]; ok {
 				oldest = max(oldest, now.Sub(at))
 			}
 		}
-		for _, status := range []store.BuildStatus{store.BuildQueued, store.BuildLaunching, store.BuildRunning} {
+		for _, status := range []store.BuildStatus{store.BuildAwaitingApproval, store.BuildQueued, store.BuildLaunching, store.BuildRunning} {
 			gauge(openBuilds, float64(counts[status]), system, string(status))
 		}
 		gauge(oldestQueued, oldest.Seconds(), system)

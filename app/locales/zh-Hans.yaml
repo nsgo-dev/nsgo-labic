@@ -101,6 +101,17 @@ onPush: "{name}，推送触发"
 credits: 额度
 openLogAtError: 打开日志
 shareLink: 分享链接
+signingCredentials: 签名凭据
+approvalNeeded: 需要所有者或管理员批准此构建。
+approvedBy: 批准人
+approve: 批准
+approveTitle: 批准此构建？
+approveBody: 构建会得到签名凭据并开始运行。
+reject: 拒绝
+rejectTitle: 拒绝此构建？
+rejectReason: 理由（可不填）
+rejectedBy: "由 {name} 拒绝。"
+rejectedBecause: "由 {name} 拒绝：{reason}"
 cancelBuild: 取消构建
 cancelTitle: 取消此构建？
 cancelBody: 构建会立即停止，之后如需要必须重新开始。

@@ -19,14 +19,14 @@ const launchLock = 727003
 const buildColumns = `id, workspace_id, coalesce(user_id, 0), created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, ref_kind, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
-	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with, sent_bytes, nsgo_version, publication`
+	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with, sent_bytes, nsgo_version, publication, approved_by, approved_at, approval_asked_at`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.RefKind, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
-		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith, &b.SentBytes, &b.NSGoVersion, &b.Publication)
+		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith, &b.SentBytes, &b.NSGoVersion, &b.Publication, &b.ApprovedBy, &b.ApprovedAt, &b.ApprovalAskedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
 	}
@@ -61,7 +61,7 @@ func buildUsage(ctx context.Context, q rowQuerier, workspaceID int64, periodStar
 		select count(*) filter (where created_at >= $2 and created_at < $3 and status <> 'error'),
 		       coalesce(sum(billed_credits) filter (where created_at >= $2 and created_at < $3), 0)::bigint,
 		       coalesce(sum(prepaid_credits) filter (where created_at >= $2 and created_at < $3), 0)::bigint,
-		       coalesce(sum(max_minutes * credits_per_minute) filter (where status in ('queued', 'launching', 'running')), 0)::bigint,
+		       coalesce(sum(max_minutes * credits_per_minute) filter (where status in ('awaiting_approval', 'queued', 'launching', 'running')), 0)::bigint,
 		       (select coalesce(sum(credits), 0)::bigint from build_credits where workspace_id = $1)
 		from builds where workspace_id = $1`, workspaceID, periodStart, periodStart.AddDate(0, 1, 0)).Scan(&u.Builds, &u.Credits, &u.PrepaidUsed, &u.Reserved, &u.Balance)
 	return u, err
@@ -151,11 +151,11 @@ func addBuild(ctx context.Context, tx pgx.Tx, b Build, limits BuildLimits, perio
 	}
 	created, err := scanBuild(tx.QueryRow(ctx, `
 		insert into builds (workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits, ref_kind, signing_policy, nsgo_version, publication)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
+			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits, ref_kind, signing_policy, nsgo_version, publication, status, approval_asked_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, case when $25 = 'awaiting_approval' then $18::timestamptz end)
 		returning `+buildColumns,
 		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
-		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits, b.RefKind, string(b.SigningPolicy), b.NSGoVersion, b.Publication))
+		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits, b.RefKind, string(b.SigningPolicy), b.NSGoVersion, b.Publication, string(b.firstStatus())))
 	if err != nil {
 		return Build{}, err
 	}
@@ -229,6 +229,20 @@ func (p *Postgres) RequeueBuild(ctx context.Context, id int64, runnerID string, 
 		returning `+buildColumns, id, runnerID, notBefore, counted))
 }
 
+func (p *Postgres) HoldBuild(ctx context.Context, id int64, runnerID string, now time.Time) (Build, error) {
+	return scanBuild(p.pool.QueryRow(ctx, `
+		update builds set status = 'awaiting_approval', approval_asked_at = $3, launch_token_hash = null, session_token_hash = null, launched_at = null, host_id = null, runner_id = ''
+		where id = $1 and runner_id = $2 and status = 'launching'
+		returning `+buildColumns, id, runnerID, now))
+}
+
+func (p *Postgres) ApproveBuild(ctx context.Context, id int64, login string, now time.Time) (Build, error) {
+	return scanBuild(p.pool.QueryRow(ctx, `
+		update builds set status = 'queued', approved_by = $2, approved_at = $3, not_before = null
+		where id = $1 and status = 'awaiting_approval'
+		returning `+buildColumns, id, login, now))
+}
+
 func (p *Postgres) OfferBuild(ctx context.Context, launchTokenHash, sessionTokenHash string) (Build, error) {
 	return scanBuild(p.pool.QueryRow(ctx, `
 		update builds set session_token_hash = $2
@@ -252,6 +266,14 @@ func (p *Postgres) TouchBuild(ctx context.Context, sessionTokenHash string, now 
 }
 
 func (p *Postgres) FinishBuild(ctx context.Context, id int64, status BuildStatus, reason string, now time.Time) (Build, bool, error) {
+	return p.finishBuild(ctx, id, status, reason, now, func(b Build) bool { return !b.Status.Terminal() })
+}
+
+func (p *Postgres) RefuseBuild(ctx context.Context, id int64, reason string, now time.Time) (Build, bool, error) {
+	return p.finishBuild(ctx, id, BuildCancelled, reason, now, func(b Build) bool { return b.Status == BuildAwaitingApproval })
+}
+
+func (p *Postgres) finishBuild(ctx context.Context, id int64, status BuildStatus, reason string, now time.Time, may func(Build) bool) (Build, bool, error) {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return Build{}, false, err
@@ -261,7 +283,7 @@ func (p *Postgres) FinishBuild(ctx context.Context, id int64, status BuildStatus
 	if err != nil {
 		return Build{}, false, err
 	}
-	if b.Status.Terminal() {
+	if !may(b) {
 		return b, false, nil
 	}
 	if status == BuildFailed && b.PlatformFault {
@@ -380,7 +402,7 @@ func (p *Postgres) CommitBuilds(ctx context.Context, build Build) ([]Build, erro
 }
 
 func (p *Postgres) OpenBuilds(ctx context.Context) ([]Build, error) {
-	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where status in ('queued', 'launching', 'running') order by id`)
+	return p.queryBuilds(ctx, `select `+buildColumns+` from builds where status in ('awaiting_approval', 'queued', 'launching', 'running') order by id`)
 }
 
 func (p *Postgres) MarkBuildReleased(ctx context.Context, id int64) error {
@@ -526,7 +548,7 @@ func (p *Postgres) SetBuildSigning(ctx context.Context, id int64, state cloudapi
 	if signedWith == nil {
 		signedWith = []string{}
 	}
-	_, err := p.pool.Exec(ctx, `update builds set signing = $2, signed_with = $3 where id = $1 and status in ('queued', 'launching', 'running')`, id, string(state), signedWith)
+	_, err := p.pool.Exec(ctx, `update builds set signing = $2, signed_with = $3 where id = $1 and status in ('awaiting_approval', 'queued', 'launching', 'running')`, id, string(state), signedWith)
 	return err
 }
 

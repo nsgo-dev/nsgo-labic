@@ -46,7 +46,7 @@ var (
 type BuildStatus string
 
 const (
-	// BuildAwaitingApproval comes before BuildQueued in repositories that ask for an approval.
+	// BuildAwaitingApproval comes before BuildQueued for builds that would sign, in repositories that ask for an approval.
 	BuildAwaitingApproval BuildStatus = "awaiting_approval"
 	BuildQueued           BuildStatus = "queued"
 	BuildLaunching        BuildStatus = "launching"
@@ -307,10 +307,14 @@ type BuildDetail struct {
 	Reason string `json:"reason"`
 	// CancelledBy is who cancelled the build, for apps that say it in their own language. It is empty when no person did.
 	CancelledBy string `json:"cancelled_by,omitempty"`
+	// ApprovedBy is who let the build use the signing credentials, in repositories that ask for an approval.
+	ApprovedBy string `json:"approved_by,omitempty"`
+	// Rejection is set when an admin rejected the build.
+	Rejection *Rejection `json:"rejection,omitempty"`
 	// FailureExcerpt is up to 20 lines of the log around the last error of a failed build.
 	FailureExcerpt []LogLine `json:"failure_excerpt"`
 	Packages       []Package `json:"packages"`
-	// SignedWith describes the credentials that sign the packages.
+	// SignedWith describes the credentials that sign the packages. While the build waits for an approval, it names all that the build would get, variables and files included.
 	SignedWith []string    `json:"signed_with"`
 	Rights     BuildRights `json:"rights"`
 }
@@ -376,6 +380,12 @@ type Approval struct {
 	Channel   string `json:"channel"`
 	// Reason explains a rejection.
 	Reason string `json:"reason,omitempty"`
+}
+
+// Rejection says who rejected a build. Reason is what they wrote, or empty.
+type Rejection struct {
+	By     string `json:"by"`
+	Reason string `json:"reason"`
 }
 
 type LogLine struct {
