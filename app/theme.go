@@ -21,15 +21,15 @@ func onGlass(cx *core.Scope) bool {
 	return onIOS(cx) && (v.Major == 0 || v.Major >= 26)
 }
 
-// setTheme gives the app UIKit's own colors, by the names UIKit has for them, and the purple of the app's mark as its tint.
+// setTheme gives the app UIKit's own colors, by the names UIKit has for them, and Cloud blue as its tint.
 func setTheme(cx *core.Scope) {
 	t := core.DefaultTheme()
 	light, dark := &t.Light, &t.Dark
 	// systemGroupedBackground, secondarySystemGroupedBackground, label, secondaryLabel and separator.
 	light.Background, light.Surface, light.Text, light.TextMuted, light.Border = core.RGB(0xf2f2f7), core.RGB(0xffffff), core.RGB(0x000000), core.RGBA(0x3c3c43, 0.6), core.RGBA(0x3c3c43, 0.29)
 	dark.Background, dark.Surface, dark.Text, dark.TextMuted, dark.Border = core.RGB(0x000000), core.RGB(0x1c1c1e), core.RGB(0xffffff), core.RGBA(0xebebf5, 0.6), core.RGBA(0x545458, 0.6)
-	light.Accent, light.AccentHover, light.AccentPressed, light.AccentText = core.RGB(0x6d4aea), core.RGB(0x5f3ddb), core.RGB(0x5231c6), core.RGB(0xffffff)
-	dark.Accent, dark.AccentHover, dark.AccentPressed, dark.AccentText = core.RGB(0xa78bfa), core.RGB(0xb7a0fb), core.RGB(0x957bdf), core.RGB(0x0b0b12)
+	light.Accent, light.AccentHover, light.AccentPressed, light.AccentText = core.RGB(0x0067d8), core.RGB(0x005bbb), core.RGB(0x004fa8), core.RGB(0xffffff)
+	dark.Accent, dark.AccentHover, dark.AccentPressed, dark.AccentText = core.RGB(0x64b5ff), core.RGB(0x8acaff), core.RGB(0x459eee), core.RGB(0x0b0b12)
 	// systemGreen, systemRed and systemOrange.
 	light.Success, light.Danger, light.Warning = core.RGB(0x34c759), core.RGB(0xff3b30), core.RGB(0xff9500)
 	dark.Success, dark.Danger, dark.Warning = core.RGB(0x30d158), core.RGB(0xff453a), core.RGB(0xff9f0a)

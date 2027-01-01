@@ -119,6 +119,11 @@ Simple Icons (icons.svg: github, p-android, p-linux)
 CC0 1.0 Universal, https://creativecommons.org/publicdomain/zero/1.0. The logos are trademarks of their owners and only name the systems and the service they belong to.
 
 ----
-Our own (icons.svg: p-windows, the states s-*, mark and cloud-mark)
+NSGo ring and speed lines (icons.svg: mark and cloud-mark, favicon.svg)
+
+Adapted from nsgo-dev/nsgo examples/gallery/assets/logo-light.svg. Copyright 2026 ONEO. Apache License 2.0.
+
+----
+Our own (icons.svg: p-windows, the states s-*)
 
 Apache License 2.0, like the rest of this repository.

@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="welcome{{if not .BuildsEnabled}} alone{{end}}">
 <div class="gate">
-<svg class="mark" aria-hidden="true"><use href="/static/icons.svg#mark"/></svg>
+{{if not .BuildsEnabled}}<svg class="mark" aria-hidden="true"><use href="/static/icons.svg#mark"/></svg>{{end}}
 <h1>Sign in to {{.Brand}}</h1>
 <p>It reads only the repositories that you select when you install the GitHub App.</p>
 <a class="btn primary big wide" href="/auth/start">{{icon "github"}}Continue with GitHub</a>

@@ -157,7 +157,7 @@ form.pair-acts .btn { flex: 1; }
 .welcome.alone { grid-template-columns: minmax(0, 400px); justify-content: center; }
 .welcome h1 { font-size: 34px; line-height: 40px; letter-spacing: -0.04em; }
 .welcome .btn { margin-top: 28px; }
-.welcome .scene { max-width: 600px; justify-self: end; }
+.welcome .scene { max-width: 460px; justify-self: center; }
 
 /* ---- Narrow windows ---- */
 

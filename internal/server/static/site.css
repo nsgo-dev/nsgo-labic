@@ -7,7 +7,6 @@
 .site-bar > div, .site-foot > div, .site-main, .preview > span { width: 100%; max-width: 1168px; margin-inline: auto; padding-inline: var(--gutter); }
 .site-bar > div { display: flex; align-items: center; gap: 28px; height: 60px; }
 .site-bar .brand { padding: 0; }
-.site-bar .brand > svg { stroke: var(--canvas); }
 .site-bar nav { display: flex; gap: 22px; align-self: stretch; }
 .site-bar nav a { display: flex; align-items: center; color: var(--ink-2); }
 .site-bar nav a:hover { color: var(--ink); }

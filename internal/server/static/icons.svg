@@ -74,6 +74,14 @@
 <symbol id="s-failed" viewBox="0 0 16 16" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.75" fill="currentColor" stroke="none"/><path d="m5.8 5.8 4.4 4.4m0-4.4-4.4 4.4"/></symbol>
 <symbol id="s-cancelled" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="m4.2 11.8 7.6-7.6"/></symbol>
 <symbol id="s-error" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2 14.3 13.2H1.7z"/><path d="M8 6.6v3M8 11.3v.01"/></symbol>
-<symbol id="mark" viewBox="0 0 1024 1024"><rect width="1024" height="1024" rx="230" fill="#0b0b12"/><path d="M320 716c-88 0-152-62-152-144 0-76 56-136 130-143 24-96 108-163 212-163 112 0 203 76 220 181 72 10 126 66 126 137 0 76-62 132-142 132z" fill="#a78bfa"/><path d="M452 442l-92 92 92 92M572 442l92 92-92 92" fill="none" stroke="#0b0b12" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-<symbol id="cloud-mark" viewBox="156 254 732 474"><path d="M320 716c-88 0-152-62-152-144 0-76 56-136 130-143 24-96 108-163 212-163 112 0 203 76 220 181 72 10 126 66 126 137 0 76-62 132-142 132z" fill="currentColor" stroke="none"/><path d="M448 424l-104 104 104 104M576 424l104 104-104 104" fill="none" stroke-width="66" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="mark" stroke="none" viewBox="0 0 1024 1024">
+  <!-- NSGo symbol adapted from nsgo-dev/nsgo examples/gallery/assets/logo-light.svg. Copyright 2026 ONEO. Apache-2.0. -->
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0.24" y2="1"><stop offset="0" stop-color="#20ABFF"/><stop offset="1" stop-color="#0064E6"/></linearGradient></defs>
+  <rect width="1024" height="1024" rx="230" fill="url(#sky)"/>
+  <g transform="translate(512 512) scale(6.35) translate(-50 -62) skewX(-10)" fill="#FFFFFF">
+    <g fill="#BAEBFF"><rect x="12.5" y="40.5" width="26" height="11" rx="5.5"/><rect x="2.5" y="56.5" width="36" height="11" rx="5.5"/><rect x="16.5" y="72.5" width="22" height="11" rx="5.5"/></g>
+    <path d="M68 23H88A25 25 0 0 1 113 48V76A25 25 0 0 1 88 101H68A25 25 0 0 1 43 76V48A25 25 0 0 1 68 23ZM68 37A11 11 0 0 0 57 48V76A11 11 0 0 0 68 87H88A11 11 0 0 0 99 76V48A11 11 0 0 0 88 37Z"/>
+  </g>
+</symbol>
+<symbol id="cloud-mark" viewBox="-10 21 116 82"><g transform="skewX(-10)" fill="currentColor" stroke="none"><rect x="12.5" y="40.5" width="26" height="11" rx="5.5"/><rect x="2.5" y="56.5" width="36" height="11" rx="5.5"/><rect x="16.5" y="72.5" width="22" height="11" rx="5.5"/><path d="M68 23H88A25 25 0 0 1 113 48V76A25 25 0 0 1 88 101H68A25 25 0 0 1 43 76V48A25 25 0 0 1 68 23ZM68 37A11 11 0 0 0 57 48V76A11 11 0 0 0 68 87H88A11 11 0 0 0 99 76V48A11 11 0 0 0 88 37Z"/></g></symbol>
 </svg>

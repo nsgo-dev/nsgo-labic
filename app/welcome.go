@@ -120,7 +120,7 @@ func (s *signIn) first(cx *core.Scope) base.NavPage {
 	}}}
 }
 
-// mark is the app's sign: the L of the site on its tile.
+// mark is the app's sign: the NSGo ring on the Cloud tile.
 func mark(size core.Points) core.Node {
 	return core.Icon{SVGFunc: markSVG, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}}
 }

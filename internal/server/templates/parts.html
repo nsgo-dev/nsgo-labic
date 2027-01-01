@@ -45,10 +45,14 @@
 {{define "log-lines"}}{{range .}}<li id="L{{.Number}}"{{if .First}} class="hit"{{else if .Step}} class="k"{{end}}><a href="#L{{.Number}}" aria-label="Line {{.Number}}">{{.Number}}</a><span>{{.Text}}</span></li>{{end}}{{end}}
 
 {{/* The cloud with the tiles of the systems hanging from it, for the first visit and for signing in. */}}
+{{define "scene-cloud"}}
+<svg x="22" y="0" width="576" height="377" viewBox="168 266 688 450"><path class="cloud" d="M320 716c-88 0-152-62-152-144 0-76 56-136 130-143 24-96 108-163 212-163 112 0 203 76 220 181 72 10 126 66 126 137 0 76-62 132-142 132z"/><use class="cloud-logo" href="/static/icons.svg#cloud-mark" x="353" y="392" width="300" height="212"/></svg>
+{{end}}
+
 {{define "scene"}}
 <svg class="scene" viewBox="0 0 620 574" role="img" aria-label="One cloud delivers packages for every system">
 <path class="ray" d="M84 300V387M186 300V466M282 300V407M366 300V490M456 300V404M540 300V470"/>
-<svg x="22" y="0" width="576" height="377" viewBox="168 266 688 450"><path class="cloud" d="M320 716c-88 0-152-62-152-144 0-76 56-136 130-143 24-96 108-163 212-163 112 0 203 76 220 181 72 10 126 66 126 137 0 76-62 132-142 132z"/><path class="cut" d="M452 442l-92 92 92 92M572 442l92 92-92 92"/></svg>
+{{template "scene-cloud"}}
 <rect class="f-android" x="49" y="399" width="70" height="70" rx="35"/><svg class="on" x="62.3" y="412.3" width="43.4" height="43.4"><use href="/static/icons.svg#p-android"/></svg>
 <rect class="f-apple" x="144" y="478" width="84" height="84" rx="23.5"/><svg class="on apple" x="162.5" y="496.5" width="47" height="47"><use href="/static/icons.svg#smartphone"/></svg>
 <rect class="f-windows" x="255" y="419" width="54" height="54" rx="7.6"/><svg class="on windows" x="268" y="432" width="28" height="28"><use href="/static/icons.svg#p-windows"/></svg>

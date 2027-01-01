@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,4 +58,13 @@ test("build forms keep choices, prices and validation in sync", async (t) => {
   assert.ok(await visible(".composer"));
   assert.ok(await visible("#refused"));
   assert.deepEqual(browser.consoleErrors, []);
+});
+
+test("the console and phone share one Cloud tile, with the launcher mask left to the OS", () => {
+  const asset = (path) => readFileSync(new URL("../" + path, import.meta.url), "utf8").trim();
+  const tile = asset("internal/server/static/favicon.svg");
+  const symbol = tile.replace('<svg xmlns="http://www.w3.org/2000/svg"', '<symbol id="mark" stroke="none"').replace("</svg>", "</symbol>");
+  assert.ok(asset("internal/server/static/icons.svg").includes(symbol));
+  assert.equal(asset("app/assets/mark.svg"), tile);
+  assert.equal(asset("app/assets/Icon.svg"), tile.replace(' rx="230"', ""));
 });
