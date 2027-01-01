@@ -351,7 +351,7 @@ credits of the month   leads to Billing
 
 ### Scripts
 
-`theme.js` and `shell.js` run in the head, before the first paint. `ui.js` works from attributes:
+`theme.js` and `shell.js` run in the head, before the first paint. `ui.js` sends each form once and shows a ring in its button until the next page is there. The rest works from attributes:
 
 | Attribute | Effect |
 |---|---|
@@ -359,6 +359,7 @@ credits of the month   leads to Billing
 | `data-auto` on a form that filters | Submits when a value changes, and hides the button |
 | `data-save` on a form that changes something | Shows the button only while the value is not the stored one |
 | `data-seconds` | Goes on counting a running time |
+| `data-wait` on a button | Turns it off for that many seconds and counts them down |
 | `data-branch-of` on a select | Proposes the default branch of the chosen repository in the input with that id |
 | `data-minutes` on a form with targets | Updates the selection, action and reservation from the checked targets, their `data-rate` and the chosen host pool. Build forms also check host and store compatibility before submitting |
 

@@ -128,6 +128,7 @@ func link(address string) template.HTML {
 var scriptTexts = []string{
 	"Copied", "{n} selected", "{n} targets", "Choose targets", "Start {n} builds", "Start build",
 	"{target} requires NSGo Cloud.", "{target} requires your build hosts.", "{target} has no app store package.", "Choose at least one target.",
+	"Send again in {n} s",
 }
 
 // scriptWords is the translation of scriptTexts as JSON. The scripts fall back to their own English.

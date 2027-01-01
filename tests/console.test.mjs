@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -53,6 +53,30 @@ test("build forms keep choices, prices and validation in sync", async (t) => {
     assert.equal(await visible("[data-target-error]"), false);
     assert.ok(await evaluate("document.documentElement.scrollWidth <= innerWidth"));
   }
+  // A form goes out once, and its button says so. A code for an address needs a minute before the next one.
+  await navigate(server.url + "/account-new.html");
+  const sent = await evaluate(`(() => {
+    const form = document.querySelector('form[action="/workspace/email"]');
+    form.elements.address.value = "noor@example.com";
+    const passed = [];
+    addEventListener("submit", (event) => { passed.push(!event.defaultPrevented); event.preventDefault(); });
+    const button = form.querySelector("button");
+    for (const _ of [1, 2, 3]) form.requestSubmit(button);
+    const busy = button.getAttribute("aria-busy");
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    form.requestSubmit(button);
+    return { passed, busy };
+  })()`);
+  assert.deepEqual(sent, { passed: [true, false, false, true], busy: "true" });
+  const again = '[...document.querySelectorAll("[data-wait]")].map((button) => [button.disabled, button.textContent])';
+  const page = readFileSync(join(pages, "account-code.html"), "utf8");
+  assert.match(page, /data-wait="\d+"/);
+  writeFileSync(join(pages, "account-wait.html"), page.replace(/data-wait="\d+"/, 'data-wait="1"'));
+  await navigate(server.url + "/account-wait.html");
+  assert.deepEqual(await evaluate(again), [[true, "Send again in 1 s"]]);
+  for (let i = 0; i < 50 && (await evaluate(again))[0][0]; i++) await new Promise((done) => setTimeout(done, 100));
+  assert.deepEqual(await evaluate(again), [[false, "Send code"]]);
+
   await resize(390, 844);
   await navigate(server.url + "/builds-refused.html");
   assert.ok(await visible(".composer"));

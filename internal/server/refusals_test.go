@@ -458,7 +458,13 @@ func TestEveryRefusalHasACode(t *testing.T) {
 			c.app.UseMail(&fakeMailer{})
 			for range emailCodesAtOnce {
 				c.must(t, c.app.setEmail(c.ctx, c.user, "a@example.com", i18n.English))
+				c.app.codeWaits.end(c.user.ID)
 			}
+			return c.app.setEmail(c.ctx, c.user, "a@example.com", i18n.English)
+		}},
+		{"two email codes in a minute", "", cloudapi.CodeRateLimited, "", func(t *testing.T, c *refusalCase) error {
+			c.app.UseMail(&fakeMailer{})
+			c.must(t, c.app.setEmail(c.ctx, c.user, "a@example.com", i18n.English))
 			return c.app.setEmail(c.ctx, c.user, "a@example.com", i18n.English)
 		}},
 		{"mail server is down", "", cloudapi.CodeMailUnsent, "", func(_ *testing.T, c *refusalCase) error {

@@ -30,7 +30,7 @@
 <form class="inline" method="post" action="/workspace/email">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label class="field wide-field"><span class="sr">{{t "Email address"}}</span><input type="email" name="address" value="{{$form.Value "email" "address" .Pending}}" required maxlength="254" autocomplete="email" {{$form.Invalid "email" "address"}}></label>
-<button class="btn{{if not (or .Address .Pending)}} primary{{end}}" type="submit">{{t "Send code"}}</button>
+<button class="btn{{if not (or .Address .Pending)}} primary{{end}}" type="submit"{{with $page.CodeWait}} data-wait="{{.}}"{{end}}>{{t "Send code"}}</button>
 {{with $form.At "email" "address"}}{{template "field-error" .}}{{end}}
 </form></div></div>
 </div>

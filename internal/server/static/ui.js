@@ -66,6 +66,37 @@
     sync();
   }
 
+  // A form is sent once: its button turns until the next page is there. The form works again when the browser comes back to the page, or when no answer came.
+  document.addEventListener("submit", (event) => {
+    const [form, button] = [event.target, event.submitter];
+    if (event.defaultPrevented || form.method !== "post") return;
+    if (form.hasAttribute("data-sent")) {
+      event.preventDefault();
+      return;
+    }
+    const release = () => {
+      form.removeAttribute("data-sent");
+      button?.removeAttribute("aria-busy");
+    };
+    form.setAttribute("data-sent", "");
+    button?.setAttribute("aria-busy", "true");
+    addEventListener("pageshow", release, { once: true });
+    setTimeout(release, 30000);
+  });
+
+  // A button that can be used again after data-wait seconds. The server refuses it until then too.
+  for (const button of document.querySelectorAll("[data-wait]")) {
+    const [label, start] = [button.textContent, performance.now()];
+    const tick = () => {
+      const left = Math.ceil(Number(button.dataset.wait) - (performance.now() - start) / 1000);
+      button.disabled = left > 0;
+      button.textContent = left > 0 ? say("Send again in {n} s", { n: left }) : label;
+      if (left <= 0) clearInterval(timer);
+    };
+    const timer = setInterval(tick, 1000);
+    tick();
+  }
+
   // Goes on counting the time of what runs, from the seconds that the server wrote.
   const counters = [...document.querySelectorAll("[data-seconds]")];
   if (counters.length > 0) {
