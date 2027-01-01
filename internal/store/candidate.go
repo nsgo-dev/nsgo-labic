@@ -17,7 +17,12 @@ func (t BuildTrigger) Candidate(ref string) (string, string) {
 	if i < 0 {
 		return "", ""
 	}
-	tag, n := ref[:i], ref[i+len("-build."):]
+	// A retry tag pins a different commit for the same unuploaded archive number. Never include the attempt in the store upload reservation or the IPA version check.
+	tag := ref[:i]
+	n, attempt, retry := strings.Cut(ref[i+len("-build."):], ".")
+	if retry && !candidateNumber.MatchString(attempt) {
+		return "", ""
+	}
 	if t.Target != "ios" || !candidateNumber.MatchString(n) {
 		return "", ""
 	}
