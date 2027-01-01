@@ -50,44 +50,13 @@ on a Linux host, so a Windows package normally costs the Linux rate.
 | Package and log retention | 7 days | 30 days | 90 days | 365 days |
 | Runners | shared pool | shared pool | shared pool | self-hosted option |
 
-`internal/plans` holds these numbers, and the pages and `labic-server check` use them from there. A test compares this table with it. Storage, downloads and egress are first values from the cost model below, not from measurements.
+`internal/plans` holds these numbers, and the pages and `labic-server check` use them from there. A test compares this table with it. Storage, downloads and egress are first values and can change.
 
 Credits reset on the first day of each UTC month and do not roll over. When they run out, new builds are refused; there is no surprise bill. Starter and Team can buy prepaid credits at **$15 for 1,000** ($0.09 per macOS minute). They are used after the plan's credits, do not expire, and lift the monthly number of builds while some are left. Without a paid plan they wait: a team cannot build at all, and a personal workspace can use them only for what the free plan builds. The Billing page and Checkout say so before the payment.
 
 For comparison: Expo EAS charges $19 and $199 per month plus usage, and
 Codemagic charges $0.095 per macOS minute and $0.045 per Linux or Windows
 minute.
-
-### Cost model
-
-Figures are in US dollars. *Published* prices were read in December 2026;
-*assumed* values must be replaced with invoices before launch.
-
-| Input | Value | Kind |
-|-------|-------|------|
-| GCP `e2-standard-4`, us-central1, on demand | $0.134/hour, $0.0022/min | third-party price list |
-| GCP internet egress, premium tier | $0.12/GiB | published |
-| Package storage | $0.02/GiB a month | assumed: a standard bucket; the store is not chosen yet |
-| Build of a small app on that machine | $0.005 in total, for 127 seconds of machine time | measured: 6 builds in December 2026, list prices, without egress |
-| Fully loaded Linux minute | $0.005 | assumed: VM price doubled for boot, teardown, disk and package egress, then rounded up |
-| macOS host | $1.00/hour | assumed; no provider quote yet |
-| macOS host utilisation | 25% | assumed; macOS hosts are leased for at least 24 hours |
-| Fully loaded macOS minute | $0.067, $0.011 per credit | derived |
-| Stripe card fee and Billing | 2.9% + $0.30, and 0.7% | published; domestic US cards |
-
-Margins if a customer uses **every** included credit:
-
-| Plan | All Linux: cost | Gross margin | All macOS: cost | Gross margin |
-|------|-----------------|--------------|-----------------|--------------|
-| Free | $0.50 | cost of acquisition | not offered | - |
-| Starter, $19 | $3.00 + $0.98 fees | 79% | $6.67 + $0.98 fees | 60% |
-| Team, $149 | $20.00 + $5.66 fees | 83% | $44.40 + $5.66 fees | 66% |
-| Prepaid, per credit | $0.005 | 67% before fees | $0.011 | 26% before fees |
-
-These margins exclude support, tax, the always-on control plane and engineering
-time. macOS utilisation is the largest risk: at 10%, a macOS minute costs $0.167
-and Starter used only for macOS falls to about 7%. macOS therefore opens only
-once hosts are contracted, with a waiting list instead of idle machines. [`LABIC_BUILD_APPLE`](builds.md#apple-targets) switches between the two.
 
 ### Usage beside credits
 
@@ -303,7 +272,7 @@ Included:
 
 - Connect a private repository, start a build, follow its log, download packages
 - Linux, Windows, Android and web targets from Linux machines
-- macOS, iOS, tvOS and watchOS targets from [build hosts](build-hosts.md), behind a waiting list
+- macOS, iOS, tvOS and watchOS targets from [build hosts](build-hosts.md), behind a waiting list until hosts are contracted ([`LABIC_BUILD_APPLE`](builds.md#apple-targets))
 - One disposable runner per build, through Docker for demonstrations, GCP, or a
   virtual machine on a build host
 - Workspaces with members and roles
@@ -342,20 +311,19 @@ The iOS and Android app is in [`app/`](../app) and described in [`phone-app.md`]
    repositories.
 2. Make the network with `deploy/gcp-network.sh` in the dedicated project, [publish the runner image](builds.md#image), and write down the time from a machine's start to its packages with and without the caches.
 3. Create the [signing key](deploy.md#create-the-signing-key) in Cloud KMS, and the package bucket with encryption and lifecycle rules.
-4. Replace assumed costs with measured ones.
-5. Create the live Stripe account, prices, tax settings and refund policy. Check
+4. Create the live Stripe account, prices, tax settings and refund policy. Check
    with a lawyer whether rules for prepaid payment instruments, such as Japan's
    Payment Services Act, apply to credits that do not expire.
-6. Publish terms, a privacy policy and a data processing agreement. The site needs the addresses of the first two and their version from the preview on, and records who [accepted](builds.md#acceptance-of-the-terms) them.
-7. Commission an external security review of runner isolation and secrets.
-8. Watch the service from outside, run a restore drill, and name who answers alerts. [`deploy.md`](deploy.md) and [`runbook.md`](runbook.md) hold the rest.
+5. Publish terms, a privacy policy and a data processing agreement. The site needs the addresses of the first two and their version from the preview on, and records who [accepted](builds.md#acceptance-of-the-terms) them.
+6. Commission an external security review of runner isolation and secrets.
+7. Watch the service from outside, run a restore drill, and name who answers alerts. [`deploy.md`](deploy.md) and [`runbook.md`](runbook.md) hold the rest.
 
 ## Roadmap
 
 | Phase | Work |
 |-------|------|
-| 1. Private beta | Items 1 to 4 above, terms and a privacy policy, invited customers |
-| 2. Paid launch | Items 5 to 8, build caches isolated per repository |
+| 1. Private beta | Items 1 to 3 above, terms and a privacy policy, invited customers |
+| 2. Paid launch | Items 4 to 7, build caches isolated per repository |
 | 3. Apple | Contracted macOS hosts, TestFlight upload |
 | 4. Teams | Approval of single builds before they sign |
 | 5. Enterprise | SSO, SLA |
