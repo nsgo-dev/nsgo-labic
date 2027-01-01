@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -22,8 +21,6 @@ import (
 )
 
 const FastlaneVersion = "2.243.1"
-
-var VersionTag = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
 
 // Submit runs only a trusted executable with a fresh home and no checkout or build environment. Store tool output can contain credentials and is never forwarded to build logs.
 func Submit(ctx context.Context, tool string, vault *secretbox.Vault, packages blob.Store, arts []store.BuildArtifact, tr store.BuildTrigger, tag string) (string, error) {
@@ -58,10 +55,10 @@ func Submit(ctx context.Context, tool string, vault *secretbox.Vault, packages b
 }
 
 func prepareSubmission(ctx context.Context, dir string, packages blob.Store, arts []store.BuildArtifact, tr store.BuildTrigger, tag string, auth Authorization) ([]string, error) {
-	if !VersionTag.MatchString(tag) {
+	version := tr.ReleaseVersion(tag)
+	if version == "" {
 		return nil, errors.New("not a release tag")
 	}
-	version := tag[1:]
 	ext := ".aab"
 	if tr.Target == "ios" {
 		ext = ".ipa"

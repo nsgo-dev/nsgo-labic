@@ -4,13 +4,40 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
 
+var versionTag = regexp.MustCompile(`^v(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$`)
+
+// ReleaseVersion is the store version for an authorized tag, or empty for a tag outside this connection's scope.
+func (t BuildTrigger) ReleaseVersion(ref string) string {
+	if t.Pattern != "v*" {
+		if t.AppDir == "" || t.AppDir == "." || t.Pattern != t.AppDir+"/v*" {
+			return ""
+		}
+		var ok bool
+		ref, ok = strings.CutPrefix(ref, t.AppDir+"/")
+		if !ok {
+			return ""
+		}
+	}
+	if !versionTag.MatchString(ref) {
+		return ""
+	}
+	return ref[1:]
+}
+
 // PublicationOwner binds the encrypted store key to one authorized project and store.
 func (t BuildTrigger) PublicationOwner() string {
-	return fmt.Sprintf("publish:%d:%d:%d:%s:%s:%s", t.WorkspaceID, t.UserID, t.RepositoryGitHubID, t.Target, t.StoreApp, t.AppDir)
+	owner := fmt.Sprintf("publish:%d:%d:%d:%s:%s:%s", t.WorkspaceID, t.UserID, t.RepositoryGitHubID, t.Target, t.StoreApp, t.AppDir)
+	// Preserve the binding of existing repository-wide connections.
+	if t.Pattern != "v*" {
+		owner += ":" + t.Pattern
+	}
+	return owner
 }
 
 // ClaimPublication commits a unique fence before contacting either store. Never replay an ambiguous external write after a crash.
@@ -44,8 +71,8 @@ func (p *Postgres) ClaimPublication(ctx context.Context, target string) (Build, 
 		return Build{}, t, err
 	}
 	state := "stopped"
-	if err == nil && b.OnPush && b.RefKind == RefTag && b.Channel == "store" && b.Signing == "signed" && b.SigningPolicy == "required" {
-		result, err := tx.Exec(ctx, `insert into store_submissions(workspace_id,target,store_app,version_tag,build_id) values ($1,$2,$3,$4,$5) on conflict do nothing`, b.WorkspaceID, b.Target, t.StoreApp, b.Ref, id)
+	if version := t.ReleaseVersion(b.Ref); err == nil && version != "" && b.OnPush && b.RefKind == RefTag && b.Channel == "store" && b.Signing == "signed" && b.SigningPolicy == "required" {
+		result, err := tx.Exec(ctx, `insert into store_submissions(workspace_id,target,store_app,version_tag,build_id) values ($1,$2,$3,$4,$5) on conflict do nothing`, b.WorkspaceID, b.Target, t.StoreApp, "v"+version, id)
 		if err != nil {
 			return Build{}, t, err
 		}

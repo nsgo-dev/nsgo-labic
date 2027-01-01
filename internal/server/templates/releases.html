@@ -15,7 +15,7 @@
 <h2>Connected apps</h2>
 <div class="release-list">
 {{range $page.Rows}}{{$project:=.}}{{range .Triggers}}
-<div>{{tile .Target "l"}}<span><b>{{.StoreApp}}</b><small>{{$project.Repository}}{{if ne .AppDir "."}} / {{.AppDir}}{{end}} · {{if eq .Target "ios"}}App Store{{else}}Google Play{{end}}</small></span>
+<div>{{tile .Target "l"}}<span><b>{{.StoreApp}}</b><small>{{$project.Repository}}{{if ne .AppDir "."}} / {{.AppDir}}{{end}} · <code>{{.Pattern}}</code> · {{if eq .Target "ios"}}App Store{{else}}Google Play{{end}}</small></span>
 {{if $.Shell.IsOwner}}<button type="button" class="btn small" popovertarget="pause-{{.ID}}">Disconnect</button>
 <div class="dialog" id="pause-{{.ID}}" popover role="dialog" aria-labelledby="stop-{{.ID}}"><h2 id="stop-{{.ID}}">Disconnect {{.StoreApp}}?</h2><p>This removes the publishing key and stops future submissions. Submissions already in progress may finish.</p>
 <form class="acts" method="post" action="/triggers/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$workspace.ID}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="return" value="releases"><button type="button" class="btn" popovertarget="pause-{{.ID}}" popovertargetaction="hide">Cancel</button><button class="btn danger">Disconnect</button></form></div>{{end}}</div>
@@ -30,6 +30,7 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="workspace" value="{{$workspace.ID}}">
 <div class="form-row"><label class="field"><span>GitHub repository</span><select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID ($form.Value "publish" "repository" "")}} selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
 <label class="field"><span>Directory containing nsgo.yaml</span><input name="app_dir" value="{{$form.Value "publish" "app_dir" "."}}" class="mono" required></label></div>
+<label class="publish-consent"><input type="checkbox" name="tag_scope" value="directory" {{if eq ($form.Value "publish" "tag_scope" "") "directory"}}checked{{end}}> Use only tags prefixed with the app directory, such as <code>apps/notes/v1.2.3</code></label>
 <div class="form-row destinations">
 <fieldset><legend>{{tile "ios" "l"}}App Store</legend>
 <label class="field"><span>Bundle ID</span><input name="ios_id" autocomplete="off" value="{{$form.Value "publish" "ios_id" ""}}"></label>

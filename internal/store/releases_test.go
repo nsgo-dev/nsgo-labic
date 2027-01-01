@@ -23,7 +23,7 @@ func TestPostgresStoreRelease(t *testing.T) {
 		t.Fatal(err)
 	}
 	create := func(delivery, tag string) Build {
-		b, err := st.CreateBuild(ctx, Build{WorkspaceID: w.ID, UserID: u.ID, RepositoryGitHubID: 5, Repository: "org/notes", AppDir: ".", Target: tr.Target, Channel: tr.Channel, Pool: tr.Pool, HostOS: OSMacOS, Ref: tag, RefKind: RefTag, OnPush: true, TriggerID: tr.ID, DeliveryID: delivery, Publication: "pending", SigningPolicy: tr.SigningPolicy}, BuildLimits{Credits: -1, Builds: -1, MaxMinutes: 5}, MonthStart(now), now)
+		b, err := st.CreateBuild(ctx, Build{WorkspaceID: w.ID, UserID: u.ID, RepositoryGitHubID: 5, Repository: "org/notes", AppDir: tr.AppDir, Target: tr.Target, Channel: tr.Channel, Pool: tr.Pool, HostOS: OSMacOS, Ref: tag, RefKind: RefTag, OnPush: true, TriggerID: tr.ID, DeliveryID: delivery, Publication: "pending", SigningPolicy: tr.SigningPolicy}, BuildLimits{Credits: -1, Builds: -1, MaxMinutes: 5}, MonthStart(now), now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -57,5 +57,18 @@ func TestPostgresStoreRelease(t *testing.T) {
 	}
 	if b, _, err := st.ClaimPublication(ctx, "ios"); err != nil || b.ID != 0 {
 		t.Fatal("revoked release", err)
+	}
+	tr.AppDir, tr.Pattern = "examples/gallery", "examples/gallery/v*"
+	tr, err = st.CreateBuildTrigger(ctx, tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create("delivery4", "examples/gallery/v1.2.3")
+	if b, _, err := st.ClaimPublication(ctx, "ios"); err != nil || b.ID != 0 {
+		t.Fatal("reconnecting with a different tag scope replayed a published version", err)
+	}
+	next := create("delivery5", "examples/gallery/v1.2.5")
+	if b, _, err := st.ClaimPublication(ctx, "ios"); err != nil || b.ID != next.ID {
+		t.Fatal("missing next scoped release", err)
 	}
 }

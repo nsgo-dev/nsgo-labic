@@ -14,7 +14,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
-	"github.com/nsgo-dev/nsgo-labic/internal/publish"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -80,7 +79,7 @@ func (s *Server) matchingTriggers(ctx context.Context, push store.PushEvent) ([]
 	triggers, err := s.store.RepositoryTriggers(ctx, push.RepositoryGitHubID)
 	return slices.DeleteFunc(triggers, func(t store.BuildTrigger) bool {
 		matches, err := path.Match(t.Pattern, push.Ref)
-		return (t.StoreApp != "" && (push.RefKind != store.RefTag || !publish.VersionTag.MatchString(push.Ref))) || t.RefKind != push.RefKind || !matches || err != nil || t.CreatedAt.After(push.ReceivedAt)
+		return (t.StoreApp != "" && (push.RefKind != store.RefTag || t.ReleaseVersion(push.Ref) == "")) || t.RefKind != push.RefKind || !matches || err != nil || t.CreatedAt.After(push.ReceivedAt)
 	}), err
 }
 
@@ -175,7 +174,7 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 		if !s.cfg.Builds.Publishing {
 			return refused(refuse(cloudapi.CodeForbiddenRole, "Store publishing is disabled."))
 		}
-		if member.Role != store.RoleOwner || push.RefKind != store.RefTag || !publish.VersionTag.MatchString(push.Ref) || trigger.Channel != "store" || trigger.SigningPolicy != cloudapi.SigningRequired {
+		if member.Role != store.RoleOwner || push.RefKind != store.RefTag || trigger.ReleaseVersion(push.Ref) == "" || trigger.Channel != "store" || trigger.SigningPolicy != cloudapi.SigningRequired {
 			return refused(refuse(cloudapi.CodeForbiddenRole, "This tag has no active release authorization."))
 		}
 		build.Publication = "pending"

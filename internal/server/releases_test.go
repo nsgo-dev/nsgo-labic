@@ -52,6 +52,11 @@ func TestStoreReleaseTags(t *testing.T) {
 }
 
 func TestEnableStoreRelease(t *testing.T) {
+	t.Run("repository", func(t *testing.T) { testEnableStoreRelease(t, ".", "") })
+	t.Run("directory", func(t *testing.T) { testEnableStoreRelease(t, "examples/gallery", "examples/gallery/") })
+}
+
+func testEnableStoreRelease(t *testing.T, dir, prefix string) {
 	h := buildHarnessWith(t, "", "starter", func(b *config.Builds) { b.Publishing = true })
 	h.platformHost(t)
 	h.github.repos["alice-token"][10][0].Permissions.Push = true
@@ -76,6 +81,10 @@ func TestEnableStoreRelease(t *testing.T) {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)
 		fields := h.form(t, url.Values{"ios_id": {"dev.example.notes"}, "android_arm64_id": {"dev.example.notes"}, "locale": {"en-US"}, "notes": {"New features in {version}"}})
+		fields.Set("app_dir", dir)
+		if prefix != "" {
+			fields.Set("tag_scope", "directory")
+		}
 		if consent {
 			fields.Set("confirm", "release")
 		}
@@ -128,11 +137,16 @@ func TestEnableStoreRelease(t *testing.T) {
 		t.Fatal("missing authorizations", err)
 	}
 	for _, tr := range rows {
-		if tr.SigningPolicy != "required" || tr.Channel != "store" || tr.RefKind != "tag" || tr.StoreApp != "dev.example.notes" || strings.Contains(tr.PublishKey, "PRIVATE KEY") {
+		if tr.Pattern != prefix+"v*" || tr.AppDir != dir || tr.SigningPolicy != "required" || tr.Channel != "store" || tr.RefKind != "tag" || tr.StoreApp != "dev.example.notes" || strings.Contains(tr.PublishKey, "PRIVATE KEY") {
 			t.Fatal("unscoped authorization")
 		}
 		if _, err = publish.Open(ctx, h.app.buildVault, tr); err != nil {
 			t.Fatal(err)
+		}
+		changed := tr
+		changed.Pattern = "other/v*"
+		if _, err = publish.Open(ctx, h.app.buildVault, changed); err == nil {
+			t.Fatal("changed the release scope of a sealed authorization")
 		}
 		tr.StoreApp = "dev.other.app"
 		if _, err = publish.Open(ctx, h.app.buildVault, tr); err == nil {
@@ -152,9 +166,12 @@ func TestEnableStoreRelease(t *testing.T) {
 		t.Fatal("missing app or exposed ciphertext")
 	}
 	h.saveKeystore(t)
-	h.allowSigning(t, "", "v*")
+	h.allowSigning(t, "", prefix+"v*")
 	sha := strings.Repeat("a", 40)
-	for _, tag := range []string{"v1.2.3-beta", "v1.2.3", "v1.2.3"} {
+	if prefix != "" {
+		h.postWebhook(t, "push", "root", pushOf("refs/tags/v1.2.3", sha))
+	}
+	for _, tag := range []string{"examples/other/v1.2.3", prefix + "v1.2.3-beta", prefix + "v1.2.3", prefix + "v1.2.3"} {
 		h.postWebhook(t, "push", "release-"+tag, pushOf("refs/tags/"+tag, sha))
 	}
 	builds, err := h.store.BuildsByWorkspace(ctx, h.workspaceID, store.BuildFilter{Releases: true, Limit: 10})
@@ -162,7 +179,7 @@ func TestEnableStoreRelease(t *testing.T) {
 		t.Fatalf("release builds = %d, err = %v", len(builds), err)
 	}
 	b := builds[0]
-	if b.Target != "android_arm64" || b.Ref != "v1.2.3" || b.Publication != "pending" || b.CommitSHA != sha || b.SigningPolicy != "required" {
+	if b.Target != "android_arm64" || b.Ref != prefix+"v1.2.3" || b.Publication != "pending" || b.CommitSHA != sha || b.SigningPolicy != "required" {
 		t.Fatal("incorrect store build")
 	}
 	if _, page := h.get(t, "/releases"); !strings.Contains(page, "The packages cannot be signed") {
