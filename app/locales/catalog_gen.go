@@ -327,6 +327,9 @@ const (
 	textConnectStores
 	textReleaseEmpty
 	textReleaseSetup
+	textReleaseUploadPending
+	textReleaseUploading
+	textReleaseUploaded
 	textReleasePending
 	textReleaseSubmitting
 	textReleaseSubmitted
@@ -537,6 +540,9 @@ var keyOfText = [numTexts]string{
 	"connectStores",
 	"releaseEmpty",
 	"releaseSetup",
+	"releaseUploadPending",
+	"releaseUploading",
+	"releaseUploaded",
 	"releasePending",
 	"releaseSubmitting",
 	"releaseSubmitted",
@@ -745,6 +751,9 @@ Releases
 Manage store connections
 No releases yet
 Connect your app on the web, then push a version tag like v1.2.3.
+Waiting to upload
+Uploading to Apple
+Uploaded to Apple
 Waiting for publisher
 Submitting for review
 Submitted for review
@@ -953,6 +962,9 @@ GitHub アカウントが新しすぎるため、ビルドを開始できませ�
 ストアとの接続を管理
 リリースはまだありません
 ウェブでアプリを接続し、v1.2.3 のようなバージョンタグをプッシュしてください。
+アップロード待ち
+Apple にアップロード中
+Apple にアップロード済み
 提出待ち
 審査に提出中
 審査に提出済み
@@ -1161,6 +1173,9 @@ GitHub 未确认您对此仓库的访问权限。
 管理商店连接
 还没有发布版本
 在网页端绑定商店应用，然后推送 v1.2.3 这样的版本标签。
+等待上传
+正在上传至 Apple
+已上传至 Apple
 等待提交
 正在提交审核
 已提交审核
@@ -4090,6 +4105,27 @@ func ReleaseSetup(cx *core.Scope) string { return textFor(cx, textReleaseSetup) 
 
 // ReleaseSetup is the package's ReleaseSetup in the language of msgs.
 func (msgs Messages) ReleaseSetup() string { return msgs.text(textReleaseSetup) }
+
+// ReleaseUploadPending says "Waiting to upload"
+// in the language the app shows under cx.
+func ReleaseUploadPending(cx *core.Scope) string { return textFor(cx, textReleaseUploadPending) }
+
+// ReleaseUploadPending is the package's ReleaseUploadPending in the language of msgs.
+func (msgs Messages) ReleaseUploadPending() string { return msgs.text(textReleaseUploadPending) }
+
+// ReleaseUploading says "Uploading to Apple"
+// in the language the app shows under cx.
+func ReleaseUploading(cx *core.Scope) string { return textFor(cx, textReleaseUploading) }
+
+// ReleaseUploading is the package's ReleaseUploading in the language of msgs.
+func (msgs Messages) ReleaseUploading() string { return msgs.text(textReleaseUploading) }
+
+// ReleaseUploaded says "Uploaded to Apple"
+// in the language the app shows under cx.
+func ReleaseUploaded(cx *core.Scope) string { return textFor(cx, textReleaseUploaded) }
+
+// ReleaseUploaded is the package's ReleaseUploaded in the language of msgs.
+func (msgs Messages) ReleaseUploaded() string { return msgs.text(textReleaseUploaded) }
 
 // ReleasePending says "Waiting for publisher"
 // in the language the app shows under cx.

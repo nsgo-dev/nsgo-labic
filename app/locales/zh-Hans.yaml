@@ -240,6 +240,9 @@ releases: 发布
 connectStores: 管理商店连接
 releaseEmpty: 还没有发布版本
 releaseSetup: 在网页端绑定商店应用，然后推送 v1.2.3 这样的版本标签。
+releaseUploadPending: 等待上传
+releaseUploading: 正在上传至 Apple
+releaseUploaded: 已上传至 Apple
 releasePending: 等待提交
 releaseSubmitting: 正在提交审核
 releaseSubmitted: 已提交审核

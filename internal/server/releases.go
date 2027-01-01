@@ -158,6 +158,12 @@ func (s *Server) enableRelease(r *http.Request, user store.User, ws store.Member
 
 func publicationLabel(status string) string {
 	switch status {
+	case "upload_pending":
+		return "Waiting to upload"
+	case "uploading":
+		return "Uploading to Apple"
+	case "uploaded":
+		return "Uploaded to Apple"
 	case "pending":
 		return "Waiting for publisher"
 	case "submitting":

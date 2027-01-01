@@ -21,7 +21,7 @@ func destination(target string) string {
 }
 
 func publishing(b cloudapi.Build) bool {
-	return b.Status == cloudapi.BuildSucceeded && (b.Publication == "pending" || b.Publication == "submitting")
+	return b.Status == cloudapi.BuildSucceeded && (b.Publication == "pending" || b.Publication == "submitting" || b.Publication == "upload_pending" || b.Publication == "uploading")
 }
 
 func releaseLook(m locales.Messages, b cloudapi.Build) statusLook {
@@ -29,6 +29,12 @@ func releaseLook(m locales.Messages, b cloudapi.Build) statusLook {
 		return lookOf(m, b.Status)
 	}
 	switch b.Publication {
+	case "upload_pending":
+		return statusLook{"clock.fill", lucide.Clock, core.ColorTextMuted, m.ReleaseUploadPending()}
+	case "uploading":
+		return statusLook{"arrow.up.circle.fill", lucide.RefreshCw, core.ColorAccent, m.ReleaseUploading()}
+	case "uploaded":
+		return statusLook{"checkmark.circle.fill", lucide.CircleCheck, core.ColorSuccess, m.ReleaseUploaded()}
 	case "pending":
 		return statusLook{"clock.fill", lucide.Clock, core.ColorTextMuted, m.ReleasePending()}
 	case "submitting":

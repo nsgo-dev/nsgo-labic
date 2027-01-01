@@ -246,6 +246,9 @@ releases: Releases
 connectStores: Manage store connections
 releaseEmpty: No releases yet
 releaseSetup: Connect your app on the web, then push a version tag like v1.2.3.
+releaseUploadPending: Waiting to upload
+releaseUploading: Uploading to Apple
+releaseUploaded: Uploaded to Apple
 releasePending: Waiting for publisher
 releaseSubmitting: Submitting for review
 releaseSubmitted: Submitted for review

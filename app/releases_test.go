@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
@@ -33,4 +34,20 @@ func TestNoStoreReleases(t *testing.T) {
 	if h.Exists("id:connect-stores") {
 		t.Fatal("link to a server with no publishing support")
 	}
+}
+
+func TestCandidateUploadDisplay(t *testing.T) {
+	c := team()
+	var id string
+	for i, state := range []string{"uploaded", "uploading", "upload_pending"} {
+		id = c.AddBuild(cloudapi.BuildDetail{Build: cloudapi.Build{Workspace: "w1", Number: int64(5 + i), Repository: "acme/notes", Target: "ios", Channel: cloudapi.ChannelStore, Publication: state, Ref: []string{"v1.2.3-build.5", "v1.2.4-build.6", "v1.2.5-build.7"}[i], Status: cloudapi.BuildSucceeded, CreatedAt: today}})
+	}
+	h := start(t, setup{cloud: c, os: target(), locale: "zh-Hans"})
+	h.tab(releasesTab)
+	h.wait("id:release-" + id)
+	h.Advance(400 * time.Millisecond)
+	for _, label := range []string{"等待上传", "正在上传至 Apple", "已上传至 Apple"} {
+		h.wait("text:/" + label + "/")
+	}
+	h.Screenshot("Candidate")
 }

@@ -186,3 +186,11 @@ func testEnableStoreRelease(t *testing.T, dir, prefix string) {
 		t.Fatal("missing signing refusal for iOS")
 	}
 }
+
+func TestCandidateLabels(t *testing.T) {
+	for state, want := range map[string]string{"upload_pending": "Waiting to upload", "uploading": "Uploading to Apple", "uploaded": "Uploaded to Apple", "submitted": "Submitted for review"} {
+		if got := publicationLabel(state); got != want {
+			t.Errorf("%s = %q, want %q", state, got, want)
+		}
+	}
+}
