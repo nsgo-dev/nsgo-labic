@@ -99,8 +99,31 @@ jobs:
         uses: nsgo-dev/setup-nsgo@v1
         with:
           version: v${{ steps.versions.outputs.NSGO_VERSION }}
+      # The recipe of the build machines installs and compiles for minutes and seldom changes, so its layers come from this cache until a file that they are made from changes.
+      - name: Keep the layers of the runner image
+        id: layers
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/runner-image-layers
+          key: runner-image-layers-${{ runner.arch }}-${{ hashFiles('deploy/build-runner.Dockerfile', 'deploy/versions.env', 'deploy/runner-image.sh', 'deploy/try-builds.sh', 'deploy/install-cloud-signing.sh', 'deploy/nsgo-cloud-sign') }}
       - name: Build the runner image
-        run: docker build -f deploy/build-runner.Dockerfile --build-arg "VERSION=$GITHUB_SHA" -t labic-build-runner .
+        env:
+          LAYERS: ${{ runner.temp }}/runner-image-layers
+          CACHED: ${{ steps.layers.outputs.cache-hit }}
+        run: |
+          build=(docker build -f deploy/build-runner.Dockerfile --build-arg "VERSION=$GITHUB_SHA")
+          # Only the containerd image store of Docker writes layers to a directory. A machine without it builds all of them.
+          if [[ $(docker info --format '{{.DriverStatus}}') != *containerd* ]]; then
+            "${build[@]}" -t labic-build-runner .
+            exit
+          fi
+          if [ "$CACHED" = true ]; then
+            layers=(--cache-from "type=local,src=$LAYERS")
+          else
+            layers=(--cache-to "type=local,dest=$LAYERS,compression=zstd")
+          fi
+          # Zstandard packs the three gigabytes of layers in a quarter of the time of gzip.
+          "${build[@]}" "${layers[@]}" --output type=image,name=labic-build-runner,compression=zstd .
       - name: Try the image with and without its caches
         # An image for Compute Engine has to pass the same builds before it is published.
         env:
