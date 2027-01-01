@@ -86,6 +86,7 @@ statusRunning: 运行中
 statusSucceeded: 成功
 statusFailed: 失败
 statusCancelled: 已取消
+cancelledBy: "由 {name} 取消。"
 statusError: 平台故障
 repositories: 仓库
 startInRepository: "为 {name} 新建构建"

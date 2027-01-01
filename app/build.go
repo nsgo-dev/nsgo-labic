@@ -192,8 +192,8 @@ func (p *buildPage) heading(cx *core.Scope) core.Node {
 		return facts(repositoryName(b.Repository), targetName(b.Target), since(cx, p.h.clock.Get(), b.CreatedAt))
 	}
 	return group(cx, state,
-		core.Show{When: func() bool { return p.build().Reason != "" && len(p.build().FailureExcerpt) == 0 }, Then: func(*core.Scope) core.Node {
-			return ui.FormRow{TitleFunc: func() string { return p.build().Reason }, TestID: "reason"}
+		core.Show{When: func() bool { return p.reason(cx) != "" && len(p.build().FailureExcerpt) == 0 }, Then: func(cx *core.Scope) core.Node {
+			return ui.FormRow{TitleFunc: func() string { return p.reason(cx) }, TestID: "reason"}
 		}},
 	)
 }
@@ -280,6 +280,15 @@ func (p *buildPage) excerpt() string {
 	return all.String()
 }
 
+// reason is why the build waits or how it ended. The server says it in English, but who cancelled a build is in the app's language.
+func (p *buildPage) reason(cx *core.Scope) string {
+	b := p.build()
+	if b.CancelledBy != "" {
+		return locales.For(cx).CancelledBy(b.CancelledBy)
+	}
+	return b.Reason
+}
+
 // failure is why the build failed, with the lines of the log that say it.
 func (p *buildPage) failure(cx *core.Scope) core.Node {
 	m := locales.For(cx)
@@ -287,11 +296,10 @@ func (p *buildPage) failure(cx *core.Scope) core.Node {
 		core.Show{When: func() bool { return len(p.build().FailureExcerpt) > 0 }, Then: func(cx *core.Scope) core.Node {
 			return core.Group{
 				ui.FormRow{Icon: lucide.OctagonX, Symbol: "xmark.octagon.fill", IconColor: core.ColorDanger, IconVariant: ui.FormRowIconPlain, TestID: "reason", TitleFunc: func() string {
-					b := p.build()
-					if b.Reason == "" {
-						return lookOf(m, b.Status).word
+					if reason := p.reason(cx); reason != "" {
+						return reason
 					}
-					return b.Reason
+					return lookOf(m, p.build().Status).word
 				}},
 				p.logCell(cx, "excerpt", p.excerpt, core.Dynamic(func(*core.Scope) core.Node {
 					lines := p.build().FailureExcerpt

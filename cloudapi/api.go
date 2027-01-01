@@ -305,6 +305,8 @@ type BuildDetail struct {
 	Build
 	// Reason says why the build waits or how it ended.
 	Reason string `json:"reason"`
+	// CancelledBy is who cancelled the build, for apps that say it in their own language. It is empty when no person did.
+	CancelledBy string `json:"cancelled_by,omitempty"`
 	// FailureExcerpt is up to 20 lines of the log around the last error of a failed build.
 	FailureExcerpt []LogLine `json:"failure_excerpt"`
 	Packages       []Package `json:"packages"`

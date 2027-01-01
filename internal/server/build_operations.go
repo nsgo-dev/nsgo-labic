@@ -149,7 +149,7 @@ func (s *Server) memberBuild(ctx context.Context, user store.User, id string, mi
 func (s *Server) buildDetail(ctx context.Context, build store.Build, role store.Role) (cloudapi.BuildDetail, error) {
 	mayBuild := role.AtLeast(store.RoleDeveloper)
 	detail := cloudapi.BuildDetail{
-		Build: apiBuild(build), Reason: build.Reason, FailureExcerpt: []cloudapi.LogLine{}, Packages: []cloudapi.Package{},
+		Build: apiBuild(build), Reason: build.Reason, CancelledBy: cancelledBy(build), FailureExcerpt: []cloudapi.LogLine{}, Packages: []cloudapi.Package{},
 		SignedWith: append([]string{}, build.SignedWith...),
 		Rights:     cloudapi.BuildRights{Cancel: mayBuild && !build.Status.Terminal(), Retry: mayBuild && build.Status.Terminal()},
 	}
@@ -189,13 +189,25 @@ func (s *Server) buildPackage(ctx context.Context, build store.Build, id string)
 	return artifacts[at], nil
 }
 
+// cancelledReason starts the reason of a build that a person cancelled. Their login and a full stop follow.
+const cancelledReason = "Cancelled by "
+
+// cancelledBy is who cancelled the build, or empty when no person did.
+func cancelledBy(build store.Build) string {
+	login, ok := strings.CutPrefix(build.Reason, cancelledReason)
+	if !ok || build.Status != store.BuildCancelled {
+		return ""
+	}
+	return strings.TrimSuffix(login, ".")
+}
+
 func (s *Server) cancelBuild(ctx context.Context, user store.User, id string) (cloudapi.BuildDetail, error) {
 	build, role, err := s.memberBuild(ctx, user, id, store.RoleDeveloper)
 	if err != nil {
 		return cloudapi.BuildDetail{}, err
 	}
 	ctx = context.WithoutCancel(ctx)
-	cancelled := s.endBuild(ctx, build.ID, store.BuildCancelled, "Cancelled by "+user.Login+".")
+	cancelled := s.endBuild(ctx, build.ID, store.BuildCancelled, cancelledReason+user.Login+".")
 	if build, err = s.store.BuildByID(ctx, build.WorkspaceID, build.ID); err != nil {
 		return cloudapi.BuildDetail{}, err
 	}

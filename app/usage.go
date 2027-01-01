@@ -19,6 +19,12 @@ func (s *shell) usagePage(cx *core.Scope, back func()) base.NavPage {
 			pull.Set(false)
 		}
 	})
+	s.loadSpace()
+	// A build that ends gives back what was reserved for it.
+	every(cx, listEvery, func() bool {
+		tab := s.a.tab.Get()
+		return s.online() && (tab == tabSettings || tab == tabUsage) && s.space.get().value.Usage.Reserved > 0
+	}, s.loadSpace)
 	return page{title: m.Usage(), testID: "usage-page", back: back}.scrolling(cx, func() { pull.Set(true); mobile.PlayHaptic(cx, core.HapticSelection); s.loadSpace() }, pull.Get,
 		s.guarded(cx, s.space.stands, s.loadSpace, s.usage))
 }

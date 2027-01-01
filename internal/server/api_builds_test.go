@@ -594,7 +594,7 @@ func testContract(t *testing.T, s contractServer) {
 	}
 	cancelled, err := c.CancelBuild(ctx, retried.ID)
 	must(err)
-	if cancelled.Status != cloudapi.BuildCancelled || cancelled.Reason != "Cancelled by alice." || !cancelled.Rights.Retry {
+	if cancelled.Status != cloudapi.BuildCancelled || cancelled.Reason != "Cancelled by alice." || cancelled.CancelledBy != "alice" || !cancelled.Rights.Retry {
 		t.Errorf("cancelled = %+v", cancelled)
 	}
 	list, err := c.Builds(ctx, s.workspace, cloudapi.BuildFilter{RepositoryID: s.repository, Mine: true, Status: []cloudapi.BuildStatus{cloudapi.BuildSucceeded, cloudapi.BuildCancelled}})

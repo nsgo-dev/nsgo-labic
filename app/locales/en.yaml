@@ -88,6 +88,7 @@ statusRunning: Running
 statusSucceeded: Succeeded
 statusFailed: Failed
 statusCancelled: Cancelled
+cancelledBy: "Cancelled by {name}."
 statusError: Platform error
 repositories: Repositories
 startInRepository: "New build for {name}"

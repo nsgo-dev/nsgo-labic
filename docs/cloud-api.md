@@ -98,10 +98,11 @@ The same page lists the signed-in devices and signs them out. A person keeps at 
 | `POST /operator/workspaces/{w}/suspend`, `/resume` | `operator` | `{"reason"}` |
 | `PUT /operator/launches` | `operator` | `Launches` |
 
-The types are in [`cloudapi/api.go`](../cloudapi/api.go). Three parts of `BuildDetail` need a word:
+The types are in [`cloudapi/api.go`](../cloudapi/api.go). Four parts of `BuildDetail` need a word:
 
 - `rights` is what this token may do now, from the role, the scopes and the state of the build.
 - `reason` says why a build ended, or what a queued one waits for: a stop, paused signing, the budget, the plan's builds at one time, a next try, or a free machine with the number of builds before it. It is a text for people and changes while the build waits. It is empty when the build starts at this moment.
+- `cancelled_by` is the login of who cancelled the build, for apps that say it in their own language. `reason` says it in English.
 - `failure_excerpt` has up to 20 lines around the last error of a failed build, with the ids and the masked text of the log. It is empty for other builds and after the log is deleted.
 
 ### Several targets

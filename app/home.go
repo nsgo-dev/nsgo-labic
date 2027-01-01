@@ -214,6 +214,10 @@ const (
 func (s *shell) selectTab(tab int) {
 	if tab != s.a.tab.GetUntracked() {
 		set(s.a.tab, tab)
+		if tab == tabSettings && s.options.Depth() > 0 {
+			// Builds have used more since the page was last shown.
+			s.loadSpace()
+		}
 		return
 	}
 	switch tab {
