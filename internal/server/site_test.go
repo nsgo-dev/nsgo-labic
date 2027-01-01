@@ -3,6 +3,8 @@ package server
 import (
 	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -131,5 +133,41 @@ func TestSignedInPeopleCanReadTheSite(t *testing.T) {
 	}
 	if _, body := h.get(t, "/pricing"); !strings.Contains(body, "Open builds") || !strings.Contains(body, `href="/billing"`) {
 		t.Fatal("the pricing page does not know the user")
+	}
+}
+
+func TestLegalPages(t *testing.T) {
+	for _, mode := range []string{"", config.SitePublic} {
+		dir := t.TempDir()
+		for name, text := range map[string]string{
+			"terms":   "# Terms of Service\n\n## Payments\n\nSee the [privacy policy](privacy.md#data).\n\n<script>alert(1)</script>\n",
+			"privacy": "# Privacy Policy\n\n## Data\n\nText\n",
+			"seller":  "# 特定商取引法に基づく表記\n\n| 販売業者 | Example |\n| --- | --- |\n| 電話 | 03 |\n",
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		h := newHarness(t, func(cfg *config.Config, gh *fakeGitHub) {
+			singleUser(t, gh)
+			cfg.Builds = config.Builds{Enabled: true, ArtifactDir: t.TempDir(), MaxRunners: 10, RunnerURL: "http://runner.test", Site: mode}
+			cfg.Support = config.Support{Dir: dir, Pages: []string{"terms", "privacy", "seller"}, TermsURL: "https://cloud.test/legal/terms"}
+		})
+		resp, body := h.get(t, "/legal/terms")
+		if resp.StatusCode != http.StatusOK || strings.Contains(body, "alert(1)") {
+			t.Fatalf("site %q: terms = %d", mode, resp.StatusCode)
+		}
+		for _, want := range []string{"Terms of Service | NSGo Cloud", `href="/legal/privacy#data"`, `href="/legal/seller"`, "特定商取引法に基づく表記", `href="#payments"`} {
+			if !strings.Contains(body, want) {
+				t.Errorf("site %q: the terms have no %s", mode, want)
+			}
+		}
+		// Without the product site, its pages do not exist.
+		if linked := strings.Contains(body, `href="/pricing"`); linked != (mode != "") {
+			t.Errorf("site %q: links to the prices: %t", mode, linked)
+		}
+		if resp, _ := h.get(t, "/legal/missing"); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("site %q: missing page = %d", mode, resp.StatusCode)
+		}
 	}
 }

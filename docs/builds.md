@@ -425,7 +425,7 @@ During a pause, new builds wait in the queue, also those for customers' own buil
 | `preview` | The pages say that nothing is on sale, and ask search engines not to list them |
 | `public` | The pages invite people to sign up. Set it at launch |
 
-With a site, the control plane refuses to start with the docker launcher, with an address that is not https, or without `LABIC_SUPPORT_EMAIL`, `LABIC_TERMS_URL`, `LABIC_PRIVACY_URL` and `LABIC_TERMS_VERSION`. `LABIC_BUILD_DEMO=true` allows all of that for a `preview` site on your own computer.
+With a site, the control plane refuses to start with the docker launcher, with an address that is not https, or without `LABIC_SUPPORT_EMAIL`, `LABIC_TERMS_VERSION`, and either `LABIC_LEGAL_DIR` or both `LABIC_TERMS_URL` and `LABIC_PRIVACY_URL`. `LABIC_BUILD_DEMO=true` allows all of that for a `preview` site on your own computer.
 
 The three addresses appear in the footer of every page. The pages also name the support address to people without access, on stopped workspaces, on failed builds, and next to the Enterprise plan. This program holds no legal text: write your terms and privacy policy, and give their addresses.
 

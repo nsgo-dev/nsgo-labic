@@ -355,7 +355,7 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("LABIC_SIGNUP_ALLOWLIST is required for the official edition")
 	}
 
-	cfg.Support, err = loadSupport(getenv)
+	cfg.Support, err = loadSupport(getenv, cfg.BaseURL)
 	if err != nil {
 		return Config{}, err
 	}
