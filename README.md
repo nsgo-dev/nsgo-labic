@@ -281,7 +281,7 @@ With `LABIC_BUILDS_ENABLED=true`, the console builds NSGo apps from connected
 repositories, each on its own disposable machine, and offers the packages for
 download. **Builds**, **Triggers** and **Signing** are its pages. Plans limit credits, builds, concurrency and access to
 private repositories. [`docs/builds.md`](docs/builds.md) is the operator guide
-and [`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) the design: plans, cost model,
+and [`docs/nsgo-cloud.md`](docs/nsgo-cloud.md) the design: plans,
 private build security and roadmap. [`docs/cloud-api.md`](docs/cloud-api.md) is
 the API contract for apps and tools, and [`docs/phone-app.md`](docs/phone-app.md)
 is about the iOS and Android app in [`app/`](app).

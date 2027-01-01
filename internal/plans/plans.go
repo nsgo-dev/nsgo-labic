@@ -1,5 +1,5 @@
 // Package plans defines what each NSGo Cloud plan includes. See
-// docs/nsgo-cloud.md for prices and the cost model.
+// docs/nsgo-cloud.md for prices.
 package plans
 
 import (
@@ -53,7 +53,7 @@ type Plan struct {
 // All lists the plans from the smallest to the largest. The first one applies
 // to personal workspaces without a paid plan.
 //
-// StorageBytes, DownloadBytes and SendBytes are first values from the cost model, not from measurements: at the list prices in docs/nsgo-cloud.md, the storage and downloads of a paid plan cost less than half of its price when they are used up. Machine time and SendBytes come on top.
+// StorageBytes, DownloadBytes and SendBytes are first values and can change.
 var All = []Plan{
 	{ID: "free", Name: "Free", Credits: 100, Builds: 15, Concurrency: 1, MaxMinutes: 15, RetentionDays: 7, PackageBytes: 1 * gib, StorageBytes: 2 * gib, DownloadBytes: 5 * gib, SendBytes: 2 * gib, Members: 1},
 	{ID: "starter", Name: "Starter", Cents: 1900, Private: true, Signing: true, Apple: true, Credits: 600, Builds: 150, Concurrency: 2, MaxMinutes: 30, RetentionDays: 30, PackageBytes: 5 * gib, StorageBytes: 25 * gib, DownloadBytes: 50 * gib, SendBytes: 10 * gib, Members: 5},
