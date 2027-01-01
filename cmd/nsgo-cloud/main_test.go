@@ -58,3 +58,22 @@ func TestDistributionIdentity(t *testing.T) {
 		t.Fatal("no matched distribution identity")
 	}
 }
+
+func TestSetupConsent(t *testing.T) {
+	terms := &cloudapi.Error{Code: cloudapi.CodeTermsRequired}
+	for _, tt := range []struct {
+		action string
+		err    error
+		want   string
+	}{
+		{"status", terms, ""}, {"status", errRepositoryAccess, ""},
+		{"connect", terms, "/terms"}, {"package", terms, "/terms"},
+		{"connect", errRepositoryAccess, "/install"},
+		{"connect", &cloudapi.Error{Code: cloudapi.CodeForbiddenRole}, ""},
+		{"connect", nil, ""},
+	} {
+		if got := setupConsent(tt.action, tt.err); got != tt.want {
+			t.Fatalf("%s: got %q, want %q", tt.action, got, tt.want)
+		}
+	}
+}

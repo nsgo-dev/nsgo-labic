@@ -134,20 +134,43 @@ func run(ctx context.Context, args []string) error {
 
 var errRepositoryAccess = errors.New("grant NSGo Cloud access to this GitHub repository")
 
+func setupConsent(action string, err error) string {
+	if action == "status" {
+		return ""
+	}
+	switch {
+	case cloudapi.CodeOf(err) == cloudapi.CodeTermsRequired:
+		return "/terms"
+	case errors.Is(err, errRepositoryAccess):
+		return "/install"
+	default:
+		return ""
+	}
+}
+
 func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir, target, action string) error {
 	w, in, p, err := selectProject(ctx, c, me, repo, dir, target)
-	if action != "status" && errors.Is(err, errRepositoryAccess) {
-		fmt.Printf("Authorize %s on GitHub. Setup resumes automatically.\n", repo)
-		openConsent(ctx, server+"/install")
+	if page := setupConsent(action, err); page != "" {
 		wait, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
-		for errors.Is(err, errRepositoryAccess) {
+		var shown string
+		for page != "" {
+			if shown != page {
+				if page == "/terms" {
+					fmt.Fprintln(os.Stderr, "Review the updated NSGo Cloud terms in your browser. Setup resumes after you accept.")
+				} else {
+					fmt.Printf("Authorize %s on GitHub. Setup resumes automatically.\n", repo)
+				}
+				openConsent(wait, server+page)
+				shown = page
+			}
 			select {
 			case <-wait.Done():
-				return errRepositoryAccess
+				return err
 			case <-time.After(5 * time.Second):
 			}
 			w, in, p, err = selectProject(wait, c, me, repo, dir, target)
+			page = setupConsent(action, err)
 		}
 	}
 	if err != nil {
