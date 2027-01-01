@@ -82,6 +82,22 @@ type Builds struct {
 	// Mail is empty when no notifications are sent.
 	Mail BuildsMail
 	Push BuildsPush
+	// Links are the phone apps that open the server's pages.
+	Links AppLinks
+}
+
+var (
+	appleApp    = regexp.MustCompile(`^[A-Z0-9]{10}\.[A-Za-z0-9.-]+$`)
+	fingerprint = regexp.MustCompile(`^([0-9A-F]{2}:){31}[0-9A-F]{2}$`)
+)
+
+// AppLinks names the apps in the files that iOS and Android read before an app may open pages of the server. Each platform is optional.
+type AppLinks struct {
+	// AppleApp is the team ID and the bundle ID, such as A1B2C3D4E5.com.example.app.
+	AppleApp string
+	// AndroidApp is the application ID, and AndroidCertificates are the SHA-256 fingerprints of the certificates that sign it.
+	AndroidApp          string
+	AndroidCertificates []string
 }
 
 // BuildsPush holds the keys for messages to phones. Each platform is optional.
@@ -220,6 +236,11 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			APNsTopic:  strings.TrimSpace(getenv("LABIC_APNS_TOPIC")),
 			WebPushKey: strings.TrimSpace(getenv("LABIC_WEB_PUSH_KEY")),
 		},
+		Links: AppLinks{
+			AppleApp:            strings.TrimSpace(getenv("LABIC_APPLE_APP")),
+			AndroidApp:          strings.TrimSpace(getenv("LABIC_ANDROID_APP")),
+			AndroidCertificates: strings.Fields(strings.ToUpper(getenv("LABIC_ANDROID_CERTIFICATES"))),
+		},
 	}
 	if !b.Enabled {
 		return Builds{}, nil
@@ -278,6 +299,13 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	}
 	if p := b.Push; (p.APNsKey == "") != (p.APNsKeyID == "") || (p.APNsKey == "") != (p.APNsTeamID == "") || (p.APNsKey == "") != (p.APNsTopic == "") {
 		return Builds{}, fmt.Errorf("LABIC_APNS_KEY, LABIC_APNS_KEY_ID, LABIC_APNS_TEAM_ID and LABIC_APNS_TOPIC are required together")
+	}
+	if l := b.Links; l.AppleApp != "" && !appleApp.MatchString(l.AppleApp) {
+		return Builds{}, fmt.Errorf("LABIC_APPLE_APP must be a team ID and a bundle ID, such as A1B2C3D4E5.com.example.app")
+	} else if (l.AndroidApp == "") != (len(l.AndroidCertificates) == 0) {
+		return Builds{}, fmt.Errorf("LABIC_ANDROID_APP and LABIC_ANDROID_CERTIFICATES are required together")
+	} else if slices.ContainsFunc(l.AndroidCertificates, func(c string) bool { return !fingerprint.MatchString(c) }) {
+		return Builds{}, fmt.Errorf("LABIC_ANDROID_CERTIFICATES must be SHA-256 fingerprints such as 14:6D:E9:…, separated by spaces")
 	}
 	if b.Site != "" && b.Site != SitePreview && b.Site != SitePublic {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SITE must be preview or public")

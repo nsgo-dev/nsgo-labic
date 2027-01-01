@@ -133,6 +133,17 @@ The [phone app](phone-app.md) asks for messages when a build that the person sta
 - A message is recorded before it is sent and tried again for 24 hours. A phone that no longer has the app is forgotten when the push service says so, and with its sign-in.
 - `labic-server check` reads the keys. Whether a push service accepts them shows only with a message, and the log says `message to phone failed` when it does not.
 
+## Links that open the app
+
+With an app set, iOS and Android open the pages of builds and the address of a pairing code in the [phone app](phone-app.md) where it is installed. The app names the host in `app_links` of its `nsgo.yaml`.
+
+| Variable | Serves |
+|----------|--------|
+| `LABIC_APPLE_APP` | `/.well-known/apple-app-site-association`. The team ID and the bundle ID, such as `A1B2C3D4E5.com.example.app` |
+| `LABIC_ANDROID_APP`, `LABIC_ANDROID_CERTIFICATES` | `/.well-known/assetlinks.json`. The application ID, and the SHA-256 fingerprints of the certificates that sign the app, separated by spaces. An app from Google Play is signed with Play's key, not with that of the upload |
+
+The systems fetch the files when the app is installed, and Apple keeps a copy for up to a day.
+
 ## Package storage
 
 Packages are kept in `LABIC_BUILD_ARTIFACT_DIR` unless a bucket is set. For a public service, use a private bucket of any store with the S3 API:

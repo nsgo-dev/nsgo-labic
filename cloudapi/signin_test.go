@@ -111,10 +111,33 @@ func TestParsePairingURL(t *testing.T) {
 		"https://cloud.nsgo.dev/pair":            ErrServerAddress,
 		"https://cloud.nsgo.dev/pair?code=x":     ErrServerAddress,
 		"WIFI:S:home;T:WPA;P:secret;;":           ErrServerAddress,
+		"dev.nsgo.cloud:/pair#code=x":            ErrServerAddress,
 		"http://cloud.nsgo.dev/pair#code=x":      ErrPlainHTTP,
 		"https://a:b@cloud.nsgo.dev/pair#code=x": ErrServerAddress,
 	} {
 		if _, _, err := ParsePairingURL(text, false); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", text, err, want)
+		}
+	}
+}
+
+func TestParseBuildURL(t *testing.T) {
+	for _, text := range []string{BuildURL("https://cloud.nsgo.dev", "42"), "https://CLOUD.nsgo.dev/builds/42?from=mail#log"} {
+		if server, build, err := ParseBuildURL(text, false); err != nil || server != "https://cloud.nsgo.dev" || build != "42" {
+			t.Errorf("%s: %q %q %v", text, server, build, err)
+		}
+	}
+	for text, want := range map[string]error{
+		"https://cloud.nsgo.dev/builds":               ErrServerAddress,
+		"https://cloud.nsgo.dev/builds/new":           ErrServerAddress,
+		"https://cloud.nsgo.dev/builds/42/packages/7": ErrServerAddress,
+		"https://cloud.nsgo.dev/builds/..%2Faccount":  ErrServerAddress,
+		"https://cloud.nsgo.dev/pair#code=x":          ErrServerAddress,
+		"http://cloud.nsgo.dev/builds/42":             ErrPlainHTTP,
+		"https://a:b@cloud.nsgo.dev/builds/42":        ErrServerAddress,
+		"dev.nsgo.cloud:/builds/42":                   ErrServerAddress,
+	} {
+		if _, _, err := ParseBuildURL(text, false); !errors.Is(err, want) {
 			t.Errorf("%s: %v, want %v", text, err, want)
 		}
 	}

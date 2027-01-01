@@ -280,12 +280,7 @@ func (a *app) pressed(notice string) {
 	if s := a.session.GetUntracked(); !ok || s != nil && s.demo {
 		return
 	}
-	set(a.tab, tabBuilds)
-	if a.show != nil {
-		a.show(build)
-		return
-	}
-	a.target = build
+	a.showBuild(build)
 }
 
 // messages are the settings of what this phone is told while the app is closed. They show where the server can reach the phone.
