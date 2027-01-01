@@ -259,6 +259,14 @@ releaseUploading: Uploading to Apple
 releaseUploaded: Uploaded to Apple
 releasePending: Waiting for publisher
 releaseSubmitting: Submitting for review
+storeWaiting: Waiting for review
+storeChecking: In review
+storeDeclined: Review rejected
+storeAction: Action required
+storeHold: Approved · Waiting for release
+storeRollingOut: Preparing distribution
+storeLive: Published
+storeOlder: Replaced by a newer version
 releaseSubmitted: Submitted for review
 releaseUnknown: Check submission in store console
 releaseStopped: Publishing stopped

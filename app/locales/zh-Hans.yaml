@@ -253,6 +253,14 @@ releaseUploading: 正在上传至 Apple
 releaseUploaded: 已上传至 Apple
 releasePending: 等待提交
 releaseSubmitting: 正在提交审核
+storeWaiting: 等待审核
+storeChecking: 审核中
+storeDeclined: 审核未通过
+storeAction: 需要处理
+storeHold: 审核通过 · 等待发布
+storeRollingOut: 正在发布
+storeLive: 已上架
+storeOlder: 已被新版本替代
 releaseSubmitted: 已提交审核
 releaseUnknown: 请到商店后台核实提交结果
 releaseStopped: 已停止发布

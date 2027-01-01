@@ -21,12 +21,39 @@ func destination(target string) string {
 }
 
 func publishing(b cloudapi.Build) bool {
-	return b.Status == cloudapi.BuildSucceeded && (b.Publication == "pending" || b.Publication == "submitting" || b.Publication == "upload_pending" || b.Publication == "uploading")
+	if b.Status != cloudapi.BuildSucceeded {
+		return false
+	}
+	switch b.Publication {
+	case "submitted", "uploaded", "unknown":
+		return b.Review != "released" && b.Review != "superseded"
+	case "pending", "submitting", "upload_pending", "uploading":
+		return true
+	}
+	return false
 }
 
 func releaseLook(m locales.Messages, b cloudapi.Build) statusLook {
 	if b.Status != cloudapi.BuildSucceeded {
 		return lookOf(m, b.Status)
+	}
+	switch b.Review {
+	case "waiting_for_review":
+		return statusLook{"clock.fill", lucide.Clock, core.ColorTextMuted, m.StoreWaiting()}
+	case "in_review":
+		return statusLook{"arrow.triangle.2.circlepath", lucide.RefreshCw, core.ColorAccent, m.StoreChecking()}
+	case "rejected":
+		return statusLook{"xmark.circle.fill", lucide.CircleX, core.ColorDanger, m.StoreDeclined()}
+	case "action_required":
+		return statusLook{"exclamationmark.circle.fill", lucide.CircleQuestionMark, core.ColorWarning, m.StoreAction()}
+	case "awaiting_release":
+		return statusLook{"pause.circle.fill", lucide.Pause, core.ColorWarning, m.StoreHold()}
+	case "releasing":
+		return statusLook{"arrow.up.circle.fill", lucide.RefreshCw, core.ColorAccent, m.StoreRollingOut()}
+	case "released":
+		return statusLook{"checkmark.circle.fill", lucide.CircleCheck, core.ColorSuccess, m.StoreLive()}
+	case "superseded":
+		return statusLook{"archivebox.fill", lucide.Package, core.ColorTextMuted, m.StoreOlder()}
 	}
 	switch b.Publication {
 	case "upload_pending":

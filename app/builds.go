@@ -141,7 +141,7 @@ func (b *buildList) choose(f filter) {
 func (b *buildList) update(changed cloudapi.Build) {
 	l := b.list.now()
 	i := slices.IndexFunc(l.value.Items, func(b cloudapi.Build) bool { return b.ID == changed.ID })
-	if i < 0 || (l.value.Items[i].Status == changed.Status && l.value.Items[i].Publication == changed.Publication) {
+	if i < 0 || (l.value.Items[i].Status == changed.Status && l.value.Items[i].Publication == changed.Publication && l.value.Items[i].Review == changed.Review) {
 		return
 	}
 	l.value.Items = slices.Clone(l.value.Items)
