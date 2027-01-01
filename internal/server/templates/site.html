@@ -8,13 +8,13 @@
 <meta name="description" content="{{if eq .Apple "on"}}{{t "Build, sign and package NSGo apps for Windows, Linux, Android, web, macOS and iOS from a GitHub repository."}}{{else}}{{t "Build, sign and package NSGo apps for Windows, Linux, Android and web from a GitHub repository."}}{{end}}">
 {{if .Site.Preview}}<meta name="robots" content="noindex">{{end}}
 <title>{{t .Site.Title}} | NSGo Cloud</title>
-<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="{{static "favicon.svg"}}" type="image/svg+xml">
 <link rel="preload" href="/static/geist.woff2" as="font" type="font/woff2" crossorigin>
 {{template "script-words"}}{{range .Site.Alternates}}<link rel="alternate" hreflang="{{.Lang}}" href="{{.URL}}">
-{{end}}<script src="/static/theme.js"></script>
-<link rel="stylesheet" href="/static/app.css">
-{{range .Styles}}<link rel="stylesheet" href="/static/{{.}}.css">
-{{end}}<script src="/static/ui.js" defer></script>
+{{end}}<script src="{{static "theme.js"}}"></script>
+<link rel="stylesheet" href="{{static "app.css"}}">
+{{range .Styles}}<link rel="stylesheet" href="{{static (print . ".css")}}">
+{{end}}<script src="{{static "ui.js"}}" defer></script>
 </head>
 <body class="site">
 <a class="skip" href="#main">{{t "Skip to the content"}}</a>

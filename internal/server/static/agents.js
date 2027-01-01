@@ -6,6 +6,8 @@
   }
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // The address with the version that the page asked for.
+  const icons = document.querySelector('use[href*="/icons.svg"]').getAttribute("href").split("#")[0];
   const states = { offline: ["cancelled", "Offline"], online: ["succeeded", "Online"], busy: ["running", "Busy"] };
 
   const setText = (row, field, value) => {
@@ -44,7 +46,7 @@
     icon.setAttribute("class", "i");
     icon.setAttribute("aria-hidden", "true");
     const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", "/static/icons.svg#s-" + glyph);
+    use.setAttribute("href", icons + "#s-" + glyph);
     icon.append(use);
     const text = document.createElement("span");
     text.className = "word";

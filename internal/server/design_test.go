@@ -63,8 +63,8 @@ func TestDesignTokensAndNoRawColoursInComponents(t *testing.T) {
 
 // pageParts are the names that a template asks for: symbols of icons.svg and files of /static.
 var (
-	usedSymbol = regexp.MustCompile(`/static/icons\.svg#([a-z0-9-]+)`)
-	usedFile   = regexp.MustCompile(`"/static/([^"#]+)`)
+	usedSymbol = regexp.MustCompile(`{{static "icons\.svg"}}#([a-z0-9-]+)`)
+	usedFile   = regexp.MustCompile(`(?:"/static/|{{static ")([^"#]+)`)
 	usedIcon   = regexp.MustCompile(`{{-? ?icon "([^"]+)"`)
 )
 

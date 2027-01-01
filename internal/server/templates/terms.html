@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$page := .TermsPage}}{{$form := $page.Form}}
 <div class="gate centered" id="terms">
-<svg class="mark" aria-hidden="true"><use href="/static/icons.svg#mark"/></svg>
+<svg class="mark" aria-hidden="true"><use href="{{static "icons.svg"}}#mark"/></svg>
 <h1>{{if $page.Again}}{{t "The terms have changed"}}{{else}}{{t "Terms of {brand}" .Brand}}{{end}}</h1>
 <p>{{t "Version {version}" $page.Version}}</p>
 {{with $form.Above "terms"}}{{template "refusal" .}}{{end}}

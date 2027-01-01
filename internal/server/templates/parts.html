@@ -46,19 +46,19 @@
 
 {{/* The cloud with the tiles of the systems hanging from it, for the first visit and for signing in. */}}
 {{define "scene-cloud"}}
-<svg x="22" y="0" width="576" height="377" viewBox="168 266 688 450"><path class="cloud" d="M320 716c-88 0-152-62-152-144 0-76 56-136 130-143 24-96 108-163 212-163 112 0 203 76 220 181 72 10 126 66 126 137 0 76-62 132-142 132z"/><use class="cloud-logo" href="/static/icons.svg#cloud-mark" x="353" y="392" width="300" height="212"/></svg>
+<svg x="22" y="0" width="576" height="377" viewBox="168 266 688 450"><path class="cloud" d="M320 716c-88 0-152-62-152-144 0-76 56-136 130-143 24-96 108-163 212-163 112 0 203 76 220 181 72 10 126 66 126 137 0 76-62 132-142 132z"/><use class="cloud-logo" href="{{static "icons.svg"}}#cloud-mark" x="353" y="392" width="300" height="212"/></svg>
 {{end}}
 
 {{define "scene"}}
 <svg class="scene" viewBox="0 0 620 574" role="img" aria-label="{{t "One cloud delivers packages for every system"}}">
 <path class="ray" d="M84 300V387M186 300V466M282 300V407M366 300V490M456 300V404M540 300V470"/>
 {{template "scene-cloud"}}
-<rect class="f-android" x="49" y="399" width="70" height="70" rx="35"/><svg class="on" x="62.3" y="412.3" width="43.4" height="43.4"><use href="/static/icons.svg#p-android"/></svg>
-<rect class="f-apple" x="144" y="478" width="84" height="84" rx="23.5"/><svg class="on apple" x="162.5" y="496.5" width="47" height="47"><use href="/static/icons.svg#smartphone"/></svg>
-<rect class="f-windows" x="255" y="419" width="54" height="54" rx="7.6"/><svg class="on windows" x="268" y="432" width="28" height="28"><use href="/static/icons.svg#p-windows"/></svg>
-<rect class="f-linux" x="332" y="502" width="68" height="68" rx="19"/><svg class="on" x="344.9" y="514.9" width="42.2" height="42.2"><use href="/static/icons.svg#p-linux"/></svg>
-<rect class="f-apple" x="420" y="416" width="72" height="72" rx="20.2"/><svg class="on apple" x="435.8" y="431.8" width="40.3" height="40.3"><use href="/static/icons.svg#laptop"/></svg>
-<rect class="f-web" x="510" y="482" width="60" height="60" rx="30"/><svg class="on" x="523.2" y="495.2" width="33.6" height="33.6"><use href="/static/icons.svg#globe"/></svg>
+<rect class="f-android" x="49" y="399" width="70" height="70" rx="35"/><svg class="on" x="62.3" y="412.3" width="43.4" height="43.4"><use href="{{static "icons.svg"}}#p-android"/></svg>
+<rect class="f-apple" x="144" y="478" width="84" height="84" rx="23.5"/><svg class="on apple" x="162.5" y="496.5" width="47" height="47"><use href="{{static "icons.svg"}}#smartphone"/></svg>
+<rect class="f-windows" x="255" y="419" width="54" height="54" rx="7.6"/><svg class="on windows" x="268" y="432" width="28" height="28"><use href="{{static "icons.svg"}}#p-windows"/></svg>
+<rect class="f-linux" x="332" y="502" width="68" height="68" rx="19"/><svg class="on" x="344.9" y="514.9" width="42.2" height="42.2"><use href="{{static "icons.svg"}}#p-linux"/></svg>
+<rect class="f-apple" x="420" y="416" width="72" height="72" rx="20.2"/><svg class="on apple" x="435.8" y="431.8" width="40.3" height="40.3"><use href="{{static "icons.svg"}}#laptop"/></svg>
+<rect class="f-web" x="510" y="482" width="60" height="60" rx="30"/><svg class="on" x="523.2" y="495.2" width="33.6" height="33.6"><use href="{{static "icons.svg"}}#globe"/></svg>
 </svg>
 {{end}}
 

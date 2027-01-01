@@ -63,8 +63,8 @@
   <div><dt>GitHub run</dt><dd class="mono">{{$job.RunID}}</dd></div>
 </dl></aside>
 </div>
-<script src="/static/pager.js" defer></script>
-{{if not $job.RunnerClass}}<script src="/static/job-log.js" defer></script>{{end}}
+<script src="{{static "pager.js"}}" defer></script>
+{{if not $job.RunnerClass}}<script src="{{static "job-log.js"}}" defer></script>{{end}}
 {{end}}
 
 {{define "job-log"}}<ol class="log" id="job-log" tabindex="0" aria-label="Log" data-url="/jobs/{{.ID}}/logs" data-after="{{.Log.Next}}" data-lines="{{.Log.Count}}" data-state="{{.Job.State}}">{{template "log-lines" .Log.Lines}}</ol>{{end}}

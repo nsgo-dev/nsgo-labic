@@ -86,6 +86,8 @@ Geist for everything, Geist Mono for what a machine wrote: commit ids, file name
 
 `static/icons.svg` holds all symbols. Those of actions and things are from Lucide (ISC), stroke 1.75, 16px, 14px inside small controls. `p-android`, `p-linux` and `github` are from Simple Icons (CC0), and `p-windows`, the states (`s-*`) and the mark are our own. `static/LICENSES.txt` names all of them and the fonts. An icon stands beside a word, or its control has an accessible name.
 
+A template links a script, a style sheet or a drawing with `{{static "ui.js"}}`. The address changes with the content, so nobody sees a new page with an old script.
+
 | Tile | Shape | Drawing |
 |---|---|---|
 | Android | Circle, green | Robot |
