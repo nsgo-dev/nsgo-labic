@@ -7,6 +7,7 @@ const ScopeRelease Scope = "release"
 
 // ProjectRequest previews a project until Commit pins the revision the owner authorized.
 type ProjectRequest struct {
+	Correction *ReviewCorrection `json:"correction,omitempty"`
 	// UploadBuild selects an existing signed iOS candidate pinned by Commit. It cannot change the release connection.
 	UploadBuild  string        `json:"upload_build,omitempty"`
 	RepositoryID string        `json:"repository_id"`
@@ -16,6 +17,12 @@ type ProjectRequest struct {
 	Apple        *AppleSigning `json:"apple,omitempty"`
 	Android      *UploadKey    `json:"android,omitempty"`
 	Publish      *StoreGrant   `json:"publish,omitempty"`
+}
+
+type ReviewCorrection struct {
+	Build   string `json:"build"`
+	Notes   string `json:"notes"`
+	Confirm bool   `json:"confirm"`
 }
 
 type AppleSigning struct {
@@ -38,6 +45,7 @@ type StoreGrant struct {
 }
 
 type Project struct {
+	ReviewState         string            `json:"review_state,omitempty"`
 	UploadState         string            `json:"upload_state,omitempty"`
 	PublishingAvailable bool              `json:"publishing_available"`
 	BuildNumber         int               `json:"build_number"`

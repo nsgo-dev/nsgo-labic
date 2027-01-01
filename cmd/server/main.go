@@ -358,6 +358,9 @@ func run() error {
 		}
 		go app.RunOutbox(ctx)
 		go app.RunBuilds(ctx)
+		if cfg.Builds.Publishing || len(cfg.Builds.Publishers) > 0 {
+			go app.RunStoreReviews(ctx, db)
+		}
 	}
 	go app.RunMaintenance(ctx, 0)
 	if cfg.MetricsListen != "" {

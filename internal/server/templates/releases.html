@@ -7,7 +7,7 @@
 <h2>{{t "Recent versions"}}</h2>
 <div class="release-list">{{range $page.Releases}}
 <a href="/builds/{{.ID}}">{{tile .Target "l"}}<span><b>{{.Repository}} · {{.Ref}}</b><small>{{if eq .Target "ios"}}App Store{{else}}Google Play{{end}} · #{{.ID}}</small></span>
-{{if eq .Status "succeeded"}}<span>{{publication .Publication}}</span>{{else}}{{state .Status}}{{end}}</a>
+{{if eq .Status "succeeded"}}<span>{{publication (or .Review .Publication)}}</span>{{else}}{{state .Status}}{{end}}</a>
 {{end}}</div>
 {{end}}
 {{template "refused-pushes" $page}}

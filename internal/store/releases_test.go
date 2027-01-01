@@ -65,6 +65,31 @@ func TestPostgresStoreRelease(t *testing.T) {
 	if err != nil || fresh.Publication != "submitted" {
 		t.Fatal("missing submission", err)
 	}
+	task, err := st.ClaimReview(ctx)
+	if err != nil || task.BuildID != b.ID || task.Trigger.ID != tr.ID || task.Version != "1.2.3" {
+		t.Fatal("wrong review", task.BuildID, err)
+	}
+	if other, e := st.ClaimReview(ctx); e != nil || other.BuildID != 0 {
+		t.Fatal("duplicate read lease", e)
+	}
+	task.Identity = "8"
+	if err = st.SaveReview(ctx, task, "in_review"); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SaveReview(ctx, task, "released"); !errors.Is(err, ErrConflict) {
+		t.Fatal("stale result changed review", err)
+	}
+	fresh, err = st.BuildByID(ctx, w.ID, b.ID)
+	if err != nil || fresh.Publication != "submitted" || fresh.Review != "in_review" || fresh.ReviewCheckedAt == nil {
+		t.Fatal("lost store state or publisher receipt", err)
+	}
+	if _, err = st.pool.Exec(ctx, "update store_submissions set check_after=now() where build_id=$1", b.ID); err != nil {
+		t.Fatal(err)
+	}
+	task, err = st.ClaimReview(ctx)
+	if err != nil || task.Identity != "8" {
+		t.Fatal("lost build identity", err)
+	}
 	create("delivery2", "v1.2.3")
 	if b, _, err := st.ClaimPublication(ctx, "ios"); err != nil || b.ID != 0 {
 		t.Fatal("duplicate submission", err)
@@ -72,6 +97,9 @@ func TestPostgresStoreRelease(t *testing.T) {
 	create("delivery3", "v1.2.4")
 	if _, err = st.DeleteBuildTrigger(ctx, w.ID, tr.ID); err != nil {
 		t.Fatal(err)
+	}
+	if err = st.SaveReview(ctx, task, "released"); !errors.Is(err, ErrConflict) {
+		t.Fatal("revoked result accepted", err)
 	}
 	if b, _, err := st.ClaimPublication(ctx, "ios"); err != nil || b.ID != 0 {
 		t.Fatal("revoked release", err)
@@ -174,6 +202,27 @@ func TestPostgresCandidateUpload(t *testing.T) {
 	}
 	for range 2 {
 		must(st.FinishScopedPublication(ctx, tr, b.ID, "uploaded"))
+	}
+	review, e := st.ClaimReview(ctx)
+	must(e)
+	if review.BuildID != b.ID || review.Identity != "5" || review.Version != "1.2.3" {
+		t.Fatal("candidate not pinned", review.BuildID)
+	}
+	if _, e = st.ReserveCorrection(ctx, b.ID, u.ID); !errors.Is(e, ErrConflict) {
+		t.Fatal("unreviewed candidate", e)
+	}
+	must(st.SaveReview(ctx, review, "rejected"))
+	if _, e = st.ReserveCorrection(ctx, b.ID, u.ID+1); !errors.Is(e, ErrConflict) {
+		t.Fatal("wrong owner", e)
+	}
+	correction, e := st.ReserveCorrection(ctx, b.ID, u.ID)
+	must(e)
+	if _, e = st.ReserveCorrection(ctx, b.ID, u.ID); !errors.Is(e, ErrConflict) {
+		t.Fatal("concurrent resubmission", e)
+	}
+	must(st.SaveReview(ctx, correction, "waiting_for_review"))
+	if _, e = st.ReserveCorrection(ctx, b.ID, u.ID); !errors.Is(e, ErrConflict) {
+		t.Fatal("already waiting for review", e)
 	}
 	state, e := st.QueueUpload(ctx, b, tr)
 	must(e)

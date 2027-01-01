@@ -158,6 +158,23 @@ func (s *Server) enableRelease(r *http.Request, user store.User, ws store.Member
 
 func publicationLabel(status string) string {
 	switch status {
+	case "waiting_for_review":
+		return "Waiting for review"
+	case "in_review":
+		return "In review"
+	case "rejected":
+		return "Review rejected"
+	case "action_required":
+		return "Action required"
+	case "awaiting_release":
+		return "Approved · Waiting for release"
+	case "releasing":
+		return "Preparing distribution"
+	case "released":
+		return "Published"
+	case "superseded":
+		return "Replaced by a newer version"
+
 	case "upload_pending":
 		return "Waiting to upload"
 	case "uploading":

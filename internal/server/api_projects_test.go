@@ -131,3 +131,21 @@ func TestUploadRequiresBoundCandidate(t *testing.T) {
 	_, err = c.ConnectProject(ctx, apiID(h.team.ID), in)
 	wantCode(t, "mixed request", err, cloudapi.CodeInvalidField)
 }
+
+func TestReviewCorrectionConsent(t *testing.T) {
+	h := newAPIHarness(t, nil)
+	ctx := t.Context()
+	b := h.newBuild(t)
+	in := cloudapi.ProjectRequest{Target: "ios", Commit: b.CommitSHA, Correction: &cloudapi.ReviewCorrection{Build: apiID(b.ID), Notes: "Updated review notes."}}
+	_, err := h.client(t, h.alice, cloudapi.ScopeBuild).ConnectProject(ctx, apiID(h.team.ID), in)
+	wantCode(t, "missing release grant", err, cloudapi.CodeForbiddenScope)
+	c := h.client(t, h.alice, cloudapi.ScopeRelease)
+	_, err = c.ConnectProject(ctx, apiID(h.team.ID), in)
+	wantCode(t, "confirmation required", err, cloudapi.CodeInvalidField)
+	in.Correction.Confirm = true
+	_, err = c.ConnectProject(ctx, apiID(h.team.ID), in)
+	wantCode(t, "not a rejected submission", err, cloudapi.CodeInvalidField)
+	in.UploadBuild = apiID(b.ID)
+	_, err = c.ConnectProject(ctx, apiID(h.team.ID), in)
+	wantCode(t, "cannot combine with an upload", err, cloudapi.CodeInvalidField)
+}

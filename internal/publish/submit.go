@@ -2,10 +2,8 @@ package publish
 
 import (
 	"archive/zip"
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	plistfmt "howett.net/plist"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/blob"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
@@ -98,9 +98,9 @@ func prepareSubmission(ctx context.Context, dir string, packages packageReader, 
 		return nil, err
 	}
 	if ext == ".aab" {
-		return []string{"supply", "--package_name", tr.StoreApp, "--json_key", key, "--aab", file, "--track", "production", "--release_status", "completed", "--changes_not_sent_for_review", "false", "--rescue_changes_not_sent_for_review", "false", "--skip_upload_metadata", "true", "--skip_upload_images", "true", "--skip_upload_screenshots", "true", "--skip_upload_changelogs", "true"}, nil
+		return []string{"supply", "--version_name", playName(version, a.SHA256), "--package_name", tr.StoreApp, "--json_key", key, "--aab", file, "--track", "production", "--release_status", "completed", "--changes_not_sent_for_review", "false", "--rescue_changes_not_sent_for_review", "false", "--skip_upload_metadata", "true", "--skip_upload_images", "true", "--skip_upload_screenshots", "true", "--skip_upload_changelogs", "true"}, nil
 	}
-	if err = verifyIPA(ctx, file, tr.StoreApp, version, uploadNumber); err != nil {
+	if _, err = InspectIPA(file, tr.StoreApp, version, uploadNumber); err != nil {
 		return nil, err
 	}
 	if uploadNumber != "" {
@@ -121,38 +121,39 @@ func prepareSubmission(ctx context.Context, dir string, packages packageReader, 
 	return []string{"deliver", "--api_key_path", key, "--app_identifier", tr.StoreApp, "--app_version", version, "--ipa", file, "--metadata_path", metadata, "--skip_screenshots", "true", "--force", "true", "--precheck_include_in_app_purchases", "false", "--submit_for_review", "true", "--automatic_release", "true"}, nil
 }
 
-func verifyIPA(ctx context.Context, file, app, version, number string) error {
+// InspectIPA reads the exact build number from the signed archive, including on Linux.
+func InspectIPA(file, app, version, number string) (string, error) {
 	z, err := zip.OpenReader(file)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer z.Close()
 	var plist *zip.File
 	for _, f := range z.File {
 		if ok, _ := filepath.Match("Payload/*.app/Info.plist", f.Name); ok {
 			if plist != nil {
-				return errors.New("ambiguous app bundle")
+				return "", errors.New("ambiguous app bundle")
 			}
 			plist = f
 		}
 	}
 	if plist == nil || plist.UncompressedSize64 > 1<<20 {
-		return errors.New("missing or oversized Info.plist")
+		return "", errors.New("missing or oversized Info.plist")
 	}
 	in, err := plist.Open()
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer in.Close()
-	cmd := exec.CommandContext(ctx, "/usr/bin/plutil", "-convert", "json", "-o", "-", "--", "-")
-	cmd.Stdin = io.LimitReader(in, 1<<20)
-	var data bytes.Buffer
-	cmd.Stdout = &data
-	var info struct{ CFBundleIdentifier, CFBundleShortVersionString, CFBundleVersion string }
-	if cmd.Run() != nil || json.Unmarshal(data.Bytes(), &info) != nil || info.CFBundleIdentifier != app || info.CFBundleShortVersionString != version || number != "" && info.CFBundleVersion != number {
-		return errors.New("IPA bundle ID or version does not match the release")
+	data, err := io.ReadAll(io.LimitReader(in, (1<<20)+1))
+	if err != nil || len(data) > 1<<20 {
+		return "", errors.New("invalid Info.plist")
 	}
-	return nil
+	var info struct{ CFBundleIdentifier, CFBundleShortVersionString, CFBundleVersion string }
+	if _, err = plistfmt.Unmarshal(data, &info); err != nil || info.CFBundleIdentifier != app || info.CFBundleShortVersionString != version || info.CFBundleVersion == "" || number != "" && info.CFBundleVersion != number {
+		return "", errors.New("IPA bundle ID or version does not match the release")
+	}
+	return info.CFBundleVersion, nil
 }
 
 // StoreArtifact selects the only usable store package for the requested platform.

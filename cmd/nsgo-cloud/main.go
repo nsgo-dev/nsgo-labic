@@ -99,9 +99,14 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "--help" {
 		fmt.Println("nsgo-cloud connect [project]     Authorize automatic store releases on version tags")
 		fmt.Println("nsgo-cloud status [project]      Check a project without making changes")
+		fmt.Println("nsgo-cloud review <build-id>    Check the last verified store status")
+		fmt.Println("nsgo-cloud resubmit <build-id> --notes <file> --confirm    Replace review notes for the rejected iOS build and resubmit it")
 		fmt.Println("nsgo-cloud upload <build-id>    Upload an iOS candidate to Apple without submitting for review")
 		fmt.Println("nsgo-cloud package [project]     Build a signed package without submitting it")
 		return nil
+	}
+	if args[0] == "review" || args[0] == "resubmit" {
+		return reviewCommand(ctx, args)
 	}
 	if args[0] == "upload" {
 		if len(args) != 2 || strings.Trim(args[1], "0123456789") != "" || args[1] == "" || args[1][0] == '0' {
