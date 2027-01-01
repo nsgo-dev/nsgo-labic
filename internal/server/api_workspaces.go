@@ -57,6 +57,7 @@ func (s *Server) apiWorkspace(r *http.Request, caller apiCaller, workspace store
 	detail, err := s.workspaceDetail(r.Context(), workspace)
 	detail.StorePublishing = s.cfg.Builds.Publishing
 	detail.Rights.Build = detail.Rights.Build && caller.may(cloudapi.ScopeBuild)
+	detail.Rights.Approve = detail.Rights.Approve && caller.may(cloudapi.ScopeApprove)
 	detail.Rights.Manage = detail.Rights.Manage && caller.may(cloudapi.ScopeManage)
 	return detail, err
 }

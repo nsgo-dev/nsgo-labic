@@ -153,6 +153,7 @@ var apiMessages = map[cloudapi.Code]string{
 	cloudapi.CodeGitHubUnconfirmed:   "GitHub did not confirm that. Try again.",
 	cloudapi.CodeMailUnsent:          "The mail server did not take the message.",
 	cloudapi.CodeAlreadyEnded:        "The build has already ended.",
+	cloudapi.CodeApprovalMismatch:    "The approval does not match the build. Read the build again.",
 	cloudapi.CodeIdempotencyConflict: "The idempotency key belongs to another request.",
 	cloudapi.CodeAlreadyExists:       "That is there already.",
 	cloudapi.CodeLimitReached:        "The workspace has the most of these allowed.",

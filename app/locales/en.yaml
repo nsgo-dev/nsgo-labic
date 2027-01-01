@@ -103,6 +103,17 @@ onPush: "{name}, on push"
 credits: Credits
 openLogAtError: Open the log
 shareLink: Share link
+signingCredentials: Signing credentials
+approvalNeeded: An owner or admin has to approve this build.
+approvedBy: Approved by
+approve: Approve
+approveTitle: Approve this build?
+approveBody: It gets the signing credentials and starts.
+reject: Reject
+rejectTitle: Reject this build?
+rejectReason: Reason, if you want to give one
+rejectedBy: "Rejected by {name}."
+rejectedBecause: "Rejected by {name}: {reason}"
 cancelBuild: Cancel build
 cancelTitle: Cancel this build?
 cancelBody: It stops now and has to start over if you still need it.

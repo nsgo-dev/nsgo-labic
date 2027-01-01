@@ -25,7 +25,7 @@ type signingView struct {
 	Profiles   []signing.ProfileRole
 	// AzureURL explains how to sign Windows packages in the cloud.
 	AzureURL string
-	// Form has what was typed into a refused form. Its ID is the kind of credential, secret, delete, signing-refs or signing-pause, or scope- with the id of the value.
+	// Form has what was typed into a refused form. Its ID is the kind of credential, secret, delete, signing-refs, signing-approval or signing-pause, or scope- with the id of the value.
 	Form formState
 }
 

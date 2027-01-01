@@ -143,7 +143,7 @@ func (s *Server) sendStatuses(ctx context.Context) error {
 
 // sendStatus returns when to try again, or nil. The text is fixed, because everyone who sees the repository can read it.
 func (s *Server) sendStatus(ctx context.Context, status store.CommitStatus) *time.Time {
-	state, description, page := "pending", "The build is queued or running.", "/builds/"+apiID(status.BuildID)
+	state, description, page := "pending", "The build is waiting or running.", "/builds/"+apiID(status.BuildID)
 	switch status.State {
 	case "":
 		state, description, page = "error", "No build was started. Open NSGo Cloud for the reason.", "/triggers"

@@ -13,12 +13,14 @@ import (
 type BuildStatus string
 
 const (
-	BuildQueued    BuildStatus = "queued"
-	BuildLaunching BuildStatus = "launching"
-	BuildRunning   BuildStatus = "running"
-	BuildSucceeded BuildStatus = "succeeded"
-	BuildFailed    BuildStatus = "failed"
-	BuildCancelled BuildStatus = "cancelled"
+	// BuildAwaitingApproval holds back a build that would sign until an admin approves it.
+	BuildAwaitingApproval BuildStatus = "awaiting_approval"
+	BuildQueued           BuildStatus = "queued"
+	BuildLaunching        BuildStatus = "launching"
+	BuildRunning          BuildStatus = "running"
+	BuildSucceeded        BuildStatus = "succeeded"
+	BuildFailed           BuildStatus = "failed"
+	BuildCancelled        BuildStatus = "cancelled"
 	// BuildError is a platform fault that the build's own code cannot cause. It is
 	// never charged.
 	BuildError BuildStatus = "error"
@@ -94,6 +96,11 @@ type Build struct {
 	// Signing is how the build signs, or empty until a machine asked for it. SignedWith describes the credentials.
 	Signing    cloudapi.SigningState
 	SignedWith []string
+	// ApprovedBy is who approved the use of the signing credentials, and ApprovedAt when. They are empty for a build that nobody had to approve.
+	ApprovedBy string
+	ApprovedAt *time.Time
+	// ApprovalAskedAt is when the build began to wait for an approval. It stays after the decision.
+	ApprovalAskedAt *time.Time
 	// APIRequestID is the APIRequest that CreateBuild ends with the build. Builds that were read leave it empty.
 	APIRequestID int64
 	// SentBytes is what the runner says that the build's machine has sent, or zero.
@@ -290,6 +297,30 @@ func buildCharge(b Build, status BuildStatus, now time.Time) int64 {
 	return min(minutes, b.MaxMinutes)
 }
 
+// QueuedSince is when the wait for a machine began, which a build that had to be approved does not start before.
+func (b Build) QueuedSince() time.Time {
+	if b.ApprovedAt != nil {
+		return *b.ApprovedAt
+	}
+	return b.CreatedAt
+}
+
+// WaitsSince is when a build that waits for an approval began to.
+func (b Build) WaitsSince() time.Time {
+	if b.ApprovalAskedAt != nil {
+		return *b.ApprovalAskedAt
+	}
+	return b.CreatedAt
+}
+
+// firstStatus is the status that the store gives a new build.
+func (b Build) firstStatus() BuildStatus {
+	if b.Status == BuildAwaitingApproval {
+		return BuildAwaitingApproval
+	}
+	return BuildQueued
+}
+
 func onlyBuild(builds []Build, err error) (Build, error) {
 	if err != nil {
 		return Build{}, err
@@ -300,8 +331,8 @@ func onlyBuild(builds []Build, err error) (Build, error) {
 // BuildStore persists hosted builds. Methods that take a workspace id only
 // return that workspace's rows.
 type BuildStore interface {
-	// CreateBuild checks the limits and inserts a queued build in one step, so
-	// concurrent requests cannot pass the same remaining allowance. It returns
+	// CreateBuild checks the limits and inserts a build in one step, so
+	// concurrent requests cannot pass the same remaining allowance. The build is queued unless its status is BuildAwaitingApproval. It returns
 	// ErrConflict when the push of the build already ran its trigger, or its APIRequest no longer has its key.
 	CreateBuild(ctx context.Context, build Build, limits BuildLimits, periodStart, now time.Time) (Build, error)
 	// CreateBuilds does the same for several builds of one workspace and one APIRequest. When one of them is refused, none is created.
@@ -329,6 +360,12 @@ type BuildStore interface {
 	RevokeBuildHost(ctx context.Context, workspaceID, id int64, now time.Time) (BuildHost, error)
 	// RequeueBuild puts a launching build back into the queue, so that its machine cannot claim it any more. It returns ErrNotFound when the build ended, was claimed or has another machine by now. A counted launch is one more of LaunchAttempts.
 	RequeueBuild(ctx context.Context, id int64, runnerID string, notBefore time.Time, counted bool) (Build, error)
+	// HoldBuild makes a launching build wait for an approval, so that its machine cannot claim it any more. It returns ErrNotFound like RequeueBuild.
+	HoldBuild(ctx context.Context, id int64, runnerID string, now time.Time) (Build, error)
+	// ApproveBuild puts a build that waits for an approval into the queue. It returns ErrNotFound for any other build.
+	ApproveBuild(ctx context.Context, id int64, login string, now time.Time) (Build, error)
+	// RefuseBuild cancels a build only while it waits for an approval, so it cannot end one that somebody has approved in the meantime. The second result says whether it did.
+	RefuseBuild(ctx context.Context, id int64, reason string, now time.Time) (Build, bool, error)
 	// OfferBuild returns the launching build of a launch token and binds it to the session token, so that only the runner that asked first can ask again and claim the build.
 	OfferBuild(ctx context.Context, launchTokenHash, sessionTokenHash string) (Build, error)
 	// ClaimBuild starts the build and its clock, and ends the use of the launch token. It returns ErrNotFound when another session token was offered the build.

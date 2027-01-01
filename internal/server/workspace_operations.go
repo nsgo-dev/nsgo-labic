@@ -70,7 +70,7 @@ func (s *Server) workspaceDetail(ctx context.Context, workspace store.Membership
 			Builds: usage.Builds, IncludedBuilds: limitOf(plan.Builds), Credits: usage.Credits, IncludedCredits: limitOf(plan.Credits),
 			Reserved: usage.Reserved, Balance: usage.Balance, ResetsAt: period.AddDate(0, 1, 0),
 		},
-		Rights: cloudapi.WorkspaceRights{Build: workspace.Role.AtLeast(store.RoleDeveloper), Manage: manage},
+		Rights: cloudapi.WorkspaceRights{Build: workspace.Role.AtLeast(store.RoleDeveloper), Approve: manage, Manage: manage},
 	}, err
 }
 

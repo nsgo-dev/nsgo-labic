@@ -82,11 +82,11 @@ func TestRequests(t *testing.T) {
 		`POST /builds/4/retry {"same_commit":true} key`: func() error {
 			return drop(c.RetryBuild(ctx, "4", RetryBuild{SameCommit: true}, "key"))
 		},
-		`POST /builds/4/approve {"commit_sha":"a","target":"ios","channel":"store"} key`: func() error {
-			return drop(c.ApproveBuild(ctx, "4", Approval{CommitSHA: "a", Target: "ios", Channel: ChannelStore}, "key"))
+		`POST /builds/4/approve {"commit_sha":"a","target":"ios","channel":"store"}`: func() error {
+			return drop(c.ApproveBuild(ctx, "4", Approval{CommitSHA: "a", Target: "ios", Channel: ChannelStore}))
 		},
-		`POST /builds/4/reject {"commit_sha":"a","target":"ios","channel":"","reason":"no"} key`: func() error {
-			return drop(c.RejectBuild(ctx, "4", Approval{CommitSHA: "a", Target: "ios", Reason: "no"}, "key"))
+		`POST /builds/4/reject {"commit_sha":"a","target":"ios","channel":"","reason":"no"}`: func() error {
+			return drop(c.RejectBuild(ctx, "4", Approval{CommitSHA: "a", Target: "ios", Reason: "no"}))
 		},
 		`GET /builds/4/logs?after=8&wait=20`: func() error {
 			return drop(c.Logs(ctx, "4", LogQuery{After: "8", Wait: time.Minute}))

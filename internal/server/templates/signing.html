@@ -41,6 +41,15 @@
 </section>
 {{end}}
 
+{{if $signs}}
+<section class="band" id="signing-approval">
+<h2>Approval</h2>
+<div><form class="switch-row" method="post" action="/builds/signing-approval">{{template "signing-of" $}}<input type="hidden" name="required" value="{{if $repo.SigningApproval}}false{{else}}true{{end}}">
+<button class="toggle" type="submit" role="switch" aria-checked="{{$repo.SigningApproval}}" aria-labelledby="signing-approval-label"></button>
+<span id="signing-approval-label">Builds that sign wait until an owner or admin approves them</span></form></div>
+</section>
+{{end}}
+
 {{range $repo.Groups}}{{if or $signs .Stored}}
 <section class="band" id="{{.ID}}">
 <h2 class="sys">{{tile .Tile "l"}}{{.Name}}</h2>

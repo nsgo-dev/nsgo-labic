@@ -8,7 +8,7 @@
   </div></div>
   <div class="head-actions">
     {{if and $mail (or (eq $build.Status "failed") (eq $build.Status "error"))}}<a class="btn plain" href="{{$mail}}">{{icon "life-buoy"}}Contact support</a>{{end}}
-    {{if $rights.Cancel}}<form method="post" action="/builds/{{$build.ID}}/cancel"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "circle-slash"}}Cancel build</button></form>{{end}}
+    {{if and $rights.Cancel (not $rights.Approve)}}<form method="post" action="/builds/{{$build.ID}}/cancel"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "circle-slash"}}Cancel build</button></form>{{end}}
     {{if $rights.Retry}}<form method="post" action="/builds/{{$build.ID}}/retry"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn{{if and (ne $build.Status "succeeded") (not $build.Newer)}} primary{{end}}" type="submit" title="Builds the same commit with a new machine">{{icon "rotate-ccw"}}Build again</button></form>{{end}}
   </div>
 </div>
@@ -22,6 +22,7 @@
 <div class="stack">
 {{if eq $build.Status "failed"}}{{template "failure" $build}}
 {{else if eq $build.Status "succeeded"}}{{template "packages" $build}}
+{{else if eq $build.Status "awaiting_approval"}}{{template "approval" (args "Page" . "Build" $build)}}
 {{else if $build.Detail.Reason}}<p class="wait-line" id="reason">{{if eq $build.Status "error"}}{{icon "triangle-alert"}}{{else if $ended}}{{icon "circle-slash"}}{{else}}{{icon "clock"}}{{end}}<span>{{$build.Detail.Reason}}</span></p>{{end}}
 
 {{template "stops" $build}}
@@ -44,7 +45,8 @@
   <div><dt>Time limit</dt><dd>{{$build.MaxMinutes}} min</dd></div>
   {{if $ended}}<div><dt>Charged</dt><dd>{{count $build.BilledCredits "credit" "credits"}} for {{$machine.BilledMinutes}} min</dd></div>{{end}}
   <div><dt>Package for</dt><dd>{{if $build.Channel}}App store{{else}}Direct download{{end}}</dd></div>
-  {{if $build.Signing}}<div><dt>Signing</dt><dd>{{range $i, $label := $build.Detail.SignedWith}}{{if $i}}<br>{{end}}{{$label}}{{else}}{{or $build.UnsignedText $build.SigningText}}{{end}}</dd></div>{{end}}
+  {{if and $build.Signing (ne $build.Status "awaiting_approval")}}<div><dt>Signing</dt><dd>{{range $i, $label := $build.Detail.SignedWith}}{{if $i}}<br>{{end}}{{$label}}{{else}}{{or $build.UnsignedText $build.SigningText}}{{end}}</dd></div>{{end}}
+  {{with $build.Detail.ApprovedBy}}<div><dt>Approved by</dt><dd>{{.}}</dd></div>{{end}}
   {{with $machine.NSGoVersion}}<div><dt>NSGo</dt><dd class="mono">{{.}}</dd></div>{{end}}
   <div><dt>App directory</dt><dd>{{if eq $machine.AppDir "."}}Repository root{{else}}<span class="mono">{{$machine.AppDir}}</span>{{end}}</dd></div>
   <div><dt>Runs on</dt><dd>{{if eq $machine.Pool "self"}}Your build host{{else}}NSGo Cloud{{end}}, {{if eq $machine.HostOS "macos"}}macOS{{else}}Linux{{end}}</dd></div>
@@ -63,8 +65,26 @@
 </nav>
 {{end}}
 
+{{/* What the build would get, and the decision for those who may make it. Takes args "Page" pageData "Build" buildView. */}}
+{{define "approval"}}{{$build := .Build}}{{$form := $build.Form}}
+<section class="approval" id="approval" aria-labelledby="approval-title">
+<header>{{icon "shield-check"}}<h2 id="approval-title">This build asks for the signing credentials</h2></header>
+<ul>{{range $build.Detail.SignedWith}}<li>{{.}}</li>{{end}}</ul>
+{{if $build.Detail.Rights.Approve}}<div class="acts">
+<form method="post" action="/builds/{{$build.ID}}/approve">{{template "decision" .}}<button class="btn primary" type="submit">{{icon "check"}}Approve and build</button></form>
+<button class="btn" type="button" popovertarget="reject">Reject</button></div>
+<div class="dialog" id="reject" popover role="dialog" aria-labelledby="reject-title"><h2 id="reject-title">Reject build #{{$build.Number}}?</h2>
+<form method="post" action="/builds/{{$build.ID}}/reject">{{template "decision" .}}
+<label class="field"><span>Reason, if {{$build.CreatedBy}} should know it</span><input name="reason" maxlength="300" value="{{$form.Value "decision" "reason" ""}}" autocomplete="off"></label>
+<div class="acts"><button class="btn plain" type="button" popovertarget="reject" popovertargetaction="hide">Keep it</button><button class="btn danger" type="submit">Reject</button></div></form></div>
+{{else}}<p>An owner or admin of the workspace has to approve it.</p>{{end}}
+</section>
+{{end}}
+
+{{define "decision"}}<input type="hidden" name="csrf" value="{{.Page.CSRF}}"><input type="hidden" name="commit_sha" value="{{.Build.CommitSHA}}"><input type="hidden" name="target" value="{{.Build.Target}}"><input type="hidden" name="channel" value="{{.Build.Channel}}">{{end}}
+
 {{define "stops"}}
-<ol class="stops" aria-label="Progress">
+<ol class="stops{{if eq (len .Steps) 5}} five{{end}}" aria-label="Progress">
 {{range .Steps}}<li{{if .Now}} class="now" aria-current="step"{{else if .At}} class="done"{{end}}><b>{{.Name}}</b>{{with .At}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UTC.Format "15:04:05"}}</time>{{end}}{{if .After}} <span class="on-wide">after {{.After}}</span>{{end}}</li>
 {{end}}</ol>
 {{end}}
@@ -82,7 +102,7 @@
 
 {{define "log"}}
 <div class="logbox"{{if not .Log.Count}} hidden{{end}}><ol class="log" id="build-log" tabindex="0" aria-label="Log" data-url="/builds/{{.ID}}/logs" data-after="{{.Log.Next}}" data-lines="{{.Log.Count}}" data-state="{{.Status}}">{{template "log-lines" .Log.Lines}}</ol></div>
-<p class="dim" id="build-log-empty"{{if .Log.Count}} hidden{{end}}>{{if .Status.Ended}}No log.{{else}}Waiting for the build machine.{{end}}</p>
+<p class="dim" id="build-log-empty"{{if .Log.Count}} hidden{{end}}>{{if .Status.Ended}}No log.{{else if eq .Status "awaiting_approval"}}The build has not started.{{else}}Waiting for the build machine.{{end}}</p>
 {{end}}
 
 {{define "packages"}}

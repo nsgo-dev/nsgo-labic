@@ -60,8 +60,8 @@ func (s *Server) operatorQueue(ctx context.Context) (cloudapi.OperatorQueue, err
 	queue := cloudapi.OperatorQueue{}
 	for _, build := range open {
 		if build.Status == store.BuildQueued {
-			if queue.Waiting == 0 {
-				queue.OldestWaitSince = apiTime(&build.CreatedAt)
+			if since := build.QueuedSince(); queue.OldestWaitSince == nil || since.Before(*queue.OldestWaitSince) {
+				queue.OldestWaitSince = apiTime(&since)
 			}
 			queue.Waiting++
 		}

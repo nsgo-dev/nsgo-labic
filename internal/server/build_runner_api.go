@@ -117,6 +117,15 @@ func (s *Server) handleBuildClaim(w http.ResponseWriter, r *http.Request) {
 		refuseRunner(w, refuse(cloudapi.CodeNotFound, "GitHub no longer gives access to the repository"))
 		return
 	}
+	if errors.Is(err, errAwaitsApproval) {
+		// The credentials or the switch of the repository came after the build was created.
+		if err := s.awaitApproval(r.Context(), build); err != nil {
+			s.runnerFailure(w, r, build.ID, "make the build wait for an approval", err)
+			return
+		}
+		refuseRunner(w, errLaunchToken)
+		return
+	}
 	var unsigned *cloudapi.Error
 	if errors.As(err, &unsigned) {
 		// The credentials or the plan changed while the build waited.
@@ -173,7 +182,7 @@ func (s *Server) handleBuildStart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// buildSpec also returns the names of the credentials in it. The error is a cloudapi.Error for a build that has to be signed and cannot be.
+// buildSpec also returns the names of the credentials in it. The error is a cloudapi.Error for a build that has to be signed and cannot be, and errAwaitsApproval for one that nobody approved.
 func (s *Server) buildSpec(ctx context.Context, build store.Build) (spec buildrunner.Spec, used []string, err error) {
 	spec = buildrunner.Spec{
 		Protocol: buildrunner.Protocol, BuildID: build.ID, GitHubAPI: s.cfg.GitHub.APIBaseURL,
@@ -188,6 +197,13 @@ func (s *Server) buildSpec(ctx context.Context, build store.Build) (spec buildru
 	signs, err := s.planSigning(ctx, build, plan)
 	if err != nil {
 		return spec, nil, err
+	}
+	waits, err := s.needsApproval(ctx, build, signs)
+	if err != nil {
+		return spec, nil, err
+	}
+	if waits {
+		return spec, nil, errAwaitsApproval
 	}
 	if err := s.store.SetBuildSigning(ctx, build.ID, signs.state, signs.signedWith()); err != nil {
 		return spec, nil, err

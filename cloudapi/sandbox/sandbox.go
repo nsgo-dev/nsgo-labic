@@ -1,6 +1,6 @@
 // Package sandbox is an NSGo Cloud server in memory that speaks the contract of package cloudapi. The phone app's demo mode and the tests of clients run against it: it signs in without GitHub, keeps nothing and builds nothing.
 //
-// It serves sign-in, workspaces, builds, logs and packages. Routes for invitations, members, hosts, audit, signing, push, approval and operators answer not_found.
+// It serves sign-in, workspaces, builds with their approval, logs and packages. Routes for invitations, members, hosts, audit, signing, push and operators answer not_found.
 package sandbox
 
 import (
@@ -129,6 +129,8 @@ func New(login string) *Server {
 	signedIn("GET /builds/{b}", cloudapi.ScopeRead, s.showBuild)
 	signedIn("POST /builds/{b}/cancel", cloudapi.ScopeBuild, s.cancel)
 	signedIn("POST /builds/{b}/retry", cloudapi.ScopeBuild, s.retry)
+	signedIn("POST /builds/{b}/approve", cloudapi.ScopeApprove, s.approve)
+	signedIn("POST /builds/{b}/reject", cloudapi.ScopeApprove, s.reject)
 	signedIn("GET /builds/{b}/logs", cloudapi.ScopeRead, s.logs)
 	signedIn("POST /builds/{b}/packages/{p}/link", cloudapi.ScopeRead, s.link)
 	s.mux.HandleFunc("GET /files/{hash}", s.file)
@@ -529,6 +531,10 @@ func (s *Server) workspace(r *http.Request) (*workspace, error) {
 
 func (w *workspace) mayBuild() bool { return w.Role != cloudapi.RoleViewer }
 
+func (w *workspace) mayManage() bool {
+	return w.Role == cloudapi.RoleOwner || w.Role == cloudapi.RoleAdmin
+}
+
 func (s *Server) showWorkspace(r *http.Request, t *token) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -537,10 +543,9 @@ func (s *Server) showWorkspace(r *http.Request, t *token) (any, error) {
 		return nil, err
 	}
 	out := w.Workspace
-	admin := w.Role == cloudapi.RoleOwner || w.Role == cloudapi.RoleAdmin
 	out.Rights = cloudapi.WorkspaceRights{
-		Build:  w.mayBuild() && slices.Contains(t.Scopes, cloudapi.ScopeBuild),
-		Manage: admin && slices.Contains(t.Scopes, cloudapi.ScopeManage),
+		Build: w.mayBuild() && slices.Contains(t.Scopes, cloudapi.ScopeBuild), Approve: w.mayManage() && slices.Contains(t.Scopes, cloudapi.ScopeApprove),
+		Manage: w.mayManage() && slices.Contains(t.Scopes, cloudapi.ScopeManage),
 	}
 	return out, nil
 }
@@ -615,7 +620,8 @@ type created struct{ body any }
 func (s *Server) detail(b *build, t *token) cloudapi.BuildDetail {
 	out := b.BuildDetail
 	may := b.workspace.mayBuild() && slices.Contains(t.Scopes, cloudapi.ScopeBuild)
-	out.Rights = cloudapi.BuildRights{Cancel: may && !b.Status.Ended(), Retry: may && b.Status.Ended()}
+	out.Rights = cloudapi.BuildRights{Cancel: may && !b.Status.Ended(), Retry: may && b.Status.Ended(),
+		Approve: b.Status == cloudapi.BuildAwaitingApproval && b.workspace.mayManage() && slices.Contains(t.Scopes, cloudapi.ScopeApprove)}
 	out.FailureExcerpt = append([]cloudapi.LogLine{}, out.FailureExcerpt...)
 	out.Packages = append([]cloudapi.Package{}, out.Packages...)
 	return out
@@ -794,6 +800,50 @@ func (s *Server) cancel(r *http.Request, t *token) (any, error) {
 	b.Status, b.FinishedAt, b.Reason, b.CancelledBy = cloudapi.BuildCancelled, &now, "Cancelled by "+s.User.Login+".", s.User.Login
 	s.wake()
 	return s.detail(b, t), nil
+}
+
+// decide answers a decision about a build that waits for it. Repeating one's own decision changes nothing.
+func (s *Server) decide(r *http.Request, t *token, mine func(*build) bool, change func(*build, cloudapi.Approval)) (any, error) {
+	in, err := read[cloudapi.Approval](r)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.buildFor(r)
+	switch {
+	case err != nil:
+		return nil, err
+	case !b.workspace.mayManage():
+		return nil, refuse(http.StatusForbidden, cloudapi.CodeForbiddenRole)
+	case in.CommitSHA != b.CommitSHA || in.Target != b.Target || in.Channel != b.Channel:
+		return nil, refuse(http.StatusConflict, cloudapi.CodeApprovalMismatch)
+	case mine(b):
+		return s.detail(b, t), nil
+	case b.Status.Ended():
+		return nil, refuse(http.StatusConflict, cloudapi.CodeAlreadyEnded)
+	case b.Status != cloudapi.BuildAwaitingApproval:
+		return nil, refuse(http.StatusConflict, cloudapi.CodeApprovalMismatch)
+	}
+	change(b, in)
+	s.wake()
+	return s.detail(b, t), nil
+}
+
+func (s *Server) approve(r *http.Request, t *token) (any, error) {
+	return s.decide(r, t, func(b *build) bool { return b.ApprovedBy == s.User.Login }, func(b *build, _ cloudapi.Approval) {
+		b.Status, b.ApprovedBy, b.Reason = cloudapi.BuildQueued, s.User.Login, ""
+	})
+}
+
+func (s *Server) reject(r *http.Request, t *token) (any, error) {
+	return s.decide(r, t, func(b *build) bool { return b.Rejection != nil && b.Rejection.By == s.User.Login }, func(b *build, in cloudapi.Approval) {
+		now, reason := s.now(), strings.Join(strings.Fields(in.Reason), " ")
+		b.Status, b.FinishedAt, b.Rejection, b.Reason = cloudapi.BuildCancelled, &now, &cloudapi.Rejection{By: s.User.Login, Reason: reason}, "Rejected by "+s.User.Login+"."
+		if reason != "" {
+			b.Reason = "Rejected by " + s.User.Login + ": " + reason
+		}
+	})
 }
 
 func (s *Server) retry(r *http.Request, t *token) (any, error) {

@@ -71,7 +71,7 @@ func (h *harness) screens(shot func(name string)) {
 	shot("delete")
 	h.Back()
 
-	// A workspace without builds, and one without machines.
+	// A workspace without builds, and one without machines whose only build waits for an approval.
 	h.tab(0)
 	h.choose("id:workspace", "ada")
 	h.wait("id:no-builds")
@@ -80,6 +80,10 @@ func (h *harness) screens(shot func(name string)) {
 	h.wait("id:empty-filter")
 	shot("builds-filter")
 	h.choose("id:workspace", "new")
+	h.openBuild("7")
+	h.wait("id:approve")
+	shot("build-approval")
+	h.Back()
 	h.newBuild()
 	h.wait("id:start-no-targets")
 	shot("start-no-machine")
@@ -103,6 +107,10 @@ func (h *harness) signedOutScreens(shot func(name string)) {
 func screenshotCloud() *sandbox.Server {
 	cloud := demoCloud(func() time.Time { return today })
 	cloud.AddWorkspace(cloudapi.Workspace{WorkspaceRef: cloudapi.WorkspaceRef{ID: "3", Name: "new", Role: cloudapi.RoleOwner}}, []cloudapi.Repository{{ID: "31", FullName: "new/notes"}}, nil)
+	cloud.AddBuild(cloudapi.BuildDetail{
+		Build:      cloudapi.Build{Number: 7, Workspace: "3", Repository: "new/notes", Ref: "v1.8.3", CommitSHA: "4e8a07c1d9", Target: "ios", Channel: cloudapi.ChannelStore, Status: cloudapi.BuildAwaitingApproval, CreatedBy: "lin", CreatedAt: today.Add(-4 * time.Minute)},
+		SignedWith: []string{"Apple certificate: Apple Distribution: New GmbH (7Q4XK2M9TD)", "Profile: iOS app: Notes App Store", "NOTES_SYNC_KEY"},
+	})
 	return cloud
 }
 

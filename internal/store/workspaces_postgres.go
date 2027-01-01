@@ -392,9 +392,18 @@ func (p *Postgres) SigningRules(ctx context.Context, workspaceID int64) ([]Signi
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[SigningRule])
 }
 
+func (p *Postgres) SetSigningApproval(ctx context.Context, workspaceID, githubID int64, required bool) error {
+	return p.execOne(ctx, `update workspace_repositories set signing_approval = $3 where workspace_id = $1 and repository_github_id = $2`, workspaceID, githubID, required)
+}
+
+func (p *Postgres) SigningApproval(ctx context.Context, workspaceID, githubID int64) (required bool, err error) {
+	err = p.pool.QueryRow(ctx, `select exists (select 1 from workspace_repositories where workspace_id = $1 and repository_github_id = $2 and signing_approval)`, workspaceID, githubID).Scan(&required)
+	return required, err
+}
+
 func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64) ([]WorkspaceRepository, error) {
 	rows, err := p.pool.Query(ctx, `
-		select workspace_id, repository_github_id, installation_github_id, full_name, private, default_branch, commit_statuses
+		select workspace_id, repository_github_id, installation_github_id, full_name, private, default_branch, commit_statuses, signing_approval
 		from workspace_repositories where workspace_id = $1 order by lower(full_name)`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -403,7 +412,7 @@ func (p *Postgres) WorkspaceRepositories(ctx context.Context, workspaceID int64)
 	out := []WorkspaceRepository{}
 	for rows.Next() {
 		var r WorkspaceRepository
-		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.CommitStatuses); err != nil {
+		if err := rows.Scan(&r.WorkspaceID, &r.GitHubID, &r.InstallationGitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.CommitStatuses, &r.SigningApproval); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

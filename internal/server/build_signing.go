@@ -351,6 +351,11 @@ func (p signingPlan) signedWith() []string {
 	if p.state != cloudapi.SigningSigned {
 		return nil
 	}
+	return p.credentials()
+}
+
+// credentials describes what the plan has of the repository's credentials, also when it is not enough to sign.
+func (p signingPlan) credentials() []string {
 	var out []string
 	for _, secret := range p.secrets {
 		if secret.Kind != signing.Variable && secret.Kind != signing.File {

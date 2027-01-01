@@ -151,7 +151,22 @@ func (s *Server) buildDetail(ctx context.Context, build store.Build, role store.
 	detail := cloudapi.BuildDetail{
 		Build: apiBuild(build), Reason: build.Reason, CancelledBy: cancelledBy(build), FailureExcerpt: []cloudapi.LogLine{}, Packages: []cloudapi.Package{},
 		SignedWith: append([]string{}, build.SignedWith...),
-		Rights:     cloudapi.BuildRights{Cancel: mayBuild && !build.Status.Terminal(), Retry: mayBuild && build.Status.Terminal()},
+		ApprovedBy: build.ApprovedBy, Rejection: rejectionOf(build),
+		Rights: cloudapi.BuildRights{
+			Cancel: mayBuild && !build.Status.Terminal(), Retry: mayBuild && build.Status.Terminal(),
+			Approve: role.AtLeast(store.RoleAdmin) && build.Status == store.BuildAwaitingApproval,
+		},
+	}
+	if build.Status == store.BuildAwaitingApproval {
+		plan, err := s.workspacePlan(ctx, build.WorkspaceID)
+		if err != nil {
+			return detail, err
+		}
+		signs, err := s.planSigning(ctx, build, plan)
+		if err != nil {
+			return detail, err
+		}
+		detail.Reason, detail.Signing, detail.SignedWith = awaitsApproval, signs.state, append([]string{}, signs.uses()...)
 	}
 	artifacts, err := s.store.BuildArtifacts(ctx, build.ID)
 	if err != nil {
@@ -593,6 +608,13 @@ func (s *Server) startBuilds(ctx context.Context, workspace store.Workspace, rep
 		}
 		if refusal := signs.refusal(*b); refusal != nil {
 			return refused(forTarget(refusal, b.Target, len(builds)))
+		}
+		waits, err := s.needsApproval(ctx, *b, signs)
+		if err != nil {
+			return nil, err
+		}
+		if waits {
+			b.Status = store.BuildAwaitingApproval
 		}
 	}
 	// Without the file the build fails after a machine started and cost credits. No answer from GitHub is no reason to refuse.

@@ -109,6 +109,14 @@ Every build makes one target, so each has a `nsgo-update.yaml` that lists only i
 
 The command refuses lists of different versions, so use builds of the same commit.
 
+## Approve builds before they sign
+
+Everyone who may push to a signing branch or start a build decides what gets signed. To have an owner or admin look at each of these builds first, turn on **Approval** for the repository on the **Signing** page.
+
+A build that would get any credential, variable or file then shows **Waiting for approval**. Its page lists the commit and what it would get, and owners and admins choose **Approve and build** or **Reject** there or in the phone app. They may approve builds they started themselves. An approval is for one build, so **Build again** asks for another, and automatic releases to a store wait too. After 7 days without a decision the build is cancelled. It costs nothing while it waits, but its credits stay reserved.
+
+Builds that get no credentials go on as before. After you turn **Approval** off, builds that wait already still need their decision. The audit log shows each decision and who turned the setting on or off.
+
 ## Pause signing
 
 When a branch, an account or a dependency may be compromised, choose **Pause signing** on the **Signing** page. No machine gets a credential from then on: builds that would sign wait in the queue, and other builds go on. A build whose machine already has the credentials goes on too, so cancel it if you do not trust it. **Resume signing** starts the waiting builds. The audit log shows both.

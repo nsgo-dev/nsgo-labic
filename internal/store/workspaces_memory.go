@@ -335,14 +335,34 @@ func (m *Memory) SaveWorkspaceRepository(_ context.Context, repo WorkspaceReposi
 	}
 	for i, other := range m.workspaces.repos {
 		if other.WorkspaceID == repo.WorkspaceID && other.GitHubID == repo.GitHubID {
-			repo.DefaultBranch, repo.CommitStatuses = cmp.Or(repo.DefaultBranch, other.DefaultBranch), other.CommitStatuses
+			repo.DefaultBranch, repo.CommitStatuses, repo.SigningApproval = cmp.Or(repo.DefaultBranch, other.DefaultBranch), other.CommitStatuses, other.SigningApproval
 			m.workspaces.repos[i] = repo
 			return nil
 		}
 	}
-	repo.CommitStatuses = false
+	repo.CommitStatuses, repo.SigningApproval = false, false
 	m.workspaces.repos = append(m.workspaces.repos, repo)
 	return nil
+}
+
+func (m *Memory) SetSigningApproval(_ context.Context, workspaceID, githubID int64, required bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i, repo := range m.workspaces.repos {
+		if repo.WorkspaceID == workspaceID && repo.GitHubID == githubID {
+			m.workspaces.repos[i].SigningApproval = required
+			return nil
+		}
+	}
+	return ErrNotFound
+}
+
+func (m *Memory) SigningApproval(_ context.Context, workspaceID, githubID int64) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.ContainsFunc(m.workspaces.repos, func(r WorkspaceRepository) bool {
+		return r.WorkspaceID == workspaceID && r.GitHubID == githubID && r.SigningApproval
+	}), nil
 }
 
 func (m *Memory) SetSigningRules(_ context.Context, workspaceID, githubID int64, rules []SigningRule) error {

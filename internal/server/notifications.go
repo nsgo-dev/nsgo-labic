@@ -69,6 +69,9 @@ func (s *Server) queueNotifications(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := s.queueApprovalMessages(ctx, now); err != nil {
+		return err
+	}
 	since := now.Add(-sendWindow)
 	// A minute of overlap covers builds that were stored late.
 	if last := s.outbox.credits.Add(-time.Minute); last.After(since) {

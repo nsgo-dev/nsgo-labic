@@ -75,6 +75,8 @@ var Parameters = map[string][]string{
 	"RepositoryNamed":    {"name"},
 	"TargetForStore":     {"target"},
 	"OnPush":             {"name"},
+	"RejectedBy":         {"name"},
+	"RejectedBecause":    {"name", "reason"},
 	"SameCommit":         {"commit"},
 	"LatestOf":           {"ref"},
 	"MoreFiles":          {"count"},
@@ -109,6 +111,8 @@ type Translation struct {
 	RepositoryNamed    func(name string) string
 	TargetForStore     func(target string) string
 	OnPush             func(name string) string
+	RejectedBy         func(name string) string
+	RejectedBecause    func(name string, reason string) string
 	SameCommit         func(commit string) string
 	LatestOf           func(ref string) string
 	MoreFiles          func(count int) string
@@ -212,6 +216,15 @@ const (
 	textCredits
 	textOpenLogAtError
 	textShareLink
+	textSigningCredentials
+	textApprovalNeeded
+	textApprovedBy
+	textApprove
+	textApproveTitle
+	textApproveBody
+	textReject
+	textRejectTitle
+	textRejectReason
 	textCancelBuild
 	textCancelTitle
 	textCancelBody
@@ -413,6 +426,15 @@ var keyOfText = [numTexts]string{
 	"credits",
 	"openLogAtError",
 	"shareLink",
+	"signingCredentials",
+	"approvalNeeded",
+	"approvedBy",
+	"approve",
+	"approveTitle",
+	"approveBody",
+	"reject",
+	"rejectTitle",
+	"rejectReason",
 	"cancelBuild",
 	"cancelTitle",
 	"cancelBody",
@@ -612,6 +634,15 @@ Started by
 Credits
 Open the log
 Share link
+Signing credentials
+An owner or admin has to approve this build.
+Approved by
+Approve
+Approve this build?
+It gets the signing credentials and starts.
+Reject
+Reject this build?
+Reason, if you want to give one
 Cancel build
 Cancel this build?
 It stops now and has to start over if you still need it.
@@ -811,6 +842,15 @@ NSGo Cloud
 额度
 打开日志
 分享链接
+签名凭据
+需要所有者或管理员批准此构建。
+批准人
+批准
+批准此构建？
+构建会得到签名凭据并开始运行。
+拒绝
+拒绝此构建？
+理由（可不填）
 取消构建
 取消此构建？
 构建会立即停止，之后如需要必须重新开始。
@@ -1009,6 +1049,8 @@ func init() {
 		i18n.MessageSpec{Key: "repositoryNamed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "targetForStore", Params: []i18n.Param{{Name: "target", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "onPush", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "rejectedBy", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "rejectedBecause", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sameCommit", Params: []i18n.Param{{Name: "commit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "latestOf", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "moreFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -1095,6 +1137,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.OnPush != nil {
 		s.OnPush = t.OnPush
+	}
+	if t.RejectedBy != nil {
+		s.RejectedBy = t.RejectedBy
+	}
+	if t.RejectedBecause != nil {
+		s.RejectedBecause = t.RejectedBecause
 	}
 	if t.SameCommit != nil {
 		s.SameCommit = t.SameCommit
@@ -2340,6 +2388,157 @@ func ShareLink(cx *core.Scope) string { return textFor(cx, textShareLink) }
 
 // ShareLink is the package's ShareLink in the language of msgs.
 func (msgs Messages) ShareLink() string { return msgs.text(textShareLink) }
+
+// SigningCredentials says "Signing credentials"
+// in the language the app shows under cx.
+func SigningCredentials(cx *core.Scope) string { return textFor(cx, textSigningCredentials) }
+
+// SigningCredentials is the package's SigningCredentials in the language of msgs.
+func (msgs Messages) SigningCredentials() string { return msgs.text(textSigningCredentials) }
+
+// ApprovalNeeded says "An owner or admin has to approve this build."
+// in the language the app shows under cx.
+func ApprovalNeeded(cx *core.Scope) string { return textFor(cx, textApprovalNeeded) }
+
+// ApprovalNeeded is the package's ApprovalNeeded in the language of msgs.
+func (msgs Messages) ApprovalNeeded() string { return msgs.text(textApprovalNeeded) }
+
+// ApprovedBy says "Approved by"
+// in the language the app shows under cx.
+func ApprovedBy(cx *core.Scope) string { return textFor(cx, textApprovedBy) }
+
+// ApprovedBy is the package's ApprovedBy in the language of msgs.
+func (msgs Messages) ApprovedBy() string { return msgs.text(textApprovedBy) }
+
+// Approve says "Approve"
+// in the language the app shows under cx.
+func Approve(cx *core.Scope) string { return textFor(cx, textApprove) }
+
+// Approve is the package's Approve in the language of msgs.
+func (msgs Messages) Approve() string { return msgs.text(textApprove) }
+
+// ApproveTitle says "Approve this build?"
+// in the language the app shows under cx.
+func ApproveTitle(cx *core.Scope) string { return textFor(cx, textApproveTitle) }
+
+// ApproveTitle is the package's ApproveTitle in the language of msgs.
+func (msgs Messages) ApproveTitle() string { return msgs.text(textApproveTitle) }
+
+// ApproveBody says "It gets the signing credentials and starts."
+// in the language the app shows under cx.
+func ApproveBody(cx *core.Scope) string { return textFor(cx, textApproveBody) }
+
+// ApproveBody is the package's ApproveBody in the language of msgs.
+func (msgs Messages) ApproveBody() string { return msgs.text(textApproveBody) }
+
+// Reject says "Reject"
+// in the language the app shows under cx.
+func Reject(cx *core.Scope) string { return textFor(cx, textReject) }
+
+// Reject is the package's Reject in the language of msgs.
+func (msgs Messages) Reject() string { return msgs.text(textReject) }
+
+// RejectTitle says "Reject this build?"
+// in the language the app shows under cx.
+func RejectTitle(cx *core.Scope) string { return textFor(cx, textRejectTitle) }
+
+// RejectTitle is the package's RejectTitle in the language of msgs.
+func (msgs Messages) RejectTitle() string { return msgs.text(textRejectTitle) }
+
+// RejectReason says "Reason, if you want to give one"
+// in the language the app shows under cx.
+func RejectReason(cx *core.Scope) string { return textFor(cx, textRejectReason) }
+
+// RejectReason is the package's RejectReason in the language of msgs.
+func (msgs Messages) RejectReason() string { return msgs.text(textRejectReason) }
+
+// RejectedBy says "Rejected by {name}."
+// in the language the app shows under cx.
+func RejectedBy(cx *core.Scope, name string) string { return For(cx).RejectedBy(name) }
+
+// RejectedBy is the package's RejectedBy in the language of msgs.
+func (msgs Messages) RejectedBy(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RejectedBy(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "rejectedBy", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RejectedBy; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "rejectedBy", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RejectedBy; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Rejected by " + msgs.arg(name) + "."
+		case "zh-Hans":
+			return "由 " + name + " 拒绝。"
+		}
+	}
+}
+
+// RejectedBecause says "Rejected by {name}: {reason}"
+// in the language the app shows under cx.
+func RejectedBecause(cx *core.Scope, name string, reason string) string {
+	return For(cx).RejectedBecause(name, reason)
+}
+
+// RejectedBecause is the package's RejectedBecause in the language of msgs.
+func (msgs Messages) RejectedBecause(name string, reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RejectedBecause(name, reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "rejectedBecause", name, reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RejectedBecause; f != nil {
+					return f(name, reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "rejectedBecause", name, reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RejectedBecause; f != nil {
+					return f(name, reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Rejected by " + msgs.arg(name) + ": " + msgs.arg(reason)
+		case "zh-Hans":
+			return "由 " + name + " 拒绝：" + reason
+		}
+	}
+}
 
 // CancelBuild says "Cancel build"
 // in the language the app shows under cx.

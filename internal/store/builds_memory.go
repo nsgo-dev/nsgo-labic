@@ -97,7 +97,11 @@ func (m *Memory) CreateBuilds(_ context.Context, builds []Build, limits BuildLim
 			return nil, err
 		}
 		b.DeliveryID, b.TriggerID, b.CommitStatus, b.APIRequestID = "", 0, "", 0
-		b.ID, b.Status, b.MaxMinutes, b.CreatedAt, b.IncludedCredits = m.id(), BuildQueued, minutes, now, limits.Credits
+		b.ID, b.Status, b.MaxMinutes, b.CreatedAt, b.IncludedCredits = m.id(), b.firstStatus(), minutes, now, limits.Credits
+		b.ApprovalAskedAt = nil
+		if b.Status == BuildAwaitingApproval {
+			b.ApprovalAskedAt = &now
+		}
 		m.builds.builds = append(m.builds.builds, &buildRow{Build: b})
 		created = append(created, b)
 	}
@@ -188,6 +192,31 @@ func (m *Memory) RequeueBuild(_ context.Context, id int64, runnerID string, notB
 	return Build{}, ErrNotFound
 }
 
+func (m *Memory) HoldBuild(_ context.Context, id int64, runnerID string, now time.Time) (Build, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, b := range m.builds.builds {
+		if b.ID == id && b.RunnerID == runnerID && b.Status == BuildLaunching {
+			b.Status, b.launchHash, b.sessionHash, b.LaunchedAt, b.HostID, b.RunnerID = BuildAwaitingApproval, "", "", nil, 0, ""
+			b.ApprovalAskedAt = &now
+			return b.Build, nil
+		}
+	}
+	return Build{}, ErrNotFound
+}
+
+func (m *Memory) ApproveBuild(_ context.Context, id int64, login string, now time.Time) (Build, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, b := range m.builds.builds {
+		if b.ID == id && b.Status == BuildAwaitingApproval {
+			b.Status, b.ApprovedBy, b.ApprovedAt, b.NotBefore = BuildQueued, login, &now, nil
+			return b.Build, nil
+		}
+	}
+	return Build{}, ErrNotFound
+}
+
 func (m *Memory) offerLocked(launchTokenHash, sessionTokenHash string) (*buildRow, error) {
 	for _, b := range m.builds.builds {
 		if b.Status == BuildLaunching && b.launchHash == launchTokenHash && (b.sessionHash == "" || b.sessionHash == sessionTokenHash) {
@@ -233,13 +262,21 @@ func (m *Memory) TouchBuild(_ context.Context, sessionTokenHash string, now time
 }
 
 func (m *Memory) FinishBuild(_ context.Context, id int64, status BuildStatus, reason string, now time.Time) (Build, bool, error) {
+	return m.finishBuild(id, status, reason, now, func(b Build) bool { return !b.Status.Terminal() })
+}
+
+func (m *Memory) RefuseBuild(_ context.Context, id int64, reason string, now time.Time) (Build, bool, error) {
+	return m.finishBuild(id, BuildCancelled, reason, now, func(b Build) bool { return b.Status == BuildAwaitingApproval })
+}
+
+func (m *Memory) finishBuild(id int64, status BuildStatus, reason string, now time.Time, may func(Build) bool) (Build, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, b := range m.builds.builds {
 		if b.ID != id {
 			continue
 		}
-		if b.Status.Terminal() {
+		if !may(b.Build) {
 			return b.Build, false, nil
 		}
 		if status == BuildFailed && b.PlatformFault {

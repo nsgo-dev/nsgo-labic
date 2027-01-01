@@ -411,6 +411,8 @@ type contractServer struct {
 	log                   func(build string, lines ...string)
 	end                   func(build string, status cloudapi.BuildStatus)
 	addPackage            func(build, name, text string)
+	// hold makes a build wait for an approval.
+	hold func(build string)
 }
 
 // TestClientAgainstServerAndSandbox runs the same steps against the real handlers and the sandbox, so clients that were tested with one work with the other.
@@ -424,6 +426,7 @@ func TestClientAgainstServerAndSandbox(t *testing.T) {
 			log:        func(id string, lines ...string) { h.log(t, build(id), lines...) },
 			end:        func(id string, status cloudapi.BuildStatus) { h.end(t, build(id), store.BuildStatus(status)) },
 			addPackage: func(id, name, text string) { h.newPackage(t, build(id), name, text) },
+			hold:       func(id string) { h.hold(t, build(id)) },
 		})
 	})
 	t.Run("sandbox", func(t *testing.T) {
@@ -444,6 +447,9 @@ func TestClientAgainstServerAndSandbox(t *testing.T) {
 			addPackage: func(id, name, text string) {
 				file := cloud.NewPackage(name, []byte(text), time.Now().Add(time.Hour))
 				cloud.UpdateBuild(id, func(b *cloudapi.BuildDetail) { b.Packages = append(b.Packages, file) })
+			},
+			hold: func(id string) {
+				cloud.UpdateBuild(id, func(b *cloudapi.BuildDetail) { b.Status = cloudapi.BuildAwaitingApproval })
 			},
 		})
 	})
@@ -472,7 +478,7 @@ func testContract(t *testing.T, s contractServer) {
 	}
 	workspace, err := c.Workspace(ctx, s.workspace)
 	must(err)
-	if workspace.Name != "Acme" || workspace.Rights != (cloudapi.WorkspaceRights{Build: true, Manage: slices.Contains(cloudapi.AppScopes, cloudapi.ScopeManage)}) || workspace.SigningPaused {
+	if workspace.Name != "Acme" || workspace.Rights != (cloudapi.WorkspaceRights{Build: true, Approve: true, Manage: true}) || workspace.SigningPaused {
 		t.Errorf("workspace = %+v", workspace)
 	}
 	repositories, err := c.Repositories(ctx, s.workspace)
@@ -615,12 +621,52 @@ func testContract(t *testing.T, s contractServer) {
 			return err
 		},
 		"approval": func() error {
-			_, err := c.ApproveBuild(ctx, first.ID, cloudapi.Approval{}, cloudapi.NewIdempotencyKey())
+			_, err := c.ApproveBuild(ctx, "999", cloudapi.Approval{})
+			return err
+		},
+		"rejection": func() error {
+			_, err := c.RejectBuild(ctx, "999", cloudapi.Approval{})
 			return err
 		},
 	} {
 		refused("another "+what, call(), cloudapi.CodeNotFound, http.StatusNotFound, "")
 	}
+
+	waiting := func() (cloudapi.BuildDetail, cloudapi.Approval) {
+		t.Helper()
+		build, err := c.RetryBuild(ctx, first.ID, cloudapi.RetryBuild{SameCommit: true}, cloudapi.NewIdempotencyKey())
+		must(err)
+		s.hold(build.ID)
+		build, err = c.Build(ctx, build.ID)
+		must(err)
+		if build.Status != cloudapi.BuildAwaitingApproval || !build.Rights.Approve || !build.Rights.Cancel {
+			t.Errorf("waiting = %+v", build)
+		}
+		return build, cloudapi.Approval{CommitSHA: build.CommitSHA, Target: build.Target, Channel: build.Channel}
+	}
+	build, decision := waiting()
+	_, err = c.ApproveBuild(ctx, build.ID, cloudapi.Approval{CommitSHA: build.CommitSHA, Target: "web"})
+	refused("an approval of something else", err, cloudapi.CodeApprovalMismatch, http.StatusConflict, "")
+	for range 2 {
+		approved, err := c.ApproveBuild(ctx, build.ID, decision)
+		must(err)
+		if approved.Status == cloudapi.BuildAwaitingApproval || approved.Status.Ended() || approved.ApprovedBy != "alice" || approved.Rights.Approve {
+			t.Errorf("approved = %+v", approved)
+		}
+	}
+	_, err = c.RejectBuild(ctx, build.ID, decision)
+	refused("a rejection after the approval", err, cloudapi.CodeApprovalMismatch, http.StatusConflict, "")
+	build, decision = waiting()
+	decision.Reason = "Wrong\n branch"
+	for range 2 {
+		rejected, err := c.RejectBuild(ctx, build.ID, decision)
+		must(err)
+		if rejected.Status != cloudapi.BuildCancelled || rejected.Reason != "Rejected by alice: Wrong branch" || rejected.Rejection == nil || *rejected.Rejection != (cloudapi.Rejection{By: "alice", Reason: "Wrong branch"}) || rejected.CancelledBy != "" {
+			t.Errorf("rejected = %+v", rejected)
+		}
+	}
+	_, err = c.ApproveBuild(ctx, build.ID, decision)
+	refused("an approval after the rejection", err, cloudapi.CodeAlreadyEnded, http.StatusConflict, "")
 	must(c.RevokeToken(ctx, cloudapi.CurrentToken))
 	_, err = c.Me(ctx)
 	refused("after the sign-out", err, cloudapi.CodeUnauthenticated, http.StatusUnauthorized, "")
