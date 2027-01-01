@@ -4,7 +4,7 @@
   <div>
     <h1>{{if $apple}}{{t "Your NSGo app, packaged for every platform"}}{{else}}{{t "Your NSGo app, built, signed and packaged"}}{{end}}</h1>
     <p>{{t "Connect a GitHub repository and pick a target. NSGo Cloud builds, signs and packages the app on a machine that exists only for that build."}}</p>
-    <div class="acts">{{if $site.Preview}}<a class="btn primary big" href="/docs">{{t "Read the docs"}}</a>{{else}}<a class="btn primary big" href="/auth/start">{{icon "github"}}{{t "Start for free"}}</a>{{end}}<a class="btn big" href="{{site "/pricing"}}">{{t "See pricing"}}</a></div>
+    <div class="acts">{{if $site.Preview}}<a class="btn primary big" href="{{site "/docs"}}">{{t "Read the docs"}}</a>{{else}}<a class="btn primary big" href="/auth/start">{{icon "github"}}{{t "Start for free"}}</a>{{end}}<a class="btn big" href="{{site "/pricing"}}">{{t "See pricing"}}</a></div>
   </div>
   {{if $apple}}{{template "scene"}}{{else}}{{template "scene-short"}}{{end}}
 </section>
@@ -26,7 +26,7 @@
 </section>
 
 <section class="part" aria-labelledby="private">
-  <div class="part-head"><h2 id="private">{{t "Built for private code"}}</h2><a class="link" href="/docs/security">{{t "How private code is protected"}}</a></div>
+  <div class="part-head"><h2 id="private">{{t "Built for private code"}}</h2><a class="link" href="{{site "/docs/security"}}">{{t "How private code is protected"}}</a></div>
   <dl class="promises">
     <div>{{icon "server"}}<dt>{{t "One machine per build"}}</dt><dd>{{t "It is destroyed afterwards. It is never reused or shared with another customer."}}</dd></div>
     <div>{{icon "lock"}}<dt>{{t "Source is not stored"}}</dt><dd>{{t "The machine reads one commit directly from GitHub, with a token that is revoked before your build starts."}}</dd></div>

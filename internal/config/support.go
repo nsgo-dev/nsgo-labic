@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 )
 
 // Support holds where the operator answers and what applies to customers. Parts that are not set are not shown.
@@ -23,7 +25,7 @@ type Support struct {
 // LegalPath is where the pages of Support.Dir are.
 const LegalPath = "/legal/"
 
-// legalPages lists the Markdown files of the directory: the terms, the privacy policy, then the others by name.
+// legalPages lists the Markdown files of the directory: the terms, the privacy policy, then the others by name. A file such as terms.ja.md is the translation of one.
 func legalPages(dir string) ([]string, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.md"))
 	if err != nil {
@@ -31,7 +33,14 @@ func legalPages(dir string) ([]string, error) {
 	}
 	pages := []string{"terms", "privacy"}
 	for _, file := range files {
-		if name := strings.TrimSuffix(filepath.Base(file), ".md"); !slices.Contains(pages, name) {
+		name := strings.TrimSuffix(filepath.Base(file), ".md")
+		if page, lang, ok := strings.Cut(name, "."); ok {
+			if !slices.Contains(i18n.All, i18n.Lang(lang)) || lang == string(i18n.English) {
+				return nil, fmt.Errorf("LABIC_LEGAL_DIR has %s.md, and %q is no language of the pages", name, lang)
+			}
+			name = page
+		}
+		if !slices.Contains(pages, name) {
 			pages = append(pages, name)
 		}
 	}
