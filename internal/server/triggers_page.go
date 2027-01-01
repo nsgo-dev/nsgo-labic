@@ -142,6 +142,11 @@ func (s *Server) renderTriggers(w http.ResponseWriter, r *http.Request, user sto
 		s.buildFailure(w, r, "Could not load your triggers.", err)
 		return
 	}
+	if name == "releases" {
+		refused = slices.DeleteFunc(refused, func(p store.RefusedPush) bool {
+			return !slices.ContainsFunc(triggers, func(t store.BuildTrigger) bool { return t.ID == p.TriggerID })
+		})
+	}
 	view.Refused = s.refusedPushes(refused, workspace.Role)
 	s.allowGitHubRedirect(w)
 	s.render(w, r, name, pageData{

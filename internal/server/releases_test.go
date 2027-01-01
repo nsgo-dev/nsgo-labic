@@ -151,4 +151,21 @@ func TestEnableStoreRelease(t *testing.T) {
 	if _, body := h.get(t, "/releases"); !strings.Contains(body, "dev.example.notes") || strings.Contains(body, rows[0].PublishKey) {
 		t.Fatal("missing app or exposed ciphertext")
 	}
+	h.saveKeystore(t)
+	h.allowSigning(t, "", "v*")
+	sha := strings.Repeat("a", 40)
+	for _, tag := range []string{"v1.2.3-beta", "v1.2.3", "v1.2.3"} {
+		h.postWebhook(t, "push", "release-"+tag, pushOf("refs/tags/"+tag, sha))
+	}
+	builds, err := h.store.BuildsByWorkspace(ctx, h.workspaceID, store.BuildFilter{Releases: true, Limit: 10})
+	if err != nil || len(builds) != 1 {
+		t.Fatalf("release builds = %d, err = %v", len(builds), err)
+	}
+	b := builds[0]
+	if b.Target != "android_arm64" || b.Ref != "v1.2.3" || b.Publication != "pending" || b.CommitSHA != sha || b.SigningPolicy != "required" {
+		t.Fatal("incorrect store build")
+	}
+	if _, page := h.get(t, "/releases"); !strings.Contains(page, "The packages cannot be signed") {
+		t.Fatal("missing signing refusal for iOS")
+	}
 }

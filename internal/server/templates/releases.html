@@ -10,6 +10,7 @@
 {{if eq .Status "succeeded"}}<span>{{publication .Publication}}</span>{{else}}{{state .Status}}{{end}}</a>
 {{end}}</div>
 {{end}}
+{{template "refused-pushes" $page}}
 {{if $page.Rows}}
 <h2>Connected apps</h2>
 <div class="release-list">
