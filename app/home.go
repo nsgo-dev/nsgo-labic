@@ -111,6 +111,7 @@ type route struct {
 const (
 	pageBuild   = "build"
 	pageLog     = "log"
+	pageUsage   = "usage"
 	pageDevices = "devices"
 	pageDelete  = "delete"
 	// pageRepository chooses the repository to build.
@@ -206,13 +207,14 @@ const (
 	tabUsage
 	tabSettings
 	tabRepositories
+	tabReleases
 )
 
 // selectTab shows a tab. The one that shows already goes back to its first page, as in the system's apps.
 func (s *shell) selectTab(tab int) {
 	if tab != s.a.tab.GetUntracked() {
 		set(s.a.tab, tab)
-		if tab == tabUsage {
+		if tab == tabSettings && s.options.Depth() > 0 {
 			// Builds have used more since the page was last shown.
 			s.loadSpace()
 		}
@@ -228,16 +230,22 @@ func (s *shell) selectTab(tab int) {
 
 func (s *shell) view(cx *core.Scope) core.Node {
 	m := locales.For(cx)
-	order := [...]int{tabBuilds, tabRepositories, tabUsage, tabSettings}
+	order := [...]int{tabBuilds, tabRepositories, tabReleases, tabSettings}
 	tabs := []ui.ShellTab{
 		{Text: m.Builds(), SystemIcon: "hammer.fill", Icon: lucide.Hammer, TestID: "tab-builds", SectionTestID: "builds", Content: s.buildsTab},
-		{Text: m.Repositories(), SystemIcon: "folder.fill", Icon: lucide.FolderGit2, TestID: "tab-repositories", SectionTestID: "repositories", Content: s.repositoriesTab},
-		{Text: m.Usage(), SystemIcon: "gauge.with.needle.fill", Icon: lucide.Gauge, TestID: "tab-usage", SectionTestID: "usage", Content: s.usageTab},
+		{Text: m.Projects(), SystemIcon: "folder.fill", Icon: lucide.FolderGit2, TestID: "tab-repositories", SectionTestID: "repositories", Content: s.repositoriesTab},
+		{Text: m.Releases(), SystemIcon: "paperplane.fill", Icon: lucide.Send, TestID: "tab-releases", SectionTestID: "releases", Content: s.releasesTab},
 		{Text: m.Settings(), SystemIcon: "gearshape.fill", Icon: lucide.Settings, TestID: "tab-settings", SectionTestID: "settings", Content: s.settingsTab},
 	}
 	return core.Group{
 		ui.TabShell{Label: m.Sections(), Tabs: tabs, TestID: "tabs", OnChange: func(i int) { s.selectTab(order[i]) },
-			Selected: func() int { return max(0, slices.Index(order[:], s.a.tab.Get())) },
+			Selected: func() int {
+				id := s.a.tab.Get()
+				if id == tabUsage {
+					id = tabSettings
+				}
+				return max(0, slices.Index(order[:], id))
+			},
 			// A log takes the whole height.
 			BarHidden: func() bool {
 				routes := s.stack.Routes()

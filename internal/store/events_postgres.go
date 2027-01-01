@@ -130,7 +130,7 @@ func endStatus(ctx context.Context, tx pgx.Tx, id int64, status BuildStatus, now
 
 func (p *Postgres) RefusedPushes(ctx context.Context, workspaceID int64, limit int) ([]RefusedPush, error) {
 	rows, err := p.pool.Query(ctx, `
-		select repository, ref_kind, ref, commit_sha, app_dir, target, channel, code, reason, created_at
+		select trigger_id, repository, ref_kind, ref, commit_sha, app_dir, target, channel, code, reason, created_at
 		from trigger_runs where workspace_id = $1 and build_id is null order by created_at desc, trigger_id desc limit $2`, workspaceID, limit)
 	if err != nil {
 		return nil, err

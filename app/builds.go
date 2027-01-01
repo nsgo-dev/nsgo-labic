@@ -141,7 +141,7 @@ func (b *buildList) choose(f filter) {
 func (b *buildList) update(changed cloudapi.Build) {
 	l := b.list.now()
 	i := slices.IndexFunc(l.value.Items, func(b cloudapi.Build) bool { return b.ID == changed.ID })
-	if i < 0 || l.value.Items[i].Status == changed.Status {
+	if i < 0 || (l.value.Items[i].Status == changed.Status && l.value.Items[i].Publication == changed.Publication) {
 		return
 	}
 	l.value.Items = slices.Clone(l.value.Items)
@@ -228,7 +228,9 @@ func (b *buildList) view(cx *core.Scope) base.NavPage {
 			b.loadMore()
 		}
 	}}
-	repos := core.NewMemoFunc(cx, func() []cloudapi.Repository { return b.h.repos.get().value }, slices.Equal[[]cloudapi.Repository])
+	repos := core.NewMemoFunc(cx, func() []cloudapi.Repository { return b.h.repos.get().value }, func(a, b []cloudapi.Repository) bool {
+		return slices.EqualFunc(a, b, func(x, y cloudapi.Repository) bool { return x.ID == y.ID && x.FullName == y.FullName })
+	})
 	// Whoever filters by a repository can always take the filter away.
 	filters := func() bool { return len(repos.Get()) > 1 || b.filter.Get().repository != "" }
 	starts := func() bool { return b.h.mayBuild && len(b.h.repos.get().value) > 0 }

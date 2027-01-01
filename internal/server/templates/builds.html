@@ -1,7 +1,7 @@
 {{define "content"}}
 {{$page := .BuildsPage}}{{$list := $page.List}}
 {{if $page.FirstVisit}}{{template "first-visit" .}}{{else}}
-<div class="head"><h1>Builds</h1>{{with $page.Composer}}<button type="button" class="btn quick-toggle" aria-expanded="true" aria-controls="new-build" hidden>Quick build{{icon "chevron-down" "s14"}}</button>{{end}}</div>
+<div class="head"><h1>Builds</h1><a class="btn" href="/releases">{{icon "git-commit-horizontal"}}Store releases</a>{{with $page.Composer}}<button type="button" class="btn quick-toggle" aria-expanded="true" aria-controls="new-build" hidden>Quick build{{icon "chevron-down" "s14"}}</button>{{end}}</div>
 {{with $page.First}}{{if not .NeedsPlan}}{{template "first-steps" .}}{{end}}{{end}}
 {{with $page.Composer}}{{template "composer" (args "New" . "Page" $)}}{{end}}
 {{if or $page.Commits $list.Filtered $list.NewestURL}}{{template "filters" $list}}{{end}}

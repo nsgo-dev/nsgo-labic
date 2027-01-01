@@ -33,6 +33,7 @@ type Refusal struct {
 
 // RefusedPush is a push that matched a trigger and started no build.
 type RefusedPush struct {
+	TriggerID  int64
 	Repository string
 	RefKind    string
 	Ref        string

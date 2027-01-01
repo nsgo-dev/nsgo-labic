@@ -15,7 +15,7 @@ import (
 // Every table with a workspace_id is in one of these lists, and every table with a user_id in one of those below. TestPostgresDeletionKnowsEveryTable fails for a table that is in none.
 var (
 	// workspaceAccess is deleted at once. The order is the one in which other statements lock the rows.
-	workspaceAccess = []string{"workspace_members", "workspace_invitations", "workspace_repositories", "source_repositories", "build_signing_rules", "build_secrets", "build_triggers", "trigger_runs", "notifications"}
+	workspaceAccess = []string{"workspace_members", "workspace_invitations", "workspace_repositories", "source_repositories", "build_signing_rules", "build_secrets", "build_triggers", "store_submissions", "trigger_runs", "notifications"}
 	// workspaceRest is deleted after the builds. GitHub still hears that they were cancelled.
 	workspaceRest = []string{"commit_statuses", "build_hosts", "workspace_audit", "package_downloads"}
 	// workspaceKept refers to payments, or is handled on its own.

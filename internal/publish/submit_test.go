@@ -1,0 +1,74 @@
+package publish
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-labic/internal/blob"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
+)
+
+func TestPrepareStores(t *testing.T) {
+	for _, target := range []string{"ios", "android_arm64"} {
+		t.Run(target, func(t *testing.T) {
+			if target == "ios" && runtime.GOOS != "darwin" {
+				t.Skip("plutil needs the Apple SDK host")
+			}
+			var data bytes.Buffer
+			w := zip.NewWriter(&data)
+			path := "base/manifest/AndroidManifest.xml"
+			ext := ".aab"
+			if target == "ios" {
+				path = "Payload/Notes.app/Info.plist"
+				ext = ".ipa"
+			}
+			entry, err := w.Create(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fmt.Fprint(entry, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.example.notes</string><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>`)
+			if err = w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			root := t.TempDir()
+			if err = os.WriteFile(filepath.Join(root, "package"), data.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			a := store.BuildArtifact{StorageKey: "package", Name: "notes" + ext, Size: int64(data.Len()), SHA256: fmt.Sprintf("%x", sha256.Sum256(data.Bytes())), ExpiresAt: time.Now().Add(time.Hour)}
+			tr := store.BuildTrigger{Target: target, StoreApp: "dev.example.notes"}
+			auth := Authorization{Locale: "en-US", Notes: "Updates for {version}"}
+			prepare := func(arts ...store.BuildArtifact) ([]string, error) {
+				return prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), arts, tr, "v1.2.3", auth)
+			}
+			args, err := prepare(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"supply", "--track", "production", "--release_status", "completed", "--changes_not_sent_for_review", "false", "--rescue_changes_not_sent_for_review"}
+			if target == "ios" {
+				want = []string{"deliver", "--automatic_release", "true", "--submit_for_review", "--ipa"}
+			}
+			for _, v := range want {
+				if !slices.Contains(args, v) {
+					t.Fatalf("missing %s", v)
+				}
+			}
+			if _, err := prepare(a, a); err == nil {
+				t.Fatal("accepted two packages")
+			}
+			a.SHA256 = strings.Repeat("0", 64)
+			if _, err := prepare(a); err == nil {
+				t.Fatal("accepted a corrupt package")
+			}
+		})
+	}
+}

@@ -53,6 +53,10 @@ func (f *startForm) open() {
 }
 
 func (f *startForm) openFor(repo string) {
+	f.openDraft(repo, "")
+}
+
+func (f *startForm) openDraft(repo, storeTarget string) {
 	if !f.busy.GetUntracked() && !cloudapi.Unknown(f.failed.GetUntracked()) {
 		var last cloudapi.StartBuild
 		if text := core.Untracked(f.cx, func() string { text, _ := f.cx.Storage().GetItem(f.memory()); return text }); text != "" && json.Unmarshal([]byte(text), &last) != nil {
@@ -61,6 +65,9 @@ func (f *startForm) openFor(repo string) {
 		// A different repository has its own default branch and app directory.
 		if repo != "" && repo != last.RepositoryID {
 			last.RepositoryID, last.Ref, last.AppDir = repo, "", ""
+		}
+		if storeTarget != "" {
+			last.Target, last.Channel, last.Pool = storeTarget, cloudapi.ChannelStore, ""
 		}
 		f.repository, f.branch = "", ""
 		f.failed.Set(nil)

@@ -54,6 +54,7 @@ func (s *Server) apiDeclineInvitation(r *http.Request, caller apiCaller) (any, e
 
 func (s *Server) apiWorkspace(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
 	detail, err := s.workspaceDetail(r.Context(), workspace)
+	detail.StorePublishing = s.cfg.Builds.Publishing
 	detail.Rights.Build = detail.Rights.Build && caller.may(cloudapi.ScopeBuild)
 	detail.Rights.Manage = detail.Rights.Manage && caller.may(cloudapi.ScopeManage)
 	return detail, err
@@ -61,7 +62,21 @@ func (s *Server) apiWorkspace(r *http.Request, caller apiCaller, workspace store
 
 func (s *Server) apiRepositories(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
 	repositories, err := s.buildRepositories(r.Context(), caller.user.ID, workspace.ID)
-	return pageOf(apiAll(repositories, apiRepository), err)
+	items := apiAll(repositories, apiRepository)
+	if err == nil && s.cfg.Builds.Publishing {
+		triggers, e := s.store.BuildTriggers(r.Context(), workspace.ID)
+		if e != nil {
+			return nil, e
+		}
+		for i, repo := range repositories {
+			for _, t := range triggers {
+				if t.RepositoryGitHubID == repo.GitHubID && t.StoreApp != "" {
+					items[i].StoreApps = append(items[i].StoreApps, cloudapi.StoreApp{Identifier: t.StoreApp, Target: t.Target, Directory: t.AppDir})
+				}
+			}
+		}
+	}
+	return pageOf(items, err)
 }
 
 func (s *Server) apiTargets(r *http.Request, _ apiCaller, workspace store.Membership) (any, error) {

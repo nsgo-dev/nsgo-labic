@@ -12,7 +12,9 @@ import (
 
 // triggersView is the page of the pushes that start builds.
 type triggersView struct {
-	Plan plans.Plan
+	Plan       plans.Plan
+	Publishing bool
+	Releases   []store.Build
 	// Rows have the targets of one pattern together.
 	Rows  []triggerRow
 	Repos []cloudapi.Repository
@@ -71,7 +73,7 @@ func triggerRows(triggers []store.BuildTrigger, repos []store.WorkspaceRepositor
 	rows := []triggerRow{}
 	for _, t := range triggers {
 		at := slices.IndexFunc(rows, func(r triggerRow) bool {
-			return r.RepositoryGitHubID == t.RepositoryGitHubID && r.RefKind == t.RefKind && r.Pattern == t.Pattern && r.AppDir == t.AppDir &&
+			return (r.StoreApp == "") == (t.StoreApp == "") && r.RepositoryGitHubID == t.RepositoryGitHubID && r.RefKind == t.RefKind && r.Pattern == t.Pattern && r.AppDir == t.AppDir &&
 				r.Channel == t.Channel && r.Pool == t.Pool && r.SigningPolicy == t.SigningPolicy && r.UserID == t.UserID
 		})
 		if at < 0 {
@@ -105,7 +107,7 @@ func (s *Server) refuseOnTriggers(w http.ResponseWriter, r *http.Request, user s
 
 func (s *Server) renderTriggers(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, form formState) {
 	ctx := r.Context()
-	view := &triggersView{Plan: plans.ForWorkspace(workspace.Workspace), Form: form}
+	view := &triggersView{Publishing: s.cfg.Builds.Publishing, Plan: plans.ForWorkspace(workspace.Workspace), Form: form}
 	repos, err := s.buildRepositories(ctx, user.ID, workspace.ID)
 	if err != nil {
 		s.buildFailure(w, r, "Could not load your repositories.", err)
@@ -122,16 +124,33 @@ func (s *Server) renderTriggers(w http.ResponseWriter, r *http.Request, user sto
 		s.buildFailure(w, r, "Could not load your triggers.", err)
 		return
 	}
+	name := "triggers"
+	if r.URL.Path == "/releases" {
+		name = "releases"
+	}
+	triggers = slices.DeleteFunc(triggers, func(t store.BuildTrigger) bool { return (t.StoreApp != "") != (name == "releases") })
 	view.Rows = triggerRows(triggers, repos)
+	if name == "releases" {
+		view.Releases, err = s.store.BuildsByWorkspace(ctx, workspace.ID, store.BuildFilter{Releases: true, Limit: 30})
+		if err != nil {
+			s.buildFailure(w, r, "Could not load releases.", err)
+			return
+		}
+	}
 	refused, err := s.store.RefusedPushes(ctx, workspace.ID, maxRefusedPushes)
 	if err != nil {
 		s.buildFailure(w, r, "Could not load your triggers.", err)
 		return
 	}
+	if name == "releases" {
+		refused = slices.DeleteFunc(refused, func(p store.RefusedPush) bool {
+			return !slices.ContainsFunc(triggers, func(t store.BuildTrigger) bool { return t.ID == p.TriggerID })
+		})
+	}
 	view.Refused = s.refusedPushes(refused, workspace.Role)
 	s.allowGitHubRedirect(w)
-	s.render(w, r, "triggers", pageData{
-		Status: form.status(), User: &user, ActiveNav: "triggers", CSRF: s.ensureCSRF(w, r), TriggersPage: view, BuildPause: s.buildPause(ctx),
+	s.render(w, r, name, pageData{
+		Status: form.status(), User: &user, ActiveNav: name, CSRF: s.ensureCSRF(w, r), TriggersPage: view, BuildPause: s.buildPause(ctx),
 	})
 }
 
@@ -158,6 +177,10 @@ func (s *Server) handleDeleteTriggers(w http.ResponseWriter, r *http.Request) {
 	}
 	if missing != nil && !deleted {
 		s.refuseOnTriggers(w, r, user, workspace, "delete", "Could not delete the trigger.", missing)
+		return
+	}
+	if r.PostFormValue("return") == "releases" {
+		http.Redirect(w, r, "/releases", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/triggers", http.StatusSeeOther)

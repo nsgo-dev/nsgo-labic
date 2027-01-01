@@ -109,6 +109,7 @@ func (m *Memory) RefusePush(_ context.Context, push PushEvent, t BuildTrigger, r
 	m.events.runs = append(m.events.runs, &memoryRun{
 		deliveryID: push.DeliveryID, triggerID: t.ID, workspaceID: t.WorkspaceID,
 		RefusedPush: RefusedPush{
+			TriggerID:  t.ID,
 			Repository: push.Repository, RefKind: push.RefKind, Ref: push.Ref, CommitSHA: push.CommitSHA,
 			AppDir: t.AppDir, Target: t.Target, Channel: t.Channel, Code: refusal.Code, Reason: refusal.Reason, CreatedAt: now,
 		},

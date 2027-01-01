@@ -39,6 +39,8 @@ func main() {
 	if len(os.Args) > 1 {
 		var err error
 		switch os.Args[1] {
+		case "publish":
+			err = runPublisher(os.Args[2:])
 		case "check":
 			err = runCheck()
 		case "migrate":

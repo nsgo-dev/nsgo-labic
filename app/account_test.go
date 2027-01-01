@@ -14,14 +14,21 @@ import (
 )
 
 const (
-	usageTab    = 2
+	releasesTab = 2
 	settingsTab = 3
 )
+
+func (h *harness) openUsage() {
+	h.tab(settingsTab)
+	h.wait("id:open-usage")
+	h.Press("id:open-usage")
+	h.wait("id:usage-page")
+}
 
 func TestUsage(t *testing.T) {
 	h := start(t, setup{})
 	h.wait(`text:/ #4$/`)
-	h.tab(usageTab)
+	h.openUsage()
 	h.says("id:used-credits", "268 / 600")
 	h.says("id:left-credits", "302")
 	h.says("id:used-builds", "41 / 150")
@@ -48,11 +55,12 @@ func TestUsageStaysCurrent(t *testing.T) {
 		h.cloud.UpdateWorkspace("w1", func(w *cloudapi.Workspace) { w.Usage.Credits, w.Usage.Reserved = credits, reserved })
 	}
 	h.wait(`text:/ #4$/`)
-	h.tab(usageTab)
+	h.openUsage()
 	h.says("id:used-credits", "268 / 600")
 	h.tab(0)
 	use(270, 15)
-	h.tab(usageTab)
+	h.tab(settingsTab)
+	h.wait("id:usage-page")
 	h.says("id:used-credits", "270 / 600")
 	h.says("id:left-credits", "315")
 	use(273, 0)
@@ -67,7 +75,7 @@ func TestUsageWithoutLimits(t *testing.T) {
 		w.Suspended, w.Usage = "payment", cloudapi.Usage{Builds: 1200, Credits: 34567, Balance: 250, ResetsAt: today}
 	})
 	h.wait(`text:/ #4$/`)
-	h.tab(usageTab)
+	h.openUsage()
 	h.PullToRefresh("id:usage-page-scroll")
 	h.wait("id:usage-suspended")
 	h.says("id:used-credits", "34,567")
@@ -287,7 +295,7 @@ func TestUsageNearTheEnd(t *testing.T) {
 	h := start(t, setup{})
 	h.cloud.UpdateWorkspace("w1", func(w *cloudapi.Workspace) { w.Usage.Credits = 540 })
 	h.wait(`text:/ #4$/`)
-	h.tab(usageTab)
+	h.openUsage()
 	h.PullToRefresh("id:usage-page-scroll")
 	h.wait("id:nearly-credits")
 	h.wait("id:share-builds")

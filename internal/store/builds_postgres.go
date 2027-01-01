@@ -19,14 +19,14 @@ const launchLock = 727003
 const buildColumns = `id, workspace_id, coalesce(user_id, 0), created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, ref_kind, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
-	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with, sent_bytes, nsgo_version`
+	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with, sent_bytes, nsgo_version, publication`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.RefKind, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
-		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith, &b.SentBytes, &b.NSGoVersion)
+		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith, &b.SentBytes, &b.NSGoVersion, &b.Publication)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
 	}
@@ -151,11 +151,11 @@ func addBuild(ctx context.Context, tx pgx.Tx, b Build, limits BuildLimits, perio
 	}
 	created, err := scanBuild(tx.QueryRow(ctx, `
 		insert into builds (workspace_id, user_id, created_by, repository_github_id, repository, installation_github_id, private,
-			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits, ref_kind, signing_policy, nsgo_version)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+			git_ref, commit_sha, app_dir, target, channel, host_os, pool, credits_per_minute, max_minutes, retention_days, created_at, on_push, included_credits, ref_kind, signing_policy, nsgo_version, publication)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)
 		returning `+buildColumns,
 		b.WorkspaceID, b.UserID, b.CreatedBy, b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private,
-		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits, b.RefKind, string(b.SigningPolicy), b.NSGoVersion))
+		b.Ref, b.CommitSHA, b.AppDir, b.Target, b.Channel, b.HostOS, string(b.Pool), b.CreditsPerMinute, minutes, b.RetentionDays, now, b.OnPush, limits.Credits, b.RefKind, string(b.SigningPolicy), b.NSGoVersion, b.Publication))
 	if err != nil {
 		return Build{}, err
 	}
@@ -328,6 +328,9 @@ func buildClauses(workspaceID int64, f BuildFilter) (string, []any) {
 			args = append(args, value)
 			where += fmt.Sprintf(clause, len(args))
 		}
+	}
+	if f.Releases {
+		where += " and publication<>''"
 	}
 	add(f.RepositoryGitHubID != 0, ` and repository_github_id = $%d`, f.RepositoryGitHubID)
 	add(f.Target != "", ` and target = $%d`, f.Target)

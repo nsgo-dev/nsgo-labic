@@ -16,9 +16,14 @@ import (
 func (s *shell) settingsTab(cx *core.Scope) core.Node {
 	stack := s.options
 	end := newDeletion(cx, s)
+	if s.a.tab.GetUntracked() == tabUsage {
+		stack.Push(route{Page: pageUsage})
+	}
 	return stack.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, r route, _ func() int) base.NavPage {
 		back := func() { stack.Pop(1) }
 		switch r.Page {
+		case pageUsage:
+			return s.usagePage(cx, back)
 		case pageDevices:
 			return s.devices(cx, back)
 		case pageDelete:
@@ -48,6 +53,7 @@ func (s *shell) settingsTab(cx *core.Scope) core.Node {
 		}
 		return page{title: m.Settings(), testID: "settings-page"}.scrolling(cx, nil, nil,
 			group(cx, ui.FormRow{Icon: lucide.CircleUserRound, Symbol: "person.crop.circle.fill", IconColor: core.ColorTextMuted, IconVariant: ui.FormRowIconPlain, Title: name, Detail: server, TestID: "account"}),
+			group(cx, ui.FormRow{Title: m.Usage(), Icon: lucide.Gauge, Symbol: "gauge.with.needle.fill", IconVariant: ui.FormRowIconPlain, TestID: "open-usage", OnPress: func() { stack.Push(route{Page: pageUsage}) }}),
 			links,
 			group(cx, languageRow(cx, s.a), appearanceRow(cx, s.a)),
 			last,

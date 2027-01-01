@@ -48,7 +48,8 @@ type Build struct {
 	AppDir      string
 	Target      string
 	// Channel is "store" for packages meant for an app store.
-	Channel string
+	Channel     string
+	Publication string
 	// HostOS is the system the build needs: OSLinux or OSMacOS.
 	HostOS string
 	Pool   BuildPool
@@ -253,6 +254,7 @@ func admitBuild(limits BuildLimits, usage BuildUsage, rate int64) (int64, error)
 
 // BuildFilter chooses builds of a workspace. Zero fields choose all.
 type BuildFilter struct {
+	Releases           bool
 	RepositoryGitHubID int64
 	Target             string
 	// Statuses matches any of them.

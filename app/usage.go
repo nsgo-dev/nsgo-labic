@@ -10,24 +10,23 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/app/locales"
 )
 
-// usageTab says what the workspace used this month. It names no prices and links to no purchase, which store rules reserve for the stores.
-func (s *shell) usageTab(cx *core.Scope) core.Node {
-	stack := base.NewNav(cx, route{})
-	return stack.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, _ route, _ func() int) base.NavPage {
-		m := locales.For(cx)
-		pull := core.NewSignal(cx, false)
-		cx.Effect(func() {
-			if !s.space.get().loading {
-				pull.Set(false)
-			}
-		})
-		// A build that ends gives back what was reserved for it.
-		every(cx, listEvery, func() bool {
-			return s.online() && s.a.tab.Get() == tabUsage && s.space.get().value.Usage.Reserved > 0
-		}, s.loadSpace)
-		return page{title: m.Usage(), testID: "usage-page", leading: s.workspaceMenu(cx, "usage-workspace")}.scrolling(cx, func() { pull.Set(true); mobile.PlayHaptic(cx, core.HapticSelection); s.loadSpace() }, pull.Get,
-			s.guarded(cx, s.space.stands, s.loadSpace, s.usage))
+// usagePage says what the workspace used this month. It names no prices and links to no purchase, which store rules reserve for the stores.
+func (s *shell) usagePage(cx *core.Scope, back func()) base.NavPage {
+	m := locales.For(cx)
+	pull := core.NewSignal(cx, false)
+	cx.Effect(func() {
+		if !s.space.get().loading {
+			pull.Set(false)
+		}
 	})
+	s.loadSpace()
+	// A build that ends gives back what was reserved for it.
+	every(cx, listEvery, func() bool {
+		tab := s.a.tab.Get()
+		return s.online() && (tab == tabSettings || tab == tabUsage) && s.space.get().value.Usage.Reserved > 0
+	}, s.loadSpace)
+	return page{title: m.Usage(), testID: "usage-page", back: back}.scrolling(cx, func() { pull.Set(true); mobile.PlayHaptic(cx, core.HapticSelection); s.loadSpace() }, pull.Get,
+		s.guarded(cx, s.space.stands, s.loadSpace, s.usage))
 }
 
 func (s *shell) usage(cx *core.Scope) core.Node {

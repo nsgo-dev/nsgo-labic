@@ -47,7 +47,7 @@ func newBuildPage(cx *core.Scope, h *shell, id string) *buildPage {
 	p.load()
 	live := func() bool { d := p.detail.get(); return d.known && !d.value.Status.Ended() }
 	shows := func() bool { return h.on(route{Page: pageBuild, ID: id}) }
-	every(cx, detailEvery, func() bool { return h.online() && live() }, p.load)
+	every(cx, detailEvery, func() bool { return h.online() && (live() || shows() && publishing(p.build().Build)) }, p.load)
 	every(cx, time.Second, func() bool { return shows() && live() }, h.tickSecond)
 	// The page of the log has a feed of its own, so this one rests under it.
 	follows := core.NewMemo(cx, func() bool { return shows() && live() })
@@ -132,6 +132,10 @@ func (p *buildPage) content(cx *core.Scope) core.Node {
 	kind := core.NewMemo(cx, func() buildKind { return kindOf(p.build().Status) })
 	return core.Group{
 		p.heading(cx),
+		core.Show{When: func() bool { return p.build().Publication != "" }, Then: func(cx *core.Scope) core.Node {
+			m := locales.For(cx)
+			return group(cx, ui.FormRow{TestID: "publication", Title: destination(p.build().Target), DetailFunc: func() string { return releaseLook(m, p.build().Build).word }, DetailMaxLines: 3})
+		}},
 		core.Show{When: func() bool { return p.problem.Get() != "" }, Then: func(*core.Scope) core.Node { return trouble("problem", p.problem.Get) }},
 		core.Show{When: func() bool { return len(p.build().Packages) > 0 }, Then: p.packages},
 		core.Dynamic(func(cx *core.Scope) core.Node {
