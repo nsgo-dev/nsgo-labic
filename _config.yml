@@ -9,3 +9,5 @@ exclude:
   - docs/phone-app.md
 # The runbook is for operators.
   - docs/runbook.md
+# The console's design system shows Go templates, whose braces Jekyll reads as its own.
+  - DESIGN.md
