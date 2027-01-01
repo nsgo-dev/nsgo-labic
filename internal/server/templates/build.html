@@ -53,7 +53,7 @@
   <div><dt>{{t "Build machine"}}</dt><dd>{{if not $machine.RunnerID}}{{t "Not started"}}{{else if $machine.RunnerReleased}}{{t "Destroyed"}}{{else if $ended}}{{t "Being destroyed"}}{{else}}{{t "Active"}}{{end}}</dd></div>
 </dl></aside>
 </div>
-{{if not $ended}}<script src="/static/build-log.js" defer></script>{{end}}
+{{if not $ended}}<script src="{{static "build-log.js"}}" defer></script>{{end}}
 {{end}}
 
 {{/* The newest build of each target of the commit. */}}

@@ -82,7 +82,7 @@ func (s *Server) loadPages() error {
 
 // templateFuncs are what templates call besides the methods of the views. DESIGN.md shows them in use.
 var templateFuncs = template.FuncMap{
-	"icon": icon, "tile": tile, "took": took, "args": args, "commas": commas, "size": sizeText, "short": shortCommit, "labels": labels, "words": words, "link": link,
+	"icon": icon, "tile": tile, "took": took, "args": args, "commas": commas, "size": sizeText, "short": shortCommit, "labels": labels, "words": words, "link": link, "static": staticURL,
 	"languages": func() []i18n.Lang { return i18n.All },
 }
 
@@ -120,7 +120,7 @@ func languageFuncs(lang i18n.Lang) template.FuncMap {
 // icon draws a symbol of static/icons.svg. The classes are optional. It says nothing to a screen reader, so a word stands beside it or in the name of its control.
 func icon(name string, classes ...string) template.HTML {
 	return template.HTML(`<svg class="` + template.HTMLEscapeString(strings.Join(append([]string{"i"}, classes...), " ")) +
-		`" aria-hidden="true"><use href="/static/icons.svg#` + template.HTMLEscapeString(name) + `"/></svg>`)
+		`" aria-hidden="true"><use href="` + string(staticURL("icons.svg")) + `#` + template.HTMLEscapeString(name) + `"/></svg>`)
 }
 
 // tileIcons are the drawings of the systems. Their colors and outlines are in app.css.
@@ -135,7 +135,7 @@ func tile(target, size string) template.HTML {
 	if !ok {
 		system, drawing = "other", "package"
 	}
-	return template.HTML(`<span class="tile t-` + system + ` ` + template.HTMLEscapeString(size) + `" aria-hidden="true"><svg><use href="/static/icons.svg#` + drawing + `"/></svg></span>`)
+	return template.HTML(`<span class="tile t-` + system + ` ` + template.HTMLEscapeString(size) + `" aria-hidden="true"><svg><use href="` + string(staticURL("icons.svg")) + `#` + drawing + `"/></svg></span>`)
 }
 
 // stateWords are the names of the states of a build. The keys are also the names of the glyphs.

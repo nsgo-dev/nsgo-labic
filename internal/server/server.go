@@ -331,7 +331,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 			}
 		}
 	}
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.Handle("GET /static/", serveStatic(static))
 
 	s.handler = s.observe(securityHeaders(mux, s.secureCookies()))
 	return s, nil

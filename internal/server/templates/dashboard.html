@@ -58,6 +58,6 @@
 <span class="names">{{range .Repos}}<span>{{if .Private}}<span title="Private">{{icon "lock" "s14"}}<span class="sr">private</span></span>{{end}}{{.FullName}}</span>{{else}}<span class="dim">No repositories yet.</span>{{end}}{{if .More}}<a class="link" href="/repositories">and {{.More}} more</a>{{end}}</span></li>{{end}}</ul>
 {{else}}<div class="empty">No repositories yet. Install the GitHub App to choose some.</div>{{end}}
 </section>
-<script src="/static/anchors.js" defer></script>
-<script src="/static/agents.js" defer></script>
+<script src="{{static "anchors.js"}}" defer></script>
+<script src="{{static "agents.js"}}" defer></script>
 {{end}}
