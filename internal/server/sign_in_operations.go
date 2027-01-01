@@ -74,7 +74,7 @@ func readSignIn(q url.Values) (signInRequest, error) {
 		return invalid("code_challenge", "This sign-in request has no S256 code challenge.")
 	}
 	for scope := range strings.FieldsSeq(q.Get("scope")) {
-		if !slices.Contains(cloudapi.AppScopes, cloudapi.Scope(scope)) && cloudapi.Scope(scope) != cloudapi.ScopeOperator {
+		if !slices.Contains(cloudapi.AppScopes, cloudapi.Scope(scope)) && cloudapi.Scope(scope) != cloudapi.ScopeOperator && !(in.Client == cloudapi.ClientCLI && cloudapi.Scope(scope) == cloudapi.ScopeRelease) {
 			return invalid("scope", noSuchPermission)
 		}
 		if !slices.Contains(in.Scopes, cloudapi.Scope(scope)) {

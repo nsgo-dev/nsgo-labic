@@ -41,7 +41,11 @@ func (s *Server) routeAPI(mux *http.ServeMux) {
 	route := func(pattern string, h func(*http.Request) (any, error)) {
 		method, path, _ := strings.Cut(pattern, " ")
 		mux.HandleFunc(method+" "+cloudapi.BasePath+path, func(w http.ResponseWriter, r *http.Request) {
-			r.Body = http.MaxBytesReader(w, r.Body, maxAPIBody)
+			limit := int64(maxAPIBody)
+			if path == "/workspaces/{w}/projects" {
+				limit = 1 << 20
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 			var answer any
 			var err error
 			if path != "/meta" {

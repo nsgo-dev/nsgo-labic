@@ -19,7 +19,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
-var allScopes = []cloudapi.Scope{cloudapi.ScopeRead, cloudapi.ScopeBuild, cloudapi.ScopeApprove, cloudapi.ScopeManage, cloudapi.ScopeAccount, cloudapi.ScopeOperator}
+var allScopes = []cloudapi.Scope{cloudapi.ScopeRead, cloudapi.ScopeBuild, cloudapi.ScopeApprove, cloudapi.ScopeManage, cloudapi.ScopeAccount, cloudapi.ScopeOperator, cloudapi.ScopeRelease}
 
 // apiHarness is a server with a team workspace that alice owns.
 type apiHarness struct {
@@ -234,6 +234,11 @@ func (h *apiHarness) routes(t *testing.T, carol store.User, other store.Workspac
 		{"POST /invitations/{id}/decline", cloudapi.ScopeAccount, "", "", 200, invitation},
 
 		{"GET /workspaces/{w}", cloudapi.ScopeRead, store.RoleViewer, "", 200, team},
+		{"POST /workspaces/{w}/projects", cloudapi.ScopeRelease, store.RoleOwner, `{"target":"android_arm64","repository_id":"101"}`, 200, func(who store.User) []string {
+			h.github.repos[who.Login+"-token"][10][0].Permissions.Push = true
+			h.github.contents = map[string]string{"nsgo.yaml": "id: dev.example.app\nversion: 1.2.3\n"}
+			return team(who)
+		}},
 		{"GET /workspaces/{w}/repositories", cloudapi.ScopeRead, store.RoleViewer, "", 200, team},
 		{"GET /workspaces/{w}/targets", cloudapi.ScopeRead, store.RoleViewer, "", 200, team},
 		{"GET /workspaces/{w}/builds", cloudapi.ScopeRead, store.RoleViewer, "", 200, team},
