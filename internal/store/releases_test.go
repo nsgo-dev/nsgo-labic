@@ -91,6 +91,21 @@ func TestPostgresStoreRelease(t *testing.T) {
 	}
 }
 
+func TestCandidateRetry(t *testing.T) {
+	tr := BuildTrigger{AppDir: "examples/app", Pattern: "examples/app/v*", Target: "ios"}
+	const prefix = "examples/app/v1.2.3-build."
+	for _, suffix := range []string{"6", "6.1", "6.999999999"} {
+		if v, n := tr.Candidate(prefix + suffix); v != "1.2.3" || n != "6" || tr.ReleaseVersion(prefix+suffix) != "" {
+			t.Errorf("%q: version %q, build %q", suffix, v, n)
+		}
+	}
+	for _, suffix := range []string{"6.", "6.0", "6.01", "6.x", "6.1.2", ".1", "06.1", "6.1000000000"} {
+		if v, _ := tr.Candidate(prefix + suffix); v != "" {
+			t.Errorf("accepted %q", suffix)
+		}
+	}
+}
+
 func TestPostgresCandidateUpload(t *testing.T) {
 	st := testStore(t)
 	ctx, now := t.Context(), time.Now()
@@ -111,8 +126,8 @@ func TestPostgresCandidateUpload(t *testing.T) {
 			t.Fatal(tag)
 		}
 	}
-	create := func() Build {
-		b, e := st.CreateBuild(ctx, Build{WorkspaceID: w.ID, UserID: u.ID, RepositoryGitHubID: 5, Repository: "org/app", AppDir: tr.AppDir, Target: tr.Target, Channel: tr.Channel, Pool: tr.Pool, HostOS: OSMacOS, Ref: "examples/app/v1.2.3-build.5", CommitSHA: "abc", RefKind: RefTag, SigningPolicy: tr.SigningPolicy}, BuildLimits{Credits: -1, Builds: -1, MaxMinutes: 5}, MonthStart(now), now)
+	create := func(suffix string) Build {
+		b, e := st.CreateBuild(ctx, Build{WorkspaceID: w.ID, UserID: u.ID, RepositoryGitHubID: 5, Repository: "org/app", AppDir: tr.AppDir, Target: tr.Target, Channel: tr.Channel, Pool: tr.Pool, HostOS: OSMacOS, Ref: "examples/app/v1.2.3-build.5" + suffix, CommitSHA: "abc", RefKind: RefTag, SigningPolicy: tr.SigningPolicy}, BuildLimits{Credits: -1, Builds: -1, MaxMinutes: 5}, MonthStart(now), now)
 		must(e)
 		if _, e = st.QueueUpload(ctx, b, tr); !errors.Is(e, ErrConflict) {
 			t.Fatal("unsigned build accepted", e)
@@ -122,7 +137,7 @@ func TestPostgresCandidateUpload(t *testing.T) {
 		must(e)
 		return b
 	}
-	b := create()
+	b := create(".1")
 	bad := tr
 	bad.UserID++
 	if _, e = st.QueueUpload(ctx, b, bad); !errors.Is(e, ErrConflict) {
@@ -135,7 +150,7 @@ func TestPostgresCandidateUpload(t *testing.T) {
 			t.Fatal(state)
 		}
 	}
-	if _, e = st.QueueUpload(ctx, create(), tr); !errors.Is(e, ErrConflict) {
+	if _, e = st.QueueUpload(ctx, create(""), tr); !errors.Is(e, ErrConflict) {
 		t.Fatal("duplicate binary", e)
 	}
 	if got, _, e := st.ClaimScopedPublication(ctx, tr); e != nil || got.ID != 0 {
