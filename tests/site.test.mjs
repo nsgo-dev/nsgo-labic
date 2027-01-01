@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -151,4 +152,17 @@ test("project is named nsgo-labic and hosts under nsgo-dev", () => {
   assert.equal(pkg.name, "nsgo-labic");
   assert.equal(pkg.license, "Apache-2.0");
   assert.match(readFileSync(join(root, "LICENSE"), "utf8"), /Apache License\s+Version 2\.0/);
+});
+
+// GitHub Pages runs every Markdown file it publishes through Liquid. One `{{` that Liquid cannot close, such as a Go template with braces in its text, fails the whole site's build.
+test("published Markdown has no braces that stop the Pages build", () => {
+  const config = readFileSync(join(root, "_config.yml"), "utf8");
+  const excluded = [...config.matchAll(/^ {2}- (\S+)$/gm)].map((match) => match[1]);
+  const files = execFileSync("git", ["ls-files", "-z", "--", "*.md"], { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean);
+  assert.ok(files.includes("README.md"), "git lists the Markdown files");
+  for (const file of files) {
+    if (file.startsWith(".") || excluded.some((path) => file === path || file.startsWith(`${path}/`))) continue;
+    const text = readFileSync(join(root, file), "utf8");
+    assert.doesNotMatch(text, /\{\{(?![^{}]*\}\})/, `${file} has a {{ that Liquid cannot close: exclude it in _config.yml`);
+  }
 });
