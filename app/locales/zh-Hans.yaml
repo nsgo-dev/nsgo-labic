@@ -220,3 +220,19 @@ errorSubscription: 您的个人工作区仍有订阅，需要等它结束。
 errorAccountInUse: 此账号仍有构建机、云账号或任务。请先在网页上移除。
 errorRateLimited: "请求过于频繁，请在 {minutes, plural, other {# 分钟}}后重试。"
 errorOutdated: 服务器需要更新版本的应用。
+
+# Publishing
+projects: 项目
+releases: 发布
+connectStores: 管理商店连接
+releaseEmpty: 还没有发布版本
+releaseSetup: 在网页端绑定商店应用，然后推送 v1.2.3 这样的版本标签。
+releasePending: 等待提交
+releaseSubmitting: 正在提交审核
+releaseSubmitted: 已提交审核
+releaseUnknown: 请到商店后台核实提交结果
+releaseStopped: 已停止发布
+releaseDuplicate: 此版本已尝试提交
+releaseFailed: 请检查安装包和商店授权
+connectedApps: 已绑定应用
+publishingUnavailable: 当前服务器尚未启用商店发布。

@@ -216,8 +216,9 @@ type Device struct {
 // Workspace is a workspace with its plan and usage.
 type Workspace struct {
 	WorkspaceRef
-	Plan  Plan  `json:"plan"`
-	Usage Usage `json:"usage"`
+	StorePublishing bool  `json:"store_publishing,omitempty"`
+	Plan            Plan  `json:"plan"`
+	Usage           Usage `json:"usage"`
 	// Suspended says why the workspace may not build. Empty means it may.
 	Suspended string `json:"suspended"`
 	// SigningPaused is set while builds that need signing wait.
@@ -251,10 +252,17 @@ type WorkspaceRights struct {
 	Manage  bool `json:"manage"`
 }
 
+type StoreApp struct {
+	Target     string `json:"target"`
+	Identifier string `json:"identifier"`
+	Directory  string `json:"directory"`
+}
+
 type Repository struct {
-	ID       string `json:"id"`
-	FullName string `json:"full_name"`
-	Private  bool   `json:"private"`
+	StoreApps []StoreApp `json:"store_apps,omitempty"`
+	ID        string     `json:"id"`
+	FullName  string     `json:"full_name"`
+	Private   bool       `json:"private"`
 	// DefaultBranch is what a new build proposes. Empty means that the server does not know it.
 	DefaultBranch string `json:"default_branch"`
 }
@@ -289,6 +297,7 @@ type Build struct {
 	MaxMinutes    int64        `json:"max_minutes"`
 	BilledCredits int64        `json:"billed_credits"`
 	Signing       SigningState `json:"signing"`
+	Publication   string       `json:"publication,omitempty"`
 }
 
 // BuildDetail is a build with what its page shows.

@@ -95,7 +95,7 @@ func (s *Server) shellOf(r *http.Request, user store.User, operator bool) *shell
 }
 
 // buildPages are the pages, by their entry in the navigation, that say when builds of the workspace do not start.
-var buildPages = []string{"builds", "triggers", "signing", "billing"}
+var buildPages = []string{"builds", "releases", "triggers", "signing", "billing"}
 
 // IsOwner reports whether the person can choose the plan of the selected workspace.
 func (v *shellView) IsOwner() bool {
@@ -118,7 +118,7 @@ func (d pageData) ShowsSuspension() bool {
 
 // ShowsSigningPause is false on the page for signing, whose own switch says it.
 func (d pageData) ShowsSigningPause() bool {
-	return d.Shell.Workspace != nil && d.Shell.Workspace.SigningPaused && slices.Contains([]string{"builds", "triggers"}, d.ActiveNav)
+	return d.Shell.Workspace != nil && d.Shell.Workspace.SigningPaused && slices.Contains([]string{"builds", "releases", "triggers"}, d.ActiveNav)
 }
 
 // ShowsPastDue is false on the billing page, which says more about it.
@@ -136,7 +136,7 @@ func (d pageData) Heading() string {
 
 // switchedPage is where the switch of the workspace leads: to the page it was used on, if the person may open it in the other workspace. The pages of a build and of a new build lead to the list, because they belong to the workspace that the person leaves.
 func switchedPage(next string, role store.Role) string {
-	if !slices.Contains([]string{"triggers", "signing", "workspace", "repositories", "billing"}, next) || !role.AtLeast(store.RoleAdmin) && (next == "signing" || next == "billing") {
+	if !slices.Contains([]string{"releases", "triggers", "signing", "workspace", "repositories", "billing"}, next) || !role.AtLeast(store.RoleAdmin) && (next == "signing" || next == "billing") {
 		next = "builds"
 	}
 	return "/" + next

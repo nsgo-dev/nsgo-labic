@@ -67,6 +67,7 @@
 {{if $shell.CanBuild}}<a class="btn wide new" href="/builds/new">{{icon "plus"}}<span>New build</span></a><a class="new-small" href="/builds/new" aria-label="New build"><span>{{icon "plus"}}</span></a>{{end}}
 <div class="navs">
   <nav class="nav" aria-label="Builds">
+    <a href="/releases"{{if eq $nav "releases"}} aria-current="page"{{end}}>{{icon "git-commit-horizontal"}}<span>Releases</span></a>
     <a href="/builds"{{if eq $nav "builds"}} aria-current="page"{{end}}>{{icon "package"}}<span>Builds</span></a>
     <a href="/triggers"{{if eq $nav "triggers"}} aria-current="page"{{end}}>{{icon "git-branch"}}<span>Triggers</span></a>
     {{if $shell.CanManage}}<a href="/signing"{{if eq $nav "signing"}} aria-current="page"{{end}}>{{icon "key-round"}}<span>Signing</span></a>{{end}}

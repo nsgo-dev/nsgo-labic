@@ -224,3 +224,19 @@ errorSubscription: Your personal workspace still has a subscription. It has to e
 errorAccountInUse: The account still has agents, cloud accounts or jobs. Remove them on the web first.
 errorRateLimited: "{minutes, plural, one {Too many requests. Try again in # minute.} other {Too many requests. Try again in # minutes.}}"
 errorOutdated: The server needs a newer version of this app.
+
+# Publishing
+projects: Projects
+releases: Releases
+connectStores: Manage store connections
+releaseEmpty: No releases yet
+releaseSetup: Connect your app on the web, then push a version tag like v1.2.3.
+releasePending: Waiting for publisher
+releaseSubmitting: Submitting for review
+releaseSubmitted: Submitted for review
+releaseUnknown: Check submission in store console
+releaseStopped: Publishing stopped
+releaseDuplicate: Already attempted
+releaseFailed: Check package and authorization
+connectedApps: Connected apps
+publishingUnavailable: Store publishing is not enabled on this server.

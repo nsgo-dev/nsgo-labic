@@ -222,6 +222,8 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("GET /builds/new", s.handleNewBuildPage)
 		mux.HandleFunc("POST /builds/new", s.handleNewBuildPage)
 		mux.HandleFunc("GET /triggers", s.handleTriggersPage)
+		mux.HandleFunc("GET /releases", s.handleTriggersPage)
+		mux.HandleFunc("POST /releases", s.handleEnableRelease)
 		mux.HandleFunc("GET /signing", s.handleSigningPage)
 		mux.HandleFunc("GET /builds/{id}", s.handleBuildPage)
 		mux.HandleFunc("GET /builds/{id}/logs", s.handleBuildLogsAPI)

@@ -423,6 +423,7 @@ nsgo build: go build failed: exit status 1`
 func captureCustomer(t *testing.T, dir string) {
 	ctx := t.Context()
 	c := newCapturer(t, dir, "", func(cfg *config.Config) {
+		cfg.Builds.Publishing = true
 		cfg.JobsEnabled, cfg.CloudEnabled, cfg.Builds.TermsVersion = false, false, "2026-11-01"
 	})
 	trails := captureApp{4101, "fernwick/trails", 7000, true}
@@ -645,6 +646,7 @@ func captureCustomer(t *testing.T, dir string) {
 	}
 	refused("builds-refused", "/builds", url.Values{"form": {"composer"}, "repository": {apiID(trails.id)}, "ref": {"main"}, "target": {}})
 	refused("builds-new-refused", "/builds", url.Values{"repository": {apiID(trails.id)}, "ref": {"main"}, "target": {"ios", "windows_x64"}, "app_dir": {"../app"}})
+	maren.page("releases", "/releases")
 	maren.page("triggers", "/triggers")
 	refused("triggers-refused", "/builds/triggers", url.Values{"repository": {apiID(trails.id)}, "ref_kind": {"branch"}, "pattern": {"release/["}, "target": {"web"}, "app_dir": {"."}})
 	maren.page("build-queued", "/builds/"+apiID(queued))

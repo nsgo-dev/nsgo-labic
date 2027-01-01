@@ -63,7 +63,7 @@ func (s *Server) apiBuilds(r *http.Request, caller apiCaller, workspace store.Me
 	if err != nil {
 		return nil, err
 	}
-	filter := cloudapi.BuildFilter{RepositoryID: q.Get("repository"), Target: q.Get("target"), Mine: q.Get("mine") == "true", Before: q.Get("before"), Limit: limit}
+	filter := cloudapi.BuildFilter{Releases: q.Get("releases") == "true", RepositoryID: q.Get("repository"), Target: q.Get("target"), Mine: q.Get("mine") == "true", Before: q.Get("before"), Limit: limit}
 	for _, status := range q["status"] {
 		if slices.Contains(buildStatuses, cloudapi.BuildStatus(status)) {
 			filter.Status = append(filter.Status, cloudapi.BuildStatus(status))

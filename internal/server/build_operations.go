@@ -57,7 +57,7 @@ func apiBuild(b store.Build) cloudapi.Build {
 		ID: apiID(b.ID), Number: b.ID, Workspace: apiID(b.WorkspaceID), Repository: b.Repository, Private: b.Private,
 		Ref: b.Ref, CommitSHA: b.CommitSHA, Target: b.Target, Channel: b.Channel, Status: cloudapi.BuildStatus(b.Status),
 		CreatedBy: b.CreatedBy, OnPush: b.OnPush, CreatedAt: b.CreatedAt.UTC(), StartedAt: apiTime(b.ClaimedAt), FinishedAt: apiTime(b.FinishedAt),
-		MaxMinutes: b.MaxMinutes, BilledCredits: b.BilledCredits, Signing: b.Signing,
+		MaxMinutes: b.MaxMinutes, BilledCredits: b.BilledCredits, Signing: b.Signing, Publication: b.Publication,
 	}
 }
 
@@ -97,7 +97,7 @@ func storeFilter(user store.User, f cloudapi.BuildFilter) (store.BuildFilter, er
 	if err != nil {
 		return store.BuildFilter{}, err
 	}
-	filter := store.BuildFilter{RepositoryGitHubID: idOf(f.RepositoryID), Target: f.Target, Before: before, Limit: f.Limit}
+	filter := store.BuildFilter{Releases: f.Releases, RepositoryGitHubID: idOf(f.RepositoryID), Target: f.Target, Before: before, Limit: f.Limit}
 	if f.RepositoryID != "" && filter.RepositoryGitHubID <= 0 {
 		return filter, refuseField(cloudapi.CodeInvalidField, "repository", "That repository does not exist.")
 	}

@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$page := .TriggersPage}}{{$form := $page.Form}}{{$workspace := .Shell.Workspace}}
+<div class="head"><div><h1>Releases</h1><p class="hint">Push a version tag like <code>v1.2.3</code> to build, sign and submit your app for review.</p></div>
+{{if .Shell.CanManage}}<a class="btn" href="/signing">{{icon "key-round"}}Signing</a>{{end}}</div>
+{{with $form.Above "publish"}}{{template "refusal" .}}{{end}}
+{{if $page.Releases}}
+<h2>Recent versions</h2>
+<div class="release-list">{{range $page.Releases}}
+<a href="/builds/{{.ID}}">{{tile .Target "l"}}<span><b>{{.Repository}} · {{.Ref}}</b><small>{{if eq .Target "ios"}}App Store{{else}}Google Play{{end}} · #{{.ID}}</small></span>
+{{if eq .Status "succeeded"}}<span>{{publication .Publication}}</span>{{else}}{{state .Status}}{{end}}</a>
+{{end}}</div>
+{{end}}
+{{if $page.Rows}}
+<h2>Connected apps</h2>
+<div class="release-list">
+{{range $page.Rows}}{{$project:=.}}{{range .Triggers}}
+<div>{{tile .Target "l"}}<span><b>{{.StoreApp}}</b><small>{{$project.Repository}}{{if ne .AppDir "."}} / {{.AppDir}}{{end}} · {{if eq .Target "ios"}}App Store{{else}}Google Play{{end}}</small></span>
+{{if $.Shell.IsOwner}}<button type="button" class="btn small" popovertarget="pause-{{.ID}}">Disconnect</button>
+<div class="dialog" id="pause-{{.ID}}" popover role="dialog" aria-labelledby="stop-{{.ID}}"><h2 id="stop-{{.ID}}">Disconnect {{.StoreApp}}?</h2><p>This removes the publishing key and stops future submissions. Submissions already in progress may finish.</p>
+<form class="acts" method="post" action="/triggers/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$workspace.ID}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="return" value="releases"><button type="button" class="btn" popovertarget="pause-{{.ID}}" popovertargetaction="hide">Cancel</button><button class="btn danger">Disconnect</button></form></div>{{end}}</div>
+{{end}}{{end}}</div>{{end}}
+{{if not $page.Repos}}<div class="empty"><a href="/repositories" class="btn primary">Connect a GitHub repository</a></div>
+{{else if not $page.Publishing}}<div class="note news">{{icon "package"}}<div>Automatic publishing is off on this server. {{if .Shell.CanBuild}}<a href="/builds/new">Build a store package</a>{{end}}</div></div>
+{{else if not .Shell.IsOwner}}<p class="hint">The workspace owner manages store connections.</p>
+{{else}}
+<details class="opener" id="connect" {{if or (not $page.Rows) $form.Refused}}open{{end}}>
+<summary>{{icon "plus"}}<h2>Connect an NSGo app</h2></summary>
+<form class="form publish-form" method="post" enctype="multipart/form-data" action="/releases">
+<input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="workspace" value="{{$workspace.ID}}">
+<div class="form-row"><label class="field"><span>GitHub repository</span><select name="repository" required>{{range $page.Repos}}<option value="{{.ID}}"{{if eq .ID ($form.Value "publish" "repository" "")}} selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
+<label class="field"><span>Directory containing nsgo.yaml</span><input name="app_dir" value="{{$form.Value "publish" "app_dir" "."}}" class="mono" required></label></div>
+<div class="form-row destinations">
+<fieldset><legend>{{tile "ios" "l"}}App Store</legend>
+<label class="field"><span>Bundle ID</span><input name="ios_id" autocomplete="off" value="{{$form.Value "publish" "ios_id" ""}}"></label>
+<label class="field"><span>App Store Connect API key</span><input type="file" name="ios_key" accept=".json"><small class="hint">fastlane JSON with key_id, issuer_id and key</small></label>
+{{if $page.SelfHosted}}<label class="field"><span>Build on</span><select name="ios_pool"><option value="platform">NSGo Cloud</option><option value="self">Your Mac</option></select></label>{{end}}
+<label class="field"><span>Primary locale</span><input name="locale" value="{{$form.Value "publish" "locale" "en-US"}}"></label>
+<label class="field"><span>What’s new</span><textarea name="notes" rows="2" maxlength="4000">{{$form.Value "publish" "notes" ""}}</textarea><small class="hint">Use {version} to include the tag’s version number.</small></label>
+</fieldset>
+<fieldset><legend>{{tile "android_arm64" "l"}}Google Play</legend>
+<label class="field"><span>Package name</span><input name="android_arm64_id" autocomplete="off" value="{{$form.Value "publish" "android_arm64_id" ""}}"></label>
+<label class="field"><span>Service account key</span><input type="file" name="android_arm64_key" accept=".json"><small class="hint">Google Cloud JSON with production release access</small></label>
+{{if $page.SelfHosted}}<label class="field"><span>Build on</span><select name="android_arm64_pool"><option value="platform">NSGo Cloud</option><option value="self">Your Linux host</option></select></label>{{end}}
+<p class="hint">Production track · Full rollout</p><p class="hint">Complete the first release in Play Console and turn off managed publishing to go live after approval.</p>
+</fieldset></div>
+<p class="hint">Leave an unused store blank. Configure <a href="/signing">signing for version tags</a> and protect those tags on GitHub. Anyone who can push a matching tag can start a release.</p>
+<label class="publish-consent"><input type="checkbox" name="confirm" value="release" required> Submit every matching version for review and publish automatically after approval.</label>
+<div><button class="btn primary" type="submit">Enable automatic publishing</button></div>
+</form></details>
+{{end}}
+{{end}}

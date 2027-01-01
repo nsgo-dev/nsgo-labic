@@ -86,6 +86,7 @@ func (c *Client) Targets(ctx context.Context, workspace string) (Page[Target], e
 
 // BuildFilter chooses builds of a workspace. Zero fields choose all.
 type BuildFilter struct {
+	Releases bool
 	// Status matches any of them.
 	Status       []BuildStatus
 	RepositoryID string
@@ -108,6 +109,9 @@ func (c *Client) Builds(ctx context.Context, workspace string, f BuildFilter) (P
 	}
 	if f.Target != "" {
 		q.Set("target", f.Target)
+	}
+	if f.Releases {
+		q.Set("releases", "true")
 	}
 	if f.Mine {
 		q.Set("mine", "true")

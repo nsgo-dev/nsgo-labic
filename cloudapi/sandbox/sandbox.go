@@ -596,7 +596,7 @@ func (s *Server) listBuilds(r *http.Request, _ *token) (any, error) {
 	out := cloudapi.Page[cloudapi.Build]{Items: []cloudapi.Build{}}
 	for i := end - 1; i >= 0; i-- {
 		b := s.builds[i]
-		if b.workspace != w || repository != "" && b.Repository != repository || q.Get("target") != "" && b.Target != q.Get("target") || q.Get("mine") == "true" && !b.mine ||
+		if b.workspace != w || q.Get("releases") == "true" && b.Publication == "" || repository != "" && b.Repository != repository || q.Get("target") != "" && b.Target != q.Get("target") || q.Get("mine") == "true" && !b.mine ||
 			len(q["status"]) > 0 && !slices.Contains(q["status"], string(b.Status)) {
 			continue
 		}

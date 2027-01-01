@@ -28,6 +28,7 @@ var consolePages = []pageSpec{
 	{name: "build", styles: []string{"builds"}},
 	{name: "builds-new", title: "New build", styles: []string{"builds"}},
 
+	{name: "releases", title: "Releases", styles: []string{"manage"}},
 	{name: "triggers", title: "Triggers", styles: []string{"manage"}},
 	{name: "signing", title: "Signing", styles: []string{"manage"}},
 	{name: "workspace", title: "Workspace", styles: []string{"account"}},
@@ -78,7 +79,8 @@ func (s *Server) loadPages() error {
 
 // templateFuncs are what templates call besides the methods of the views. DESIGN.md shows them in use.
 var templateFuncs = template.FuncMap{
-	"icon": icon, "tile": tile, "state": state, "glyph": glyph, "word": func(status any) string { _, word := stateWord(status); return word },
+	"publication": publicationLabel,
+	"icon":        icon, "tile": tile, "state": state, "glyph": glyph, "word": func(status any) string { _, word := stateWord(status); return word },
 	"day": day, "date": date, "clock": clock, "moment": moment, "took": took,
 	"args": args, "count": counted, "commas": commas, "size": sizeText, "target": targetName, "short": shortCommit, "labels": labels, "words": words,
 }

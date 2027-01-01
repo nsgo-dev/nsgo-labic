@@ -160,3 +160,18 @@
   .creds > .gap:has(.acts > .btn + .btn) > .what { flex-basis: calc(100% - 28px); }
   .creds > .gap > .acts:has(.btn + .btn) { margin-left: 28px; }
 }
+
+/* Store connections */
+.publish-form { gap: 18px; }
+.destinations { align-items: stretch; }
+.destinations fieldset { min-width: 0; margin: 0; padding: 18px; display: grid; align-content: start; gap: 14px; border: 1px solid var(--line-strong); border-radius: 10px; }
+.destinations legend { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; padding: 0 6px; }
+.publish-consent { display: flex; gap: 9px; align-items: baseline; }
+.release-list { margin: 12px 0 28px; }
+.release-list > :is(a,div) { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 12px; align-items: center; padding: 13px 0; border-top: 1px solid var(--line); color: var(--ink); overflow-wrap: anywhere; }
+.release-list small { display: block; color: var(--ink-3); }
+@media (max-width: 760px) {
+  .publish-form .form-row { grid-template-columns: minmax(0,1fr); }
+  .release-list > a { grid-template-columns: auto minmax(0,1fr); }
+  .release-list > a > :last-child { grid-column: 2; }
+}

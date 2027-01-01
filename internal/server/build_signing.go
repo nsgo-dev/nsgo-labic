@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
+	"github.com/nsgo-dev/nsgo-labic/internal/publish"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -405,7 +406,23 @@ func CheckBuildSecrets(ctx context.Context, st store.Store, vault *secretbox.Vau
 			local++
 		}
 	}
-	return len(secrets), local, nil
+	authorizations, err := st.StoreAuthorizations(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, t := range authorizations {
+		if _, err := publish.Open(ctx, vault, t); err != nil {
+			return 0, 0, fmt.Errorf("release authorization %d: %w", t.ID, err)
+		}
+		var sealed secretbox.Sealed
+		if err := json.Unmarshal([]byte(t.PublishKey), &sealed); err != nil {
+			return 0, 0, err
+		}
+		if sealed.KeyID == "" {
+			local++
+		}
+	}
+	return len(secrets) + len(authorizations), local, nil
 }
 
 // RotateBuildSecrets encrypts every secret with the vault's current key and
@@ -430,7 +447,24 @@ func RotateBuildSecrets(ctx context.Context, st store.Store, vault *secretbox.Va
 			return i, err
 		}
 	}
-	return len(secrets), nil
+	authorizations, err := st.StoreAuthorizations(ctx)
+	if err != nil {
+		return len(secrets), err
+	}
+	for i, t := range authorizations {
+		a, err := publish.Open(ctx, vault, t)
+		if err != nil {
+			return len(secrets) + i, err
+		}
+		replacement, err := a.Seal(ctx, vault, t)
+		if err != nil {
+			return len(secrets) + i, err
+		}
+		if err = st.ReplaceStoreAuthorization(ctx, t, replacement); err != nil {
+			return len(secrets) + i, err
+		}
+	}
+	return len(secrets) + len(authorizations), nil
 }
 
 // Expiring reports whether a credential expires within a month.

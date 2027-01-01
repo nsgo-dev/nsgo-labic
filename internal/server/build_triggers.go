@@ -14,6 +14,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/publish"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -79,7 +80,7 @@ func (s *Server) matchingTriggers(ctx context.Context, push store.PushEvent) ([]
 	triggers, err := s.store.RepositoryTriggers(ctx, push.RepositoryGitHubID)
 	return slices.DeleteFunc(triggers, func(t store.BuildTrigger) bool {
 		matches, err := path.Match(t.Pattern, push.Ref)
-		return t.RefKind != push.RefKind || !matches || err != nil || t.CreatedAt.After(push.ReceivedAt)
+		return (t.StoreApp != "" && (push.RefKind != store.RefTag || !publish.VersionTag.MatchString(push.Ref))) || t.RefKind != push.RefKind || !matches || err != nil || t.CreatedAt.After(push.ReceivedAt)
 	}), err
 }
 
@@ -170,6 +171,15 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 	if err != nil {
 		return err
 	}
+	if trigger.StoreApp != "" {
+		if !s.cfg.Builds.Publishing {
+			return refused(refuse(cloudapi.CodeForbiddenRole, "Store publishing is disabled."))
+		}
+		if member.Role != store.RoleOwner || push.RefKind != store.RefTag || !publish.VersionTag.MatchString(push.Ref) || trigger.Channel != "store" || trigger.SigningPolicy != cloudapi.SigningRequired {
+			return refused(refuse(cloudapi.CodeForbiddenRole, "This tag has no active release authorization."))
+		}
+		build.Publication = "pending"
+	}
 	mirror, err := s.store.RepositoriesByUser(ctx, trigger.UserID)
 	if err != nil {
 		return err
@@ -190,7 +200,7 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 		}
 		return unconfirmed(message, err)
 	}
-	if access < githubclient.Read {
+	if access < githubclient.Read || trigger.StoreApp != "" && access < githubclient.Write {
 		return refused(refuseField(cloudapi.CodeNotFound, fieldRepository, "The member who made this trigger cannot read the repository any more."))
 	}
 	if err := s.store.SaveWorkspaceRepository(ctx, repo); err != nil {
@@ -283,6 +293,17 @@ func (s *Server) handleDeleteTrigger(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteTrigger(ctx context.Context, user store.User, workspace store.Membership, id string) error {
 	if err := requireRole(workspace.Role, store.RoleDeveloper); err != nil {
 		return err
+	}
+	if workspace.Role != store.RoleOwner {
+		all, err := s.store.BuildTriggers(ctx, workspace.ID)
+		if err != nil {
+			return err
+		}
+		for _, t := range all {
+			if t.ID == idOf(id) && t.StoreApp != "" {
+				return refuse(cloudapi.CodeForbiddenRole, "Only the workspace owner can disable publishing.")
+			}
+		}
 	}
 	trigger, err := s.store.DeleteBuildTrigger(ctx, workspace.ID, idOf(id))
 	if errors.Is(err, store.ErrNotFound) {

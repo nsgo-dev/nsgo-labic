@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -476,7 +477,7 @@ func testContract(t *testing.T, s contractServer) {
 	}
 	repositories, err := c.Repositories(ctx, s.workspace)
 	must(err)
-	if len(repositories.Items) != 1 || repositories.Items[0] != (cloudapi.Repository{ID: s.repository, FullName: "acme/one", Private: true, DefaultBranch: "main"}) || repositories.Next != "" {
+	if len(repositories.Items) != 1 || !reflect.DeepEqual(repositories.Items[0], cloudapi.Repository{ID: s.repository, FullName: "acme/one", Private: true, DefaultBranch: "main"}) || repositories.Next != "" {
 		t.Errorf("repositories = %+v", repositories)
 	}
 	targets, err := c.Targets(ctx, s.workspace)

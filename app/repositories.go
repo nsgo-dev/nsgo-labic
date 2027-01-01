@@ -44,7 +44,7 @@ func (s *shell) repositoriesTab(cx *core.Scope) core.Node {
 			s.loadRepos()
 			loadRecent()
 		}
-		p := page{title: m.Repositories(), testID: "repositories-page", leading: s.workspaceMenu(cx, "repositories-workspace"),
+		p := page{title: m.Projects(), testID: "repositories-page", leading: s.workspaceMenu(cx, "repositories-workspace"),
 			search: &core.HeaderSearch{Placeholder: m.Find(), TextFunc: query.Get, OnChange: query.Set, TestID: "repos-search"}}
 		return p.scrolling(cx, refresh, pull.Get, s.guarded(cx, s.repos.stands, s.loadRepos, func(cx *core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -61,7 +61,14 @@ func (s *shell) repositoriesTab(cx *core.Scope) core.Node {
 				}
 				needle := strings.ToLower(strings.TrimSpace(query.Get()))
 				var rows []core.Node
+				var apps []core.Node
 				for _, repo := range repos {
+					for _, app := range repo.StoreApps {
+						if !strings.Contains(strings.ToLower(repo.FullName+" "+app.Identifier+" "+app.Directory), needle) {
+							continue
+						}
+						apps = append(apps, ui.FormRow{Icon: lucide.Package, Symbol: "shippingbox.fill", IconVariant: ui.FormRowIconPlain, IconColor: core.ColorAccent, Title: app.Identifier, Detail: facts(destination(app.Target), repo.FullName, app.Directory), DetailMaxLines: 3, TestID: "store-app-" + repo.ID + "-" + app.Target, OnPress: func() { set(s.a.tab, tabReleases) }})
+					}
 					if !strings.Contains(strings.ToLower(repo.FullName), needle) {
 						continue
 					}
@@ -80,6 +87,16 @@ func (s *shell) repositoriesTab(cx *core.Scope) core.Node {
 							Tint: func() core.Color { return core.ColorAccent }, OnPress: func() { s.form.openFor(repo.ID) }}
 					}
 					rows = append(rows, row)
+				}
+				if len(apps) > 0 {
+					connected := group(cx, apps...)
+					connected.Title = m.ConnectedApps()
+					if len(rows) == 0 {
+						return connected
+					}
+					others := group(cx, rows...)
+					others.Title = m.Repositories()
+					return core.Group{connected, others}
 				}
 				if len(rows) == 0 {
 					return message{symbol: "magnifyingglass", icon: lucide.Search, title: m.NothingFound(), testID: "repos-none", room: pageRoom(cx, 0)}

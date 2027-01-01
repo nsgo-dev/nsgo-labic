@@ -30,9 +30,9 @@ func demoCloud(now func() time.Time) *sandbox.Server {
 		return cloudapi.Target{ID: id, Name: targetName(id), Store: store, Pools: pools}
 	}
 	cloud.AddWorkspace(cloudapi.Workspace{
-		WorkspaceRef: cloudapi.WorkspaceRef{ID: "1", Name: "acme", Role: cloudapi.RoleDeveloper}, Plan: cloudapi.Plan{ID: "starter", Name: "Starter"},
+		StorePublishing: true, WorkspaceRef: cloudapi.WorkspaceRef{ID: "1", Name: "acme", Role: cloudapi.RoleDeveloper}, Plan: cloudapi.Plan{ID: "starter", Name: "Starter"},
 		Usage: cloudapi.Usage{Builds: 41, IncludedBuilds: new(int64(150)), Credits: 268, IncludedCredits: new(int64(600)), Reserved: 60, ResetsAt: month},
-	}, []cloudapi.Repository{{ID: "11", FullName: "acme/notes", Private: true}, {ID: "12", FullName: "acme/weather", Private: true}, {ID: "13", FullName: "acme/player"}},
+	}, []cloudapi.Repository{{ID: "11", FullName: "acme/notes", Private: true}, {ID: "12", FullName: "acme/weather", Private: true, StoreApps: []cloudapi.StoreApp{{Target: "ios", Identifier: "dev.acme.weather", Directory: "."}}}, {ID: "13", FullName: "acme/player"}},
 		[]cloudapi.Target{target("android_arm64", true), target("ios", true), target("macos_universal", true), target("windows_x64", true), target("linux_x64", false), target("web", false)})
 	cloud.AddWorkspace(cloudapi.Workspace{
 		WorkspaceRef: cloudapi.WorkspaceRef{ID: "2", Name: "ada", Personal: true, Role: cloudapi.RoleOwner}, Plan: cloudapi.Plan{ID: "free", Name: "Free"},
@@ -65,7 +65,7 @@ func demoCloud(now func() time.Time) *sandbox.Server {
 	}
 	cancelled := cloudapi.Build{Number: 1280, Repository: "acme/player", Ref: "feature/queue", CommitSHA: "b51d90e44c", Target: "windows_x64", Status: cloudapi.BuildCancelled, CreatedBy: "sam"}
 	add(cancelled, 26*time.Hour, 70*time.Second, cloudapi.BuildDetail{Reason: "Cancelled by sam."}, demoLog(cancelled, 1)...)
-	store := cloudapi.Build{Number: 1281, Repository: "acme/weather", Ref: "v2.3.0", CommitSHA: "7c0e1f9a12", Target: "ios", Channel: cloudapi.ChannelStore, Status: cloudapi.BuildSucceeded, CreatedBy: "lin"}
+	store := cloudapi.Build{Publication: "submitted", Number: 1281, Repository: "acme/weather", Ref: "v2.3.0", CommitSHA: "7c0e1f9a12", Target: "ios", Channel: cloudapi.ChannelStore, Status: cloudapi.BuildSucceeded, CreatedBy: "lin"}
 	add(store, 5*time.Hour, 7*time.Minute+12*time.Second, cloudapi.BuildDetail{Packages: []cloudapi.Package{demoPackage("Weather-2.3.0.ipa", 18_400_000, n.Add(6*day))}}, demoLog(store, 3)...)
 	good := cloudapi.Build{Number: 1282, Repository: "acme/notes", Ref: "main", CommitSHA: "91ab44d0c7", Target: "android_arm64", Status: cloudapi.BuildSucceeded, CreatedBy: "ada", OnPush: true}
 	add(good, 95*time.Minute, 3*time.Minute+48*time.Second, cloudapi.BuildDetail{Packages: []cloudapi.Package{demoPackage("Notes-1.8.2-arm64.apk", 24_600_000, n.Add(7*day))}}, demoLog(good, 3)...)

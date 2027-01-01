@@ -17,7 +17,8 @@ import (
 
 // Builds configures NSGo Cloud builds. They are off by default.
 type Builds struct {
-	Enabled bool
+	Enabled    bool
+	Publishing bool
 	// SecretsKey encrypts signing secrets unless KMSKey is set. It is separate
 	// from SecretKey, so rotating or leaking one does not affect the other.
 	SecretsKey []byte
@@ -156,6 +157,7 @@ func dollars(getenv func(string) string, name string, unset float64) (float64, e
 
 func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	b := Builds{
+		Publishing:  getenv("LABIC_STORE_PUBLISHING") == "true",
 		Enabled:     getenv("LABIC_BUILDS_ENABLED") == "true" || getenv("LABIC_BUILDS_ENABLED") == "1",
 		SecretsKey:  []byte(getenv("LABIC_BUILD_SECRETS_KEY")),
 		KMSKey:      strings.TrimSpace(getenv("LABIC_BUILD_KMS_KEY")),

@@ -306,7 +306,7 @@ func (m *Memory) BuildsByWorkspace(_ context.Context, workspaceID int64, f Build
 // filterBuilds returns every build that matches the filter, newest first.
 func (m *Memory) filterBuilds(workspaceID int64, f BuildFilter) []Build {
 	out := m.selectBuilds(func(b Build) bool {
-		return b.WorkspaceID == workspaceID && (f.RepositoryGitHubID == 0 || b.RepositoryGitHubID == f.RepositoryGitHubID) &&
+		return b.WorkspaceID == workspaceID && (!f.Releases || b.Publication != "") && (f.RepositoryGitHubID == 0 || b.RepositoryGitHubID == f.RepositoryGitHubID) &&
 			(f.Target == "" || b.Target == f.Target) && (len(f.Statuses) == 0 || slices.Contains(f.Statuses, b.Status)) &&
 			(f.UserID == 0 || b.UserID == f.UserID) && (f.Before == 0 || b.ID < f.Before)
 	})

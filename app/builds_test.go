@@ -200,7 +200,7 @@ func TestViewerCannotStart(t *testing.T) {
 	if h.Exists("id:new-build") {
 		t.Error("a viewer is offered a new build")
 	}
-	h.tab(usageTab)
+	h.openUsage()
 	h.wait("id:usage-page")
 	h.tab(0)
 	h.openBuild("4")

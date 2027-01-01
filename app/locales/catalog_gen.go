@@ -305,6 +305,20 @@ const (
 	textErrorSubscription
 	textErrorAccountInUse
 	textErrorOutdated
+	textProjects
+	textReleases
+	textConnectStores
+	textReleaseEmpty
+	textReleaseSetup
+	textReleasePending
+	textReleaseSubmitting
+	textReleaseSubmitted
+	textReleaseUnknown
+	textReleaseStopped
+	textReleaseDuplicate
+	textReleaseFailed
+	textConnectedApps
+	textPublishingUnavailable
 	numTexts
 )
 
@@ -491,6 +505,20 @@ var keyOfText = [numTexts]string{
 	"errorSubscription",
 	"errorAccountInUse",
 	"errorOutdated",
+	"projects",
+	"releases",
+	"connectStores",
+	"releaseEmpty",
+	"releaseSetup",
+	"releasePending",
+	"releaseSubmitting",
+	"releaseSubmitted",
+	"releaseUnknown",
+	"releaseStopped",
+	"releaseDuplicate",
+	"releaseFailed",
+	"connectedApps",
+	"publishingUnavailable",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -675,6 +703,20 @@ It changed in the meantime. Check it and try again.
 Your personal workspace still has a subscription. It has to end first.
 The account still has agents, cloud accounts or jobs. Remove them on the web first.
 The server needs a newer version of this app.
+Projects
+Releases
+Manage store connections
+No releases yet
+Connect your app on the web, then push a version tag like v1.2.3.
+Waiting for publisher
+Submitting for review
+Submitted for review
+Check submission in store console
+Publishing stopped
+Already attempted
+Check package and authorization
+Connected apps
+Store publishing is not enabled on this server.
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -859,6 +901,20 @@ GitHub 未确认您对此仓库的访问权限。
 您的个人工作区仍有订阅，需要等它结束。
 此账号仍有构建机、云账号或任务。请先在网页上移除。
 服务器需要更新版本的应用。
+项目
+发布
+管理商店连接
+还没有发布版本
+在网页端绑定商店应用，然后推送 v1.2.3 这样的版本标签。
+等待提交
+正在提交审核
+已提交审核
+请到商店后台核实提交结果
+已停止发布
+此版本已尝试提交
+请检查安装包和商店授权
+已绑定应用
+当前服务器尚未启用商店发布。
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3400,6 +3456,104 @@ func ErrorOutdated(cx *core.Scope) string { return textFor(cx, textErrorOutdated
 
 // ErrorOutdated is the package's ErrorOutdated in the language of msgs.
 func (msgs Messages) ErrorOutdated() string { return msgs.text(textErrorOutdated) }
+
+// Projects says "Projects"
+// in the language the app shows under cx.
+func Projects(cx *core.Scope) string { return textFor(cx, textProjects) }
+
+// Projects is the package's Projects in the language of msgs.
+func (msgs Messages) Projects() string { return msgs.text(textProjects) }
+
+// Releases says "Releases"
+// in the language the app shows under cx.
+func Releases(cx *core.Scope) string { return textFor(cx, textReleases) }
+
+// Releases is the package's Releases in the language of msgs.
+func (msgs Messages) Releases() string { return msgs.text(textReleases) }
+
+// ConnectStores says "Manage store connections"
+// in the language the app shows under cx.
+func ConnectStores(cx *core.Scope) string { return textFor(cx, textConnectStores) }
+
+// ConnectStores is the package's ConnectStores in the language of msgs.
+func (msgs Messages) ConnectStores() string { return msgs.text(textConnectStores) }
+
+// ReleaseEmpty says "No releases yet"
+// in the language the app shows under cx.
+func ReleaseEmpty(cx *core.Scope) string { return textFor(cx, textReleaseEmpty) }
+
+// ReleaseEmpty is the package's ReleaseEmpty in the language of msgs.
+func (msgs Messages) ReleaseEmpty() string { return msgs.text(textReleaseEmpty) }
+
+// ReleaseSetup says "Connect your app on the web, then push a version tag like v1.2.3."
+// in the language the app shows under cx.
+func ReleaseSetup(cx *core.Scope) string { return textFor(cx, textReleaseSetup) }
+
+// ReleaseSetup is the package's ReleaseSetup in the language of msgs.
+func (msgs Messages) ReleaseSetup() string { return msgs.text(textReleaseSetup) }
+
+// ReleasePending says "Waiting for publisher"
+// in the language the app shows under cx.
+func ReleasePending(cx *core.Scope) string { return textFor(cx, textReleasePending) }
+
+// ReleasePending is the package's ReleasePending in the language of msgs.
+func (msgs Messages) ReleasePending() string { return msgs.text(textReleasePending) }
+
+// ReleaseSubmitting says "Submitting for review"
+// in the language the app shows under cx.
+func ReleaseSubmitting(cx *core.Scope) string { return textFor(cx, textReleaseSubmitting) }
+
+// ReleaseSubmitting is the package's ReleaseSubmitting in the language of msgs.
+func (msgs Messages) ReleaseSubmitting() string { return msgs.text(textReleaseSubmitting) }
+
+// ReleaseSubmitted says "Submitted for review"
+// in the language the app shows under cx.
+func ReleaseSubmitted(cx *core.Scope) string { return textFor(cx, textReleaseSubmitted) }
+
+// ReleaseSubmitted is the package's ReleaseSubmitted in the language of msgs.
+func (msgs Messages) ReleaseSubmitted() string { return msgs.text(textReleaseSubmitted) }
+
+// ReleaseUnknown says "Check submission in store console"
+// in the language the app shows under cx.
+func ReleaseUnknown(cx *core.Scope) string { return textFor(cx, textReleaseUnknown) }
+
+// ReleaseUnknown is the package's ReleaseUnknown in the language of msgs.
+func (msgs Messages) ReleaseUnknown() string { return msgs.text(textReleaseUnknown) }
+
+// ReleaseStopped says "Publishing stopped"
+// in the language the app shows under cx.
+func ReleaseStopped(cx *core.Scope) string { return textFor(cx, textReleaseStopped) }
+
+// ReleaseStopped is the package's ReleaseStopped in the language of msgs.
+func (msgs Messages) ReleaseStopped() string { return msgs.text(textReleaseStopped) }
+
+// ReleaseDuplicate says "Already attempted"
+// in the language the app shows under cx.
+func ReleaseDuplicate(cx *core.Scope) string { return textFor(cx, textReleaseDuplicate) }
+
+// ReleaseDuplicate is the package's ReleaseDuplicate in the language of msgs.
+func (msgs Messages) ReleaseDuplicate() string { return msgs.text(textReleaseDuplicate) }
+
+// ReleaseFailed says "Check package and authorization"
+// in the language the app shows under cx.
+func ReleaseFailed(cx *core.Scope) string { return textFor(cx, textReleaseFailed) }
+
+// ReleaseFailed is the package's ReleaseFailed in the language of msgs.
+func (msgs Messages) ReleaseFailed() string { return msgs.text(textReleaseFailed) }
+
+// ConnectedApps says "Connected apps"
+// in the language the app shows under cx.
+func ConnectedApps(cx *core.Scope) string { return textFor(cx, textConnectedApps) }
+
+// ConnectedApps is the package's ConnectedApps in the language of msgs.
+func (msgs Messages) ConnectedApps() string { return msgs.text(textConnectedApps) }
+
+// PublishingUnavailable says "Store publishing is not enabled on this server."
+// in the language the app shows under cx.
+func PublishingUnavailable(cx *core.Scope) string { return textFor(cx, textPublishingUnavailable) }
+
+// PublishingUnavailable is the package's PublishingUnavailable in the language of msgs.
+func (msgs Messages) PublishingUnavailable() string { return msgs.text(textPublishingUnavailable) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

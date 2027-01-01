@@ -398,11 +398,11 @@ func TestAppWithTheServer(t *testing.T) {
 	h.gone("label:/, Succeeded, /")
 	h.wait("label:/, Failed, /")
 
-	h.tab(usageTab)
+	h.openUsage()
 	h.PullToRefresh("id:usage-page-scroll")
 	h.says("id:used-builds", "3 / ")
 
-	h.tab(settingsTab)
+	h.Back()
 	h.Press("id:devices")
 	h.wait("text:Test phone")
 	h.Back()
