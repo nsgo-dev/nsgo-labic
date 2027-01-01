@@ -48,7 +48,7 @@ func TestRunnerServiceSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.JobsEnabled || cfg.Builds.Enabled || cfg.Builds.Site != "" || cfg.Support != (config.Support{}) || len(cfg.Runners.Classes) != 4 {
+	if !cfg.JobsEnabled || cfg.Builds.Enabled || cfg.Builds.Site != "" || cfg.Support.Email != "" || cfg.Support.TermsURL != "" || len(cfg.Runners.Classes) != 4 {
 		t.Fatalf("settings = %+v", cfg)
 	}
 }

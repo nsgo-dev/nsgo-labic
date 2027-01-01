@@ -59,6 +59,7 @@ type Server struct {
 	pages            map[string]*template.Template
 	specs            map[string]pageSpec
 	docs             map[string]siteDoc
+	legal            []siteDoc
 	handler          http.Handler
 	agents           *agentHub
 	enrollLimiter    *rateLimiter
@@ -154,6 +155,12 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	}
 	if cfg.Builds.Site != "" {
 		if err := s.loadSite(); err != nil {
+			return nil, err
+		}
+	}
+
+	if len(cfg.Support.Pages) > 0 {
+		if err := s.loadLegal(); err != nil {
 			return nil, err
 		}
 	}
@@ -300,6 +307,9 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("GET /pricing", s.handlePricing)
 		mux.HandleFunc("GET /docs", s.handleDocs)
 		mux.HandleFunc("GET /docs/{page}", s.handleDocs)
+	}
+	if len(s.legal) > 0 {
+		mux.HandleFunc("GET "+config.LegalPath+"{page}", s.handleLegal)
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 

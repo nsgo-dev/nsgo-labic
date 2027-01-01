@@ -20,8 +20,8 @@
 <header class="site-bar"><div>
   <a class="brand" href="/">{{icon "cloud-mark"}}<span>NSGo Cloud</span></a>
   <nav aria-label="Site">
-    <a href="/pricing"{{if eq .Site.Active "pricing"}} aria-current="page"{{end}}>Pricing</a>
-    <a href="/docs"{{if eq .Site.Active "docs"}} aria-current="page"{{end}}>Docs</a>
+    {{if .Site.Linked}}<a href="/pricing"{{if eq .Site.Active "pricing"}} aria-current="page"{{end}}>Pricing</a>
+    <a href="/docs"{{if eq .Site.Active "docs"}} aria-current="page"{{end}}>Docs</a>{{end}}
     <a href="https://github.com/nsgo-dev/nsgo-labic">Source</a>
   </nav>
   {{if .User}}<a class="btn" href="/builds">Open builds</a>{{else}}<a class="btn" href="/login">Sign in</a>{{end}}
