@@ -14,6 +14,7 @@ func (s *Server) routeWorkspaceAPI(signedIn, accepted signedInRoute) {
 	accepted("POST /invitations/{id}/accept", cloudapi.ScopeAccount, s.apiAcceptInvitation)
 	signedIn("POST /invitations/{id}/decline", cloudapi.ScopeAccount, s.apiDeclineInvitation)
 	signedIn("GET /workspaces/{w}", cloudapi.ScopeRead, s.inWorkspace(s.apiWorkspace))
+	accepted("POST /workspaces/{w}/projects", cloudapi.ScopeRelease, s.inWorkspace(s.apiConnectProject))
 	accepted("GET /workspaces/{w}/repositories", cloudapi.ScopeRead, s.inWorkspace(s.apiRepositories))
 	accepted("GET /workspaces/{w}/targets", cloudapi.ScopeRead, s.inWorkspace(s.apiTargets))
 	signedIn("GET /workspaces/{w}/members", cloudapi.ScopeRead, s.inWorkspace(s.apiMembers))

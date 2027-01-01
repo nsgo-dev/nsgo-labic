@@ -340,10 +340,12 @@ type Signer struct {
 
 // StartBuild says what to build.
 type StartBuild struct {
-	RepositoryID string `json:"repository_id"`
-	Ref          string `json:"ref"`
-	Target       string `json:"target"`
-	Channel      string `json:"channel,omitempty"`
+	// ExpectedCommit refuses to queue the build if the ref changed after authorization.
+	ExpectedCommit string `json:"expected_commit,omitempty"`
+	RepositoryID   string `json:"repository_id"`
+	Ref            string `json:"ref"`
+	Target         string `json:"target"`
+	Channel        string `json:"channel,omitempty"`
 	// AppDir is the folder of the app in the repository, its root when empty.
 	AppDir  string        `json:"app_dir,omitempty"`
 	Pool    Pool          `json:"pool,omitempty"`

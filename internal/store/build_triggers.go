@@ -39,6 +39,7 @@ type BuildTrigger struct {
 }
 
 type BuildTriggerStore interface {
+	ConnectProject(ctx context.Context, project ProjectConnection) error
 	StoreAuthorizations(ctx context.Context) ([]BuildTrigger, error)
 	ReplaceStoreAuthorization(ctx context.Context, t BuildTrigger, replacement string) error
 	// CreateBuildTrigger returns ErrConflict for a trigger that exists.

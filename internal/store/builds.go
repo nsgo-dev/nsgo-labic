@@ -43,6 +43,8 @@ type Build struct {
 	// RefKind is RefBranch or RefTag, or empty for a commit id.
 	RefKind   string
 	CommitSHA string
+	// ExpectedCommit applies only during ref resolution and is never persisted.
+	ExpectedCommit string
 	// NSGoVersion is the version in the go.mod of the commit, or empty when it was not read before the build.
 	NSGoVersion string
 	AppDir      string

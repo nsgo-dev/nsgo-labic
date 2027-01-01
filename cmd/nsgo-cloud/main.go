@@ -1,0 +1,185 @@
+// Command nsgo-cloud connects an NSGo project to Cloud with the owner's authorization.
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+)
+
+func main() {
+	if err := run(context.Background(), os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func projectPath(arg string) (string, string, error) {
+	if _, err := os.Stat(arg); errors.Is(err, os.ErrNotExist) && !filepath.IsAbs(arg) && !strings.HasPrefix(arg, ".") {
+		parts := strings.SplitN(arg, "/", 3)
+		if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
+			dir := "."
+			if len(parts) == 3 {
+				dir = parts[2]
+			}
+			return parts[0] + "/" + parts[1], dir, nil
+		}
+	}
+	remote, err := exec.Command("git", "-C", arg, "remote", "get-url", "origin").Output()
+	if err != nil {
+		return "", "", errors.New("select an NSGo project in a GitHub repository")
+	}
+	raw := strings.TrimSpace(string(remote))
+	raw = strings.Replace(raw, "git@github.com:", "ssh://git@github.com/", 1)
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() != "github.com" {
+		return "", "", errors.New("this project needs a GitHub repository")
+	}
+	prefix, err := exec.Command("git", "-C", arg, "rev-parse", "--show-prefix").Output()
+	return strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git"), strings.Trim(strings.TrimSpace(string(prefix)), "/"), err
+}
+
+func selectProject(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir, target string) (string, cloudapi.ProjectRequest, cloudapi.Project, error) {
+	in := cloudapi.ProjectRequest{AppDir: dir, Target: target}
+	var workspace string
+	var out cloudapi.Project
+	var problem error
+	for _, w := range me.Workspaces {
+		if w.Role != cloudapi.RoleOwner {
+			continue
+		}
+		repos, err := c.Repositories(ctx, w.ID)
+		if err != nil {
+			return "", in, out, err
+		}
+		for _, r := range repos.Items {
+			if !strings.EqualFold(repo, r.FullName) {
+				continue
+			}
+			req := in
+			req.RepositoryID = r.ID
+			p, err := c.ConnectProject(ctx, w.ID, req)
+			if err != nil {
+				if cloudapi.CodeOf(err) == cloudapi.CodePlanRequired || cloudapi.CodeOf(err) == cloudapi.CodeTargetUnavailable {
+					problem = err
+					continue
+				}
+				return "", req, out, err
+			}
+			if workspace != "" {
+				if out.Ready && !p.Ready {
+					continue
+				}
+				if p.Ready == out.Ready {
+					return "", in, out, errors.New("more than one owner can publish this project, choose the project in NSGo Cloud")
+				}
+			}
+			workspace, in, out = w.ID, req, p
+		}
+	}
+	if workspace == "" {
+		if problem != nil {
+			return "", in, out, problem
+		}
+		return "", in, out, errors.New("grant NSGo Cloud access to this GitHub repository")
+	}
+	return workspace, in, out, nil
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] == "--help" {
+		fmt.Println("nsgo-cloud connect [project]     Authorize automatic store releases on version tags")
+		fmt.Println("nsgo-cloud status [project]      Check a project without making changes")
+		fmt.Println("nsgo-cloud package [project]     Build a signed package without submitting it")
+		return nil
+	}
+	if len(args) > 2 || args[0] != "connect" && args[0] != "status" && args[0] != "package" {
+		return errors.New("use nsgo-cloud --help")
+	}
+	project := "."
+	if len(args) == 2 {
+		project = args[1]
+	}
+	repo, dir, err := projectPath(project)
+	if err != nil {
+		return err
+	}
+	c, me, err := session(ctx)
+	if err != nil {
+		return err
+	}
+	targets := []string{"ios"}
+	if os.Getenv("NSGO_PLAY_SERVICE_ACCOUNT") != "" {
+		if os.Getenv("NSGO_APP_STORE_KEY") == "" {
+			targets = nil
+		}
+		targets = append(targets, "android_arm64")
+	}
+	for _, target := range targets {
+		if err := connect(ctx, c, me, repo, dir, target, args[0]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir, target, action string) error {
+	w, in, p, err := selectProject(ctx, c, me, repo, dir, target)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s  %s  %s  %s\n", repo, p.Identifier, p.Tag, target)
+	if action == "status" {
+		fmt.Printf("Signing ready: %t  Automatic release: %t\n", p.Ready, p.Automatic)
+		return nil
+	}
+	in.Commit = p.Commit
+	if action == "connect" && !p.Automatic {
+		in.Publish, err = grant(target)
+		if err != nil {
+			return err
+		}
+	}
+	if !p.SigningAvailable {
+		if target == "ios" {
+			in.Apple, err = appleSigning(ctx, p)
+		} else {
+			in.Android, err = androidSigning()
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if !p.Ready || in.Publish != nil {
+		p, err = c.ConnectProject(ctx, w, in)
+		if err != nil {
+			return err
+		}
+	}
+	if !p.Ready {
+		return errors.New("signing is not ready")
+	}
+	if action == "connect" {
+		if !p.Automatic {
+			return errors.New("automatic release was not enabled")
+		}
+		fmt.Println("Connected. A version tag will start the release.")
+		return nil
+	}
+	b := cloudapi.StartBuild{ExpectedCommit: p.Commit, RepositoryID: in.RepositoryID, AppDir: p.Directory, Ref: "refs/tags/" + p.Tag, Target: target, Channel: "store", Pool: p.Pool, Signing: cloudapi.SigningRequired}
+	key := fmt.Sprintf("package-%x", sha256.Sum256([]byte(strings.Join([]string{w, in.RepositoryID, target, p.Tag, p.Commit}, "\n"))))
+	result, err := c.StartBuild(ctx, w, b, key)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Build %s  %s  %s\n", result.ID, result.CommitSHA, result.Status)
+	return nil
+}

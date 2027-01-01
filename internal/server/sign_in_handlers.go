@@ -28,6 +28,7 @@ var scopeWords = map[cloudapi.Scope]string{
 	cloudapi.ScopeRead:     "See your workspaces, builds, logs and packages",
 	cloudapi.ScopeBuild:    "Start, repeat and cancel builds",
 	cloudapi.ScopeApprove:  "Approve builds",
+	cloudapi.ScopeRelease:  "Connect signing and enable automatic publishing for your projects",
 	cloudapi.ScopeManage:   "Manage members and signing",
 	cloudapi.ScopeAccount:  "Manage your account and signed-in devices",
 	cloudapi.ScopeOperator: "Operate this server: see its machines, stop builds and suspend workspaces, for 12 hours",

@@ -430,6 +430,7 @@ func newBuild(workspace store.Membership, in cloudapi.StartBuild) (store.Build, 
 		return store.Build{}, refuseField(cloudapi.CodeInvalidField, "ref", "Enter a branch, tag or commit.")
 	}
 	build.Ref = in.Ref
+	build.ExpectedCommit = in.ExpectedCommit
 	return build, nil
 }
 
@@ -577,8 +578,12 @@ func (s *Server) startBuilds(ctx context.Context, workspace store.Workspace, rep
 			return refused(refuse(cloudapi.CodeGitHubUnconfirmed, "Could not read the repository on GitHub. Try again."))
 		}
 	}
+	if build.ExpectedCommit != "" && build.ExpectedCommit != build.CommitSHA {
+		return refused(refuseField(cloudapi.CodeInvalidField, "expected_commit", "The tag changed after authorization."))
+	}
 	for i := range builds {
 		b := &builds[i]
+		b.ExpectedCommit = ""
 		b.Ref, b.RefKind, b.CommitSHA = build.Ref, build.RefKind, build.CommitSHA
 		b.WorkspaceID, b.RetentionDays = workspace.ID, plan.RetentionDays
 		b.RepositoryGitHubID, b.Repository, b.InstallationGitHubID, b.Private = repo.GitHubID, repo.FullName, repo.InstallationGitHubID, repo.Private
