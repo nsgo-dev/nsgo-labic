@@ -160,7 +160,10 @@ func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir,
 	}
 	in.Commit = p.Commit
 	if action == "connect" && !p.Automatic {
-		in.Publish, err = grant(target)
+		if !p.PublishingAvailable {
+			return errors.New("automatic store submission is currently unavailable")
+		}
+		in.Publish, err = grant(ctx, target, p.Identifier)
 		if err != nil {
 			return err
 		}

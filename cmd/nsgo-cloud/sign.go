@@ -98,7 +98,7 @@ func matchProfiles(bundles map[string]string, files [][]byte) (*cloudapi.AppleSi
 	return nil, nil, errors.New("no shared App Store signing identity for the app and its extensions")
 }
 
-func grant(target string) (*cloudapi.StoreGrant, error) {
+func grant(ctx context.Context, target, bundle string) (*cloudapi.StoreGrant, error) {
 	read := func(name string) ([]byte, error) {
 		v := os.Getenv(name)
 		if v == "" {
@@ -113,15 +113,14 @@ func grant(target string) (*cloudapi.StoreGrant, error) {
 		key, err := read("NSGO_PLAY_SERVICE_ACCOUNT")
 		return &cloudapi.StoreGrant{Key: key}, err
 	}
+	if os.Getenv("NSGO_APP_STORE_KEY") == "" {
+		return authorizeStore(ctx, bundle)
+	}
 	key, err := read("NSGO_APP_STORE_KEY")
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(map[string]string{"key": string(key), "issuer_id": os.Getenv("NSGO_APP_STORE_ISSUER"), "key_id": os.Getenv("NSGO_APP_STORE_KEY_ID")})
-	if err != nil {
-		return nil, err
-	}
-	return &cloudapi.StoreGrant{Key: data, Locale: "en-US", Notes: "Version {version}"}, nil
+	return storeGrant(os.Getenv("NSGO_APP_STORE_KEY_ID"), os.Getenv("NSGO_APP_STORE_ISSUER"), key, "en-US")
 }
 
 func androidSigning() (*cloudapi.UploadKey, error) {
