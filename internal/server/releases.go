@@ -116,6 +116,16 @@ func (s *Server) enableRelease(r *http.Request, user store.User, ws store.Member
 			return invalid("No build host is available for " + target + ". Check the selected pool.")
 		}
 		t := store.BuildTrigger{WorkspaceID: ws.ID, RepositoryGitHubID: repo.GitHubID, UserID: user.ID, CreatedBy: user.Login, RefKind: store.RefTag, Pattern: "v*", AppDir: b.AppDir, Target: target, Channel: b.Channel, Pool: b.Pool, CreatedAt: s.now(), SigningPolicy: b.SigningPolicy, StoreApp: id}
+		switch r.PostFormValue("tag_scope") {
+		case "":
+		case "directory":
+			if b.AppDir == "." || !validRef(b.AppDir+"/v1.2.3") {
+				return invalid("Choose a subdirectory that can prefix a Git tag.")
+			}
+			t.Pattern = b.AppDir + "/v*"
+		default:
+			return invalid("Choose a valid tag scope.")
+		}
 		t.PublishKey, err = auth.Seal(ctx, s.buildVault, t)
 		if err != nil {
 			return err

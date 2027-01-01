@@ -44,7 +44,7 @@ func TestPrepareStores(t *testing.T) {
 				t.Fatal(err)
 			}
 			a := store.BuildArtifact{StorageKey: "package", Name: "notes" + ext, Size: int64(data.Len()), SHA256: fmt.Sprintf("%x", sha256.Sum256(data.Bytes())), ExpiresAt: time.Now().Add(time.Hour)}
-			tr := store.BuildTrigger{Target: target, StoreApp: "dev.example.notes"}
+			tr := store.BuildTrigger{Target: target, Pattern: "v*", StoreApp: "dev.example.notes"}
 			auth := Authorization{Locale: "en-US", Notes: "Updates for {version}"}
 			prepare := func(arts ...store.BuildArtifact) ([]string, error) {
 				return prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), arts, tr, "v1.2.3", auth)
@@ -60,6 +60,16 @@ func TestPrepareStores(t *testing.T) {
 			for _, v := range want {
 				if !slices.Contains(args, v) {
 					t.Fatalf("missing %s", v)
+				}
+			}
+			scoped := tr
+			scoped.AppDir, scoped.Pattern = "examples/gallery", "examples/gallery/v*"
+			if _, err := prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, scoped, "examples/gallery/v1.2.3", auth); err != nil {
+				t.Fatal(err)
+			}
+			for _, tag := range []string{"v1.2.3", "examples/other/v1.2.3", "examples/gallery/v1.2.3-beta"} {
+				if _, err := prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, scoped, tag, auth); err == nil {
+					t.Fatalf("accepted tag %s outside the release scope", tag)
 				}
 			}
 			if _, err := prepare(a, a); err == nil {
