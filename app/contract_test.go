@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
@@ -33,6 +35,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubstub"
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
+	"github.com/nsgo-dev/nsgo-labic/internal/push"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -48,6 +51,7 @@ type control struct {
 	browser  *http.Client
 	packages string
 	machines machines
+	server   *server.Server
 }
 
 // machines runs the runner of each build in this process. Its nsgo is a script that does what the test says.
@@ -166,6 +170,7 @@ func newControl(t *testing.T) *control {
 	app, err := server.New(cfg, store.NewMemory(), githubclient.New(1, "client", "secret", "app", cfg.GitHub.APIBaseURL, cfg.GitHub.OAuthBaseURL, key, nil), gcp.New("", "", nil), box)
 	must(err)
 	app.UseBuilds(&c.machines, secretbox.NewVault(secrets, nil))
+	c.server = app
 	front.Config.Handler = app.Handler()
 	front.StartTLS()
 	t.Cleanup(front.Close)
@@ -465,4 +470,75 @@ func TestDeleteAccountWithTheServer(t *testing.T) {
 	if strings.Contains(c.open("/account"), signOutForm) {
 		t.Error("the browser is still signed in")
 	}
+}
+
+// pushService takes what the server sends to phones.
+type pushService struct{ sent chan pushed }
+
+type pushed struct {
+	device  push.Device
+	message push.Message
+}
+
+func (*pushService) Platforms() []string { return []string{push.Android} }
+
+func (p *pushService) Send(_ context.Context, d push.Device, m push.Message) error {
+	p.sent <- pushed{d, m}
+	return nil
+}
+
+// TestNotificationFromTheServer fails a build and opens it from what the phone then shows.
+func TestNotificationFromTheServer(t *testing.T) {
+	c := newControl(t)
+	service := &pushService{sent: make(chan pushed, 10)}
+	c.server.UsePush(service)
+	ctx, stop := context.WithCancel(t.Context())
+	var outbox sync.WaitGroup
+	outbox.Go(func() { c.server.RunOutbox(ctx) })
+	defer outbox.Wait()
+	defer stop()
+
+	var h *harness
+	mobile.OnPush(func(r *mobile.PushRun) error { return hearPush(h.net)(r) })
+	defer mobile.OnPush(nil)
+	h = c.start(setup{os: core.OSAndroid, storage: map[string]string{"server": persisted(c.url)}, options: []nsgotest.Option{nsgotest.Push(mobile.PushDistributor{ID: mobile.PushDistributorGMS})}})
+	h.Press("id:pair")
+	h.Type("id:pair-code", c.find(codeLine, c.submit("/devices/pair")))
+	h.Press("id:pair-submit")
+	h.wait("id:no-builds")
+	h.settings()
+	h.Press("id:notify-ended")
+	h.registered()
+	if err := h.deliver(mobile.PushEvent{Kind: mobile.PushRegistered, Instance: pushInstance, Endpoint: webEndpoint}); err != nil {
+		t.Fatal(err)
+	}
+
+	h.tab(0)
+	h.newBuild()
+	h.wait("id:start-repository >> text:acme/notes")
+	h.Press("id:start-platform")
+	h.Press("id:target-android_arm64")
+	h.Press("id:start-build")
+	h.wait("id:build-page >> id:cancel")
+	c.machine(h, 0).do(t, "exit 1")
+	h.becomes("Failed")
+	h.Back()
+	h.wait("id:builds-page")
+	select {
+	case got := <-service.sent:
+		text, err := json.Marshal(got.message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := h.deliver(mobile.PushEvent{Kind: mobile.PushMessage, Instance: pushInstance, Message: seal(t, got.device.Token, string(text))}); err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(machineTime):
+		t.Fatal("the server sends nothing")
+	}
+	if len(h.Notifications) != 1 || !regexp.MustCompile(`^Build \d+ failed$`).MatchString(h.Notifications[0].Title) || h.Notifications[0].Body != "acme/notes · Android ARM64 · main" {
+		t.Fatalf("the phone shows %+v", h.Notifications)
+	}
+	h.PressNotification(h.Notifications[0].ID)
+	h.says("id:build-page >> id:status", "Failed")
 }

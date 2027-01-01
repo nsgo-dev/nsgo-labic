@@ -1,6 +1,6 @@
 // Package sandbox is an NSGo Cloud server in memory that speaks the contract of package cloudapi. The phone app's demo mode and the tests of clients run against it: it signs in without GitHub, keeps nothing and builds nothing.
 //
-// It serves sign-in, workspaces, builds with their approval, logs and packages. Routes for invitations, members, hosts, audit, signing, push and operators answer not_found.
+// It serves sign-in, workspaces, builds with their approval, logs and packages. Routes for invitations, members, hosts, audit, signing and operators answer not_found.
 package sandbox
 
 import (
@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -40,6 +41,8 @@ type Server struct {
 	Now func() time.Time
 	// OnStart, when set, hears each build that a client starts, after the answer is ready.
 	OnStart func(cloudapi.Build)
+	// PushPlatforms are those whose phones can ask for messages. None are sent.
+	PushPlatforms []string
 
 	mu         sync.Mutex
 	changed    chan struct{}
@@ -50,6 +53,7 @@ type Server struct {
 	tokens     map[string]*token
 	answers    map[string]answer
 	files      map[string][]byte
+	devices    map[string]cloudapi.Device
 	serial     int64
 	mux        *http.ServeMux
 }
@@ -96,7 +100,7 @@ func New(login string) *Server {
 			ServerVersion: "sandbox", MinimumClients: map[string]string{}, Features: []string{cloudapi.FeatureBatch},
 			CreditRates: map[string]int64{"linux": 1, "windows": 2, "macos": 6},
 		},
-		changed: make(chan struct{}), codes: map[string]code{}, tokens: map[string]*token{}, answers: map[string]answer{}, files: map[string][]byte{},
+		changed: make(chan struct{}), codes: map[string]code{}, tokens: map[string]*token{}, answers: map[string]answer{}, files: map[string][]byte{}, devices: map[string]cloudapi.Device{},
 		mux: http.NewServeMux(),
 	}
 	api := func(pattern string, h func(*http.Request) (any, error)) {
@@ -117,6 +121,8 @@ func New(login string) *Server {
 	}
 	signedIn("GET /me", cloudapi.ScopeRead, s.me)
 	signedIn("DELETE /me", cloudapi.ScopeAccount, s.deleteMe)
+	signedIn("PUT /me/devices/{id}", cloudapi.ScopeRead, s.putDevice)
+	signedIn("DELETE /me/devices/{id}", cloudapi.ScopeRead, s.deleteDevice)
 	signedIn("GET /me/tokens", cloudapi.ScopeAccount, s.listTokens)
 	signedIn("DELETE /me/tokens/{id}", cloudapi.ScopeAccount, s.revoke)
 	signedIn("DELETE /me/tokens/"+cloudapi.CurrentToken, "", s.revoke)
@@ -471,11 +477,40 @@ func (s *Server) pair(r *http.Request) (any, error) {
 func (s *Server) me(*http.Request, *token) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := cloudapi.Me{User: s.User, Workspaces: []cloudapi.WorkspaceRef{}, Invitations: []cloudapi.Invitation{}}
+	out := cloudapi.Me{User: s.User, Workspaces: []cloudapi.WorkspaceRef{}, Invitations: []cloudapi.Invitation{}, PushPlatforms: append([]string{}, s.PushPlatforms...)}
 	for _, w := range s.workspaces {
 		out.Workspaces = append(out.Workspaces, w.WorkspaceRef)
 	}
 	return out, nil
+}
+
+func (s *Server) putDevice(r *http.Request, _ *token) (any, error) {
+	in, err := read[cloudapi.Device](r)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.devices[r.PathValue("id")] = in
+	return struct{}{}, nil
+}
+
+func (s *Server) deleteDevice(r *http.Request, _ *token) (any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	id := r.PathValue("id")
+	if _, ok := s.devices[id]; !ok {
+		return nil, refuse(http.StatusNotFound, cloudapi.CodeNotFound)
+	}
+	delete(s.devices, id)
+	return struct{}{}, nil
+}
+
+// Devices are the phones that asked for messages, by the id that each chose.
+func (s *Server) Devices() map[string]cloudapi.Device {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.devices)
 }
 
 // deleteMe ends every sign-in and forgets the workspaces, as nobody else is in them.

@@ -14,6 +14,7 @@ import (
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/push"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -32,7 +33,7 @@ const (
 var (
 	s256Challenge = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	deviceID      = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-	// deviceWord is a language, an event or the environment of a push service.
+	// deviceWord is a language or an event.
 	deviceWord = regexp.MustCompile(`^[A-Za-z0-9._-]{0,40}$`)
 	// pushAddress is a token of a push service. The database cannot keep every character that JSON can.
 	pushAddress = regexp.MustCompile(`^[!-~]+$`)
@@ -270,7 +271,7 @@ func scopesOf(token store.APIToken) []cloudapi.Scope {
 
 // currentAccount is the person with their workspaces and invitations.
 func (s *Server) currentAccount(ctx context.Context, user store.User) (cloudapi.Me, error) {
-	me := cloudapi.Me{User: apiUser(user), Operator: s.isOperator(user)}
+	me := cloudapi.Me{User: apiUser(user), Operator: s.isOperator(user), PushPlatforms: s.pushPlatforms()}
 	// Everyone has a personal workspace from their first visit, and a phone can be that.
 	if _, err := s.store.PersonalWorkspace(ctx, user.ID); err != nil {
 		return me, err
@@ -312,9 +313,9 @@ func (s *Server) saveDevice(ctx context.Context, caller apiCaller, id string, in
 		return invalid("id", "The id of a device has up to 64 letters, digits, dots, dashes and underscores.")
 	case in.Platform != "ios" && in.Platform != "android":
 		return invalid("platform", "The platform is ios or android.")
-	case !deviceWord.MatchString(in.Environment):
-		return invalid("environment", "The server does not know that environment.")
-	case len(in.PushToken) > maxPushToken || !pushAddress.MatchString(in.PushToken):
+	case in.Platform == push.IOS && in.Environment != push.Sandbox && in.Environment != push.Production || in.Platform == push.Android && in.Environment != "":
+		return invalid("environment", "The environment is sandbox or production for iOS, and empty for Android.")
+	case len(in.PushToken) > maxPushToken || !pushAddress.MatchString(in.PushToken) || (push.Device{Platform: in.Platform, Environment: in.Environment, Token: in.PushToken}).Check() != nil:
 		return invalid("push_token", "The device has no usable push token.")
 	case len(in.ActivityToken) > maxPushToken || in.ActivityToken != "" && !pushAddress.MatchString(in.ActivityToken):
 		return invalid("activity_token", "The device has no usable activity token.")
@@ -325,7 +326,7 @@ func (s *Server) saveDevice(ctx context.Context, caller apiCaller, id string, in
 	}
 	return s.store.SaveAPIDevice(ctx, store.APIDevice{
 		ID: id, UserID: caller.user.ID, TokenID: caller.token.ID, Platform: in.Platform, Environment: in.Environment, PushToken: in.PushToken,
-		ActivityToken: in.ActivityToken, Language: in.Language, Events: append([]string{}, in.Events...),
+		ActivityToken: in.ActivityToken, Language: in.Language, Events: append([]string{}, in.Events...), RegisteredAt: s.now(),
 	})
 }
 

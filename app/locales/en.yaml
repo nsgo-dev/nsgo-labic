@@ -184,6 +184,14 @@ reserved: Reserved
 settings: Settings
 demo: Demo
 leaveDemo: Leave the demo
+notifications: Notifications
+notifyEnded: When my builds end
+notifyApproval: When a build needs approval
+notifyUntold: They do not arrive yet. The app tries again when it is opened.
+notificationsOff: Notifications are turned off
+notificationsOffBody: Allow them for NSGo Cloud in the settings of the phone.
+noPushService: Nothing on this phone receives notifications
+noPushServiceBody: Install Google Play services, or a UnifiedPush app such as ntfy.
 language: Language
 appearance: Appearance
 followSystem: System

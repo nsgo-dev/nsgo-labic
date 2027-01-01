@@ -172,6 +172,8 @@ type Me struct {
 	Workspaces  []WorkspaceRef `json:"workspaces"`
 	Invitations []Invitation   `json:"invitations"`
 	Operator    bool           `json:"operator"`
+	// PushPlatforms are the platforms whose devices the server sends messages to.
+	PushPlatforms []string `json:"push_platforms"`
 }
 
 // WorkspaceRef names a workspace and the user's role in it.
@@ -202,11 +204,29 @@ type TokenInfo struct {
 	Current bool `json:"current"`
 }
 
+// The events that a device can hear about.
+const (
+	// EventBuildEnded is the end of a build of the person's own, unless someone cancelled it.
+	EventBuildEnded = "build_ended"
+	// EventApprovalNeeded is a build that waits for an approval which the person may give.
+	EventApprovalNeeded = "approval_needed"
+)
+
+// BuildNotice is the ID of every notification about a build. A newer one takes the place of the older one.
+func BuildNotice(id string) string { return buildNotice + id }
+
+// BuildOfNotice returns the build that a notification with this ID is about.
+func BuildOfNotice(id string) (build string, ok bool) { return strings.CutPrefix(id, buildNotice) }
+
+const buildNotice = "build:"
+
 // Device is where push messages go.
 type Device struct {
+	// Platform is ios or android.
 	Platform string `json:"platform"`
-	// Environment is the push service's, such as "sandbox" or "production".
-	Environment   string   `json:"environment"`
+	// Environment is that of Apple's push service, "sandbox" or "production", and empty for Android.
+	Environment string `json:"environment"`
+	// PushToken is the device token of Apple's push service in hexadecimal digits, or for Android a Web Push subscription as JSON, {"endpoint", "keys": {"p256dh", "auth"}}.
 	PushToken     string   `json:"push_token"`
 	ActivityToken string   `json:"activity_token,omitempty"`
 	Language      string   `json:"language"`

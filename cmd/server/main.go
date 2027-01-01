@@ -26,6 +26,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/logging"
 	"github.com/nsgo-dev/nsgo-labic/internal/mail"
+	"github.com/nsgo-dev/nsgo-labic/internal/push"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/server"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -348,6 +349,13 @@ func run() error {
 			}
 			app.UseMail(sender)
 		}
+		if cfg.Builds.Push != (config.BuildsPush{}) {
+			sender, err := newPush(cfg)
+			if err != nil {
+				return err
+			}
+			app.UsePush(sender)
+		}
 		go app.RunOutbox(ctx)
 		go app.RunBuilds(ctx)
 	}
@@ -653,6 +661,14 @@ func runPlatformAgentRevoke(args []string) error {
 		}
 	}
 	return fmt.Errorf("platform agent %d not found", *id)
+}
+
+func newPush(cfg config.Config) (*push.Sender, error) {
+	p := cfg.Builds.Push
+	return push.New(push.Options{
+		APNs:       push.APNs{Key: p.APNsKey, KeyID: p.APNsKeyID, TeamID: p.APNsTeamID, Topic: p.APNsTopic},
+		WebPushKey: p.WebPushKey, Contact: cfg.BaseURL,
+	})
 }
 
 func newMail(cfg config.BuildsMail) (*mail.SMTP, error) {

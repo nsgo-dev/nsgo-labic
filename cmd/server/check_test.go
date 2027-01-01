@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -271,6 +273,23 @@ func TestCheckMail(t *testing.T) {
 	r, out = check(config.BuildsMail{Address: listener.Addr().String(), Username: "user", Password: "mail-password", From: "cloud@example.com"})
 	if text := out.String(); r.failed != 1 || !strings.Contains(text, "FAIL  mail: connect to the mail server") || strings.Contains(text, "mail-password") {
 		t.Fatalf("mail check:\n%s", text)
+	}
+}
+
+func TestCheckPush(t *testing.T) {
+	check := func(keys config.BuildsPush) (*report, *strings.Builder) {
+		out := &strings.Builder{}
+		r := &report{out: out}
+		checkPush(r, config.Config{BaseURL: "https://cloud.test", Builds: config.Builds{Push: keys}})
+		return r, out
+	}
+	r, out := check(config.BuildsPush{})
+	expect(t, r, out, 0, "warn  push: LABIC_APNS_KEY and LABIC_WEB_PUSH_KEY are not set, so phones get no messages")
+	r, out = check(config.BuildsPush{WebPushKey: base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))})
+	expect(t, r, out, 0, "ok    push: the keys for android can be read")
+	r, out = check(config.BuildsPush{APNsKey: "secret-text", APNsKeyID: "K1", APNsTeamID: "T1", APNsTopic: "com.example.app"})
+	if text := out.String(); r.failed != 1 || !strings.Contains(text, "FAIL  push: ") || strings.Contains(text, "secret-text") {
+		t.Fatalf("push check:\n%s", text)
 	}
 }
 

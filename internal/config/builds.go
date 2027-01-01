@@ -81,6 +81,18 @@ type Builds struct {
 	StripePortal string
 	// Mail is empty when no notifications are sent.
 	Mail BuildsMail
+	Push BuildsPush
+}
+
+// BuildsPush holds the keys for messages to phones. Each platform is optional.
+type BuildsPush struct {
+	// APNsKey is the text of the .p8 file, and APNsTopic the bundle ID of the app.
+	APNsKey    string
+	APNsKeyID  string
+	APNsTeamID string
+	APNsTopic  string
+	// WebPushKey belongs to the public key in the Android app.
+	WebPushKey string
 }
 
 // BuildsMail is the server that sends notifications.
@@ -201,6 +213,13 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 			Password: getenv("LABIC_SMTP_PASSWORD"),
 			From:     strings.TrimSpace(getenv("LABIC_MAIL_FROM")),
 		},
+		Push: BuildsPush{
+			APNsKey:    strings.TrimSpace(getenv("LABIC_APNS_KEY")),
+			APNsKeyID:  strings.TrimSpace(getenv("LABIC_APNS_KEY_ID")),
+			APNsTeamID: strings.TrimSpace(getenv("LABIC_APNS_TEAM_ID")),
+			APNsTopic:  strings.TrimSpace(getenv("LABIC_APNS_TOPIC")),
+			WebPushKey: strings.TrimSpace(getenv("LABIC_WEB_PUSH_KEY")),
+		},
 	}
 	if !b.Enabled {
 		return Builds{}, nil
@@ -256,6 +275,9 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		if _, err := mail.ParseAddress(m.From); err != nil {
 			return Builds{}, fmt.Errorf("LABIC_MAIL_FROM must be an email address, such as NSGo Cloud <cloud@example.com>")
 		}
+	}
+	if p := b.Push; (p.APNsKey == "") != (p.APNsKeyID == "") || (p.APNsKey == "") != (p.APNsTeamID == "") || (p.APNsKey == "") != (p.APNsTopic == "") {
+		return Builds{}, fmt.Errorf("LABIC_APNS_KEY, LABIC_APNS_KEY_ID, LABIC_APNS_TEAM_ID and LABIC_APNS_TOPIC are required together")
 	}
 	if b.Site != "" && b.Site != SitePreview && b.Site != SitePublic {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SITE must be preview or public")

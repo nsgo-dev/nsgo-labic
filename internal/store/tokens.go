@@ -52,6 +52,8 @@ type APIDevice struct {
 	ActivityToken string
 	Language      string
 	Events        []string
+	// RegisteredAt is when the device asked for all of its events. It hears nothing that happened before.
+	RegisteredAt time.Time
 }
 
 // APITokenStore keeps the sign-ins of apps and tools. It gets hashes, never tokens or codes.
@@ -72,7 +74,7 @@ type APITokenStore interface {
 	// DeleteAPIToken returns the token that it ended.
 	DeleteAPIToken(ctx context.Context, userID, id int64) (APIToken, error)
 
-	// SaveAPIDevice adds or replaces the device of a sign-in. A device that someone else used before leaves that person.
+	// SaveAPIDevice adds or replaces the device of a sign-in. A device that someone else used before leaves that person. RegisteredAt stays as it was unless the device asks for an event that it did not hear before.
 	SaveAPIDevice(ctx context.Context, device APIDevice) error
 	APIDevicesByUser(ctx context.Context, userID int64) ([]APIDevice, error)
 	DeleteAPIDevice(ctx context.Context, userID int64, id string) error

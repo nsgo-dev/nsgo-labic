@@ -25,7 +25,7 @@ var (
 var (
 	// userRows is deleted with the account. Rows of self-hosted jobs come in the order of their references.
 	userRows = []string{
-		"sessions", "api_codes", "api_devices", "api_tokens", "api_requests", "workspace_members", "build_triggers", "source_repositories", "user_repositories", "user_emails", "notifications", "audit_events",
+		"sessions", "api_codes", "device_messages", "api_devices", "api_tokens", "api_requests", "workspace_members", "build_triggers", "source_repositories", "user_repositories", "user_emails", "notifications", "audit_events",
 		"runner_events", "agent_enroll_tokens", "ignored_jobs", "jobs", "runner_machines", "agents", "pool_groups", "agent_groups", "cloud_accounts",
 	}
 	// userKept says nothing about the person once the account has no name, or is handled on its own.

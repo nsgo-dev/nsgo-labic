@@ -1167,6 +1167,12 @@ patterns:
   "Your build of {repository} ({source}, commit {commit}) for {target} could not run and was not charged. The page of the build says why.": "您的构建无法运行，未计费：{repository}（{source}，提交 {commit}），目标平台 {target}。原因请见构建页面。"
   "Build {id} waits for an approval: {repository}": "构建 {id} 等待批准：{repository}"
   "The build of {repository} ({source}, commit {commit}) for {target} by {login} uses signing credentials. It starts after an owner or admin approves it, and is cancelled after 7 days.": "{login} 发起的构建要使用签名凭据：{repository}（{source}，提交 {commit}），目标平台 {target}。所有者或管理员批准后才会开始，7 天后自动取消。"
+  # Messages on phones
+  "Build {id} succeeded": "构建 {id} 成功"
+  "Build {id} failed": "构建 {id} 失败"
+  "Build {id} could not run": "构建 {id} 无法运行"
+  "Build {id} waits for an approval": "构建 {id} 等待批准"
+
   "{n}% of the build credits of {name} are used": "{name} 的构建额度已使用 {n}%"
   "The workspace {name} has used {used} of the {limit} credits that its plan includes this month. {next!}": "工作区 {name} 本月已使用方案 {limit} 额度中的 {used}。{next!}"
   "They return on {date}.": "额度将于 {date} 重置。"

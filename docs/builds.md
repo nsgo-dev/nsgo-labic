@@ -56,6 +56,8 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_DEMO` | `false` | `true` lets a `preview` site run with the docker launcher, over http, or without support address, terms and privacy policy |
 | `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
 | `LABIC_SMTP_ADDRESS`, `LABIC_SMTP_USERNAME`, `LABIC_SMTP_PASSWORD`, `LABIC_MAIL_FROM` | - | The mail server and the sender of [notifications](#notifications). All four or none |
+| `LABIC_APNS_KEY`, `LABIC_APNS_KEY_ID`, `LABIC_APNS_TEAM_ID`, `LABIC_APNS_TOPIC` | - | The key for [messages to iPhones](#messages-to-phones). All four or none |
+| `LABIC_WEB_PUSH_KEY` | - | The key for [messages to Android phones](#messages-to-phones) |
 | `LABIC_BUILD_RUNNER_URL` | `LABIC_BASE_URL` | Control plane address that runners use |
 | `LABIC_BUILD_FREE_ACCOUNT_DAYS` | `30` | Age a GitHub account needs for free builds; `0` turns the check off |
 | `LABIC_BUILD_MINIMUM_CLIENTS` | - | Oldest clients that the [API](cloud-api.md) serves, such as `ios/1.2.0 android/1.2.0`. Older ones are told to update |
@@ -120,6 +122,16 @@ With a mail server, the control plane sends plain text messages:
 - Use a provider for transactional mail, and a sender whose domain has its SPF and DKIM records. Port 465 begins with TLS; any other port must offer STARTTLS. The server never sends without TLS or without a sign-in.
 - Messages are in the language that the person chose on the pages. They hold names of repositories, branches and workspaces, and links to pages that need a sign-in. They hold no log text and no secrets.
 - Every message is recorded once for each person and event before it is sent, and tried again for 24 hours. If the process stops after the mail server took a message and before that is recorded, the message is sent a second time with the same `Message-ID`.
+
+### Messages to phones
+
+The [phone app](phone-app.md) asks for messages when a build that the person started has ended, unless someone cancelled it, and, for owners and admins, when a build waits for an approval. `GET /me` names the platforms that the server has a key for, and the app offers the setting only there.
+
+- **iPhone:** make a key for the Apple Push Notifications service in the developer account that signs the app. `LABIC_APNS_KEY` is the text of its `.p8` file, `LABIC_APNS_KEY_ID` and `LABIC_APNS_TEAM_ID` are the two ids, and `LABIC_APNS_TOPIC` is the bundle ID of the app.
+- **Android:** `LABIC_WEB_PUSH_KEY` is the private half of a VAPID key, 32 bytes in unpadded base64url. The public half is `android.fcm.vapid` in the `nsgo.yaml` of the app. A new pair needs a new version of the app.
+- A message holds the number of the build, how it ended, and the names of the repository, target and branch. It holds no log text and no reason of a failure. Apple can read it on its way. Web Push encrypts it for the phone.
+- A message is recorded before it is sent and tried again for 24 hours. A phone that no longer has the app is forgotten when the push service says so, and with its sign-in.
+- `labic-server check` reads the keys. Whether a push service accepts them shows only with a message, and the log says `message to phone failed` when it does not.
 
 ## Package storage
 

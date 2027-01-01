@@ -60,7 +60,7 @@ func (h *harness) screens(shot func(name string)) {
 	h.wait("id:left-builds")
 	shot("usage")
 	h.Back()
-	h.wait("id:appearance")
+	h.wait("id:notify-ended")
 	shot("settings")
 	h.Press("id:devices")
 	h.wait("id:devices-page >> text:/^(This device|本机|このデバイス)$/")
@@ -106,6 +106,7 @@ func (h *harness) signedOutScreens(shot func(name string)) {
 // screenshotCloud is the demo's server with a workspace that nothing can build for.
 func screenshotCloud() *sandbox.Server {
 	cloud := demoCloud(func() time.Time { return today })
+	cloud.PushPlatforms = []string{"ios", "android"}
 	cloud.AddWorkspace(cloudapi.Workspace{WorkspaceRef: cloudapi.WorkspaceRef{ID: "3", Name: "new", Role: cloudapi.RoleOwner}}, []cloudapi.Repository{{ID: "31", FullName: "new/notes"}}, nil)
 	cloud.AddBuild(cloudapi.BuildDetail{
 		Build:      cloudapi.Build{Number: 7, Workspace: "3", Repository: "new/notes", Ref: "v1.8.3", CommitSHA: "4e8a07c1d9", Target: "ios", Channel: cloudapi.ChannelStore, Status: cloudapi.BuildAwaitingApproval, CreatedBy: "lin", CreatedAt: today.Add(-4 * time.Minute)},
@@ -116,7 +117,7 @@ func screenshotCloud() *sandbox.Server {
 
 // TestScreenshots walks through the main screens in every language, light and dark. Under nsgo test -target it saves a picture of each. A phone shows one app a test process, so all of it is one run.
 func TestScreenshots(t *testing.T) {
-	h := start(t, setup{os: target(), cloud: screenshotCloud()})
+	h := start(t, setup{os: target(), cloud: screenshotCloud(), options: []nsgotest.Option{nsgotest.Push()}})
 	each := func(walk func(shot func(string))) {
 		for _, language := range []string{"en", "zh-Hans", "ja"} {
 			for _, dark := range []bool{false, true} {
@@ -148,7 +149,7 @@ func TestLargestText(t *testing.T) {
 	for _, size := range []core.Size{{Width: 414, Height: 896}, {Width: 375, Height: 667}} {
 		for _, language := range []string{"en", "zh-Hans", "ja"} {
 			t.Run(fmt.Sprint(size.Width, " ", language), func(t *testing.T) {
-				h := start(t, setup{cloud: screenshotCloud(), size: size, scale: 3.1, locale: language, version: core.OSVersion{Major: 18}, options: []nsgotest.Option{nsgotest.TextEngine(nsgotest.PlatformTextEngine())}})
+				h := start(t, setup{cloud: screenshotCloud(), size: size, scale: 3.1, locale: language, version: core.OSVersion{Major: 18}, options: []nsgotest.Option{nsgotest.Push(), nsgotest.TextEngine(nsgotest.PlatformTextEngine())}})
 				fits := func(name string) {
 					h.Advance(400 * time.Millisecond)
 					var look func(n *nsgotest.LayoutNode)

@@ -86,7 +86,7 @@ With the gcp launcher, the server refuses to start without the key unless `LABIC
 
    | Secret | Keys |
    |--------|------|
-   | `labic` | The names in `deploy/k8s/example/secret.env`, the [Stripe settings](builds.md#payments-through-stripe) if plans are sold, and the [mail settings](builds.md#notifications) if members get notifications |
+   | `labic` | The names in `deploy/k8s/example/secret.env`, the [Stripe settings](builds.md#payments-through-stripe) if plans are sold, the [mail settings](builds.md#notifications) if members get notifications, and the [keys for phones](builds.md#messages-to-phones) if the phone app gets them |
    | `labic-files` | `github-app.pem`, the App's private key, `gcp.json`, the launcher's service account key, and `kms.json`, the credential for the [signing key](#create-the-signing-key) |
    | `labic-db-app` | `uri`. CloudNativePG creates it; for any other database, create it yourself |
    | `labic-db-backup` | `ACCESS_KEY_ID` and `SECRET_ACCESS_KEY` of the backup bucket |

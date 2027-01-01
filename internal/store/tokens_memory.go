@@ -69,6 +69,7 @@ func (m *Memory) dropAPITokensLocked(ended func(APIToken) bool) {
 			return false
 		}
 		m.apiTokens.devices = slices.DeleteFunc(m.apiTokens.devices, func(d APIDevice) bool { return d.TokenID == t.ID })
+		m.dropDeviceMessagesLocked()
 		return true
 	})
 }
@@ -133,9 +134,13 @@ func (m *Memory) DeleteAPIToken(_ context.Context, userID, id int64) (APIToken, 
 func (m *Memory) SaveAPIDevice(_ context.Context, device APIDevice) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if before := m.deviceLocked(device.UserID, device.ID); before != nil && !slices.ContainsFunc(device.Events, func(event string) bool { return !slices.Contains(before.Events, event) }) {
+		device.RegisteredAt = before.RegisteredAt
+	}
 	m.apiTokens.devices = append(slices.DeleteFunc(m.apiTokens.devices, func(d APIDevice) bool {
 		return d.TokenID == device.TokenID || d.Platform == device.Platform && d.PushToken == device.PushToken || d.UserID == device.UserID && d.ID == device.ID
 	}), device)
+	m.dropDeviceMessagesLocked()
 	return nil
 }
 
@@ -160,5 +165,6 @@ func (m *Memory) DeleteAPIDevice(_ context.Context, userID int64, id string) err
 	if len(m.apiTokens.devices) == before {
 		return ErrNotFound
 	}
+	m.dropDeviceMessagesLocked()
 	return nil
 }

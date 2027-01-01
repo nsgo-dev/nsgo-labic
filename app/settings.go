@@ -55,6 +55,7 @@ func (s *shell) settingsTab(cx *core.Scope) core.Node {
 			group(cx, ui.FormRow{Icon: lucide.CircleUserRound, Symbol: "person.crop.circle.fill", IconColor: core.ColorTextMuted, IconVariant: ui.FormRowIconPlain, Title: name, Detail: server, TestID: "account"}),
 			group(cx, ui.FormRow{Title: m.Usage(), Icon: lucide.Gauge, Symbol: "gauge.with.needle.fill", IconVariant: ui.FormRowIconPlain, TestID: "open-usage", OnPress: func() { stack.Push(route{Page: pageUsage}) }}),
 			links,
+			s.messages(cx),
 			group(cx, languageRow(cx, s.a), appearanceRow(cx, s.a)),
 			last,
 			remove,

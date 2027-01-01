@@ -36,6 +36,10 @@ the workspace, so invite only people who may see them.
 
 Open **Account** in the menu under your name, enter your address under **Your email** and confirm it with the code that you receive. You then get a message when a build that you started fails. Owners and admins also hear when 80% and 100% of the plan's credits are used, when a payment fails, and 30 and 7 days before a signing credential expires. Turn off what you do not want, or remove the address, in the same place.
 
+## Notifications on your phone
+
+In the phone app, open **Settings** and choose under **Notifications** what your phone tells you: that a build you started has ended, and, for owners and admins, that a build needs an approval. Press a notification to open its build. It names the repository, the target and the branch, also on a locked screen. Apple's service can read it on the way to an iPhone, while an Android phone gets it encrypted.
+
 ## Audit log
 
 The log records builds, downloads, and changes to members, credentials and the

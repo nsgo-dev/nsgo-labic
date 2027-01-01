@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/cloudapi/webpush"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -618,11 +619,19 @@ func TestDevices(t *testing.T) {
 	alice, _ := h.store.UserByLogin(t.Context(), "alice")
 	phone, reader := h.signInApp(t, "Phone"), h.signInApp(t, "Reader", cloudapi.ScopeRead)
 	stranger := h.asUser(t, "bob", 2).signInApp(t, "Phone")
-	device := cloudapi.Device{Platform: "ios", Environment: "sandbox", PushToken: "push-1", Language: "zh-Hans", Events: []string{"build_finished"}}
+	device := cloudapi.Device{Platform: "ios", Environment: "sandbox", PushToken: "00ab", Language: "zh-Hans", Events: []string{cloudapi.EventBuildEnded}}
 	if err := h.api(phone.Token).PutDevice(t.Context(), "phone-1", device); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.api(reader.Token).PutDevice(t.Context(), "reader-1", cloudapi.Device{Platform: "android", PushToken: "push-2"}); err != nil {
+	keys, err := webpush.NewKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	subscription, err := keys.Subscription("https://push.example.com/2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.api(reader.Token).PutDevice(t.Context(), "reader-1", cloudapi.Device{Platform: "android", PushToken: subscription}); err != nil {
 		t.Fatal(err)
 	}
 	wantCode(t, "a device of another person", h.api(stranger.Token).DeleteDevice(t.Context(), "phone-1"), cloudapi.CodeNotFound)
@@ -641,8 +650,8 @@ func TestDevices(t *testing.T) {
 	}
 	for field, change := range map[string]func(*cloudapi.Device){
 		"platform":       func(d *cloudapi.Device) { d.Platform = "toaster" },
-		"environment":    func(d *cloudapi.Device) { d.Environment = "a b" },
-		"push_token":     func(d *cloudapi.Device) { d.PushToken = "push\x00" },
+		"environment":    func(d *cloudapi.Device) { d.Environment = "test" },
+		"push_token":     func(d *cloudapi.Device) { d.PushToken = "push" },
 		"activity_token": func(d *cloudapi.Device) { d.ActivityToken = strings.Repeat("a", maxPushToken+1) },
 		"language":       func(d *cloudapi.Device) { d.Language = "<en>" },
 		"events":         func(d *cloudapi.Device) { d.Events = []string{""} },
