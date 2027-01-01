@@ -3,7 +3,7 @@ module github.com/nsgo-dev/nsgo-labic/app
 go 1.27.5
 
 require (
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101024914-96c213c23a2b
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101103719-e197ccb2ab8b
 	github.com/nsgo-dev/nsgo-labic v0.0.0
 )
 
