@@ -3,58 +3,58 @@
 {{$hosts := and $page.CanManage (or $page.Plan.SelfHosted $page.Hosts (eq $form.Section "hosts"))}}
 <div class="head"><div>
 <h1>{{$workspace.Name}}</h1>
-<p class="facts"><span>{{if $workspace.Personal}}Personal workspace{{else}}Team workspace{{end}}</span>{{if not $workspace.Personal}}<span>Your role: {{$workspace.Role}}</span>{{end}}{{if $page.CanManage}}<span>{{$page.Plan.Name}}{{if ne $page.Plan.ID "none"}} plan{{end}}</span>{{end}}</p>
+<p class="facts"><span>{{if $workspace.Personal}}{{t "Personal workspace"}}{{else}}{{t "Team workspace"}}{{end}}</span>{{if not $workspace.Personal}}<span>{{t "Your role: {role}" (role $workspace.Role)}}</span>{{end}}{{if $page.CanManage}}<span>{{if ne $page.Plan.ID "none"}}{{t "{name} plan" $page.Plan.Name}}{{else}}{{t $page.Plan.Name}}{{end}}</span>{{end}}</p>
 </div></div>
-<nav class="tabs" aria-label="Sections">
-{{if not $workspace.Personal}}<a href="#members" aria-current="true">Members</a>{{end}}
-{{if $page.ShowsSources}}<a href="#sources"{{if $workspace.Personal}} aria-current="true"{{end}}>Private code</a>{{end}}
-{{if $hosts}}<a href="#hosts">Build hosts</a>{{end}}
-<a href="#settings"{{if and $workspace.Personal (not $page.ShowsSources) (not $hosts)}} aria-current="true"{{end}}>Settings</a>
-{{if $page.CanManage}}<a href="#audit">Audit log</a>{{end}}
+<nav class="tabs" aria-label="{{t "Sections"}}">
+{{if not $workspace.Personal}}<a href="#members" aria-current="true">{{t "Members"}}</a>{{end}}
+{{if $page.ShowsSources}}<a href="#sources"{{if $workspace.Personal}} aria-current="true"{{end}}>{{t "Private code"}}</a>{{end}}
+{{if $hosts}}<a href="#hosts">{{t "Build hosts"}}</a>{{end}}
+<a href="#settings"{{if and $workspace.Personal (not $page.ShowsSources) (not $hosts)}} aria-current="true"{{end}}>{{t "Settings"}}</a>
+{{if $page.CanManage}}<a href="#audit">{{t "Audit log"}}</a>{{end}}
 </nav>
 
 {{if not $workspace.Personal}}
 <section class="section" id="members">
-<div class="sec-head"><h2>Members</h2><span class="dim">{{if gt $page.Plan.Members 0}}{{len $page.Members}} of {{$page.Plan.Members}}{{else}}{{len $page.Members}}{{end}}</span></div>
+<div class="sec-head"><h2>{{t "Members"}}</h2><span class="dim">{{if gt $page.Plan.Members 0}}{{t "{value} of {limit}" (len $page.Members) $page.Plan.Members}}{{else}}{{len $page.Members}}{{end}}</span></div>
 {{with $form.Above "role"}}{{template "refusal" .}}{{end}}{{with $form.Above "remove"}}{{template "refusal" .}}{{end}}{{with $form.Above "withdraw"}}{{template "refusal" .}}{{end}}
 {{if $page.CanManage}}
 {{with $form.Above "invite" "login"}}{{template "refusal" .}}{{end}}
 <form class="inline add" method="post" action="/workspace/invitations#members">
 {{template "workspace-fields" .}}
-<label class="field"><span>GitHub user name</span><input name="login" value="{{$form.Value "invite" "login" ""}}" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" {{$form.Invalid "invite" "login"}}></label>
+<label class="field"><span>{{t "GitHub user name"}}</span><input name="login" value="{{$form.Value "invite" "login" ""}}" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" {{$form.Invalid "invite" "login"}}></label>
 {{$role := $form.Value "invite" "role" "developer"}}
-<label class="field short"><span>Role</span><select name="role">{{range $page.Roles}}<option{{if eq (print .) $role}} selected{{end}}>{{.}}</option>{{end}}</select></label>
-<button class="btn primary" type="submit">Invite</button>
+<label class="field short"><span>{{t "Role"}}</span><select name="role">{{range $page.Roles}}<option value="{{.}}"{{if eq (print .) $role}} selected{{end}}>{{role .}}</option>{{end}}</select></label>
+<button class="btn primary" type="submit">{{t "Invite"}}</button>
 {{with $form.At "invite" "login"}}{{template "field-error" .}}{{end}}
-<p class="hint">No email is sent. The invitation waits here until the person signs in.</p>
+<p class="hint">{{t "No email is sent. The invitation waits here until the person signs in."}}</p>
 </form>
 {{end}}
 <table class="t members">
-<thead><tr><th scope="col">Member</th><th scope="col">Role</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
+<thead><tr><th scope="col">{{t "Member"}}</th><th scope="col">{{t "Role"}}</th><th scope="col"><span class="sr">{{t "Action"}}</span></th></tr></thead>
 <tbody>
 {{range $member := $page.Members}}{{$changes := and $page.CanManage (or $page.IsOwner (ne .Role "owner"))}}{{$own := eq .ID $page.UserID}}
 <tr>
-<td class="prime"><span class="with"><span class="letter m round" aria-hidden="true">{{printf "%.1s" .Login}}</span><span class="name">{{.Login}}</span>{{if $own}}<span class="dim">you</span>{{end}}</span></td>
-<td class="sub">{{if $changes}}<form class="pick bare" data-save method="post" action="/workspace/members/{{.ID}}/role#members">{{template "workspace-fields" $}}<select name="role" aria-label="Role of {{.Login}}">{{range $page.Roles}}<option{{if eq . $member.Role}} selected{{end}}>{{.}}</option>{{end}}</select> <button class="btn small" type="submit">Save</button></form>{{else}}{{.Role}}{{end}}</td>
-<td class="act">{{if $own}}<button class="btn small plain" type="button" popovertarget="leave">Leave</button>{{else if $changes}}<form method="post" action="/workspace/members/{{.ID}}/remove#members">{{template "workspace-fields" $}}<button class="btn small plain" type="submit" aria-label="Remove {{.Login}}">Remove</button></form>{{end}}</td>
+<td class="prime"><span class="with"><span class="letter m round" aria-hidden="true">{{printf "%.1s" .Login}}</span><span class="name">{{.Login}}</span>{{if $own}}<span class="dim">{{t "you"}}</span>{{end}}</span></td>
+<td class="sub">{{if $changes}}<form class="pick bare" data-save method="post" action="/workspace/members/{{.ID}}/role#members">{{template "workspace-fields" $}}<select name="role" aria-label="{{t "Role of {login}" .Login}}">{{range $page.Roles}}<option value="{{.}}"{{if eq . $member.Role}} selected{{end}}>{{role .}}</option>{{end}}</select> <button class="btn small" type="submit">{{t "Save"}}</button></form>{{else}}{{role .Role}}{{end}}</td>
+<td class="act">{{if $own}}<button class="btn small plain" type="button" popovertarget="leave">{{t "Leave"}}</button>{{else if $changes}}<form method="post" action="/workspace/members/{{.ID}}/remove#members">{{template "workspace-fields" $}}<button class="btn small plain" type="submit" aria-label="{{t "Remove {login}" .Login}}">{{t "Remove"}}</button></form>{{end}}</td>
 </tr>
 {{end}}
 {{range $page.Invitations}}
 <tr>
-<td class="prime"><span class="with"><span class="letter m round open" aria-hidden="true">{{printf "%.1s" .Login}}</span><span class="named"><span class="name">{{.Login}}</span><span class="tag">Invited until {{.ExpiresAt.UTC.Format "2 January"}}</span></span></span></td>
-<td class="sub">{{.Role}}</td>
-<td class="act"><form method="post" action="/workspace/invitations/{{.ID}}/delete#members">{{template "workspace-fields" $}}<button class="btn small plain" type="submit" aria-label="Withdraw the invitation of {{.Login}}">Withdraw</button></form></td>
+<td class="prime"><span class="with"><span class="letter m round open" aria-hidden="true">{{printf "%.1s" .Login}}</span><span class="named"><span class="name">{{.Login}}</span><span class="tag">{{t "Invited until {format}" (.ExpiresAt.UTC.Format "2 January")}}</span></span></span></td>
+<td class="sub">{{role .Role}}</td>
+<td class="act"><form method="post" action="/workspace/invitations/{{.ID}}/delete#members">{{template "workspace-fields" $}}<button class="btn small plain" type="submit" aria-label="{{t "Withdraw the invitation of {login}" .Login}}">{{t "Withdraw"}}</button></form></td>
 </tr>
 {{end}}
 </tbody></table>
-<div class="dialog" id="leave" popover role="dialog" aria-labelledby="leave-title"><h2 id="leave-title">Leave {{$workspace.Name}}?</h2><p>You lose access to its builds and packages at once. An admin can invite you again.</p>
-<form class="acts" method="post" action="/workspace/members/{{$page.UserID}}/remove#members">{{template "workspace-fields" .}}<button class="btn" type="button" popovertarget="leave" popovertargetaction="hide">Cancel</button><button class="btn danger" type="submit">Leave</button></form></div>
-<details class="fold roles"><summary>{{icon "chevron-down" "s14"}}What the roles may do</summary>
+<div class="dialog" id="leave" popover role="dialog" aria-labelledby="leave-title"><h2 id="leave-title">{{t "Leave {name}?" $workspace.Name}}</h2><p>{{t "You lose access to its builds and packages at once. An admin can invite you again."}}</p>
+<form class="acts" method="post" action="/workspace/members/{{$page.UserID}}/remove#members">{{template "workspace-fields" .}}<button class="btn" type="button" popovertarget="leave" popovertargetaction="hide">{{t "Cancel"}}</button><button class="btn danger" type="submit">{{t "Leave"}}</button></form></div>
+<details class="fold roles"><summary>{{icon "chevron-down" "s14"}}{{t "What the roles may do"}}</summary>
 <dl class="terms">
-<div><dt>Viewer</dt><dd>Reads logs and downloads packages. Members see every build here, including builds of private repositories they cannot open on GitHub.</dd></div>
-<div><dt>Developer</dt><dd>Also starts and cancels builds.</dd></div>
-<div><dt>Admin</dt><dd>Also manages members, repositories and signing.</dd></div>
-<div><dt>Owner</dt><dd>Also manages billing, and can delete the workspace.</dd></div>
+<div><dt>{{t "Viewer"}}</dt><dd>{{t "Reads logs and downloads packages. Members see every build here, including builds of private repositories they cannot open on GitHub."}}</dd></div>
+<div><dt>{{t "Developer"}}</dt><dd>{{t "Also starts and cancels builds."}}</dd></div>
+<div><dt>{{t "Admin"}}</dt><dd>{{t "Also manages members, repositories and signing."}}</dd></div>
+<div><dt>{{t "Owner"}}</dt><dd>{{t "Also manages billing, and can delete the workspace."}}</dd></div>
 </dl></details>
 </section>
 {{end}}
@@ -63,98 +63,98 @@
 
 {{if $hosts}}
 <section class="section" id="hosts">
-<div class="sec-head"><h2>Build hosts</h2></div>
-<p class="lead">Your own computers can run this workspace's builds in disposable machines. Those builds use no credits.</p>
+<div class="sec-head"><h2>{{t "Build hosts"}}</h2></div>
+<p class="lead">{{t "Your own computers can run this workspace's builds in disposable machines. Those builds use no credits."}}</p>
 {{with $form.Above "revoke"}}{{template "refusal" .}}{{end}}{{with $form.Above "host" "name"}}{{template "refusal" .}}{{end}}{{if not $page.Plan.SelfHosted}}{{with $form.At "host" "name"}}{{template "refusal" .}}{{end}}{{end}}
 {{if $page.NewHostToken}}
 <div class="secret" role="status">
-<h3>Save this token in a file on the host. It is shown only now.</h3>
-<div class="copied"><pre class="code" id="host-token">{{$page.NewHostToken}}</pre><button class="btn" type="button" data-copy-from="host-token" aria-label="Copy the token" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></div>
-<h3>Then start the host, on a Mac for example:</h3>
-<div class="copied"><pre class="code" id="host-command">labic-build-host -url {{$page.BaseURL}} -token-file host-token -driver tart -image build-image -slots 2</pre><button class="btn" type="button" data-copy-from="host-command" aria-label="Copy the command" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></div>
+<h3>{{t "Save this token in a file on the host. It is shown only now."}}</h3>
+<div class="copied"><pre class="code" id="host-token">{{$page.NewHostToken}}</pre><button class="btn" type="button" data-copy-from="host-token" aria-label="{{t "Copy the token"}}" hidden>{{icon "copy" "s14"}}<span>{{t "Copy"}}</span></button></div>
+<h3>{{t "Then start the host, on a Mac for example:"}}</h3>
+<div class="copied"><pre class="code" id="host-command">labic-build-host -url {{$page.BaseURL}} -token-file host-token -driver tart -image build-image -slots 2</pre><button class="btn" type="button" data-copy-from="host-command" aria-label="{{t "Copy the command"}}" hidden>{{icon "copy" "s14"}}<span>{{t "Copy"}}</span></button></div>
 </div>
 {{end}}
 {{if $page.Plan.SelfHosted}}
 <form class="inline add" method="post" action="/workspace/hosts#hosts">
 {{template "workspace-fields" .}}
-<label class="field"><span>Name</span><input name="name" value="{{$form.Value "host" "name" ""}}" required maxlength="60" autocomplete="off" {{$form.Invalid "host" "name"}}></label>
-<label class="field short"><span>System</span><select name="os"><option value="macos">macOS</option><option value="linux"{{if eq ($form.Value "host" "os" "") "linux"}} selected{{end}}>Linux</option></select></label>
-<button class="btn" type="submit">Add host</button>
+<label class="field"><span>{{t "Name"}}</span><input name="name" value="{{$form.Value "host" "name" ""}}" required maxlength="60" autocomplete="off" {{$form.Invalid "host" "name"}}></label>
+<label class="field short"><span>{{t "System"}}</span><select name="os"><option value="macos">macOS</option><option value="linux"{{if eq ($form.Value "host" "os" "") "linux"}} selected{{end}}>Linux</option></select></label>
+<button class="btn" type="submit">{{t "Add host"}}</button>
 {{with $form.At "host" "name"}}{{template "field-error" .}}{{end}}
 </form>
 {{end}}
 {{if $page.Hosts}}
 <table class="t hosts">
-<thead><tr><th scope="col">Host</th><th scope="col">State</th><th scope="col">Builds</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
+<thead><tr><th scope="col">{{t "Host"}}</th><th scope="col">{{t "State"}}</th><th scope="col">{{t "Builds"}}</th><th scope="col"><span class="sr">{{t "Action"}}</span></th></tr></thead>
 <tbody>
 {{range $page.Hosts}}
 <tr>
 <td class="prime"><span class="with">{{tile .OS "m"}}<span class="name">{{.Name}}</span></span></td>
-<td class="sub">{{if .Online}}<span class="ink">Online</span>{{else if .LastSeenAt}}Last seen {{moment .LastSeenAt}}{{else}}Never connected{{end}}</td>
-<td class="sub" data-label="Builds">{{.Running}} of {{.Slots}}</td>
-<td class="act"><form method="post" action="/workspace/hosts/{{.ID}}/revoke#hosts">{{template "workspace-fields" $}}<button class="btn small plain" type="submit" aria-label="Revoke {{.Name}}">Revoke</button></form></td>
+<td class="sub">{{if .Online}}<span class="ink">{{t "Online"}}</span>{{else if .LastSeenAt}}{{rich "Last seen {lastSeenAt}" (moment .LastSeenAt)}}{{else}}{{t "Never connected"}}{{end}}</td>
+<td class="sub" data-label="{{t "Builds"}}">{{t "{running} of {slots}" .Running .Slots}}</td>
+<td class="act"><form method="post" action="/workspace/hosts/{{.ID}}/revoke#hosts">{{template "workspace-fields" $}}<button class="btn small plain" type="submit" aria-label="{{t "Revoke {name}" .Name}}">{{t "Revoke"}}</button></form></td>
 </tr>
 {{end}}
 </tbody></table>
-{{else}}<div class="empty">No build hosts yet.</div>{{end}}
+{{else}}<div class="empty">{{t "No build hosts yet."}}</div>{{end}}
 </section>
 {{end}}
 
 <section class="section" id="settings">
-<div class="sec-head"><h2>Settings</h2></div>
+<div class="sec-head"><h2>{{t "Settings"}}</h2></div>
 <div class="sets">
 {{if and $page.IsOwner (not $workspace.Personal)}}
-<div class="set" id="name"><h3>Name</h3><div>
+<div class="set" id="name"><h3>{{t "Name"}}</h3><div>
 {{with $form.Above "name" "name"}}{{template "refusal" .}}{{end}}
 <form class="inline" method="post" action="/workspace/name#name">
 {{template "workspace-fields" .}}
-<label class="field"><span class="sr">Workspace name</span><input name="name" value="{{$form.Value "name" "name" $workspace.Name}}" required maxlength="60" autocomplete="off" {{$form.Invalid "name" "name"}}></label>
-<button class="btn" type="submit">Rename</button>
+<label class="field"><span class="sr">{{t "Workspace name"}}</span><input name="name" value="{{$form.Value "name" "name" $workspace.Name}}" required maxlength="60" autocomplete="off" {{$form.Invalid "name" "name"}}></label>
+<button class="btn" type="submit">{{t "Rename"}}</button>
 {{with $form.At "name" "name"}}{{template "field-error" .}}{{end}}
 </form></div></div>
 {{end}}
 {{if and $page.IsOwner $workspace.Personal}}
-<div class="set" id="team"><h3>Convert to a team</h3><div>
+<div class="set" id="team"><h3>{{t "Convert to a team"}}</h3><div>
 {{with $form.Above "team" "name"}}{{template "refusal" .}}{{end}}
 <form class="inline" method="post" action="/workspace/convert#team">
 {{template "workspace-fields" .}}
-<label class="field"><span class="sr">Team name</span><input name="name" value="{{$form.Value "team" "name" ""}}" placeholder="Team name" required maxlength="60" autocomplete="off" {{$form.Invalid "team" "name"}}></label>
-<button class="btn" type="submit">Convert</button>
+<label class="field"><span class="sr">{{t "Team name"}}</span><input name="name" value="{{$form.Value "team" "name" ""}}" placeholder="{{t "Team name"}}" required maxlength="60" autocomplete="off" {{$form.Invalid "team" "name"}}></label>
+<button class="btn" type="submit">{{t "Convert"}}</button>
 {{with $form.At "team" "name"}}{{template "field-error" .}}{{end}}
 </form>
-<p class="hint">The team keeps the plan, credits, builds, repositories, triggers and signing credentials of this workspace, and you get a new, empty personal one. If this workspace has builds this month, the new one gets free builds from next month on. This cannot be undone.{{if not $page.Plan.Paid}} A team needs a paid plan to build.{{end}}</p>
+<p class="hint">{{t "The team keeps the plan, credits, builds, repositories, triggers and signing credentials of this workspace, and you get a new, empty personal one. If this workspace has builds this month, the new one gets free builds from next month on. This cannot be undone."}}{{if not $page.Plan.Paid}}{{gap}}{{t "A team needs a paid plan to build."}}{{end}}</p>
 </div></div>
 {{end}}
-<div class="set" id="workspaces"><h3>New team workspace</h3><div>
+<div class="set" id="workspaces"><h3>{{t "New team workspace"}}</h3><div>
 {{with $form.Above "workspace" "name"}}{{template "refusal" .}}{{end}}
 <form class="inline" method="post" action="/workspaces#workspaces">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<label class="field"><span class="sr">Name of the new workspace</span><input name="name" value="{{$form.Value "workspace" "name" ""}}" placeholder="Name" required maxlength="60" autocomplete="off" {{$form.Invalid "workspace" "name"}}></label>
-<button class="btn" type="submit">Create</button>
+<label class="field"><span class="sr">{{t "Name of the new workspace"}}</span><input name="name" value="{{$form.Value "workspace" "name" ""}}" placeholder="{{t "Name"}}" required maxlength="60" autocomplete="off" {{$form.Invalid "workspace" "name"}}></label>
+<button class="btn" type="submit">{{t "Create"}}</button>
 {{with $form.At "workspace" "name"}}{{template "field-error" .}}{{end}}
 </form>
-<p class="hint">It needs a paid plan of its own to build and to invite people.</p>
+<p class="hint">{{t "It needs a paid plan of its own to build and to invite people."}}</p>
 </div></div>
 {{if $page.IsOwner}}
-<div class="set" id="data"><h3>Data</h3><div class="acts"><a class="btn" href="/workspace/export">{{icon "download"}}Export as JSON</a></div></div>
-{{if not $workspace.Personal}}<div class="set"><h3>Delete this workspace</h3><div class="acts"><a class="btn danger" href="/workspace/delete">Delete workspace</a></div></div>{{end}}
+<div class="set" id="data"><h3>{{t "Data"}}</h3><div class="acts"><a class="btn" href="/workspace/export">{{icon "download"}}{{t "Export as JSON"}}</a></div></div>
+{{if not $workspace.Personal}}<div class="set"><h3>{{t "Delete this workspace"}}</h3><div class="acts"><a class="btn danger" href="/workspace/delete">{{t "Delete workspace"}}</a></div></div>{{end}}
 {{end}}
 </div>
 </section>
 
 {{if $page.CanManage}}
 <section class="section" id="audit">
-<div class="sec-head"><h2>Audit log</h2>{{if $page.Events.Items}}<a class="btn small plain" href="/workspace/audit.csv">{{icon "download" "s14"}}Export CSV</a>{{end}}</div>
+<div class="sec-head"><h2>{{t "Audit log"}}</h2>{{if $page.Events.Items}}<a class="btn small plain" href="/workspace/audit.csv">{{icon "download" "s14"}}{{t "Export CSV"}}</a>{{end}}</div>
 {{if $page.Events.Items}}
 <table class="t audit">
-<thead><tr><th scope="col">Time (UTC)</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Subject</th></tr></thead>
+<thead><tr><th scope="col">{{t "Time (UTC)"}}</th><th scope="col">{{t "Actor"}}</th><th scope="col">{{t "Action"}}</th><th scope="col">{{t "Subject"}}</th></tr></thead>
 <tbody>
 {{range $page.Events.Items}}
-<tr><td class="mono dim sub">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05"}}</td><td class="sub who">{{.Actor}}</td><td class="prime">{{words .Action}}</td><td class="mono mid sub brk">{{.Subject}}</td></tr>
+<tr><td class="mono dim sub">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05"}}</td><td class="sub who">{{.Actor}}</td><td class="prime">{{t (words .Action)}}</td><td class="mono mid sub brk">{{.Subject}}</td></tr>
 {{end}}
 </tbody></table>
-{{if $page.Events.Next}}<nav class="pages" aria-label="Pages of the audit log"><a class="btn small" href="/workspace?before={{$page.Events.Next}}#audit" rel="next">Older{{icon "arrow-right" "s14"}}</a></nav>{{end}}
-{{else}}<div class="empty">No events yet.</div>{{end}}
+{{if $page.Events.Next}}<nav class="pages" aria-label="{{t "Pages of the audit log"}}"><a class="btn small" href="/workspace?before={{$page.Events.Next}}#audit" rel="next">{{t "Older"}}{{icon "arrow-right" "s14"}}</a></nav>{{end}}
+{{else}}<div class="empty">{{t "No events yet."}}</div>{{end}}
 </section>
 {{end}}
 <script src="/static/anchors.js" defer></script>

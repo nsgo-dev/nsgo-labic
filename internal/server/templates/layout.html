@@ -1,6 +1,6 @@
 {{define "layout"}}
 <!doctype html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,14 +8,14 @@
 <title>{{.Heading}}</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/static/geist.woff2" as="font" type="font/woff2" crossorigin>
-<script src="/static/theme.js"></script>
+{{template "script-words"}}<script src="/static/theme.js"></script>
 {{if .Shell}}<script src="/static/shell.js"></script>
 {{end}}<link rel="stylesheet" href="/static/app.css">
 {{range .Styles}}<link rel="stylesheet" href="/static/{{.}}.css">
 {{end}}<script src="/static/ui.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to the content</a>
+<a class="skip" href="#main">{{t "Skip to the content"}}</a>
 {{if .Shell}}
 <div class="shell">
 {{if .Shell.Operator}}{{template "operator-rail" .}}{{else}}{{template "rail" .}}{{end}}
@@ -36,7 +36,7 @@
 <main id="main">
 {{template "content" .}}
 </main>
-<footer class="foot">{{template "legal" .}}</footer>
+<footer class="foot">{{template "legal" .}}{{template "languages" .}}</footer>
 </div>
 {{end}}
 </body>
@@ -47,35 +47,35 @@
 {{$shell := .Shell}}{{$nav := .ActiveNav}}
 <header class="rail">
 <a class="brand" href="/builds" aria-label="{{.Brand}}">{{icon "cloud-mark"}}<span>{{.Brand}}</span></a>
-<button class="fold-rail" type="button" data-side-toggle aria-expanded="true" aria-label="Side bar" title="Side bar" hidden>{{icon "panel-left"}}</button>
+<button class="fold-rail" type="button" data-side-toggle aria-expanded="true" aria-label="{{t "Side bar"}}" title="{{t "Side bar"}}" hidden>{{icon "panel-left"}}</button>
 {{with $shell.Workspace}}
 {{$current := .ID}}
 <details class="menu space">
-  <summary aria-label="Workspace {{.Name}}"><span class="letter" aria-hidden="true">{{printf "%.1s" .Name}}</span><span class="space-name">{{.Name}}</span>{{icon "chevrons-up-down" "s14"}}</summary>
+  <summary aria-label="{{t "Workspace {name}" .Name}}"><span class="letter" aria-hidden="true">{{printf "%.1s" .Name}}</span><span class="space-name">{{.Name}}</span>{{icon "chevrons-up-down" "s14"}}</summary>
   <div class="pop">
     <form method="post" action="/workspace/switch">
       <input type="hidden" name="csrf" value="{{$.CSRF}}">
       <input type="hidden" name="next" value="{{$nav}}">
-      {{range $shell.Workspaces}}<button class="pop-item" type="submit" name="workspace" value="{{.ID}}"{{if eq .ID $current}} aria-current="true"{{end}}><span class="letter" aria-hidden="true">{{printf "%.1s" .Name}}</span><span class="cut">{{.Name}}</span>{{if .Personal}}<span class="dim">personal</span>{{end}}{{if eq .ID $current}}<span class="end">{{icon "check" "s14"}}</span>{{end}}</button>
+      {{range $shell.Workspaces}}<button class="pop-item" type="submit" name="workspace" value="{{.ID}}"{{if eq .ID $current}} aria-current="true"{{end}}><span class="letter" aria-hidden="true">{{printf "%.1s" .Name}}</span><span class="cut">{{.Name}}</span>{{if .Personal}}<span class="dim">{{t "personal"}}</span>{{end}}{{if eq .ID $current}}<span class="end">{{icon "check" "s14"}}</span>{{end}}</button>
       {{end}}
     </form>
     <hr>
-    <a class="pop-item" href="/workspace#workspaces">{{icon "plus"}}New team workspace</a>
+    <a class="pop-item" href="/workspace#workspaces">{{icon "plus"}}{{t "New team workspace"}}</a>
   </div>
 </details>
 {{end}}
-{{if $shell.CanBuild}}<a class="btn wide new" href="/builds/new">{{icon "plus"}}<span>New build</span></a><a class="new-small" href="/builds/new" aria-label="New build"><span>{{icon "plus"}}</span></a>{{end}}
+{{if $shell.CanBuild}}<a class="btn wide new" href="/builds/new">{{icon "plus"}}<span>{{t "New build"}}</span></a><a class="new-small" href="/builds/new" aria-label="{{t "New build"}}"><span>{{icon "plus"}}</span></a>{{end}}
 <div class="navs">
-  <nav class="nav" aria-label="Builds">
-    <a href="/releases"{{if eq $nav "releases"}} aria-current="page"{{end}}>{{icon "git-commit-horizontal"}}<span>Releases</span></a>
-    <a href="/builds"{{if eq $nav "builds"}} aria-current="page"{{end}}>{{icon "package"}}<span>Builds</span></a>
-    <a href="/triggers"{{if eq $nav "triggers"}} aria-current="page"{{end}}>{{icon "git-branch"}}<span>Triggers</span></a>
-    {{if $shell.CanManage}}<a href="/signing"{{if eq $nav "signing"}} aria-current="page"{{end}}>{{icon "key-round"}}<span>Signing</span></a>{{end}}
+  <nav class="nav" aria-label="{{t "Builds"}}">
+    <a href="/releases"{{if eq $nav "releases"}} aria-current="page"{{end}}>{{icon "git-commit-horizontal"}}<span>{{t "Releases"}}</span></a>
+    <a href="/builds"{{if eq $nav "builds"}} aria-current="page"{{end}}>{{icon "package"}}<span>{{t "Builds"}}</span></a>
+    <a href="/triggers"{{if eq $nav "triggers"}} aria-current="page"{{end}}>{{icon "git-branch"}}<span>{{t "Triggers"}}</span></a>
+    {{if $shell.CanManage}}<a href="/signing"{{if eq $nav "signing"}} aria-current="page"{{end}}>{{icon "key-round"}}<span>{{t "Signing"}}</span></a>{{end}}
   </nav>
-  <nav class="nav" aria-label="Workspace">
-    <a href="/workspace"{{if eq $nav "workspace"}} aria-current="page"{{end}}>{{icon "users"}}<span>Workspace</span></a>
-    <a href="/repositories"{{if eq $nav "repositories"}} aria-current="page"{{end}}>{{icon "github"}}<span>Repositories</span></a>
-    {{if $shell.CanManage}}<a href="/billing"{{if eq $nav "billing"}} aria-current="page"{{end}}>{{icon "credit-card"}}<span>Billing</span></a>{{end}}
+  <nav class="nav" aria-label="{{t "Workspace"}}">
+    <a href="/workspace"{{if eq $nav "workspace"}} aria-current="page"{{end}}>{{icon "users"}}<span>{{t "Workspace"}}</span></a>
+    <a href="/repositories"{{if eq $nav "repositories"}} aria-current="page"{{end}}>{{icon "github"}}<span>{{t "Repositories"}}</span></a>
+    {{if $shell.CanManage}}<a href="/billing"{{if eq $nav "billing"}} aria-current="page"{{end}}>{{icon "credit-card"}}<span>{{t "Billing"}}</span></a>{{end}}
   </nav>
 </div>
 <div class="rail-foot">
@@ -86,12 +86,12 @@
 {{end}}
 
 {{define "credits"}}
-<span class="usage-line"><span><b>{{commas .Left}}</b> {{if eq .Left 1}}credit{{else}}credits{{end}} left</span><span title="Starts again on {{.ResetsAt.Format "2 January 2006"}} (UTC)">{{.ResetsAt.Format "2 Jan"}}</span></span>
+<span class="usage-line"><span>{{if eq .Left 1}}{{rich "<b>{n}</b> credit left" (commas .Left)}}{{else}}{{rich "<b>{n}</b> credits left" (commas .Left)}}{{end}}</span><span title="{{t "Starts again on {date} (UTC)" (dated .ResetsAt "2 January 2006")}}">{{dated .ResetsAt "2 Jan"}}</span></span>
 {{template "meter" .}}
-{{if gt .Balance 0}}<span class="usage-line after"><span>+ {{commas .Balance}} prepaid</span></span>{{end}}
+{{if gt .Balance 0}}<span class="usage-line after"><span>{{t "+ {balance} prepaid" (commas .Balance)}}</span></span>{{end}}
 {{end}}
 
-{{define "meter"}}<svg class="meter" role="img" aria-label="{{commas .Used}} credits used and {{commas .Reserved}} reserved of {{commas .Included}}"><rect class="used" width="{{.UsedWidth}}" height="4"/><rect class="held" x="{{.HeldStart}}" width="{{.HeldWidth}}" height="4"/></svg>{{end}}
+{{define "meter"}}<svg class="meter" role="img" aria-label="{{t "{used} credits used and {reserved} reserved of {included}" (commas .Used) (commas .Reserved) (commas .Included)}}"><rect class="used" width="{{.UsedWidth}}" height="4"/><rect class="held" x="{{.HeldStart}}" width="{{.HeldWidth}}" height="4"/></svg>{{end}}
 
 {{define "operator-rail"}}
 {{$nav := .ActiveNav}}
@@ -120,17 +120,18 @@
 
 {{define "account-menu"}}
 <details class="menu account">
-  <summary aria-label="Account {{.User.Login}}"><span class="letter round" aria-hidden="true">{{printf "%.1s" .User.Login}}</span><span class="space-name">{{.User.Login}}</span>{{icon "chevrons-up-down" "s14"}}</summary>
+  <summary aria-label="{{t "Account {login}" .User.Login}}"><span class="letter round" aria-hidden="true">{{printf "%.1s" .User.Login}}</span><span class="space-name">{{.User.Login}}</span>{{icon "chevrons-up-down" "s14"}}</summary>
   <div class="pop">
     {{if .BuildsEnabled}}
-    <a class="pop-item" href="/account"{{if eq .ActiveNav "account"}} aria-current="page"{{end}}>{{icon "circle-user"}}Account</a>
-    <a class="pop-item" href="/devices"{{if eq .ActiveNav "devices"}} aria-current="page"{{end}}>{{icon "smartphone"}}Devices</a>
-    {{if and .JobsEnabled (not .Shell.Operator)}}<a class="pop-item" href="/dashboard">{{icon "server"}}Runner service</a>{{end}}
+    <a class="pop-item" href="/account"{{if eq .ActiveNav "account"}} aria-current="page"{{end}}>{{icon "circle-user"}}{{t "Account"}}</a>
+    <a class="pop-item" href="/devices"{{if eq .ActiveNav "devices"}} aria-current="page"{{end}}>{{icon "smartphone"}}{{t "Devices"}}</a>
+    {{if and .JobsEnabled (not .Shell.Operator)}}<a class="pop-item" href="/dashboard">{{icon "server"}}{{t "Runner service"}}</a>{{end}}
     <hr>
     {{end}}
     {{template "theme"}}
+    {{template "languages" .}}
     <hr>
-    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="pop-item" type="submit">{{icon "log-out"}}Sign out</button></form>
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="pop-item" type="submit">{{icon "log-out"}}{{t "Sign out"}}</button></form>
   </div>
 </details>
 {{end}}

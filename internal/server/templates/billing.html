@@ -1,22 +1,22 @@
 {{define "content"}}
 {{$page := .BillingPage}}{{$plan := $page.Plan}}{{$workspace := $page.Workspace}}
 <div class="head"><div>
-<h1>Billing</h1>
-<p class="facts">{{if eq $plan.ID "none"}}<span>No plan</span><span>A team workspace needs one to build.</span>{{else}}<span><b class="ink">{{$plan.Name}}</b> plan</span><span>{{$page.PlanPrice}}</span>{{end}}{{with $workspace.PlanEndsAt}}<span class="warn">ends {{date .}}</span>{{end}}</p>
+<h1>{{t "Billing"}}</h1>
+<p class="facts">{{if eq $plan.ID "none"}}<span>{{t "No plan"}}</span><span>{{t "A team workspace needs one to build."}}</span>{{else}}<span>{{rich "<b class=\"ink\">{name}</b> plan" $plan.Name}}</span><span>{{t $page.PlanPrice}}</span>{{end}}{{with $workspace.PlanEndsAt}}<span class="warn">{{rich "ends {value}" (date .)}}</span>{{end}}</p>
 </div>
-{{if $page.Managed}}<form class="head-actions" method="post" action="/billing/manage">{{template "billing-fields" .}}<button class="btn" type="submit">Subscription and invoices{{icon "external-link" "s14"}}</button></form>{{end}}</div>
-{{if and $page.Prices (not $page.Live)}}<div class="note">{{icon "triangle-alert"}}<div>Payments run in Stripe test mode. No real card is charged.</div></div>{{end}}
+{{if $page.Managed}}<form class="head-actions" method="post" action="/billing/manage">{{template "billing-fields" .}}<button class="btn" type="submit">{{t "Subscription and invoices"}}{{icon "external-link" "s14"}}</button></form>{{end}}</div>
+{{if and $page.Prices (not $page.Live)}}<div class="note">{{icon "triangle-alert"}}<div>{{t "Payments run in Stripe test mode. No real card is charged."}}</div></div>{{end}}
 {{if $workspace.PlanPastDue}}
-<div class="note bad" id="past-due">{{icon "credit-card"}}<div><b>The last payment failed.</b> Stripe tries again during the next days. The plan ends if every try fails.</div>{{if $page.Managed}}<form method="post" action="/billing/manage" class="acts">{{template "billing-fields" .}}<button class="btn small" type="submit">Update the payment method</button></form>{{end}}</div>
+<div class="note bad" id="past-due">{{icon "credit-card"}}<div><b>{{t "The last payment failed."}}</b>{{gap}}{{t "Stripe tries again during the next days. The plan ends if every try fails."}}</div>{{if $page.Managed}}<form method="post" action="/billing/manage" class="acts">{{template "billing-fields" .}}<button class="btn small" type="submit">{{t "Update the payment method"}}</button></form>{{end}}</div>
 {{end}}
 
 <ul class="gauges">
 {{range $page.Gauges}}
-<li{{if .Full}} class="full"{{end}}><span class="label">{{.Label}}</span>
-<span class="gauge">{{.Value}}{{with .Limit}} <small>of {{.}}</small>{{end}}</span>
-{{if .Limit}}<svg class="meter" role="img" aria-label="{{.Value}} of {{.Limit}}{{if .Reserved}}, {{commas .Reserved}} reserved{{end}}"><rect class="{{if .Full}}over{{else}}used{{end}}" width="{{.Used}}" height="4"/>{{if .Reserved}}<rect class="held" x="{{.HeldStart}}" width="{{.Held}}" height="4"/>{{end}}</svg>{{end}}
-{{if .Reserved}}<p class="hint"><i class="key"></i>{{commas .Reserved}} reserved by open builds</p>{{end}}
-<p class="hint">{{.Hint}}</p></li>
+<li{{if .Full}} class="full"{{end}}><span class="label">{{t .Label}}</span>
+<span class="gauge">{{.Value}}{{with .Limit}} <small>{{t "of {value}" .}}</small>{{end}}</span>
+{{if .Limit}}<svg class="meter" role="img" aria-label="{{if .Reserved}}{{t "{value} of {limit}, {reserved} reserved" .Value .Limit (commas .Reserved)}}{{else}}{{t "{value} of {limit}" .Value .Limit}}{{end}}"><rect class="{{if .Full}}over{{else}}used{{end}}" width="{{.Used}}" height="4"/>{{if .Reserved}}<rect class="held" x="{{.HeldStart}}" width="{{.Held}}" height="4"/>{{end}}</svg>{{end}}
+{{if .Reserved}}<p class="hint"><i class="key"></i>{{t "{reserved} reserved by open builds" (commas .Reserved)}}</p>{{end}}
+<p class="hint">{{t .Hint}}</p></li>
 {{end}}
 </ul>
 
@@ -28,22 +28,22 @@
 {{define "plans"}}
 {{$page := .BillingPage}}{{$plan := $page.Plan}}{{$buying := $page.Buying}}{{$contact := .Support.Mail "Enterprise plan"}}
 <section class="section" id="plans">
-<div class="sec-head"><h2>Plans</h2><span class="dim">US dollars, without tax</span></div>
-{{if and $buying $page.Workspace.Personal}}<p class="lead">A personal workspace is for one person. To pay for a team, <a class="link" href="/workspace#team">convert it to a team</a> first.</p>{{end}}
-{{if eq .Apple "waitlist"}}<p class="lead">No plan includes Apple targets on our machines yet.{{with .Support.Mail "Waiting list for Apple targets"}} <a class="link" href="{{.}}">Join the waiting list</a>{{end}}</p>{{end}}
-{{if and $page.Prices (not $page.CanPay)}}<p class="lead">Only an owner of the workspace can change the plan or buy credits.</p>{{end}}
+<div class="sec-head"><h2>{{t "Plans"}}</h2><span class="dim">{{t "US dollars, without tax"}}</span></div>
+{{if and $buying $page.Workspace.Personal}}<p class="lead">{{rich "A personal workspace is for one person. To pay for a team, <a class=\"link\" href=\"/workspace#team\">convert it to a team</a> first."}}</p>{{end}}
+{{if eq .Apple "waitlist"}}<p class="lead">{{t "No plan includes Apple targets on our machines yet."}}{{with .Support.Mail "Waiting list for Apple targets"}} <a class="link" href="{{.}}">{{t "Join the waiting list"}}</a>{{end}}</p>{{end}}
+{{if and $page.Prices (not $page.CanPay)}}<p class="lead">{{t "Only an owner of the workspace can change the plan or buy credits."}}</p>{{end}}
 <div class="plans">
 <div class="names">
-{{with index $page.Plans 0}}<ul aria-hidden="true">{{range .Rows}}<li>{{.Name}}</li>{{end}}</ul>{{end}}
+{{with index $page.Plans 0}}<ul aria-hidden="true">{{range .Rows}}<li>{{t .Name}}</li>{{end}}</ul>{{end}}
 {{if $buying}}<form id="choose-plan" method="post" action="/billing/plan">{{template "billing-fields" .}}{{if .TermsVersion}}<input type="hidden" name="terms_version" value="{{.TermsVersion}}">{{template "accept" .}}{{end}}</form>{{end}}
 </div>
 {{range $page.Plans}}
 <section class="plan{{if .Current}} now{{end}}" aria-label="{{.Name}}">
-<h3>{{.Name}}{{if .Current}}<span class="tag accent">Current</span>{{end}}</h3>
-<p class="price">{{.Amount}}{{if .Per}} <small>a {{.Per}}</small>{{end}}</p>
-<dl>{{range .Rows}}<div><dt>{{.Name}}</dt><dd{{if .No}} class="dim"{{end}}>{{.Value}}</dd></div>{{end}}</dl>
-{{if .Buyable}}<div class="foot-act"><button class="btn wide{{if .First}} primary{{end}}" type="submit" form="choose-plan" name="plan" value="{{.ID}}">Choose {{.Name}}</button></div>
-{{else if and .SelfHosted $contact (not .Current)}}<div class="foot-act"><a class="btn wide" href="{{$contact}}">Contact us</a></div>{{end}}
+<h3>{{.Name}}{{if .Current}}<span class="tag accent">{{t "Current"}}</span>{{end}}</h3>
+<p class="price">{{t .Amount}}{{if .Per}} <small>{{t (printf "a %s" .Per)}}</small>{{end}}</p>
+<dl>{{range .Rows}}<div><dt>{{t .Name}}</dt><dd{{if .No}} class="dim"{{end}}>{{t .Value}}</dd></div>{{end}}</dl>
+{{if .Buyable}}<div class="foot-act"><button class="btn wide{{if .First}} primary{{end}}" type="submit" form="choose-plan" name="plan" value="{{.ID}}">{{t "Choose {name}" .Name}}</button></div>
+{{else if and .SelfHosted $contact (not .Current)}}<div class="foot-act"><a class="btn wide" href="{{$contact}}">{{t "Contact us"}}</a></div>{{end}}
 </section>
 {{end}}
 </div>
@@ -53,26 +53,26 @@
 {{define "prepaid"}}
 {{$page := .BillingPage}}
 <section class="section" id="credits">
-<div class="sec-head"><h2>Prepaid credits</h2></div>
+<div class="sec-head"><h2>{{t "Prepaid credits"}}</h2></div>
 <div class="prepaid">
 <div>
-<p class="balance">{{commas $page.Usage.Balance}} <small>left</small></p>
-<p class="hint">Used after the credits of the plan.{{if not $page.SellsCredits}} They stay until you use them.{{end}}</p>
+<p class="balance">{{rich "{n} <small>left</small>" (commas $page.Usage.Balance)}}</p>
+<p class="hint">{{t "Used after the credits of the plan."}}{{if not $page.SellsCredits}}{{gap}}{{t "They stay until you use them."}}{{end}}</p>
 {{if $page.SellsCredits}}
 <form class="buy" method="post" action="/billing/credits">
 {{template "billing-fields" .}}
 {{if .TermsVersion}}<input type="hidden" name="terms_version" value="{{.TermsVersion}}">{{template "accept" .}}{{end}}
-<div class="inline"><label class="field packs"><span>Packs of {{commas $page.PackCredits}} for {{$page.PackPrice}}</span><input type="number" name="packs" value="1" min="1" max="{{$page.MaxPacks}}" required></label><button class="btn primary" type="submit">Buy credits</button></div>
-<p class="hint">{{$page.CreditTerms}} While some are left, the monthly number of builds does not limit you. Prices exclude tax.</p>
+<div class="inline"><label class="field packs"><span>{{t "Packs of {packCredits} for {packPrice}" (commas $page.PackCredits) $page.PackPrice}}</span><input type="number" name="packs" value="1" min="1" max="{{$page.MaxPacks}}" required></label><button class="btn primary" type="submit">{{t "Buy credits"}}</button></div>
+<p class="hint">{{t $page.CreditTerms}}{{gap}}{{t "While some are left, the monthly number of builds does not limit you. Prices exclude tax."}}</p>
 </form>
 {{end}}
 </div>
 {{if $page.Entries}}
 <table class="t">
-<thead><tr><th scope="col">Date (UTC)</th><th scope="col">Reason</th><th scope="col" class="num">Credits</th></tr></thead>
-<tbody>{{range $page.Entries}}<tr><td class="mono mid sub brk">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td><td class="prime">{{.Description}}</td><td class="num act">{{if gt .Credits 0}}+{{end}}{{commas .Credits}}</td></tr>{{end}}</tbody>
+<thead><tr><th scope="col">{{t "Date (UTC)"}}</th><th scope="col">{{t "Reason"}}</th><th scope="col" class="num">{{t "Credits"}}</th></tr></thead>
+<tbody>{{range $page.Entries}}<tr><td class="mono mid sub brk">{{.CreatedAt.UTC.Format "2006-01-02 15:04"}}</td><td class="prime">{{t .Description}}</td><td class="num act">{{if gt .Credits 0}}+{{end}}{{commas .Credits}}</td></tr>{{end}}</tbody>
 </table>
-{{else}}<div class="empty">No purchases yet.</div>{{end}}
+{{else}}<div class="empty">{{t "No purchases yet."}}</div>{{end}}
 </div>
 </section>
 {{end}}

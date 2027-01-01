@@ -1,34 +1,34 @@
 {{define "content"}}
 {{$site := .Site}}{{$contact := .Support.Mail "Enterprise plan"}}
 <div class="opening">
-  <h1>Pricing</h1>
-  <p>A credit is one minute on a Linux build machine.{{if eq .Apple "on"}} A minute on a Mac uses {{$site.MacRate}} credits.{{end}}</p>
+  <h1>{{t "Pricing"}}</h1>
+  <p>{{t "A credit is one minute on a Linux build machine."}}{{if eq .Apple "on"}}{{gap}}{{t "A minute on a Mac uses {macRate} credits." $site.MacRate}}{{end}}</p>
 </div>
 
 <div class="compare">
-  <ul class="row-names" aria-hidden="true">{{range (index $site.Plans 0).Rows}}<li>{{.Name}}</li>{{end}}</ul>
+  <ul class="row-names" aria-hidden="true">{{range (index $site.Plans 0).Rows}}<li>{{t .Name}}</li>{{end}}</ul>
   {{range $site.Plans}}<section class="offer" aria-labelledby="plan-{{.ID}}">
     <h2 id="plan-{{.ID}}">{{.Name}}</h2>
-    <p class="price"><b>{{.Amount}}</b>{{with .Per}}<span>a {{.}}</span>{{end}}</p>
-    <dl>{{range .Rows}}<div><dt>{{.Name}}</dt><dd{{if .No}} class="no"{{end}}>{{.Value}}</dd></div>{{end}}</dl>
-    {{if .SelfHosted}}{{with $contact}}<a class="btn wide" href="{{.}}" aria-label="Contact us about Enterprise">Contact us</a>{{end}}
+    <p class="price"><b>{{t .Amount}}</b>{{with .Per}}<span>{{t (printf "a %s" .)}}</span>{{end}}</p>
+    <dl>{{range .Rows}}<div><dt>{{t .Name}}</dt><dd{{if .No}} class="no"{{end}}>{{t .Value}}</dd></div>{{end}}</dl>
+    {{if .SelfHosted}}{{with $contact}}<a class="btn wide" href="{{.}}" aria-label="{{t "Contact us about Enterprise"}}">{{t "Contact us"}}</a>{{end}}
     {{else if $site.Preview}}
-    {{else if $.User}}<a class="btn wide{{if eq .ID "starter"}} primary{{end}}" href="/billing">{{if .Cents}}Choose {{.Name}}{{else}}Open billing{{end}}</a>
-    {{else}}<a class="btn wide{{if not .Cents}} primary{{end}}" href="/auth/start">{{if .Cents}}Choose {{.Name}}{{else}}Start for free{{end}}</a>{{end}}
+    {{else if $.User}}<a class="btn wide{{if eq .ID "starter"}} primary{{end}}" href="/billing">{{if .Cents}}{{t "Choose {name}" .Name}}{{else}}{{t "Open billing"}}{{end}}</a>
+    {{else}}<a class="btn wide{{if not .Cents}} primary{{end}}" href="/auth/start">{{if .Cents}}{{t "Choose {name}" .Name}}{{else}}{{t "Start for free"}}{{end}}</a>{{end}}
   </section>{{end}}
 </div>
-<p class="below">Prices are in US dollars and exclude tax.{{if eq .Apple "waitlist"}} No plan includes Apple targets on our machines yet.{{with .Support.Mail "Waiting list for Apple targets"}} To join the waiting list, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{end}}{{end}}</p>
+<p class="below">{{t "Prices are in US dollars and exclude tax."}}{{if eq .Apple "waitlist"}}{{gap}}{{t "No plan includes Apple targets on our machines yet."}}{{with .Support.Mail "Waiting list for Apple targets"}}{{gap}}{{rich "To join the waiting list, write to <a{link}>{email}</a>." (link .) $.Support.Email}}{{end}}{{end}}</p>
 
 <section class="part" aria-labelledby="questions">
-  <div class="part-head"><h2 id="questions">Questions</h2><a class="link" href="/docs/billing">More about plans and credits</a></div>
+  <div class="part-head"><h2 id="questions">{{t "Questions"}}</h2><a class="link" href="/docs/billing">{{t "More about plans and credits"}}</a></div>
   <dl class="questions">
-    <div><dt>What if I run out of credits?</dt><dd>New builds are refused, and nothing is charged automatically. On Starter and Team you can buy {{$site.PackCredits}} prepaid credits for {{$site.PackPrice}}. They stay until you use them.</dd></div>
-    <div><dt>What happens to prepaid credits when a plan ends?</dt><dd>They wait until the workspace has a paid plan again. In a personal workspace they also pay for what the Free plan builds.</dd></div>
-    <div><dt>What if my packages reach the limit?</dt><dd>New packages are refused until older ones expire, or until next month for downloads. You keep the packages you have and can download them, and nothing is charged automatically.</dd></div>
-    <div><dt>What is not charged?</dt><dd>Waiting time, and builds that end because of a fault of NSGo Cloud.</dd></div>
-    <div><dt>Can a team use the free plan?</dt><dd>No. The free allowance is for one person. A team workspace needs a paid plan.</dd></div>
-    <div><dt>Which certificates can sign?</dt><dd>Your own: {{if ne .Apple "off"}}Apple certificates, {{end}}Android keystores, and for Windows a .pfx file or Azure Artifact Signing. Windows certificates on a USB token do not work. <a href="/docs/signing#which-windows-certificates-work">What to upload</a></dd></div>
-    <div><dt>Can I cancel at any time?</dt><dd>Yes. The plan stays active until the end of the period you paid for.</dd></div>
+    <div><dt>{{t "What if I run out of credits?"}}</dt><dd>{{t "New builds are refused, and nothing is charged automatically. On Starter and Team you can buy {packCredits} prepaid credits for {packPrice}. They stay until you use them." $site.PackCredits $site.PackPrice}}</dd></div>
+    <div><dt>{{t "What happens to prepaid credits when a plan ends?"}}</dt><dd>{{t "They wait until the workspace has a paid plan again. In a personal workspace they also pay for what the Free plan builds."}}</dd></div>
+    <div><dt>{{t "What if my packages reach the limit?"}}</dt><dd>{{t "New packages are refused until older ones expire, or until next month for downloads. You keep the packages you have and can download them, and nothing is charged automatically."}}</dd></div>
+    <div><dt>{{t "What is not charged?"}}</dt><dd>{{t "Waiting time, and builds that end because of a fault of NSGo Cloud."}}</dd></div>
+    <div><dt>{{t "Can a team use the free plan?"}}</dt><dd>{{t "No. The free allowance is for one person. A team workspace needs a paid plan."}}</dd></div>
+    <div><dt>{{t "Which certificates can sign?"}}</dt><dd>{{if ne .Apple "off"}}{{t "Your own: Apple certificates, Android keystores, and for Windows a .pfx file or Azure Artifact Signing."}}{{else}}{{t "Your own: Android keystores, and for Windows a .pfx file or Azure Artifact Signing."}}{{end}}{{gap}}{{t "Windows certificates on a USB token do not work."}} <a href="/docs/signing#which-windows-certificates-work">{{t "What to upload"}}</a></dd></div>
+    <div><dt>{{t "Can I cancel at any time?"}}</dt><dd>{{t "Yes. The plan stays active until the end of the period you paid for."}}</dd></div>
   </dl>
 </section>
 {{end}}

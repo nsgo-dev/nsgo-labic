@@ -28,7 +28,9 @@ type Notification struct {
 	Subject string
 	Body    string
 	// Address is the person's address when the message was claimed.
-	Address   string
+	Address string
+	// Language is the one of the person: a tag such as ja, or empty for English.
+	Language  string
 	CreatedAt time.Time
 	Attempts  int
 }
@@ -45,6 +47,8 @@ type MailStore interface {
 	// ConfirmEmail returns false for a wrong or old code, and for any code after that many wrong ones.
 	ConfirmEmail(ctx context.Context, userID int64, codeHash string, maxAttempts int, now time.Time) (bool, error)
 	SetMailChoices(ctx context.Context, userID int64, buildMail, workspaceMail bool) error
+	// SetMailLanguage does nothing for a user without an address.
+	SetMailLanguage(ctx context.Context, userID int64, language string) error
 	DeleteUserEmail(ctx context.Context, userID int64) error
 
 	// QueueNotification records a message for everyone who wants it and has none about the event.

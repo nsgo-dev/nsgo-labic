@@ -72,7 +72,7 @@ func version(m locales.Messages) string {
 func languageRow(cx *core.Scope, a *app) core.Node {
 	m := locales.For(cx)
 	return ui.FormRow{Icon: lucide.Globe, Symbol: "globe", IconVariant: ui.FormRowIconPlain, Title: m.Language(), Control: ui.Select[string]{Label: m.Language(), TestID: "language", Style: core.Style{MaxWidth: core.Pt(180)}, Value: a.language.Get,
-		Options: []ui.Option[string]{{Value: "", Label: m.FollowSystem(), TestID: "language-system"}, {Value: "en", Label: "English", TestID: "language-en"}, {Value: "zh-Hans", Label: "简体中文", TestID: "language-zh-Hans"}},
+		Options: []ui.Option[string]{{Value: "", Label: m.FollowSystem(), TestID: "language-system"}, {Value: "en", Label: "English", TestID: "language-en"}, {Value: "zh-Hans", Label: "简体中文", TestID: "language-zh-Hans"}, {Value: "ja", Label: "日本語", TestID: "language-ja"}},
 		OnChange: func(tag string) {
 			set(a.language, tag)
 			a.cx.SetLocale(tag)

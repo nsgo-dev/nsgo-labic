@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="gate centered">
-<p class="code-no">Error {{.Status}}</p>
-<h1>{{.Message}}</h1>
-<div class="pair-acts">{{with .Fix}}{{if .URL}}<a class="btn primary big" href="{{.URL}}">{{.Label}}</a>{{end}}{{end}}<a class="btn big{{if not .Fix.URL}} primary{{end}}" href="/">Back to the start</a></div>
+<p class="code-no">{{t "Error {status}" .Status}}</p>
+<h1>{{t .Message}}</h1>
+<div class="pair-acts">{{with .Fix}}{{if .URL}}<a class="btn primary big" href="{{.URL}}">{{t .Label}}</a>{{end}}{{end}}<a class="btn big{{if not .Fix.URL}} primary{{end}}" href="/">{{t "Back to the start"}}</a></div>
 </div>
 {{end}}

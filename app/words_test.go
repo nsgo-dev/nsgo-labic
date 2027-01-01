@@ -32,7 +32,7 @@ func TestDescribe(t *testing.T) {
 		cloudapi.CodeTargetUnavailable, cloudapi.CodeNSGoOutdated, cloudapi.CodeRefNotFound, cloudapi.CodeRefAmbiguous, cloudapi.CodeGitHubUnconfirmed, cloudapi.CodeAlreadyEnded, cloudapi.CodeApprovalMismatch, cloudapi.CodeIdempotencyConflict,
 		cloudapi.CodeSigningRequired, cloudapi.CodeRateLimited, cloudapi.CodeClientOutdated, cloudapi.CodeInternal, "of_a_newer_server",
 	}
-	for _, language := range []string{"en", "zh-Hans"} {
+	for _, language := range []string{"en", "zh-Hans", "ja"} {
 		speak(t, language, func(_ *core.Scope, m locales.Messages) {
 			for _, code := range codes {
 				text := describe(m, &cloudapi.Error{Code: code, Status: 409, Message: "Upgrade for $49"})

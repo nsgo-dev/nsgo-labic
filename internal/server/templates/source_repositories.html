@@ -5,26 +5,26 @@
 {{$page := .WorkspacePage}}{{$sources := $page.Sources}}{{$form := $page.Form}}
 {{if $page.ShowsSources}}
 <section class="section" id="sources">
-<div class="sec-head"><h2>Private code from other repositories</h2></div>
-<p class="lead">For Go modules and submodules. Everyone whose code runs in a build can read what the build reads.</p>
+<div class="sec-head"><h2>{{t "Private code from other repositories"}}</h2></div>
+<p class="lead">{{t "For Go modules and submodules. Everyone whose code runs in a build can read what the build reads."}}</p>
 {{with $form.Above "disallow"}}{{template "refusal" .}}{{end}}{{with $form.Above "allow" "repository_id" "source_repository_id"}}{{template "refusal" .}}{{end}}
 {{if $sources.Source}}
 <form class="inline add" method="post" action="/workspace/source-repositories#sources">
 {{template "workspace-fields" .}}
 {{$repository := $form.Value "allow" "repository" $sources.Repository}}{{$source := $form.Value "allow" "source" $sources.Source}}
-<label class="field"><span>Builds of</span><select name="repository" {{$form.Invalid "allow" "repository_id"}}>{{range $sources.Repositories}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
-<label class="field"><span>may read</span><select name="source" {{$form.Invalid "allow" "source_repository_id"}}>{{range $sources.Private}}<option value="{{.ID}}"{{if eq .ID $source}} selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
-<button class="btn" type="submit">Allow</button>
+<label class="field"><span>{{t "Builds of"}}</span><select name="repository" {{$form.Invalid "allow" "repository_id"}}>{{range $sources.Repositories}}<option value="{{.ID}}"{{if eq .ID $repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
+<label class="field"><span>{{t "may read"}}</span><select name="source" {{$form.Invalid "allow" "source_repository_id"}}>{{range $sources.Private}}<option value="{{.ID}}"{{if eq .ID $source}} selected{{end}}>{{.FullName}}</option>{{end}}</select></label>
+<button class="btn" type="submit">{{t "Allow"}}</button>
 {{with $form.At "allow" "repository_id"}}{{template "field-error" .}}{{end}}{{with $form.At "allow" "source_repository_id"}}{{template "field-error" .}}{{end}}
 </form>
 {{end}}
 {{if $sources.Allowed}}
-<table class="t"><thead class="sr"><tr><th scope="col">Permission</th><th scope="col">Allowed by</th><th scope="col">Action</th></tr></thead><tbody>
+<table class="t"><thead class="sr"><tr><th scope="col">{{t "Permission"}}</th><th scope="col">{{t "Allowed by"}}</th><th scope="col">{{t "Action"}}</th></tr></thead><tbody>
 {{range $sources.Allowed}}
 <tr>
-<td class="prime"><b>{{.Repository}}</b> <span class="dim">reads</span> <b>{{.FullName}}</b></td>
-<td class="sub dim">allowed by {{.Login}}</td>
-<td class="act"><form method="post" action="/workspace/source-repositories/delete#sources">{{template "workspace-fields" $}}<input type="hidden" name="repository" value="{{.RepositoryGitHubID}}"><input type="hidden" name="source" value="{{.GitHubID}}"><button class="btn small plain" type="submit" aria-label="Stop builds of {{.Repository}} from reading {{.FullName}}">Remove</button></form></td>
+<td class="prime"><b>{{.Repository}}</b> <span class="dim">{{t "reads"}}</span> <b>{{.FullName}}</b></td>
+<td class="sub dim">{{t "allowed by {login}" .Login}}</td>
+<td class="act"><form method="post" action="/workspace/source-repositories/delete#sources">{{template "workspace-fields" $}}<input type="hidden" name="repository" value="{{.RepositoryGitHubID}}"><input type="hidden" name="source" value="{{.GitHubID}}"><button class="btn small plain" type="submit" aria-label="{{t "Stop builds of {repository} from reading {fullName}" .Repository .FullName}}">{{t "Remove"}}</button></form></td>
 </tr>
 {{end}}
 </tbody></table>

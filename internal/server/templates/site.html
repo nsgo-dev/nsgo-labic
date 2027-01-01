@@ -1,38 +1,40 @@
 {{define "layout"}}
 <!doctype html>
-<html lang="en">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="Build, sign and package NSGo apps for {{if eq .Apple "on"}}Windows, Linux, Android, web, macOS and iOS{{else}}Windows, Linux, Android and web{{end}} from a GitHub repository.">
+<meta name="description" content="{{if eq .Apple "on"}}{{t "Build, sign and package NSGo apps for Windows, Linux, Android, web, macOS and iOS from a GitHub repository."}}{{else}}{{t "Build, sign and package NSGo apps for Windows, Linux, Android and web from a GitHub repository."}}{{end}}">
 {{if .Site.Preview}}<meta name="robots" content="noindex">{{end}}
-<title>{{.Site.Title}} | NSGo Cloud</title>
+<title>{{t .Site.Title}} | NSGo Cloud</title>
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/static/geist.woff2" as="font" type="font/woff2" crossorigin>
-<script src="/static/theme.js"></script>
+{{template "script-words"}}{{range .Site.Alternates}}<link rel="alternate" hreflang="{{.Lang}}" href="{{.URL}}">
+{{end}}<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/app.css">
 {{range .Styles}}<link rel="stylesheet" href="/static/{{.}}.css">
 {{end}}<script src="/static/ui.js" defer></script>
 </head>
 <body class="site">
-<a class="skip" href="#main">Skip to the content</a>
+<a class="skip" href="#main">{{t "Skip to the content"}}</a>
 <header class="site-bar"><div>
-  <a class="brand" href="/">{{icon "cloud-mark"}}<span>NSGo Cloud</span></a>
-  <nav aria-label="Site">
-    {{if .Site.Linked}}<a href="/pricing"{{if eq .Site.Active "pricing"}} aria-current="page"{{end}}>Pricing</a>
-    <a href="/docs"{{if eq .Site.Active "docs"}} aria-current="page"{{end}}>Docs</a>{{end}}
-    <a href="https://github.com/nsgo-dev/nsgo-labic">Source</a>
+  <a class="brand" href="{{site "/"}}">{{icon "cloud-mark"}}<span>NSGo Cloud</span></a>
+  <nav aria-label="{{t "Site"}}">
+    {{if .Site.Linked}}<a href="{{site "/pricing"}}"{{if eq .Site.Active "pricing"}} aria-current="page"{{end}}>{{t "Pricing"}}</a>
+    <a href="/docs"{{if eq .Site.Active "docs"}} aria-current="page"{{end}}>{{t "Docs"}}</a>{{end}}
+    <a href="https://github.com/nsgo-dev/nsgo-labic">{{t "Source"}}</a>
   </nav>
-  {{if .User}}<a class="btn" href="/builds">Open builds</a>{{else}}<a class="btn" href="/login">Sign in</a>{{end}}
+  {{if .User}}<a class="btn" href="/builds">{{t "Open builds"}}</a>{{else}}<a class="btn" href="/login">{{t "Sign in"}}</a>{{end}}
 </div></header>
-{{if .Site.Preview}}<p class="preview"><span>NSGo Cloud is in development. Nothing is on sale yet, and prices may change.</span></p>{{end}}
+{{if .Site.Preview}}<p class="preview"><span>{{t "NSGo Cloud is in development. Nothing is on sale yet, and prices may change."}}</span></p>{{end}}
 <main class="site-main" id="main">
 {{template "content" .}}
 </main>
 <footer class="site-foot"><div>
-  <span>Open source under Apache-2.0</span>
+  <span>{{t "Open source under Apache-2.0"}}</span>
   {{template "legal" .}}
+  {{template "languages" .}}
   {{template "theme"}}
 </div></footer>
 </body>

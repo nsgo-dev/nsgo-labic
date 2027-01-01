@@ -1,42 +1,42 @@
 {{define "content"}}
 {{$page := .DevicesPage}}
-<div class="head"><h1>Devices</h1></div>
+<div class="head"><h1>{{t "Devices"}}</h1></div>
 {{if $page.Code}}
 <section class="pairing" id="connect">
 {{$page.QR}}
 <div>
-<h2>Connect a phone</h2>
-<p>In the NSGo Cloud app, choose <b>Use a code</b> and scan, or enter:</p>
-<div class="copied"><p class="pair-code">{{$page.Code}}</p><button class="btn small" type="button" data-copy="{{$page.Code}}" aria-label="Copy the code" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></div>
-<dl class="terms"><div><dt>Address to paste</dt><dd class="copied"><code>{{$page.Link}}</code><button class="btn small plain" type="button" data-copy="{{$page.Link}}" aria-label="Copy the address" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></dd></div>
-<div><dt>Works</dt><dd>once, for {{$page.Minutes}} minutes</dd></div></dl>
-<p class="hint">Give it to nobody: whoever has it can sign in as you.</p>
-<form method="post" action="/devices/pair"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "refresh-cw"}}Create a new code</button></form>
+<h2>{{t "Connect a phone"}}</h2>
+<p>{{rich "In the NSGo Cloud app, choose <b>Use a code</b> and scan, or enter:"}}</p>
+<div class="copied"><p class="pair-code">{{$page.Code}}</p><button class="btn small" type="button" data-copy="{{$page.Code}}" aria-label="{{t "Copy the code"}}" hidden>{{icon "copy" "s14"}}<span>{{t "Copy"}}</span></button></div>
+<dl class="terms"><div><dt>{{t "Address to paste"}}</dt><dd class="copied"><code>{{$page.Link}}</code><button class="btn small plain" type="button" data-copy="{{$page.Link}}" aria-label="{{t "Copy the address"}}" hidden>{{icon "copy" "s14"}}<span>{{t "Copy"}}</span></button></dd></div>
+<div><dt>{{t "Works"}}</dt><dd>{{t "once, for {minutes} minutes" $page.Minutes}}</dd></div></dl>
+<p class="hint">{{t "Give it to nobody: whoever has it can sign in as you."}}</p>
+<form method="post" action="/devices/pair"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "refresh-cw"}}{{t "Create a new code"}}</button></form>
 </div>
 </section>
 {{else}}
 <section class="pairing start" id="connect">
 <span class="ends" aria-hidden="true"><span class="end-tile">{{icon "smartphone"}}</span><i></i>{{icon "mark"}}</span>
-<div><h2>Connect a phone</h2><p>Signs the NSGo Cloud app in without GitHub on the phone.</p></div>
-<form method="post" action="/devices/pair"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">Create a code</button></form>
+<div><h2>{{t "Connect a phone"}}</h2><p>{{t "Signs the NSGo Cloud app in without GitHub on the phone."}}</p></div>
+<form method="post" action="/devices/pair"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn primary" type="submit">{{t "Create a code"}}</button></form>
 </section>
 {{end}}
 
 <section class="section bare" id="signed-in">
-<div class="sec-head"><h2>Signed-in apps and tools</h2></div>
+<div class="sec-head"><h2>{{t "Signed-in apps and tools"}}</h2></div>
 {{if $page.Devices}}
 <table class="t">
-<thead><tr><th scope="col">Name</th><th scope="col">Signed in with</th><th scope="col">Last used</th><th scope="col"><span class="sr">Action</span></th></tr></thead>
+<thead><tr><th scope="col">{{t "Name"}}</th><th scope="col">{{t "Signed in with"}}</th><th scope="col">{{t "Last used"}}</th><th scope="col"><span class="sr">{{t "Action"}}</span></th></tr></thead>
 <tbody>
 {{range $page.Devices}}
 <tr>
 <td class="prime"><span class="with">{{if .Phone}}{{icon "smartphone"}}{{else}}{{icon "laptop"}}{{end}}<span class="name">{{.Name}}</span></span></td>
-<td class="sub">{{.Kind}}</td>
+<td class="sub">{{t .Kind}}</td>
 <td class="sub">{{moment .LastUsedAt}}</td>
-<td class="act"><form method="post" action="/devices/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small plain" type="submit" aria-label="Sign out {{.Name}}">Sign out</button></form></td>
+<td class="act"><form method="post" action="/devices/{{.ID}}/revoke"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small plain" type="submit" aria-label="{{t "Sign out {name}" .Name}}">{{t "Sign out"}}</button></form></td>
 </tr>
 {{end}}
 </tbody></table>
-{{else}}<div class="empty">No app or tool is signed in.</div>{{end}}
+{{else}}<div class="empty">{{t "No app or tool is signed in."}}</div>{{end}}
 </section>
 {{end}}

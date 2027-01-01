@@ -1,36 +1,36 @@
 {{define "content"}}
 {{$page := .AccountPage}}{{$form := $page.Form}}
-<div class="head"><div><h1>Account</h1><p class="facts"><span>{{icon "github"}}{{.User.Login}}</span></p></div></div>
+<div class="head"><div><h1>{{t "Account"}}</h1><p class="facts"><span>{{icon "github"}}{{.User.Login}}</span></p></div></div>
 
 {{with $page.Email}}
 <section class="section top" id="email">
-<div class="sec-head"><h2>Your email</h2></div>
+<div class="sec-head"><h2>{{t "Your email"}}</h2></div>
 {{with $form.Above "delete-email"}}{{template "refusal" .}}{{end}}{{with $form.Above "choices"}}{{template "refusal" .}}{{end}}{{with $form.Above "code" "code"}}{{template "refusal" .}}{{end}}{{with $form.Above "email" "address"}}{{template "refusal" .}}{{end}}{{if not .Pending}}{{with $form.At "code" "code"}}{{template "refusal" .}}{{end}}{{end}}
 <div class="sets">
 {{if .Address}}
-<div class="set"><h3>Address</h3><div class="line"><b>{{.Address}}</b><form method="post" action="/workspace/email/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small plain" type="submit" aria-label="Remove {{.Address}}">Remove</button></form></div></div>
-<div class="set"><h3>Messages about</h3><div>
+<div class="set"><h3>{{t "Address"}}</h3><div class="line"><b>{{.Address}}</b><form method="post" action="/workspace/email/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn small plain" type="submit" aria-label="{{t "Remove {address}" .Address}}">{{t "Remove"}}</button></form></div></div>
+<div class="set"><h3>{{t "Messages about"}}</h3><div>
 <form class="choose" method="post" action="/workspace/email/choices">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label class="check"><input type="checkbox" name="builds" value="on"{{if .BuildMail}} checked{{end}}><span>Your failed builds</span></label>
-<label class="check"><input type="checkbox" name="workspace_mail" value="on"{{if .WorkspaceMail}} checked{{end}}><span>Approvals, credits, payments and expiring certificates of workspaces that you manage</span></label>
-<button class="btn" type="submit">Save</button>
+<label class="check"><input type="checkbox" name="builds" value="on"{{if .BuildMail}} checked{{end}}><span>{{t "Your failed builds"}}</span></label>
+<label class="check"><input type="checkbox" name="workspace_mail" value="on"{{if .WorkspaceMail}} checked{{end}}><span>{{t "Approvals, credits, payments and expiring certificates of workspaces that you manage"}}</span></label>
+<button class="btn" type="submit">{{t "Save"}}</button>
 </form></div></div>
 {{end}}
 {{if .Pending}}
-<div class="set"><h3>Confirm the address</h3><div>
+<div class="set"><h3>{{t "Confirm the address"}}</h3><div>
 <form class="inline" method="post" action="/workspace/email/confirm">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label class="field"><span>Code sent to {{.Pending}}</span><input class="mono" name="code" required maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" {{$form.Invalid "code" "code"}}></label>
-<button class="btn primary" type="submit">Confirm</button>
+<label class="field"><span>{{t "Code sent to {pending}" .Pending}}</span><input class="mono" name="code" required maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" {{$form.Invalid "code" "code"}}></label>
+<button class="btn primary" type="submit">{{t "Confirm"}}</button>
 {{with $form.At "code" "code"}}{{template "field-error" .}}{{end}}
 </form></div></div>
 {{end}}
-<div class="set"><h3>{{if or .Address .Pending}}New address{{else}}Address for messages{{end}}</h3><div>
+<div class="set"><h3>{{if or .Address .Pending}}{{t "New address"}}{{else}}{{t "Address for messages"}}{{end}}</h3><div>
 <form class="inline" method="post" action="/workspace/email">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label class="field wide-field"><span class="sr">Email address</span><input type="email" name="address" value="{{$form.Value "email" "address" .Pending}}" required maxlength="254" autocomplete="email" {{$form.Invalid "email" "address"}}></label>
-<button class="btn{{if not (or .Address .Pending)}} primary{{end}}" type="submit">Send code</button>
+<label class="field wide-field"><span class="sr">{{t "Email address"}}</span><input type="email" name="address" value="{{$form.Value "email" "address" .Pending}}" required maxlength="254" autocomplete="email" {{$form.Invalid "email" "address"}}></label>
+<button class="btn{{if not (or .Address .Pending)}} primary{{end}}" type="submit">{{t "Send code"}}</button>
 {{with $form.At "email" "address"}}{{template "field-error" .}}{{end}}
 </form></div></div>
 </div>
@@ -39,35 +39,35 @@
 
 {{if $page.Accepted}}
 <section class="section{{if not $page.Email}} top{{end}}" id="accepted">
-<div class="sec-head"><h2>Accepted terms</h2></div>
+<div class="sec-head"><h2>{{t "Accepted terms"}}</h2></div>
 <table class="t">
-<thead><tr><th scope="col">Version</th><th scope="col">Where</th><th scope="col" class="num">Date (UTC)</th></tr></thead>
-<tbody>{{range $page.Accepted}}<tr><td class="mono prime">{{.Version}}</td><td class="sub brk">{{if .WorkspaceID}}Checkout of workspace {{.WorkspaceID}}{{else}}Sign-in{{end}}</td><td class="mono mid num act">{{.AcceptedAt.UTC.Format "2006-01-02 15:04"}}</td></tr>{{end}}</tbody>
+<thead><tr><th scope="col">{{t "Version"}}</th><th scope="col">{{t "Where"}}</th><th scope="col" class="num">{{t "Date (UTC)"}}</th></tr></thead>
+<tbody>{{range $page.Accepted}}<tr><td class="mono prime">{{.Version}}</td><td class="sub brk">{{if .WorkspaceID}}{{t "Checkout of workspace {workspaceID}" .WorkspaceID}}{{else}}{{t "Sign-in"}}{{end}}</td><td class="mono mid num act">{{.AcceptedAt.UTC.Format "2006-01-02 15:04"}}</td></tr>{{end}}</tbody>
 </table>
 </section>
 {{end}}
 
 <section class="section{{if not (or $page.Email $page.Accepted)}} top{{end}}" id="delete">
-<div class="sec-head"><h2>Delete the account</h2></div>
-<p class="lead">This cannot be undone. Your personal workspace is deleted with the account, so <a class="link" href="/workspace#data">export its data</a> first if you need it.</p>
+<div class="sec-head"><h2>{{t "Delete the account"}}</h2></div>
+<p class="lead">{{rich "This cannot be undone. Your personal workspace is deleted with the account, so <a class=\"link\" href=\"/workspace#data\">export its data</a> first if you need it."}}</p>
 {{with $form.Above "delete" "login"}}{{template "refusal" .}}{{end}}
 <div class="narrow">
 <dl class="terms">
-<div><dt>At once</dt><dd>Your sessions and signed-in devices, your name and picture, your email address, your list of repositories and your sign-in log.{{if .JobsEnabled}} The history of your GitHub Actions jobs, and your revoked agents and cloud accounts.{{end}} In your personal workspace, builds that run, signing credentials, triggers and invitations. You leave all teams. The triggers that you made there stop, and builds there can no longer read the private repositories that you allowed.{{if gt $page.Balance 0}} <strong class="bad">{{commas $page.Balance}} prepaid credits are lost.</strong>{{end}}</dd></div>
-<div><dt>Within a few hours</dt><dd>The packages, logs, builds and audit log of your personal workspace, and the authorization that GitHub gave NSGo Cloud. Database backups hold the data until they expire.</dd></div>
-<div><dt>What stays</dt><dd>Builds that you started in teams, and what you did in their audit logs, with your GitHub user name. Results that GitHub shows next to commits. The names of the repositories that the GitHub App is installed on, until you uninstall it on GitHub. Invoices and payment data at Stripe. Records of payments and of the terms you accepted at checkout, without your name. If you come back, free builds that you used this month stay used until {{date $page.FreeAgain}}.</dd></div>
+<div><dt>{{t "At once"}}</dt><dd>{{t "Your sessions and signed-in devices, your name and picture, your email address, your list of repositories and your sign-in log."}}{{if .JobsEnabled}}{{gap}}{{t "The history of your GitHub Actions jobs, and your revoked agents and cloud accounts."}}{{end}}{{gap}}{{t "In your personal workspace, builds that run, signing credentials, triggers and invitations. You leave all teams. The triggers that you made there stop, and builds there can no longer read the private repositories that you allowed."}}{{if gt $page.Balance 0}} <strong class="bad">{{t "{balance} prepaid credits are lost." (commas $page.Balance)}}</strong>{{end}}</dd></div>
+<div><dt>{{t "Within a few hours"}}</dt><dd>{{t "The packages, logs, builds and audit log of your personal workspace, and the authorization that GitHub gave NSGo Cloud. Database backups hold the data until they expire."}}</dd></div>
+<div><dt>{{t "What stays"}}</dt><dd>{{rich "Builds that you started in teams, and what you did in their audit logs, with your GitHub user name. Results that GitHub shows next to commits. The names of the repositories that the GitHub App is installed on, until you uninstall it on GitHub. Invoices and payment data at Stripe. Records of payments and of the terms you accepted at checkout, without your name. If you come back, free builds that you used this month stay used until {freeAgain}." (date $page.FreeAgain)}}</dd></div>
 </dl>
 {{if $page.Needs}}
 {{with $form.At "delete" "login"}}{{template "refusal" .}}{{end}}
-<p class="needs">These teams have no other owner. Make someone else an owner, or delete the team first.</p>
+<p class="needs">{{t "These teams have no other owner. Make someone else an owner, or delete the team first."}}</p>
 <table class="t"><tbody>{{range $page.Needs}}
-<tr><td class="prime"><span class="with"><span class="letter m" aria-hidden="true">{{printf "%.1s" .Name}}</span><span class="name">{{.Name}}</span></span></td><td class="act"><form method="post" action="/workspace/switch"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{.ID}}"><input type="hidden" name="next" value="workspace"><button class="btn small" type="submit" aria-label="Open {{.Name}}">Open</button></form></td></tr>{{end}}
+<tr><td class="prime"><span class="with"><span class="letter m" aria-hidden="true">{{printf "%.1s" .Name}}</span><span class="name">{{.Name}}</span></span></td><td class="act"><form method="post" action="/workspace/switch"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{.ID}}"><input type="hidden" name="next" value="workspace"><button class="btn small" type="submit" aria-label="{{t "Open {name}" .Name}}">{{t "Open"}}</button></form></td></tr>{{end}}
 </tbody></table>
 {{else}}
 <form class="inline confirm" method="post" action="/account/delete#delete">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<label class="field"><span>Type {{.User.Login}} to confirm</span><input name="login" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" {{$form.Invalid "delete" "login"}}></label>
-<button class="btn danger" type="submit">Delete account</button>
+<label class="field"><span>{{t "Type {login} to confirm" .User.Login}}</span><input name="login" required maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" {{$form.Invalid "delete" "login"}}></label>
+<button class="btn danger" type="submit">{{t "Delete account"}}</button>
 {{with $form.At "delete" "login"}}{{template "field-error" .}}{{end}}
 </form>
 {{end}}

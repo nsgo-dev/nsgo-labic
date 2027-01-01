@@ -1,0 +1,252 @@
+appName: NSGo Cloud
+NSCameraUsageDescription: サインイン用のコードを読み取ります。
+NSLocalNetworkUsageDescription: ネットワーク上の NSGo Cloud サーバーに接続します。
+
+# Common
+back: 戻る
+cancel: キャンセル
+continue: 続ける
+save: 保存
+retry: 再試行
+loading: 読み込み中
+more: その他
+find: 検索
+sections: セクション
+loadFailed: 読み込めませんでした
+offline: オフラインです。
+offlineBody: 接続すると、ビルドが再び表示されます。
+updated: "{when}に更新しました。"
+openWeb: ブラウザで開く
+open: 開く
+nothingFound: 見つかりませんでした
+
+# Signing in
+signInGitHub: GitHub でサインイン
+signIn: サインイン
+pairWithCode: コードを使う
+tryDemo: デモを試す
+tagline: NSGo アプリのビルド、署名、パッケージ化
+pairTitle: コードでサインイン
+signingIn: サインイン中…
+finishInBrowser: ブラウザで手続きを完了してください。
+signInTimeout: サインインに時間がかかりすぎました。もう一度お試しください。
+signInDenied: サインインが拒否されました。
+signInFailed: サインインできませんでした。もう一度お試しください。
+server: サーバー
+serverNamed: "サーバー：{name}"
+address: アドレス
+serverInvalid: cloud.nsgo.dev のように、サーバーのアドレスを入力してください。
+serverNeedsHTTPS: このサーバーには https で始まるアドレスが必要です。
+localNetworkDenied: このサーバーを使うには、システム設定でローカルネットワークへのアクセスを許可してください。
+useDefault: "{name} を使う"
+pairHow: 別のデバイスで {server} の「デバイス」を開き、スマートフォンを接続してください。
+orType: またはコードを入力
+codeLasts: コードの有効期限は 5 分で、1 回だけ使えます。
+scan: コードを読み取る
+scanFailed: カメラを使えませんでした。コードを入力してください。
+code: コード
+codeExpired: このコードは期限切れか使用済みです。新しいコードを表示してください。
+notAPairingCode: NSGo Cloud のコードではありません。
+otherServerTitle: "{server} にサインインしますか？"
+otherServerBody: このコードは、選択したものとは別のサーバーのものです。信頼できる場合のみ続けてください。
+notStoredTitle: アプリを閉じるとサインアウトします
+notStoredBody: このデバイスにはサインイン情報を安全に保存できませんでした。
+updateTitle: NSGo Cloud をアップデート
+updateBody: サーバーが、このアプリの新しいバージョンを必要としています。
+savedBuilds: 保存済みのビルド（{when}）
+
+# Builds
+builds: ビルド
+build: ビルド
+buildNumber: "ビルド {number, number, ::group-off}"
+buildLabel: "{name}、{target}、{ref}、{status}、{when}、{by}"
+workspace: ワークスペース
+noWorkspace: 参加しているワークスペースはまだありません。
+filter: 表示
+filterAll: すべて
+filterMine: 自分
+filterRunning: 進行中
+filterFailed: 失敗
+active: 進行中
+today: 今日
+yesterday: 昨日
+allRepositories: すべてのリポジトリ
+onlyRepository: "{name} のみ表示"
+loadMore: さらに読み込む
+nothingFiltered: 条件に合うビルドはありません
+showAll: すべてのビルドを表示
+noBuilds: ビルドはまだありません
+startFirst: ビルドを開始
+noRepository: ビルドできるリポジトリがありません
+noRepositoryBody: ウェブで接続するか、有効にしてください。
+statusAwaitingApproval: 承認待ち
+statusQueued: 待機中
+statusLaunching: 起動中
+statusRunning: 実行中
+statusSucceeded: 成功
+statusFailed: 失敗
+statusCancelled: キャンセル済み
+cancelledBy: "{name} さんがキャンセルしました。"
+statusError: システムエラー
+repositories: リポジトリ
+startInRepository: "{name} の新しいビルド"
+repository: リポジトリ
+repositoryNamed: "リポジトリ：{name}"
+ref: ブランチまたはタグ
+commit: コミット
+target: ターゲット
+targetForStore: "{target}、アプリストア"
+startedBy: 開始した人
+onPush: "{name}（プッシュ）"
+credits: クレジット
+openLogAtError: ログを開く
+shareLink: リンクを共有
+signingCredentials: 署名用の認証情報
+approvalNeeded: このビルドには、オーナーか管理者の承認が必要です。
+approvedBy: 承認者
+approve: 承認
+approveTitle: このビルドを承認しますか？
+approveBody: 署名用の認証情報を受け取り、ビルドを開始します。
+reject: 却下
+rejectTitle: このビルドを却下しますか？
+rejectReason: 理由（任意）
+rejectedBy: "{name} さんが却下しました。"
+rejectedBecause: "{name} さんが却下しました：{reason}"
+cancelBuild: ビルドをキャンセル
+cancelTitle: このビルドをキャンセルしますか？
+cancelBody: すぐに停止します。必要な場合は、最初からやり直しになります。
+keepBuilding: ビルドを続ける
+buildAgain: もう一度ビルド
+sameCommit: 同じコミット（{commit}）
+latestOf: "{ref} の最新"
+mayHaveHappened: 変更はすでに反映されている可能性があります。
+packages: パッケージ
+moreFiles: "{count, plural, other {ほか # 個のファイル}}"
+packageExpires: "{when}に期限切れ"
+packageExpired: 期限切れ
+packageGone: このパッケージの保存期間は終了しました。
+
+# Installing
+install: インストール
+installAsk: NSGo Cloud にアプリのインストールを許可してください。
+installAllow: 設定
+downloading: ダウンロード中
+installOpened: Android の画面でインストールを確認してください。
+installChecksum: ダウンロードしたファイルがチェックサムと一致しないため、削除しました。
+installFailed: パッケージをダウンロードできないか、開けませんでした。
+
+# Log
+log: ログ
+findInLog: ログ内を検索
+jumpToError: 最後のエラーへ移動
+jumpToEnd: 末尾へ移動
+wrapLines: 行を折り返す
+copyLines: 行をコピー
+copied: コピーしました
+loadEarlier: 以前の行
+following: 追跡中
+reconnecting: 再接続中…
+waitingForMachine: マシンを待っています
+noLog: ログはありません。
+
+# Starting
+start: 新しいビルド
+startBuild: ビルドを開始
+runsOn: 実行場所
+yourHosts: 自前のビルドホスト
+clearFilter: 絞り込みを解除
+appFolder: アプリのフォルダ
+appFolderRoot: リポジトリのルート
+packagesFor: パッケージの用途
+forDevices: 直接インストール
+forStore: アプリストア
+noMachine: ビルドマシンがまだありません
+noMachineBody: ビルドするには、ウェブで接続してください。
+safeToRepeat: もう一度お試しください。ビルドが二重に始まることはありません。
+
+# Usage
+usage: 使用状況
+plan: プラン
+creditsExtra: 追加クレジット
+resetsOn: リセット日
+day: "{day, date, medium}"
+left: 残り
+used: 使用済み
+reserved: 予約中
+
+# Settings
+settings: 設定
+demo: デモ
+leaveDemo: デモを終了
+language: 言語
+appearance: 外観
+followSystem: システム
+light: ライト
+dark: ダーク
+version: バージョン {version}
+signOut: サインアウト
+signOutTitle: サインアウトしますか？
+signOutBody: アプリがこのデバイスに保存したデータは消去されます。
+devices: サインイン済みデバイス
+thisDevice: このデバイス
+lastUsed: 最終使用：{when}
+endSessionTitle: "{name} をサインアウトしますか？"
+deleteAccount: アカウントを削除
+deletePersonal: 個人用ワークスペース
+deletePersonalBody: ビルド、ログ、パッケージ、署名用の認証情報が削除されます。
+deleteTeams: チーム
+deleteTeamsBody: すべてのチームから脱退します。チームで開始したビルドは、あなたの名前とともに残ります。
+deleteCredits: プリペイドクレジット
+deleteCreditsBody: 個人用ワークスペースの分は失われます。
+deleteForever: この操作は取り消せません。
+deleteExport: ブラウザでデータを書き出す
+deleteTitle: "アカウント {name} を削除しますか？"
+delete: 削除
+deleted: アカウントを削除しました
+
+# What went wrong
+errorUnreachable: サーバーに接続できません。
+errorTimeout: サーバーの応答に時間がかかりすぎました。
+errorNotAServer: このアドレスには NSGo Cloud のサーバーがありません。
+errorServer: サーバーで問題が発生しました。
+errorServerRequest: サーバーで問題が発生しました（{request}）。
+errorSignedOut: サインインの有効期限が切れました。もう一度サインインしてください。
+errorForbidden: このワークスペースでのあなたの役割では、この操作はできません。
+errorNotFound: 存在しないか、表示する権限がありません。
+errorInvalid: サーバーがこの値を受け付けませんでした。
+errorSuspended: このワークスペースは停止中のため、ビルドを開始できません。
+errorNotIncluded: このワークスペースではビルドできません。
+errorNoCredits: ワークスペースのクレジットが残っていません。
+errorNoBuilds: ワークスペースの今月のビルド数が残っていません。
+errorTooNew: GitHub アカウントが新しすぎるため、ビルドを開始できません。
+errorTarget: 現在、このターゲットをビルドできるマシンがありません。
+errorRef: このブランチまたはタグは存在しません。
+errorSigning: パッケージに署名できません。管理者がウェブで署名を設定できます。
+errorOldNSGo: アプリが使う NSGo のバージョンが古すぎます。go.mod の NSGo を更新してください。
+errorTerms: 規約が変更されました。先にウェブでサインインし、同意してください。
+errorRefAmbiguous: 同じ名前のブランチとタグがあります。名前の前に refs/heads/ または refs/tags/ を付けてください。
+errorGitHub: リポジトリへのアクセス権を GitHub で確認できませんでした。
+errorAlreadyEnded: ビルドはすでに終了しています。
+errorChanged: その間に内容が変わりました。確認してもう一度お試しください。
+errorLastOwner: "{names} のオーナーはあなただけです。先にほかの人をオーナーにするか、ワークスペースを削除してください。"
+errorSubscription: 個人用ワークスペースのサブスクリプションが残っています。先に終了する必要があります。
+errorAccountInUse: アカウントにエージェント、クラウドアカウント、またはジョブが残っています。先にウェブで削除してください。
+errorRateLimited: "{minutes, plural, other {リクエストが多すぎます。# 分後にもう一度お試しください。}}"
+errorOutdated: サーバーが、このアプリの新しいバージョンを必要としています。
+
+# Publishing
+projects: プロジェクト
+releases: リリース
+connectStores: ストアとの接続を管理
+releaseEmpty: リリースはまだありません
+releaseSetup: ウェブでアプリを接続し、v1.2.3 のようなバージョンタグをプッシュしてください。
+releasePending: 提出待ち
+releaseSubmitting: 審査に提出中
+releaseSubmitted: 審査に提出済み
+releaseUnknown: ストアの管理画面で提出状況を確認
+releaseStopped: 公開を停止
+releaseDuplicate: 実行済み
+releaseFailed: パッケージと認可を確認
+connectedApps: 接続済みのアプリ
+publishingUnavailable: このサーバーでは、ストアへの公開が有効になっていません。
+buildOnly: 提出せずにパッケージをビルド

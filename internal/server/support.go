@@ -13,7 +13,9 @@ type supportView struct{ config.Support }
 func (s *Server) support() supportView { return supportView{s.cfg.Support} }
 
 // Any reports whether a page has something to link to.
-func (v supportView) Any() bool { return v.Support.Email != "" || v.Support.TermsURL != "" || v.Support.PrivacyURL != "" }
+func (v supportView) Any() bool {
+	return v.Support.Email != "" || v.Support.TermsURL != "" || v.Support.PrivacyURL != ""
+}
 
 // Mail returns the address of a message to the operator, or nothing without a support address.
 func (v supportView) Mail(subject string) string {

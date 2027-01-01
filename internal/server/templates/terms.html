@@ -2,14 +2,14 @@
 {{$page := .TermsPage}}{{$form := $page.Form}}
 <div class="gate centered" id="terms">
 <svg class="mark" aria-hidden="true"><use href="/static/icons.svg#mark"/></svg>
-<h1>{{if $page.Again}}The terms have changed{{else}}Terms of {{.Brand}}{{end}}</h1>
-<p>Version {{$page.Version}}</p>
+<h1>{{if $page.Again}}{{t "The terms have changed"}}{{else}}{{t "Terms of {brand}" .Brand}}{{end}}</h1>
+<p>{{t "Version {version}" $page.Version}}</p>
 {{with $form.Above "terms"}}{{template "refusal" .}}{{end}}
 <form method="post" action="/terms">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="version" value="{{$page.Version}}">
 {{template "accept" .}}
-<button class="btn primary big wide" type="submit">Continue</button>
+<button class="btn primary big wide" type="submit">{{t "Continue"}}</button>
 </form>
-<form class="hint" method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}">If you do not agree, you can <button class="as-link" type="submit">sign out</button> or <a href="/account">delete your account</a>.</form>
+<form class="hint" method="post" action="/logout"><input type="hidden" name="csrf" value="{{.CSRF}}">{{rich "If you do not agree, you can <button class=\"as-link\" type=\"submit\">sign out</button> or <a href=\"/account\">delete your account</a>."}}</form>
 </div>
 {{end}}

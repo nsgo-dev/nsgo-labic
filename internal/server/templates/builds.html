@@ -1,16 +1,16 @@
 {{define "content"}}
 {{$page := .BuildsPage}}{{$list := $page.List}}
 {{if $page.FirstVisit}}{{template "first-visit" .}}{{else}}
-<div class="head"><h1>Builds</h1><a class="btn" href="/releases">{{icon "git-commit-horizontal"}}Store releases</a>{{with $page.Composer}}<button type="button" class="btn quick-toggle" aria-expanded="true" aria-controls="new-build" hidden>Quick build{{icon "chevron-down" "s14"}}</button>{{end}}</div>
+<div class="head"><h1>{{t "Builds"}}</h1><a class="btn" href="/releases">{{icon "git-commit-horizontal"}}{{t "Store releases"}}</a>{{with $page.Composer}}<button type="button" class="btn quick-toggle" aria-expanded="true" aria-controls="new-build" hidden>{{t "Quick build"}}{{icon "chevron-down" "s14"}}</button>{{end}}</div>
 {{with $page.First}}{{if not .NeedsPlan}}{{template "first-steps" .}}{{end}}{{end}}
 {{with $page.Composer}}{{template "composer" (args "New" . "Page" $)}}{{end}}
 {{if or $page.Commits $list.Filtered $list.NewestURL}}{{template "filters" $list}}{{end}}
 {{if $page.Commits}}{{template "build-list" $page.Commits}}
-{{else}}<div class="empty" id="builds">{{if $list.Filtered}}No builds match.{{else}}No builds yet.{{end}}</div>{{end}}
+{{else}}<div class="empty" id="builds">{{if $list.Filtered}}{{t "No builds match."}}{{else}}{{t "No builds yet."}}{{end}}</div>{{end}}
 {{if or $list.NewestURL $list.OlderURL}}
-<nav class="pages" aria-label="Pages of the list">
-  {{if $list.NewestURL}}<a class="btn small" href="{{$list.NewestURL}}">{{icon "arrow-left" "s14"}}Newest</a>{{end}}
-  {{if $list.OlderURL}}<a class="btn small" href="{{$list.OlderURL}}" rel="next">Older{{icon "arrow-right" "s14"}}</a>{{end}}
+<nav class="pages" aria-label="{{t "Pages of the list"}}">
+  {{if $list.NewestURL}}<a class="btn small" href="{{$list.NewestURL}}">{{icon "arrow-left" "s14"}}{{t "Newest"}}</a>{{end}}
+  {{if $list.OlderURL}}<a class="btn small" href="{{$list.OlderURL}}" rel="next">{{t "Older"}}{{icon "arrow-right" "s14"}}</a>{{end}}
 </nav>
 {{end}}
 {{end}}
@@ -21,24 +21,24 @@
 {{define "composer"}}
 {{$new := .New}}{{$page := .Page}}{{$form := $new.Form}}
 {{with $form.Above "new-build" "repository_id" "ref" "target"}}{{template "refusal" .}}{{end}}
-<form class="composer" id="new-build" method="post" action="/builds" data-minutes="{{$new.MaxMinutes}}" aria-label="Start a build">
+<form class="composer" id="new-build" method="post" action="/builds" data-minutes="{{$new.MaxMinutes}}" aria-label="{{t "Start a build"}}">
   <input type="hidden" name="csrf" value="{{$page.CSRF}}">
   <input type="hidden" name="workspace" value="{{$page.BuildsPage.Workspace.ID}}">
   <input type="hidden" name="form" value="composer">
-  <label class="field"><span>Repository</span><select name="repository" required data-branch-of="build-ref" {{$form.Invalid "new-build" "repository_id"}}>
-    {{range $new.Repos}}<option value="{{.ID}}" data-branch="{{.DefaultBranch}}"{{if eq .ID $new.Repository}} selected{{end}}>{{.FullName}}{{if .Private}} (private){{end}}</option>{{end}}
+  <label class="field"><span>{{t "Repository"}}</span><select name="repository" required data-branch-of="build-ref" {{$form.Invalid "new-build" "repository_id"}}>
+    {{range $new.Repos}}<option value="{{.ID}}" data-branch="{{.DefaultBranch}}"{{if eq .ID $new.Repository}} selected{{end}}>{{.FullName}}{{if .Private}} {{t "(private)"}}{{end}}</option>{{end}}
   </select></label>
-  <label class="field"><span>Branch, tag or commit</span><input class="mono" id="build-ref" name="ref" value="{{$new.Ref}}" required maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "new-build" "ref"}}></label>
+  <label class="field"><span>{{t "Branch, tag or commit"}}</span><input class="mono" id="build-ref" name="ref" value="{{$new.Ref}}" required maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "new-build" "ref"}}></label>
   <details class="menu">
-    <summary><span class="label">Targets</span><span class="selection"><span data-count>Choose targets</span>{{icon "chevron-down" "s14"}}</span></summary>
+    <summary><span class="label">{{t "Targets"}}</span><span class="selection"><span data-count>{{t "Choose targets"}}</span>{{icon "chevron-down" "s14"}}</span></summary>
     <div class="pop">{{template "targets" (args "Grid" $new.Grid "Rates" false)}}
-      <p class="err" data-target-error aria-live="polite" tabindex="-1" hidden></p><div class="target-tools"><button type="button" class="btn plain" data-clear hidden>Clear selection</button><button type="button" class="btn" data-done hidden>Done</button></div>
+      <p class="err" data-target-error aria-live="polite" tabindex="-1" hidden></p><div class="target-tools"><button type="button" class="btn plain" data-clear hidden>{{t "Clear selection"}}</button><button type="button" class="btn" data-done hidden>{{t "Done"}}</button></div>
     </div>
   </details>
   <div class="end">
-    <span class="cost" data-reserves hidden>Up to <b data-reserved></b> credits</span>
-    <button type="submit" class="btn plain" formaction="/builds/new" formnovalidate>More options</button>
-    <button class="btn primary" type="submit"><span data-start>Start build</span></button>
+    <span class="cost" data-reserves hidden>{{rich "Up to <b data-reserved></b> credits"}}</span>
+    <button type="submit" class="btn plain" formaction="/builds/new" formnovalidate>{{t "More options"}}</button>
+    <button class="btn primary" type="submit"><span data-start>{{t "Start build"}}</span></button>
   </div>
 </form>
 {{with $form.At "new-build" "repository_id"}}{{template "field-error" .}}{{end}}{{with $form.At "new-build" "ref"}}{{template "field-error" .}}{{end}}{{with $form.At "new-build" "target"}}{{template "field-error" .}}{{end}}
@@ -47,15 +47,15 @@
 {{define "filters"}}
 {{$list := .}}
 <div class="bar">
-  <a class="status" href="{{.StatusURL ""}}"{{if not .Status}} aria-current="true"{{end}}>All</a>
+  <a class="status" href="{{.StatusURL ""}}"{{if not .Status}} aria-current="true"{{end}}>{{t "All"}}</a>
   {{range .Statuses}}<a class="status" href="{{$list.StatusURL .}}"{{if eq (print .) $list.Status}} aria-current="true"{{end}}>{{state .}}</a>
   {{end}}
-  <form method="get" action="/builds" data-auto aria-label="Filter builds">
-    <span class="pick by-status"><select name="status" aria-label="State"><option value="">All states</option>{{range .Statuses}}<option value="{{.}}"{{if eq (print .) $list.Status}} selected{{end}}>{{word .}}</option>{{end}}</select></span>
-    <span class="pick"><select name="repository" aria-label="Repository"><option value="">Repository</option>{{range .Repositories}}<option value="{{.ID}}"{{if eq .ID $list.Repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select></span>
-    <span class="pick"><select name="target" aria-label="Target"><option value="">Target</option>{{range .Targets}}<option value="{{.ID}}"{{if eq .ID $list.Target}} selected{{end}}>{{.Label}}</option>{{end}}</select></span>
-    <button class="btn small" type="submit">Apply</button>
-    {{if $list.Filtered}}<a class="btn plain small" href="/builds">Clear filters</a>{{end}}
+  <form method="get" action="/builds" data-auto aria-label="{{t "Filter builds"}}">
+    <span class="pick by-status"><select name="status" aria-label="{{t "State"}}"><option value="">{{t "All states"}}</option>{{range .Statuses}}<option value="{{.}}"{{if eq (print .) $list.Status}} selected{{end}}>{{word .}}</option>{{end}}</select></span>
+    <span class="pick"><select name="repository" aria-label="{{t "Repository"}}"><option value="">{{t "Repository"}}</option>{{range .Repositories}}<option value="{{.ID}}"{{if eq .ID $list.Repository}} selected{{end}}>{{.FullName}}</option>{{end}}</select></span>
+    <span class="pick"><select name="target" aria-label="{{t "Target"}}"><option value="">{{t "Target"}}</option>{{range .Targets}}<option value="{{.ID}}"{{if eq .ID $list.Target}} selected{{end}}>{{t .Label}}</option>{{end}}</select></span>
+    <button class="btn small" type="submit">{{t "Apply"}}</button>
+    {{if $list.Filtered}}<a class="btn plain small" href="/builds">{{t "Clear filters"}}</a>{{end}}
   </form>
 </div>
 {{end}}
@@ -63,18 +63,18 @@
 {{define "build-list"}}
 <table class="builds" id="builds">
 <colgroup><col class="c-src"><col><col class="c-state"><col class="c-dur"><col class="c-cred"><col class="c-when"></colgroup>
-<thead><tr><th scope="col">Commit</th><th scope="col" class="go">Target</th><th scope="col">State</th><th scope="col" class="num">Duration</th><th scope="col" class="num cred">Credits</th><th scope="col" class="num">Started (UTC)</th></tr></thead>
+<thead><tr><th scope="col">{{t "Commit"}}</th><th scope="col" class="go">{{t "Target"}}</th><th scope="col">{{t "State"}}</th><th scope="col" class="num">{{t "Duration"}}</th><th scope="col" class="num cred">{{t "Credits"}}</th><th scope="col" class="num">{{t "Started (UTC)"}}</th></tr></thead>
 {{range .}}{{$group := .}}
-{{with .Day}}<tbody class="day"><tr><th colspan="6" scope="rowgroup"><time datetime="{{.Format "2006-01-02"}}">{{.Format "Monday, 2 January"}}</time></th></tr></tbody>{{end}}
+{{with .Day}}<tbody class="day"><tr><th colspan="6" scope="rowgroup"><time datetime="{{.Format "2006-01-02"}}">{{dated . "Monday, 2 January"}}</time></th></tr></tbody>{{end}}
 <tbody>
 {{range $i, $build := .Builds}}
 <tr{{if eq (len $group.Builds) 1}} class="solo"{{end}}>
 {{if not $i}}<th class="src" rowspan="{{len $group.Builds}}" scope="rowgroup"><b>{{icon $group.Icon}}{{$group.Name}}</b><small>{{$group.Repository}} <span class="mono">{{short $group.CommitSHA}}</span></small></th>{{end}}
-<td class="go"><a href="/builds/{{.ID}}">{{tile .Target "m"}}<span>{{target .Target}}</span> <span class="no mono">#{{.Number}}</span>{{if .Channel}}<span class="tag">App {{.Channel}}</span>{{end}}{{if .Signed}}<span class="shield" title="Signed">{{icon "shield-check"}}<span class="sr">Signed</span></span>{{end}}{{with .SigningNote}}<span class="lacks">{{.}}</span>{{end}}</a></td>
-<td class="state">{{state .Status}}{{with .Wait}}<span class="wait">{{.}}</span>{{end}}</td>
+<td class="go"><a href="/builds/{{.ID}}">{{tile .Target "m"}}<span>{{target .Target}}</span> <span class="no mono">#{{.Number}}</span>{{if .Channel}}<span class="tag">{{t "App store"}}</span>{{end}}{{if .Signed}}<span class="shield" title="{{t "Signed"}}">{{icon "shield-check"}}<span class="sr">{{t "Signed"}}</span></span>{{end}}{{with .SigningNote}}<span class="lacks">{{t .}}</span>{{end}}</a></td>
+<td class="state">{{state .Status}}{{with .Wait}}<span class="wait">{{t .}}</span>{{end}}</td>
 <td class="num mono dur">{{with .Duration}}{{.}}{{end}}{{if .SoFar}}<span data-seconds="{{.Seconds}}">{{.SoFar}}</span>{{end}}</td>
 <td class="num mono cred dim">{{if .Status.Ended}}{{commas .BilledCredits}}{{end}}</td>
-{{if not $i}}<td class="when" rowspan="{{len $group.Builds}}">{{clock .CreatedAt}}<small>{{.CreatedBy}}{{if .OnPush}}, push{{end}}</small></td>{{end}}
+{{if not $i}}<td class="when" rowspan="{{len $group.Builds}}">{{clock .CreatedAt}}<small>{{.CreatedBy}}{{if .OnPush}}{{t ", push"}}{{end}}</small></td>{{end}}
 </tr>
 {{end}}
 </tbody>
@@ -87,38 +87,38 @@
 {{$page := .BuildsPage}}{{$plan := $page.Plan}}{{$first := $page.First}}{{$step := $first.Step}}
 <section class="hello" id="first-steps">
 <div>
-<h1>Your first package</h1>
+<h1>{{t "Your first package"}}</h1>
 <ol class="track">
-{{if $first.NeedsPlan}}<li aria-current="step"><span class="n" aria-hidden="true">1</span><div><h2>Choose a plan</h2>
-<p>Team workspaces need a paid plan to build.{{if not .Shell.IsOwner}} An owner of this workspace can choose one.{{end}}</p>
-{{if .Shell.IsOwner}}<div class="do"><a class="btn primary big" href="/billing#plans">{{icon "credit-card"}}Billing</a></div>{{end}}</div></li>
-{{end}}<li{{if eq $step 1}} aria-current="step"{{else if $first.Connected}} class="done"{{end}}><span class="n" aria-hidden="true">{{if $first.Connected}}{{icon "check"}}{{else}}{{$first.Number 1}}{{end}}</span><div><h2>Connect a repository</h2>
-{{if and (eq $step 1) $first.Waiting}}<p>Turn on the repositories that you build.</p>
-<div class="do"><a class="btn primary big" href="/repositories">{{icon "github"}}Choose repositories</a></div>{{else if eq $step 1}}<p>The GitHub App reads the repositories that you choose. It cannot change code.</p>
-<div class="do"><a class="btn primary big" href="/install">{{icon "github"}}Install the GitHub App</a><form method="post" action="/repositories/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn big" type="submit">{{icon "refresh-cw"}}Refresh</button></form></div>{{end}}</div></li>
-<li{{if eq $step 2}} aria-current="step"{{end}}><span class="n" aria-hidden="true">{{$first.Number 2}}</span><div><h2>Start a build</h2>
-{{if eq $step 2}}<p>Pick a repository and its targets. Each target gets a machine of its own.</p>
-<div class="do"><a class="btn primary big" href="/builds/new">{{icon "plus"}}New build</a><a class="btn big" href="/repositories">Repositories</a></div>{{end}}</div></li>
-<li><span class="n" aria-hidden="true">{{$first.Number 3}}</span><div><h2>Download the packages</h2></div></li>
+{{if $first.NeedsPlan}}<li aria-current="step"><span class="n" aria-hidden="true">1</span><div><h2>{{t "Choose a plan"}}</h2>
+<p>{{t "Team workspaces need a paid plan to build."}}{{if not .Shell.IsOwner}}{{gap}}{{t "An owner of this workspace can choose one."}}{{end}}</p>
+{{if .Shell.IsOwner}}<div class="do"><a class="btn primary big" href="/billing#plans">{{icon "credit-card"}}{{t "Billing"}}</a></div>{{end}}</div></li>
+{{end}}<li{{if eq $step 1}} aria-current="step"{{else if $first.Connected}} class="done"{{end}}><span class="n" aria-hidden="true">{{if $first.Connected}}{{icon "check"}}{{else}}{{$first.Number 1}}{{end}}</span><div><h2>{{t "Connect a repository"}}</h2>
+{{if and (eq $step 1) $first.Waiting}}<p>{{t "Turn on the repositories that you build."}}</p>
+<div class="do"><a class="btn primary big" href="/repositories">{{icon "github"}}{{t "Choose repositories"}}</a></div>{{else if eq $step 1}}<p>{{t "The GitHub App reads the repositories that you choose. It cannot change code."}}</p>
+<div class="do"><a class="btn primary big" href="/install">{{icon "github"}}{{t "Install the GitHub App"}}</a><form method="post" action="/repositories/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn big" type="submit">{{icon "refresh-cw"}}{{t "Refresh"}}</button></form></div>{{end}}</div></li>
+<li{{if eq $step 2}} aria-current="step"{{end}}><span class="n" aria-hidden="true">{{$first.Number 2}}</span><div><h2>{{t "Start a build"}}</h2>
+{{if eq $step 2}}<p>{{t "Pick a repository and its targets. Each target gets a machine of its own."}}</p>
+<div class="do"><a class="btn primary big" href="/builds/new">{{icon "plus"}}{{t "New build"}}</a><a class="btn big" href="/repositories">{{t "Repositories"}}</a></div>{{end}}</div></li>
+<li><span class="n" aria-hidden="true">{{$first.Number 3}}</span><div><h2>{{t "Download the packages"}}</h2></div></li>
 </ol>
 </div>
 {{template "scene"}}
 </section>
 {{if not $first.NeedsPlan}}<dl class="offer">
-<div><dt>Plan</dt><dd>{{$plan.Name}}</dd></div>
-{{if ge $plan.Credits 0}}<div><dt>Credits a month</dt><dd>{{commas $plan.Credits}}</dd></div>{{end}}
-{{if ge $plan.Builds 0}}<div><dt>Builds a month</dt><dd>{{commas $plan.Builds}}</dd></div>{{end}}
-<div><dt>Builds at a time</dt><dd>{{$plan.Concurrency}}</dd></div>
-<div><dt>Longest build</dt><dd>{{$plan.MaxMinutes}} min</dd></div>
-<div><dt>Repositories</dt><dd>{{if $plan.Private}}Public and private{{else}}Public{{end}}</dd></div>
+<div><dt>{{t "Plan"}}</dt><dd>{{$plan.Name}}</dd></div>
+{{if ge $plan.Credits 0}}<div><dt>{{t "Credits a month"}}</dt><dd>{{commas $plan.Credits}}</dd></div>{{end}}
+{{if ge $plan.Builds 0}}<div><dt>{{t "Builds a month"}}</dt><dd>{{commas $plan.Builds}}</dd></div>{{end}}
+<div><dt>{{t "Builds at a time"}}</dt><dd>{{$plan.Concurrency}}</dd></div>
+<div><dt>{{t "Longest build"}}</dt><dd>{{t "{maxMinutes} min" $plan.MaxMinutes}}</dd></div>
+<div><dt>{{t "Repositories"}}</dt><dd>{{if $plan.Private}}{{t "Public and private"}}{{else}}{{t "Public"}}{{end}}</dd></div>
 </dl>{{end}}
 {{end}}
 
 {{define "first-steps"}}
 {{$step := .Step}}
-<section class="strip" id="first-steps"><h2>Your first package</h2><ol>
-<li{{if .Connected}} class="done"{{else}} aria-current="step"{{end}}><span class="n" aria-hidden="true">{{if .Connected}}{{icon "check" "s14"}}{{else}}1{{end}}</span>{{if .Connected}}<span>Repository connected</span>{{else}}<a class="link" href="/repositories">Connect a repository</a>{{end}}</li>
-<li{{if eq $step 2}} aria-current="step"{{else if eq $step 3}} class="done"{{end}}><span class="n" aria-hidden="true">{{if eq $step 3}}{{icon "check" "s14"}}{{else}}2{{end}}</span><a class="link" href="/builds/{{.Latest.ID}}">Build #{{.Latest.Number}}</a> {{state .Latest.Status}}</li>
-<li{{if eq $step 3}} aria-current="step"{{end}}><span class="n" aria-hidden="true">3</span><span>Download the packages</span></li>
+<section class="strip" id="first-steps"><h2>{{t "Your first package"}}</h2><ol>
+<li{{if .Connected}} class="done"{{else}} aria-current="step"{{end}}><span class="n" aria-hidden="true">{{if .Connected}}{{icon "check" "s14"}}{{else}}1{{end}}</span>{{if .Connected}}<span>{{t "Repository connected"}}</span>{{else}}<a class="link" href="/repositories">{{t "Connect a repository"}}</a>{{end}}</li>
+<li{{if eq $step 2}} aria-current="step"{{else if eq $step 3}} class="done"{{end}}><span class="n" aria-hidden="true">{{if eq $step 3}}{{icon "check" "s14"}}{{else}}2{{end}}</span><a class="link" href="/builds/{{.Latest.ID}}">{{t "Build #{number}" .Latest.Number}}</a> {{state .Latest.Status}}</li>
+<li{{if eq $step 3}} aria-current="step"{{end}}><span class="n" aria-hidden="true">3</span><span>{{t "Download the packages"}}</span></li>
 </ol></section>
 {{end}}

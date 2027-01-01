@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/mail"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -30,7 +31,7 @@ func newCodeLimiter() *rateLimiter {
 }
 
 // setEmail sends a code to an address. The address gets nothing else before the user enters the code.
-func (s *Server) setEmail(ctx context.Context, user store.User, address string) error {
+func (s *Server) setEmail(ctx context.Context, user store.User, address string, lang i18n.Lang) error {
 	if s.mailer == nil {
 		return refuse(cloudapi.CodeNotFound, "This deployment sends no email.")
 	}
@@ -45,16 +46,19 @@ func (s *Server) setEmail(ctx context.Context, user store.User, address string) 
 	}
 	code, brand := rand.Text()[:8], oneLine(s.cfg.Brand)
 	err = s.mailer.Send(ctx, mail.Message{
-		ID: "code-" + rand.Text(), To: address, Subject: "Confirm your email address for " + brand,
-		Body: "The GitHub account " + user.Login + " wants messages from " + brand + " at this address. Enter this code on your account page within 30 minutes to confirm it:\n\n" +
-			code + "\n\nIf this was not you, ignore this message. No other message follows.\n",
+		ID: "code-" + rand.Text(), To: address, Subject: lang.Plain("Confirm your email address for {brand}", brand),
+		Body: lang.Plain("The GitHub account {login} wants messages from {brand} at this address. Enter this code on your account page within 30 minutes to confirm it:", user.Login, brand) + "\n\n" +
+			code + "\n\n" + lang.Plain("If this was not you, ignore this message. No other message follows.") + "\n",
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "send email code failed", "user", user.ID, "error", err)
 		return refuse(cloudapi.CodeMailUnsent, "The code could not be sent. Check the address and try again.")
 	}
 	// After the message, so the page never asks for a code that was not sent.
-	return s.store.SetPendingEmail(ctx, user.ID, address, hashToken(code), s.now().Add(emailCodeTTL))
+	if err := s.store.SetPendingEmail(ctx, user.ID, address, hashToken(code), s.now().Add(emailCodeTTL)); err != nil {
+		return err
+	}
+	return s.store.SetMailLanguage(ctx, user.ID, string(lang))
 }
 
 func (s *Server) confirmEmail(ctx context.Context, user store.User, code string) error {
@@ -68,7 +72,7 @@ func (s *Server) confirmEmail(ctx context.Context, user store.User, code string)
 
 func (s *Server) handleSetEmail(w http.ResponseWriter, r *http.Request) {
 	s.changeEmail(w, r, "email", func(ctx context.Context, user store.User) error {
-		return s.setEmail(ctx, user, strings.TrimSpace(r.PostFormValue("address")))
+		return s.setEmail(ctx, user, strings.TrimSpace(r.PostFormValue("address")), s.languageOf(r))
 	})
 }
 

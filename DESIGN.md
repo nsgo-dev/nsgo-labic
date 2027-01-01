@@ -54,7 +54,7 @@ All text pairs reach 4.5:1 in both themes, `--ink-3` on `--hover` included. Chec
 
 ## Type
 
-Geist for everything, Geist Mono for what a machine wrote: commit ids, file names, checksums, log lines, variable names. Both are variable fonts under the SIL Open Font License, served from `/static`. Text in scripts they do not cover falls back to the system's font.
+Geist for everything, Geist Mono for what a machine wrote: commit ids, file names, checksums, log lines, variable names. Both are variable fonts under the SIL Open Font License, served from `/static`. Chinese and Japanese use the system's font, without tracking in headings.
 
 | Role | Size / line | Weight | Tracking |
 |---|---|---|---|
@@ -131,10 +131,23 @@ Rules that only one area needs go into the sheet of that area. A part that two a
 
 A page with `alone: true` in `consolePages` has no side bar even for people who are signed in. The terms are one: until someone accepts them, the rest of the console is closed.
 
+### Languages
+
+Pages and messages by email are in English, Simplified Chinese and Japanese. The pages of operators, build logs and the command line tool are English.
+
+- The English text is the key: `{{t "Delete {name}" .Name}}` in a template, `lang.T("Delete {name}", name)` in code. The values stand in the order of the English text. `internal/i18n/locales/*.yaml` has the other languages, and a text without a translation stays English.
+- What is stored or sent in English, such as the reason of a build, the answer to a form or a message by email, is translated when it is shown. Its key is under `patterns`, which are also found by a text that has its values already. Keep a pattern out that could match what a person wrote.
+- `{n}` is a number, and a value with `!`, such as `{reason!}`, is translated itself.
+- A text with markup goes through `rich`, which escapes its values. A link in it is `<a{link}>` with `(link "/address")`.
+- Write whole sentences, never parts that code joins: their order differs between languages. Between two sentences of a template stands `{{gap}}`.
+- The language is the one of the address, then the one chosen in the menu, then the browser's. The first page and the prices have an address in every language, such as `/ja/pricing`; the others have one address.
+- Tests fail for a text without a translation and for a translation that nothing says. `LABIC_PAGES_LANG=ja` captures the pages in a language.
+
 ### What templates can call
 
 | Call | Gives |
 |---|---|
+| `{{t "Open {name}" .Name}}`, `{{rich "<b>{n}</b> left" .N}}` | A text in the language of the page, without and with markup |
 | `{{icon "tag"}}`, `{{icon "x" "s14"}}` | A symbol, with classes. Hidden from screen readers |
 | `{{tile "windows_x64" "m"}}` | The tile of a system or of a target's system. Hidden from screen readers |
 | `{{state .Status}}` | The glyph and the word of a state |
@@ -276,7 +289,7 @@ A refused form is shown again on the page it is on, with what was typed. The pag
 
 **List by day** (`tbody.day`). Jobs and events have one head for each day, so their rows show only the time.
 
-**Public pages** (`site.html`). A bar with the mark, the pages and Sign in, and the theme at the foot. Parts are separated by a line and start with an `h2` of 22. The cloud stands beside the headline of the first page and shows only systems that are offered. The prices are columns that share one list of names, and on phones a box for each plan. The docs have their pages at the left, 680 of text, and the parts of the page at the right; on phones the pages are tabs.
+**Public pages** (`site.html`). A bar with the mark, the pages and Sign in, and the languages and the theme at the foot. Parts are separated by a line and start with an `h2` of 22. The cloud stands beside the headline of the first page and shows only systems that are offered. The prices are columns that share one list of names, and on phones a box for each plan. The docs have their pages at the left, 680 of text, and the parts of the page at the right; on phones the pages are tabs.
 
 **Empty list** (`.empty`). One line and the action that fills the list, in the place of the list.
 
@@ -297,7 +310,7 @@ Repositories           /repositories: connect, refresh, pause, results on commit
 Billing                /billing: usage, prepaid credits, plans
 ---
 credits of the month   leads to Billing
-[account]              Account, Devices, Runner service, theme, Sign out
+[account]              Account, Devices, Runner service, theme, language, Sign out
 ```
 
 - **Workspace switch**: names the workspace on every page. Its menu is one form in which each workspace is a submit button, so it works without a script, and it returns to the page if the person may open it in the other workspace. From the page of a build or of a new build it leads to the builds of the other workspace. A link to a build opens it whichever workspace is selected, and the page names the one it belongs to.

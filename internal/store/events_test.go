@@ -406,6 +406,8 @@ func testNotifications(t *testing.T, st Store) {
 	for role := range people {
 		confirm(role)
 	}
+	c.must(st.SetMailLanguage(c.ctx, people["admin"], "ja"))
+	c.must(st.SetMailLanguage(c.ctx, c.user.ID+1000, "ja"))
 	// Two servers find the event at once.
 	var wg sync.WaitGroup
 	for range 4 {
@@ -426,6 +428,9 @@ func testNotifications(t *testing.T, st Store) {
 	// One is sent, one is tried again, and the process that had the last one stopped.
 	at := func(address string) Notification {
 		return first[slices.IndexFunc(first, func(n Notification) bool { return n.Address == address })]
+	}
+	if at("admin@example.com").Language != "ja" || at("owner@example.com").Language != "" {
+		t.Fatalf("languages = %+v", first)
 	}
 	c.must(st.EndNotification(c.ctx, at("owner@example.com").ID, true, c.now))
 	c.must(st.RetryNotification(c.ctx, at("admin@example.com").ID, c.now.Add(time.Hour)))

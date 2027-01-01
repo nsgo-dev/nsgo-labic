@@ -30,6 +30,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/gcp"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/launcher"
 	"github.com/nsgo-dev/nsgo-labic/internal/secretbox"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -56,7 +57,7 @@ type Server struct {
 	gcp              gcp.Client
 	box              *secretbox.Box
 	now              func() time.Time
-	pages            map[string]*template.Template
+	pages            map[string]map[i18n.Lang]*template.Template
 	specs            map[string]pageSpec
 	docs             map[string]siteDoc
 	legal            []siteDoc
@@ -132,7 +133,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		box:              box,
 		now:              time.Now,
 		started:          time.Now(),
-		pages:            map[string]*template.Template{},
+		pages:            map[string]map[i18n.Lang]*template.Template{},
 		specs:            map[string]pageSpec{},
 		agents:           newAgentHub(limits.MaxStreams),
 		enrollLimiter:    newRateLimiter(limits.EnrollPerMinute, agentBurst(limits.EnrollPerMinute), 4096),
@@ -167,6 +168,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.handleRoot)
+	mux.HandleFunc("POST /language", s.handleLanguage)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
 	mux.HandleFunc("GET /readyz", s.handleReady)
 	mux.HandleFunc("GET /login", s.handleLoginPage)
@@ -309,6 +311,12 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	}
 	if cfg.Builds.Site != "" {
 		mux.HandleFunc("GET /pricing", s.handlePricing)
+		for _, lang := range i18n.All {
+			if lang != i18n.English {
+				mux.HandleFunc("GET "+lang.Path()+"/{$}", inLanguage(lang, s.handleHome))
+				mux.HandleFunc("GET "+lang.Path()+"/pricing", inLanguage(lang, s.handlePricing))
+			}
+		}
 		mux.HandleFunc("GET /docs", s.handleDocs)
 		mux.HandleFunc("GET /docs/{page}", s.handleDocs)
 	}
@@ -349,6 +357,8 @@ func securityHeaders(next http.Handler, https bool) http.Handler {
 
 type pageData struct {
 	Brand string
+	// Path is the page itself, to come back to after a change of the language.
+	Path string
 	// Title is the text of the browser's tab, without the brand. The page's own title stands for an empty one.
 	Title string
 	// Styles are the style sheets of the page besides app.css.
@@ -395,12 +405,17 @@ type pageData struct {
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, data pageData) {
-	tmpl, ok := s.pages[page]
+	lang := s.languageOf(r)
+	spec := s.specs[page]
+	if spec.operator {
+		// The pages for operators of runners are in English only.
+		lang = i18n.English
+	}
+	tmpl, ok := s.pages[page][lang]
 	if !ok {
 		http.Error(w, "unknown page", http.StatusInternalServerError)
 		return
 	}
-	spec := s.specs[page]
 	data.Brand = s.cfg.Brand
 	data.Edition = string(s.cfg.Edition)
 	data.CloudEnabled = s.cfg.CloudEnabled
@@ -410,6 +425,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, dat
 	if data.Title == "" {
 		data.Title = spec.title
 	}
+	data.Title, data.Path = lang.T(data.Title), pagePath(r)
 	data.Styles = append(data.Styles, spec.styles...)
 	if data.User != nil && data.Site == nil && !spec.alone {
 		data.Shell = s.shellOf(r, *data.User, spec.operator)

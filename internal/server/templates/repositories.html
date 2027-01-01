@@ -1,30 +1,30 @@
 {{define "content"}}
 {{$page := .Repositories}}{{$form := $page.Form}}{{$statuses := and .CommitStatus $page.Joined}}
-<div class="head"><h1>Repositories</h1><div class="head-actions">
-<form method="post" action="/repositories/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "refresh-cw"}}Refresh</button></form>
-<a class="btn primary" href="/install">{{icon "github"}}Connect on GitHub</a>
+<div class="head"><h1>{{t "Repositories"}}</h1><div class="head-actions">
+<form method="post" action="/repositories/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "refresh-cw"}}{{t "Refresh"}}</button></form>
+<a class="btn primary" href="/install">{{icon "github"}}{{t "Connect on GitHub"}}</a>
 </div></div>
-{{if $page.InstallRequested}}<div class="note" role="status">{{icon "clock"}}<div>An owner of the organization must approve the installation on GitHub. Then refresh the list.</div></div>{{end}}
-{{if $page.Waiting}}<div class="note" role="status">{{icon "lock"}}<div>{{.Brand}} can read every repository of an account. Turn on the ones that you build, and choose fewer under <a class="link" href="/install">Connect on GitHub</a>.</div></div>{{end}}
+{{if $page.InstallRequested}}<div class="note" role="status">{{icon "clock"}}<div>{{t "An owner of the organization must approve the installation on GitHub. Then refresh the list."}}</div></div>{{end}}
+{{if $page.Waiting}}<div class="note" role="status">{{icon "lock"}}<div>{{rich "{brand} can read every repository of an account. Turn on the ones that you build, and choose fewer under <a class=\"link\" href=\"/install\">Connect on GitHub</a>." .Brand}}</div></div>{{end}}
 {{with $form.Above "remove"}}{{template "refusal" .}}{{end}}{{with $form.Above "statuses"}}{{template "refusal" .}}{{end}}
 {{if $page.Rows}}
 <table class="t repos" id="repositories">
-<thead><tr><th scope="col">Repository</th>{{if $statuses}}<th scope="col">Results on commits for builds of</th>{{end}}<th scope="col">Active</th>{{if $page.CanManage}}<th scope="col"><span class="sr">Action</span></th>{{end}}</tr></thead>
+<thead><tr><th scope="col">{{t "Repository"}}</th>{{if $statuses}}<th scope="col">{{t "Results on commits for builds of"}}</th>{{end}}<th scope="col">{{t "Active"}}</th>{{if $page.CanManage}}<th scope="col"><span class="sr">{{t "Action"}}</span></th>{{end}}</tr></thead>
 <tbody>
 {{range $page.Rows}}{{$repo := .}}
 <tr>
-<td class="prime"><span class="with">{{icon "github"}}<span class="named"><a class="name" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{.FullName}}</a>{{if .Private}}<span class="tag">{{icon "lock"}}Private</span>{{end}}</span></span></td>
-{{if $statuses}}<td class="sub"{{if .Joined}} data-label="Results for builds of"{{end}}>{{if not .Joined}}<span class="dim">Not built in {{$page.Name}} yet</span>{{else if $page.CanManage}}<form class="pick bare" data-save method="post" action="/workspace/repositories/{{.ID}}/commit-statuses"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$page.Workspace}}"><select name="allowed" aria-label="Whose builds show results on commits of {{.FullName}}"><option value="false">People who can push</option><option value="true"{{if .CommitStatuses}} selected{{end}}>Everyone</option></select> <button class="btn small" type="submit">Save</button></form>{{else if .CommitStatuses}}Everyone{{else}}People who can push{{end}}</td>{{end}}
-<td class="on"{{if .Connected}} data-label="Active"{{end}}>{{if .Connected}}<form method="post" action="/repositories/{{.ID}}/active"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="active" value="{{if .Active}}false{{else}}true{{end}}"><button class="toggle" type="submit" role="switch" aria-checked="{{.Active}}" aria-label="{{if .Active}}Pause{{else}}Activate{{end}} {{.FullName}}"></button></form>{{else}}<span class="dim">Not connected by you</span>{{end}}</td>
-{{if $page.CanManage}}<td class="act">{{if .Joined}}<button class="btn small plain" type="button" popovertarget="remove-{{.ID}}" aria-label="Remove {{.FullName}}">Remove</button>
-<div class="dialog" id="remove-{{.ID}}" popover role="dialog" aria-labelledby="remove-title-{{.ID}}"><h2 id="remove-title-{{.ID}}">Remove {{.FullName}} from {{$page.Name}}?</h2><p>Its triggers and signing credentials in this workspace are deleted.</p>
-<form class="acts" method="post" action="/workspace/repositories/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$page.Workspace}}"><button class="btn" type="button" popovertarget="remove-{{.ID}}" popovertargetaction="hide">Cancel</button><button class="btn danger" type="submit">Remove</button></form></div>{{end}}</td>{{end}}
+<td class="prime"><span class="with">{{icon "github"}}<span class="named"><a class="name" href="https://github.com/{{.FullName}}" target="_blank" rel="noopener noreferrer">{{.FullName}}</a>{{if .Private}}<span class="tag">{{icon "lock"}}{{t "Private"}}</span>{{end}}</span></span></td>
+{{if $statuses}}<td class="sub"{{if .Joined}} data-label="{{t "Results for builds of"}}"{{end}}>{{if not .Joined}}<span class="dim">{{t "Not built in {name} yet" $page.Name}}</span>{{else if $page.CanManage}}<form class="pick bare" data-save method="post" action="/workspace/repositories/{{.ID}}/commit-statuses"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$page.Workspace}}"><select name="allowed" aria-label="{{t "Whose builds show results on commits of {fullName}" .FullName}}"><option value="false">{{t "People who can push"}}</option><option value="true"{{if .CommitStatuses}} selected{{end}}>{{t "Everyone"}}</option></select> <button class="btn small" type="submit">{{t "Save"}}</button></form>{{else if .CommitStatuses}}{{t "Everyone"}}{{else}}{{t "People who can push"}}{{end}}</td>{{end}}
+<td class="on"{{if .Connected}} data-label="{{t "Active"}}"{{end}}>{{if .Connected}}<form method="post" action="/repositories/{{.ID}}/active"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="active" value="{{if .Active}}false{{else}}true{{end}}"><button class="toggle" type="submit" role="switch" aria-checked="{{.Active}}" aria-label="{{if .Active}}{{t "Pause {repository}" .FullName}}{{else}}{{t "Activate {repository}" .FullName}}{{end}}"></button></form>{{else}}<span class="dim">{{t "Not connected by you"}}</span>{{end}}</td>
+{{if $page.CanManage}}<td class="act">{{if .Joined}}<button class="btn small plain" type="button" popovertarget="remove-{{.ID}}" aria-label="{{t "Remove {fullName}" .FullName}}">{{t "Remove"}}</button>
+<div class="dialog" id="remove-{{.ID}}" popover role="dialog" aria-labelledby="remove-title-{{.ID}}"><h2 id="remove-title-{{.ID}}">{{t "Remove {fullName} from {name}?" .FullName $page.Name}}</h2><p>{{t "Its triggers and signing credentials in this workspace are deleted."}}</p>
+<form class="acts" method="post" action="/workspace/repositories/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="workspace" value="{{$page.Workspace}}"><button class="btn" type="button" popovertarget="remove-{{.ID}}" popovertargetaction="hide">{{t "Cancel"}}</button><button class="btn danger" type="submit">{{t "Remove"}}</button></form></div>{{end}}</td>{{end}}
 </tr>
 {{end}}
 </tbody></table>
-{{if .BuildsEnabled}}<p class="hint below">Pausing a repository stops the builds that you and your triggers start. The GitHub App reads the code of connected repositories{{if .CommitStatus}} and writes the result of a build on its commit{{end}}. It cannot change code.</p>
-{{else}}<p class="hint below">Paused repositories do not accept new jobs or runner registrations. They keep their history.</p>{{end}}
+{{if .BuildsEnabled}}<p class="hint below">{{t "Pausing a repository stops the builds that you and your triggers start."}}{{gap}}{{if .CommitStatus}}{{t "The GitHub App reads the code of connected repositories and writes the result of a build on its commit. It cannot change code."}}{{else}}{{t "The GitHub App reads the code of connected repositories. It cannot change code."}}{{end}}</p>
+{{else}}<p class="hint below">{{t "Paused repositories do not accept new jobs or runner registrations. They keep their history."}}</p>{{end}}
 {{else}}
-<div class="empty">No repositories yet. If one is missing after the installation, refresh the list.</div>
+<div class="empty">{{t "No repositories yet. If one is missing after the installation, refresh the list."}}</div>
 {{end}}
 {{end}}
