@@ -37,6 +37,15 @@ func (c *Client) Price(ctx context.Context, id string) (Price, error) {
 	return price, err
 }
 
+// PortalActive reports whether the client's configuration of the customer portal can be used.
+func (c *Client) PortalActive(ctx context.Context) (bool, error) {
+	var configuration struct {
+		Active bool `json:"active"`
+	}
+	err := c.call(ctx, http.MethodGet, "/v1/billing_portal/configurations/"+url.PathEscape(c.portal), nil, "", &configuration)
+	return configuration.Active, err
+}
+
 // WebhookEndpoint is an address that receives events.
 type WebhookEndpoint struct {
 	URL string `json:"url"`

@@ -38,6 +38,7 @@ type Client struct {
 	base          string
 	live          bool
 	tax           bool
+	portal        string
 	http          *http.Client
 }
 
@@ -49,6 +50,8 @@ type Options struct {
 	Live bool
 	// Tax turns on Stripe Tax and collects addresses and tax ids.
 	Tax bool
+	// Portal is the configuration of the customer portal. Empty uses the account's default, which other products of the account share.
+	Portal string
 	// Base replaces the address of the Stripe API in tests.
 	Base string
 }
@@ -72,7 +75,7 @@ func New(o Options, hc *http.Client) (*Client, error) {
 	if base == "" {
 		base = "https://api.stripe.com"
 	}
-	return &Client{key: o.Key, webhookSecret: o.WebhookSecret, base: strings.TrimRight(base, "/"), live: o.Live, tax: o.Tax, http: hc}, nil
+	return &Client{key: o.Key, webhookSecret: o.WebhookSecret, base: strings.TrimRight(base, "/"), live: o.Live, tax: o.Tax, portal: o.Portal, http: hc}, nil
 }
 
 func (c *Client) call(ctx context.Context, method, path string, form url.Values, idempotencyKey string, into any) error {
@@ -263,7 +266,11 @@ func (c *Client) Payment(ctx context.Context, paymentIntent string) (Payment, er
 
 // Portal returns the address where the customer changes or cancels the plan.
 func (c *Client) Portal(ctx context.Context, customerID, returnURL string) (string, error) {
-	return c.redirect(ctx, "/v1/billing_portal/sessions", url.Values{"customer": {customerID}, "return_url": {returnURL}})
+	form := url.Values{"customer": {customerID}, "return_url": {returnURL}}
+	if c.portal != "" {
+		form.Set("configuration", c.portal)
+	}
+	return c.redirect(ctx, "/v1/billing_portal/sessions", form)
 }
 
 // Subscription is a subscription that still gives access.

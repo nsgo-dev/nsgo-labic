@@ -1,12 +1,16 @@
 package stripe
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -65,6 +69,28 @@ func TestParseEvent(t *testing.T) {
 	} {
 		if _, err := client.ParseEvent([]byte(payload), tc.header, tc.at); !errors.Is(err, ErrSignature) {
 			t.Errorf("%s = %v", name, err)
+		}
+	}
+}
+
+func TestPortalConfiguration(t *testing.T) {
+	var form url.Values
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.ParseForm()
+		form = r.PostForm
+		io.WriteString(w, `{"url":"https://billing.stripe.com/p/1"}`)
+	}))
+	defer api.Close()
+	for _, portal := range []string{"", "bpc_own"} {
+		client, err := New(Options{Key: "rk_test_x", Portal: portal, Base: api.URL}, api.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.Portal(context.Background(), "cus_1", "https://example.com/billing"); err != nil {
+			t.Fatal(err)
+		}
+		if form.Get("configuration") != portal || form.Has("configuration") != (portal != "") {
+			t.Fatalf("portal %q: form = %v", portal, form)
 		}
 	}
 }

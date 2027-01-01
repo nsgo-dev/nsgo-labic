@@ -76,6 +76,8 @@ type Builds struct {
 	StripeLive bool
 	// StripeTax lets Stripe Tax calculate tax in Checkout.
 	StripeTax bool
+	// StripePortal is the configuration of the customer portal, or empty for the account's default.
+	StripePortal string
 	// Mail is empty when no notifications are sent.
 	Mail BuildsMail
 }
@@ -340,6 +342,10 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 		}
 		b.StripeLive = getenv("LABIC_STRIPE_LIVE") == "true"
 		b.StripeTax = getenv("LABIC_STRIPE_TAX") == "true"
+		b.StripePortal = getenv("LABIC_STRIPE_PORTAL")
+		if b.StripePortal != "" && !strings.HasPrefix(b.StripePortal, "bpc_") {
+			return Builds{}, fmt.Errorf("LABIC_STRIPE_PORTAL must be the id of a customer portal configuration (bpc_)")
+		}
 		if b.StripeLive && !stripe.ValidKey(b.StripeKey, true) {
 			return Builds{}, fmt.Errorf("LABIC_STRIPE_LIVE=true needs a restricted live key (rk_live_)")
 		}

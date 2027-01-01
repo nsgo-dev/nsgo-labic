@@ -149,6 +149,7 @@ func TestBuildsConfig(t *testing.T) {
 		"full live key":            {"LABIC_STRIPE_KEY": "sk_live_x", "LABIC_STRIPE_LIVE": "true", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
 		"test key in live mode":    {"LABIC_STRIPE_KEY": "rk_test_x", "LABIC_STRIPE_LIVE": "true", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
 		"stripe without prices":    {"LABIC_STRIPE_KEY": "rk_test_x"},
+		"other stripe portal":      {"LABIC_STRIPE_KEY": "rk_test_x", "LABIC_STRIPE_PORTAL": "price_x", "LABIC_STRIPE_WEBHOOK_SECRET": "w", "LABIC_STRIPE_PRICE_STARTER": "a", "LABIC_STRIPE_PRICE_TEAM": "b", "LABIC_STRIPE_PRICE_CREDITS": "c"},
 		"incomplete bucket":        {"LABIC_BUILD_S3_BUCKET_URL": "https://s3.test/b"},
 		"plain http bucket": {"LABIC_BUILD_S3_BUCKET_URL": "http://s3.test/b", "LABIC_BUILD_S3_REGION": "auto",
 			"LABIC_BUILD_S3_ACCESS_KEY_ID": "id", "LABIC_BUILD_S3_SECRET_ACCESS_KEY": "secret"},

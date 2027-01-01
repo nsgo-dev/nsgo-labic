@@ -351,6 +351,17 @@ func (s *Server) applyStripeEvent(ctx context.Context, event stripe.Event) error
 	case "charge.refunded", "charge.dispute.created", "charge.dispute.closed":
 		return s.syncPayment(ctx, event.PaymentIntent)
 	case "radar.early_fraud_warning.created":
+		if event.PaymentIntent != "" {
+			payment, err := s.stripe.Payment(ctx, event.PaymentIntent)
+			if err != nil {
+				return err
+			}
+			if _, err := s.store.WorkspaceByStripeCustomer(ctx, payment.Customer); errors.Is(err, store.ErrNotFound) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+		}
 		// A refund now can prevent a dispute, and a person decides about it.
 		slog.WarnContext(ctx, "stripe reports a possibly fraudulent payment", "charge", event.Charge)
 		return nil
@@ -370,8 +381,14 @@ func (s *Server) syncPurchase(ctx context.Context, sessionID string) error {
 		return err
 	}
 	if purchase.Packs == 0 {
-		if purchase.Paid {
+		if !purchase.Paid {
+			return nil
+		}
+		// Other products of the Stripe account have their own customers.
+		if _, err := s.store.WorkspaceByStripeCustomer(ctx, purchase.Customer); err == nil {
 			slog.ErrorContext(ctx, "a paid checkout has no known price, so it added no credits", "session", sessionID)
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
 		}
 		return nil
 	}
