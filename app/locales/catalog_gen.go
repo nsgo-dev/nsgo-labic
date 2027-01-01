@@ -70,6 +70,7 @@ var Parameters = map[string][]string{
 	"BuildNumber":        {"number"},
 	"BuildLabel":         {"name", "target", "ref", "status", "when", "by"},
 	"OnlyRepository":     {"name"},
+	"StartInRepository":  {"name"},
 	"RepositoryNamed":    {"name"},
 	"TargetForStore":     {"target"},
 	"OnPush":             {"name"},
@@ -101,6 +102,7 @@ type Translation struct {
 	BuildNumber        func(number int) string
 	BuildLabel         func(name string, target string, ref string, status string, when string, by string) string
 	OnlyRepository     func(name string) string
+	StartInRepository  func(name string) string
 	RepositoryNamed    func(name string) string
 	TargetForStore     func(target string) string
 	OnPush             func(name string) string
@@ -197,6 +199,7 @@ const (
 	textStatusFailed
 	textStatusCancelled
 	textStatusError
+	textRepositories
 	textRepository
 	textRef
 	textCommit
@@ -382,6 +385,7 @@ var keyOfText = [numTexts]string{
 	"statusFailed",
 	"statusCancelled",
 	"statusError",
+	"repositories",
 	"repository",
 	"ref",
 	"commit",
@@ -565,6 +569,7 @@ Succeeded
 Failed
 Cancelled
 Platform error
+Repositories
 Repository
 Branch or tag
 Commit
@@ -748,6 +753,7 @@ NSGo Cloud
 失败
 已取消
 平台故障
+仓库
 仓库
 分支或标签
 提交
@@ -934,6 +940,7 @@ func init() {
 		i18n.MessageSpec{Key: "buildNumber", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "buildLabel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "target", Kind: i18n.ParamString}, {Name: "ref", Kind: i18n.ParamString}, {Name: "status", Kind: i18n.ParamString}, {Name: "when", Kind: i18n.ParamString}, {Name: "by", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "onlyRepository", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "startInRepository", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNamed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "targetForStore", Params: []i18n.Param{{Name: "target", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "onPush", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -1007,6 +1014,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.OnlyRepository != nil {
 		s.OnlyRepository = t.OnlyRepository
+	}
+	if t.StartInRepository != nil {
+		s.StartInRepository = t.StartInRepository
 	}
 	if t.RepositoryNamed != nil {
 		s.RepositoryNamed = t.RepositoryNamed
@@ -1980,6 +1990,56 @@ func StatusError(cx *core.Scope) string { return textFor(cx, textStatusError) }
 
 // StatusError is the package's StatusError in the language of msgs.
 func (msgs Messages) StatusError() string { return msgs.text(textStatusError) }
+
+// Repositories says "Repositories"
+// in the language the app shows under cx.
+func Repositories(cx *core.Scope) string { return textFor(cx, textRepositories) }
+
+// Repositories is the package's Repositories in the language of msgs.
+func (msgs Messages) Repositories() string { return msgs.text(textRepositories) }
+
+// StartInRepository says "New build for {name}"
+// in the language the app shows under cx.
+func StartInRepository(cx *core.Scope, name string) string { return For(cx).StartInRepository(name) }
+
+// StartInRepository is the package's StartInRepository in the language of msgs.
+func (msgs Messages) StartInRepository(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.StartInRepository(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "startInRepository", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].StartInRepository; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "startInRepository", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].StartInRepository; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "New build for " + msgs.arg(name)
+		case "zh-Hans":
+			return "为 " + name + " 新建构建"
+		}
+	}
+}
 
 // Repository says "Repository"
 // in the language the app shows under cx.

@@ -198,23 +198,26 @@ func (s *shell) on(r route) bool {
 	return s.a.tab.Get() == tabBuilds && routes[len(routes)-1] == r
 }
 
+// These IDs are stored under "section". Keep them stable when reordering the bar.
 const (
 	tabBuilds = iota
 	tabUsage
 	tabSettings
-	tabCount
+	tabRepositories
 )
 
 func (s *shell) view(cx *core.Scope) core.Node {
 	m := locales.For(cx)
-	tabs := [tabCount]ui.ShellTab{
-		tabBuilds:   {Text: m.Builds(), SystemIcon: "hammer.fill", Icon: lucide.Hammer, TestID: "tab-builds", SectionTestID: "builds", Content: s.buildsTab},
-		tabUsage:    {Text: m.Usage(), SystemIcon: "gauge.with.needle.fill", Icon: lucide.Gauge, TestID: "tab-usage", SectionTestID: "usage", Content: s.usageTab},
-		tabSettings: {Text: m.Settings(), SystemIcon: "gearshape.fill", Icon: lucide.Settings, TestID: "tab-settings", SectionTestID: "settings", Content: s.settingsTab},
+	order := [...]int{tabBuilds, tabRepositories, tabUsage, tabSettings}
+	tabs := []ui.ShellTab{
+		{Text: m.Builds(), SystemIcon: "hammer.fill", Icon: lucide.Hammer, TestID: "tab-builds", SectionTestID: "builds", Content: s.buildsTab},
+		{Text: m.Repositories(), SystemIcon: "folder.fill", Icon: lucide.FolderGit2, TestID: "tab-repositories", SectionTestID: "repositories", Content: s.repositoriesTab},
+		{Text: m.Usage(), SystemIcon: "gauge.with.needle.fill", Icon: lucide.Gauge, TestID: "tab-usage", SectionTestID: "usage", Content: s.usageTab},
+		{Text: m.Settings(), SystemIcon: "gearshape.fill", Icon: lucide.Settings, TestID: "tab-settings", SectionTestID: "settings", Content: s.settingsTab},
 	}
 	return core.Group{
-		ui.TabShell{Label: m.Sections(), Tabs: tabs[:], TestID: "tabs", OnChange: func(i int) { set(s.a.tab, i) },
-			Selected: func() int { return min(max(s.a.tab.Get(), 0), tabCount-1) },
+		ui.TabShell{Label: m.Sections(), Tabs: tabs, TestID: "tabs", OnChange: func(i int) { set(s.a.tab, order[i]) },
+			Selected: func() int { return max(0, slices.Index(order[:], s.a.tab.Get())) },
 			// A log takes the whole height.
 			BarHidden: func() bool {
 				routes := s.stack.Routes()

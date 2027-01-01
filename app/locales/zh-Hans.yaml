@@ -87,6 +87,8 @@ statusSucceeded: 成功
 statusFailed: 失败
 statusCancelled: 已取消
 statusError: 平台故障
+repositories: 仓库
+startInRepository: "为 {name} 新建构建"
 repository: 仓库
 repositoryNamed: "仓库：{name}"
 ref: 分支或标签

@@ -49,13 +49,17 @@ func newStartForm(cx *core.Scope, s *shell) *startForm {
 
 // open shows the form with the last choices of the workspace, or with those of a build that may have started, which the next press asks for again.
 func (f *startForm) open() {
+	f.openFor(f.h.builds.filter.GetUntracked().repository)
+}
+
+func (f *startForm) openFor(repo string) {
 	if !f.busy.GetUntracked() && !cloudapi.Unknown(f.failed.GetUntracked()) {
 		var last cloudapi.StartBuild
 		if text := core.Untracked(f.cx, func() string { text, _ := f.cx.Storage().GetItem(f.memory()); return text }); text != "" && json.Unmarshal([]byte(text), &last) != nil {
 			last = cloudapi.StartBuild{}
 		}
 		// A different repository has its own default branch and app directory.
-		if repo := f.h.builds.filter.GetUntracked().repository; repo != "" && repo != last.RepositoryID {
+		if repo != "" && repo != last.RepositoryID {
 			last.RepositoryID, last.Ref, last.AppDir = repo, "", ""
 		}
 		f.repository, f.branch = "", ""
