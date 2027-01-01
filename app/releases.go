@@ -60,6 +60,9 @@ func (s *shell) releasesTab(cx *core.Scope) core.Node {
 			if active() {
 				s.loadSpace()
 				s.loadRepos()
+				if s.mayBuild {
+					s.loadTargets()
+				}
 				refresh()
 			}
 		})
@@ -103,6 +106,24 @@ func (s *shell) releasesTab(cx *core.Scope) core.Node {
 					}
 					empty := group(cx, ui.FormRow{Icon: lucide.Package, Symbol: "shippingbox", Title: m.ReleaseEmpty(), Detail: setup, DetailMaxLines: 4, TestID: "release-empty"})
 					children = append(children, empty)
+				}
+				if s.mayBuild && len(s.repos.get().value) > 0 {
+					var actions []core.Node
+					for _, target := range s.targets.get().value {
+						if !target.Store || (target.ID != "ios" && target.ID != "android_arm64") {
+							continue
+						}
+						symbol, format := "iphone", "IPA"
+						if target.ID == "android_arm64" {
+							symbol, format = "shippingbox", "AAB"
+						}
+						actions = append(actions, ui.FormRow{Icon: lucide.Package, Symbol: symbol, IconVariant: ui.FormRowIconPlain, Title: destination(target.ID), TestID: "package-" + target.ID, Value: func() string { return format }, OnPress: func() { s.form.openDraft("", target.ID) }})
+					}
+					if len(actions) > 0 {
+						packages := group(cx, actions...)
+						packages.Title = m.BuildOnly()
+						children = append(children, packages)
+					}
 				}
 				if enabled && !s.s.demo {
 					children = append(children, group(cx, ui.FormRow{Title: m.ConnectStores(), Icon: lucide.Compass, Symbol: "safari", TestID: "connect-stores", Accessory: ui.FormRowAccessoryExternal, OnPress: func() { s.browse("/releases") }}))

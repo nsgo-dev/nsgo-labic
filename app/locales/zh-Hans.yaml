@@ -237,3 +237,4 @@ releaseDuplicate: 此版本已尝试提交
 releaseFailed: 请检查安装包和商店授权
 connectedApps: 已绑定应用
 publishingUnavailable: 当前服务器尚未启用商店发布。
+buildOnly: 仅打包，不提审

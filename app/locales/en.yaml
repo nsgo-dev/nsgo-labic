@@ -243,3 +243,4 @@ releaseDuplicate: Already attempted
 releaseFailed: Check package and authorization
 connectedApps: Connected apps
 publishingUnavailable: Store publishing is not enabled on this server.
+buildOnly: Build a package without submitting

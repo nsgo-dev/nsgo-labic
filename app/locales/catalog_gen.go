@@ -321,6 +321,7 @@ const (
 	textReleaseFailed
 	textConnectedApps
 	textPublishingUnavailable
+	textBuildOnly
 	numTexts
 )
 
@@ -521,6 +522,7 @@ var keyOfText = [numTexts]string{
 	"releaseFailed",
 	"connectedApps",
 	"publishingUnavailable",
+	"buildOnly",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -719,6 +721,7 @@ Already attempted
 Check package and authorization
 Connected apps
 Store publishing is not enabled on this server.
+Build a package without submitting
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -917,6 +920,7 @@ GitHub 未确认您对此仓库的访问权限。
 请检查安装包和商店授权
 已绑定应用
 当前服务器尚未启用商店发布。
+仅打包，不提审
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -3621,6 +3625,13 @@ func PublishingUnavailable(cx *core.Scope) string { return textFor(cx, textPubli
 
 // PublishingUnavailable is the package's PublishingUnavailable in the language of msgs.
 func (msgs Messages) PublishingUnavailable() string { return msgs.text(textPublishingUnavailable) }
+
+// BuildOnly says "Build a package without submitting"
+// in the language the app shows under cx.
+func BuildOnly(cx *core.Scope) string { return textFor(cx, textBuildOnly) }
+
+// BuildOnly is the package's BuildOnly in the language of msgs.
+func (msgs Messages) BuildOnly() string { return msgs.text(textBuildOnly) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {
