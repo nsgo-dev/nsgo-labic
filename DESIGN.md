@@ -48,7 +48,7 @@ Every color is a token that holds both themes with `light-dark()`. The page foll
 | `--tile-*` | | | Fill and drawing of each system's tile. Only those of the Apple systems change with the theme |
 | `--scene-*` | | | The cloud with the hanging tiles |
 
-The console and phone app share the same blue accent. Light mode pairs a deep blue button with white text. Dark mode pairs a lighter blue button with near-black text.
+The console and phone app share the same blue accent. Light mode pairs a deep blue button with white text. Dark mode pairs a lighter blue button with near-black text. The phone's sign-in and pairing actions keep the deeper blue under the white labels of iOS glass buttons in both appearances.
 
 All text pairs reach 4.5:1 in both themes, `--ink-3` on `--hover` included. Check a new pair before using it; `contrastPairs` in `design_test.go` holds the list, and the test computes them.
 
