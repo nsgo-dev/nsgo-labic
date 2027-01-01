@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"net"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,6 +24,22 @@ func OpenPostgres(ctx context.Context, dsn string) (*Postgres, error) {
 		return nil, err
 	}
 	return &Postgres{pool: pool}, nil
+}
+
+// WaitForPostgres is OpenPostgres that tries again for a while when nothing answers at the address yet, such as on a cluster that lets a new container reach the database only after its first seconds.
+func WaitForPostgres(ctx context.Context, dsn string, patience time.Duration) (*Postgres, error) {
+	deadline := time.Now().Add(patience)
+	for {
+		db, err := OpenPostgres(ctx, dsn)
+		if err == nil || !errors.As(err, new(*net.OpError)) || time.Now().After(deadline) {
+			return db, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 func (p *Postgres) Ping(ctx context.Context) error { return p.pool.Ping(ctx) }

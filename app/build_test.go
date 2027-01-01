@@ -226,6 +226,42 @@ func TestPackagesOnIOS(t *testing.T) {
 	}
 }
 
+// A build of a real app uploads checksums, scripts and manifests beside what people install.
+func TestFilesBesideThePackages(t *testing.T) {
+	h := start(t, setup{os: core.OSIOS})
+	h.cloud.UpdateBuild("b2", func(b *cloudapi.BuildDetail) {
+		later := b.Packages[0].ExpiresAt
+		b.Packages = []cloudapi.Package{{ID: "f1", Name: "install.sh", Size: 4100, ExpiresAt: later}, {ID: "f2", Name: "notes-setup.exe", Size: 20_800_000, ExpiresAt: later}, {ID: "f3", Name: "notes-setup.exe.sha256", Size: 88, ExpiresAt: later}}
+	})
+	h.openBuild("2")
+	h.wait("id:package-f2")
+	h.wait("text:2 more files")
+	if h.Exists("id:package-f1") || h.Exists("id:package-f3") {
+		t.Error("the files that come with the package are listed as packages")
+	}
+	h.Press("id:more-files")
+	h.until("the browser opens", func() bool { return len(h.OpenedURLs) == 1 })
+	if h.OpenedURLs[0] != defaultServer+"/builds/b2" {
+		t.Errorf("opened %s", h.OpenedURLs[0])
+	}
+}
+
+// A press on the tab that shows goes back to its first page, as in the system's apps.
+func TestTabPressedAgain(t *testing.T) {
+	h := start(t, setup{os: core.OSIOS})
+	h.openBuild("2")
+	h.tab(0)
+	h.until("the builds show", func() bool { return !h.Exists("id:build-page") && h.Exists("id:builds-page") })
+	h.tab(settingsTab)
+	h.Press("id:delete")
+	h.wait("id:delete-page")
+	h.tab(0)
+	h.tab(settingsTab)
+	h.wait("id:delete-page")
+	h.tab(settingsTab)
+	h.until("the settings show", func() bool { return !h.Exists("id:delete-page") && h.Exists("id:settings-page") })
+}
+
 // packageID is the id of a package of the build that has some.
 func (h *harness) packageID(i int) string {
 	h.t.Helper()

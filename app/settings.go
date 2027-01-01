@@ -14,7 +14,7 @@ import (
 )
 
 func (s *shell) settingsTab(cx *core.Scope) core.Node {
-	stack := base.NewNav(cx, route{})
+	stack := s.options
 	end := newDeletion(cx, s)
 	if s.a.tab.GetUntracked() == tabUsage {
 		stack.Push(route{Page: pageUsage})
