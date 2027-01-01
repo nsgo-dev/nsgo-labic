@@ -28,6 +28,14 @@ func Submit(ctx context.Context, tool string, vault *secretbox.Vault, packages b
 	if err != nil {
 		return "failed", errors.New("cannot open publishing authorization")
 	}
+	return submitAuthorized(ctx, tool, packages, arts, tr, tag, auth)
+}
+
+type packageReader interface {
+	Open(context.Context, string) (io.ReadCloser, error)
+}
+
+func submitAuthorized(ctx context.Context, tool string, packages packageReader, arts []store.BuildArtifact, tr store.BuildTrigger, tag string, auth Authorization) (string, error) {
 	dir, err := os.MkdirTemp("", "labic-submit-")
 	if err != nil {
 		return "failed", err
@@ -54,29 +62,16 @@ func Submit(ctx context.Context, tool string, vault *secretbox.Vault, packages b
 	return "submitted", nil
 }
 
-func prepareSubmission(ctx context.Context, dir string, packages blob.Store, arts []store.BuildArtifact, tr store.BuildTrigger, tag string, auth Authorization) ([]string, error) {
+func prepareSubmission(ctx context.Context, dir string, packages packageReader, arts []store.BuildArtifact, tr store.BuildTrigger, tag string, auth Authorization) ([]string, error) {
 	version := tr.ReleaseVersion(tag)
 	if version == "" {
 		return nil, errors.New("not a release tag")
 	}
-	ext := ".aab"
-	if tr.Target == "ios" {
-		ext = ".ipa"
-	} else if tr.Target != "android_arm64" {
-		return nil, errors.New("unsupported store target")
+	a, err := StoreArtifact(arts, tr.Target)
+	if err != nil {
+		return nil, err
 	}
-	var a *store.BuildArtifact
-	for i := range arts {
-		if strings.EqualFold(filepath.Ext(arts[i].Name), ext) {
-			if a != nil {
-				return nil, errors.New("more than one store package")
-			}
-			a = &arts[i]
-		}
-	}
-	if a == nil || a.Pending || a.Size <= 0 || !a.ExpiresAt.After(time.Now()) {
-		return nil, errors.New("store package is missing or expired")
-	}
+	ext := strings.ToLower(filepath.Ext(a.Name))
 	src, err := packages.Open(ctx, a.StorageKey)
 	if err != nil {
 		return nil, errors.New("store package is not readable")
@@ -152,4 +147,27 @@ func verifyIPA(ctx context.Context, file, app, version string) error {
 		return errors.New("IPA bundle ID or version does not match the release")
 	}
 	return nil
+}
+
+// StoreArtifact selects the only usable store package for the requested platform.
+func StoreArtifact(arts []store.BuildArtifact, target string) (*store.BuildArtifact, error) {
+	ext := ".aab"
+	if target == "ios" {
+		ext = ".ipa"
+	} else if target != "android_arm64" {
+		return nil, errors.New("unsupported store target")
+	}
+	var a *store.BuildArtifact
+	for i := range arts {
+		if strings.EqualFold(filepath.Ext(arts[i].Name), ext) {
+			if a != nil {
+				return nil, errors.New("more than one store package")
+			}
+			a = &arts[i]
+		}
+	}
+	if a == nil || a.Pending || a.Size <= 0 || !a.ExpiresAt.After(time.Now()) {
+		return nil, errors.New("store package is missing or expired")
+	}
+	return a, nil
 }

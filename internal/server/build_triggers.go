@@ -17,6 +17,11 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
+func (s *Server) canPublish(t store.BuildTrigger) bool {
+	b := s.cfg.Builds
+	return b.Publishing || t.Pattern == path.Join(t.AppDir, "v*") && b.Publishes(t.WorkspaceID, t.RepositoryGitHubID, t.AppDir, t.Target, t.StoreApp)
+}
+
 const (
 	maxTriggers = 50
 	// maxRefusedPushes is how many the page of triggers shows.
@@ -171,7 +176,7 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 		return err
 	}
 	if trigger.StoreApp != "" {
-		if !s.cfg.Builds.Publishing {
+		if !s.canPublish(trigger) {
 			return refused(refuse(cloudapi.CodeForbiddenRole, "Store publishing is disabled."))
 		}
 		if member.Role != store.RoleOwner || push.RefKind != store.RefTag || trigger.ReleaseVersion(push.Ref) == "" || trigger.Channel != "store" || trigger.SigningPolicy != cloudapi.SigningRequired {

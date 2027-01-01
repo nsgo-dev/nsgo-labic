@@ -56,7 +56,7 @@ func (s *Server) handleEnableRelease(w http.ResponseWriter, r *http.Request) {
 func (s *Server) enableRelease(r *http.Request, user store.User, ws store.Membership) error {
 	ctx := r.Context()
 	invalid := func(msg string) error { return refuse(cloudapi.CodeInvalidField, msg) }
-	if ws.Role != store.RoleOwner || !s.cfg.Builds.Publishing || s.buildVault == nil {
+	if ws.Role != store.RoleOwner || !s.cfg.Builds.PublishesIn(ws.ID) || s.buildVault == nil {
 		return refuse(cloudapi.CodeForbiddenRole, "Store publishing is not enabled.")
 	}
 	if r.PostFormValue("confirm") != "release" {
@@ -125,6 +125,9 @@ func (s *Server) enableRelease(r *http.Request, user store.User, ws store.Member
 			t.Pattern = b.AppDir + "/v*"
 		default:
 			return invalid("Choose a valid tag scope.")
+		}
+		if !s.canPublish(t) {
+			return refuse(cloudapi.CodeForbiddenRole, "No publisher is configured for this project and tag scope.")
 		}
 		t.PublishKey, err = auth.Seal(ctx, s.buildVault, t)
 		if err != nil {

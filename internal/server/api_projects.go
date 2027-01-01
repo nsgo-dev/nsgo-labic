@@ -58,7 +58,6 @@ func (s *Server) apiConnectProject(r *http.Request, caller apiCaller, ws store.M
 // projectAtHead reads the actual project from GitHub. A client cannot supply a bundle ID, trigger pattern or machine pool.
 func (s *Server) projectAtHead(ctx context.Context, ws store.Membership, repo store.WorkspaceRepository, in cloudapi.ProjectRequest) (cloudapi.Project, error) {
 	var out cloudapi.Project
-	out.PublishingAvailable = s.cfg.Builds.Publishing
 	b, err := buildRequest(cloudapi.StartBuild{AppDir: in.AppDir, Target: in.Target, Channel: channelStore})
 	if err != nil {
 		return out, err
@@ -93,6 +92,7 @@ func (s *Server) projectAtHead(ctx context.Context, ws store.Membership, repo st
 	}
 	out.Directory, out.Identifier, out.Commit = b.AppDir, project.ID, b.CommitSHA
 	out.BuildNumber = project.BuildNumber
+	out.PublishingAvailable = s.cfg.Builds.Publishes(ws.ID, repo.GitHubID, b.AppDir, in.Target, project.ID)
 	out.Tag = path.Join(b.AppDir, "v"+project.Version)
 	trigger := store.BuildTrigger{AppDir: b.AppDir, Pattern: path.Join(b.AppDir, "v*")}
 	if strings.ContainsAny(project.Version, "/\\") || !validRef(out.Tag) || !signingRefPattern.MatchString(trigger.Pattern) || trigger.ReleaseVersion(out.Tag) == "" {
@@ -124,7 +124,7 @@ func (s *Server) connectProject(ctx context.Context, user store.User, repo store
 			continue
 		}
 		if t.StoreApp == out.Identifier && t.UserID == user.ID && t.Pool == store.BuildPool(out.Pool) {
-			out.Automatic = true
+			out.Automatic = out.PublishingAvailable
 			continue
 		}
 		if in.Publish != nil {
@@ -133,7 +133,7 @@ func (s *Server) connectProject(ctx context.Context, user store.User, repo store
 	}
 	change := store.ProjectConnection{WorkspaceID: w, RepositoryGitHubID: id}
 	if in.Publish != nil && !out.Automatic {
-		if !s.cfg.Builds.Publishing {
+		if !out.PublishingAvailable {
 			return out, refuse(cloudapi.CodeForbiddenRole, "Store publishing is disabled.")
 		}
 		if len(all) >= maxTriggers {

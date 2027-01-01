@@ -55,7 +55,7 @@ func (s *Server) apiDeclineInvitation(r *http.Request, caller apiCaller) (any, e
 
 func (s *Server) apiWorkspace(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
 	detail, err := s.workspaceDetail(r.Context(), workspace)
-	detail.StorePublishing = s.cfg.Builds.Publishing
+	detail.StorePublishing = s.cfg.Builds.PublishesIn(workspace.ID)
 	detail.Rights.Build = detail.Rights.Build && caller.may(cloudapi.ScopeBuild)
 	detail.Rights.Approve = detail.Rights.Approve && caller.may(cloudapi.ScopeApprove)
 	detail.Rights.Manage = detail.Rights.Manage && caller.may(cloudapi.ScopeManage)
@@ -65,7 +65,7 @@ func (s *Server) apiWorkspace(r *http.Request, caller apiCaller, workspace store
 func (s *Server) apiRepositories(r *http.Request, caller apiCaller, workspace store.Membership) (any, error) {
 	repositories, err := s.buildRepositories(r.Context(), caller.user.ID, workspace.ID)
 	items := apiAll(repositories, apiRepository)
-	if err == nil && s.cfg.Builds.Publishing {
+	if err == nil && s.cfg.Builds.PublishesIn(workspace.ID) {
 		triggers, e := s.store.BuildTriggers(r.Context(), workspace.ID)
 		if e != nil {
 			return nil, e

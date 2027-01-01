@@ -99,3 +99,20 @@ func TestAutomaticProjectConnection(t *testing.T) {
 		t.Fatal("incorrect publishing trigger")
 	}
 }
+
+func TestScopedPublisherProject(t *testing.T) {
+	h := newAPIHarness(t, nil)
+	h.github.repos["alice-token"][10][0].Permissions.Push = true
+	h.github.contents = map[string]string{"examples/chat/nsgo.yaml": "id: dev.example.chat\nversion: 2.0.0\n"}
+	h.app.cfg.Builds.Publishers = []config.Publisher{{Workspace: h.team.ID, Repository: 101, Directory: "examples/chat", App: "dev.example.chat", Target: "android_arm64"}}
+	c := h.client(t, h.alice, cloudapi.ScopeRelease)
+	in := cloudapi.ProjectRequest{RepositoryID: "101", AppDir: "examples/chat", Target: "android_arm64"}
+	for _, id := range []string{"dev.example.chat", "dev.example.other"} {
+		h.github.contents["examples/chat/nsgo.yaml"] = "id: " + id + "\nversion: 2.0.0\n"
+		project, err := c.ConnectProject(t.Context(), apiID(h.team.ID), in)
+		h.must(t, err)
+		if project.PublishingAvailable != (id == "dev.example.chat") {
+			t.Fatalf("incorrect availability for %s", id)
+		}
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -20,21 +21,14 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
-// runPublisher runs separately from the HTTP server and disposable build machines. The Apple worker needs Xcode. Both workers use the control plane's database, vault and private package storage.
+// runPublisher runs separately from the HTTP server and disposable build machines. The Apple worker needs Xcode. Remote workers use a dedicated token and never open the database.
 func runPublisher(args []string) error {
-	if len(args) != 1 || (args[0] != "ios" && args[0] != "android_arm64") {
+	if len(args) < 1 || (args[0] != "ios" && args[0] != "android_arm64") {
 		return errors.New("usage: labic-server publish ios|android_arm64")
 	}
 	target := args[0]
 	if target == "ios" && runtime.GOOS != "darwin" {
 		return errors.New("the App Store publisher requires a Mac with Xcode")
-	}
-	cfg, err := config.Load(os.Getenv)
-	if err != nil {
-		return err
-	}
-	if !cfg.Builds.Enabled || !cfg.Builds.Publishing {
-		return errors.New("enable builds and LABIC_STORE_PUBLISHING on the server and publisher")
 	}
 	tool, err := exec.LookPath("fastlane")
 	if err != nil {
@@ -46,6 +40,31 @@ func runPublisher(args []string) error {
 	check.Env = append(os.Environ(), "FASTLANE_SKIP_UPDATE_CHECK=1", "FASTLANE_OPT_OUT_USAGE=1", "CI=true")
 	if out, err := check.Output(); err != nil || !strings.Contains(string(out), publish.FastlaneVersion) {
 		return fmt.Errorf("fastlane %s is required", publish.FastlaneVersion)
+	}
+	if len(args) > 1 {
+		fs := flag.NewFlagSet("publish", flag.ContinueOnError)
+		base := fs.String("url", "", "HTTPS control plane")
+		app := fs.String("app", "", "authorized bundle ID or package name")
+		tokenFile := fs.String("token-file", "", "publisher token file")
+		once := fs.Bool("once", false, "poll once and exit")
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() != 0 || *tokenFile == "" || *app == "" || *base == "" {
+			return errors.New("remote publishing requires -url, -app and -token-file")
+		}
+		token, err := os.ReadFile(*tokenFile)
+		if err != nil {
+			return err
+		}
+		return (publish.Worker{URL: *base, App: *app, Target: target, Token: strings.TrimSpace(string(token)), Tool: tool}).Serve(ctx, *once)
+	}
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if !cfg.Builds.Enabled || !cfg.Builds.Publishing {
+		return errors.New("enable builds and LABIC_STORE_PUBLISHING on the server and publisher")
 	}
 	db, err := openDatabase(ctx)
 	if err != nil {

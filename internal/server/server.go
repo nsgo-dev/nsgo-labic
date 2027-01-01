@@ -250,6 +250,10 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /builds/secrets/{id}/delete", s.handleDeleteBuildSecret)
 		mux.HandleFunc("POST /builds/secrets/{id}/targets", s.handleSetSecretScope)
 		mux.HandleFunc("POST "+buildhost.SyncPath, s.handleBuildHostSync)
+		if len(cfg.Builds.Publishers) > 0 {
+			mux.HandleFunc("POST /publish/claim", s.handlePublisher)
+			mux.HandleFunc("POST /publish/finish", s.handlePublisher)
+		}
 		mux.HandleFunc("POST /workspace/hosts", s.handleCreateBuildHost)
 		mux.HandleFunc("POST /workspace/hosts/{id}/revoke", s.handleRevokeBuildHost)
 		mux.HandleFunc("GET "+cloudapi.AuthorizePath, s.handleAuthorizePage)

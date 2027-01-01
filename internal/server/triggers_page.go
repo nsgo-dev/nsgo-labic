@@ -107,7 +107,7 @@ func (s *Server) refuseOnTriggers(w http.ResponseWriter, r *http.Request, user s
 
 func (s *Server) renderTriggers(w http.ResponseWriter, r *http.Request, user store.User, workspace store.Membership, form formState) {
 	ctx := r.Context()
-	view := &triggersView{Publishing: s.cfg.Builds.Publishing, Plan: plans.ForWorkspace(workspace.Workspace), Form: form}
+	view := &triggersView{Publishing: s.cfg.Builds.PublishesIn(workspace.ID), Plan: plans.ForWorkspace(workspace.Workspace), Form: form}
 	repos, err := s.buildRepositories(ctx, user.ID, workspace.ID)
 	if err != nil {
 		s.buildFailure(w, r, "Could not load your repositories.", err)

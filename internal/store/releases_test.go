@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -36,11 +37,28 @@ func TestPostgresStoreRelease(t *testing.T) {
 		return b
 	}
 	b := create("delivery1", "v1.2.3")
-	got, key, err := st.ClaimPublication(ctx, "ios")
+	for _, change := range []func(*BuildTrigger){
+		func(x *BuildTrigger) { x.WorkspaceID++ }, func(x *BuildTrigger) { x.RepositoryGitHubID++ }, func(x *BuildTrigger) { x.StoreApp += "wrong" }, func(x *BuildTrigger) { x.AppDir = "other" }, func(x *BuildTrigger) { x.Target = "android_arm64" },
+	} {
+		other := tr
+		change(&other)
+		if found, _, e := st.ClaimScopedPublication(ctx, other); e != nil || found.ID != 0 {
+			t.Fatalf("unauthorized claim %d: %v", found.ID, e)
+		}
+	}
+	got, key, err := st.ClaimScopedPublication(ctx, tr)
 	if err != nil || got.ID != b.ID || key.StoreApp != tr.StoreApp || key.PublishKey != tr.PublishKey {
 		t.Fatalf("claim %d %v", got.ID, err)
 	}
-	if err = st.FinishPublication(ctx, b.ID, "submitted"); err != nil {
+	other := tr
+	other.StoreApp = "dev.example.other"
+	if e := st.FinishScopedPublication(ctx, other, b.ID, "submitted"); !errors.Is(e, ErrConflict) {
+		t.Fatalf("wrong app finish: %v", e)
+	}
+	if e := st.FinishScopedPublication(ctx, tr, b.ID, "pending"); e == nil {
+		t.Fatal("accepted replay")
+	}
+	if err = st.FinishScopedPublication(ctx, tr, b.ID, "submitted"); err != nil {
 		t.Fatal(err)
 	}
 	fresh, err := st.BuildByID(ctx, w.ID, b.ID)
