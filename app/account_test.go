@@ -14,8 +14,8 @@ import (
 )
 
 const (
-	usageTab    = 1
-	settingsTab = 2
+	usageTab    = 2
+	settingsTab = 3
 )
 
 func TestUsage(t *testing.T) {

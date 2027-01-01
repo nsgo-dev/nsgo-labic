@@ -335,15 +335,21 @@ func (b *buildList) empty(cx *core.Scope) core.Node {
 			action: ui.Button{Text: m.ShowAll(), Variant: ui.ButtonTinted, TestID: "show-all", OnPress: func() { b.choose(filter{show: showAll}) }}}
 	}
 	if b.noRepository() {
-		e := message{symbol: "folder.badge.plus", icon: lucide.FolderPlus, title: m.NoRepository(), body: m.NoRepositoryBody(), testID: "no-repository", room: room}
-		if !b.h.s.demo {
-			e.action = ui.Button{Text: m.OpenWeb(), Variant: ui.ButtonTinted, TestID: "open-web", OnPress: func() { b.h.browse("/builds") }}
-		}
-		return e
+		return b.h.noRepositories(cx)
 	}
 	e := message{symbol: "hammer", icon: lucide.Hammer, title: m.NoBuilds(), testID: "no-builds", room: room}
 	if b.h.mayBuild {
 		e.action = ui.Button{Text: m.StartFirst(), Variant: ui.ButtonTinted, TestID: "start-first", OnPress: b.h.form.open}
+	}
+	return e
+}
+
+func (s *shell) noRepositories(cx *core.Scope) core.Node {
+	m := locales.For(cx)
+	room := pageRoom(cx, 48)
+	e := message{symbol: "folder.badge.plus", icon: lucide.FolderPlus, title: m.NoRepository(), body: m.NoRepositoryBody(), testID: "no-repository", room: room}
+	if !s.s.demo {
+		e.action = ui.Button{Text: m.OpenWeb(), Variant: ui.ButtonTinted, TestID: "open-web", OnPress: func() { s.browse("/builds") }}
 	}
 	return e
 }

@@ -89,6 +89,8 @@ statusSucceeded: Succeeded
 statusFailed: Failed
 statusCancelled: Cancelled
 statusError: Platform error
+repositories: Repositories
+startInRepository: "New build for {name}"
 repository: Repository
 repositoryNamed: "Repository: {name}"
 ref: Branch or tag
