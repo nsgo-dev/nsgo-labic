@@ -23,7 +23,7 @@ func main() {
 }
 
 func projectPath(arg string) (string, string, error) {
-	if !filepath.IsAbs(arg) && !strings.HasPrefix(arg, ".") {
+	if _, err := os.Stat(arg); errors.Is(err, os.ErrNotExist) && !filepath.IsAbs(arg) && !strings.HasPrefix(arg, ".") {
 		parts := strings.SplitN(arg, "/", 3)
 		if len(parts) >= 2 && parts[0] != "" && parts[1] != "" {
 			dir := "."
@@ -148,7 +148,7 @@ func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir,
 			return err
 		}
 	}
-	if !p.Ready {
+	if !p.SigningAvailable {
 		if target == "ios" {
 			in.Apple, err = appleSigning(ctx, p)
 		} else {

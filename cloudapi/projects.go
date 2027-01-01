@@ -36,15 +36,16 @@ type StoreGrant struct {
 }
 
 type Project struct {
-	BuildNumber int               `json:"build_number"`
-	Identifier  string            `json:"identifier"`
-	Directory   string            `json:"directory"`
-	Commit      string            `json:"commit"`
-	Tag         string            `json:"tag"`
-	Pool        Pool              `json:"pool"`
-	Profiles    map[string]string `json:"profiles,omitempty"`
-	Ready       bool              `json:"ready"`
-	Automatic   bool              `json:"automatic"`
+	BuildNumber      int               `json:"build_number"`
+	Identifier       string            `json:"identifier"`
+	Directory        string            `json:"directory"`
+	Commit           string            `json:"commit"`
+	Tag              string            `json:"tag"`
+	Pool             Pool              `json:"pool"`
+	Profiles         map[string]string `json:"profiles,omitempty"`
+	SigningAvailable bool              `json:"signing_available"`
+	Ready            bool              `json:"ready"`
+	Automatic        bool              `json:"automatic"`
 }
 
 func (c *Client) ConnectProject(ctx context.Context, workspace string, in ProjectRequest) (Project, error) {

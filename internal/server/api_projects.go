@@ -173,6 +173,14 @@ func (s *Server) connectProject(ctx context.Context, user store.User, repo store
 	if err != nil {
 		return out, err
 	}
+	out.SigningAvailable = ready
+	if len(change.Secrets) > 0 {
+		for _, rule := range rules {
+			if rule.RefKind != store.RefTag || rule.Pattern != pattern && rule.Pattern != out.Tag {
+				return out, refuse(cloudapi.CodeAlreadyExists, "Existing signing rules would grant other refs access to this identity.")
+			}
+		}
+	}
 	if in.Commit == "" {
 		out.Ready = ready && allowed
 		return out, nil
