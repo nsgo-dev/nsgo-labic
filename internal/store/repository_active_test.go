@@ -145,3 +145,63 @@ func TestPostgresRepositoryActive(t *testing.T) {
 		t.Fatalf("activate = %+v err = %v", activated, err)
 	}
 }
+
+func TestMemoryWaitingRepositories(t *testing.T) { testWaitingRepositories(t, NewMemory()) }
+
+func TestPostgresWaitingRepositories(t *testing.T) { testWaitingRepositories(t, testStore(t)) }
+
+func testWaitingRepositories(t *testing.T, st Store) {
+	ctx := context.Background()
+	alice, err := st.UpsertUser(ctx, 1, "alice", "Alice", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	install, err := st.UpsertInstallation(ctx, alice.ID, 10, "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sync := func(waiting bool, ids ...int64) {
+		t.Helper()
+		repos := []Repository{}
+		for _, id := range ids {
+			repos = append(repos, Repository{GitHubID: id, FullName: "acme/" + string(rune('a'+id-101)), Waiting: waiting})
+		}
+		if err := st.ReplaceRepositories(ctx, alice.ID, install.ID, repos); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(when string, states map[int64]string) {
+		t.Helper()
+		repos, err := st.RepositoriesByUser(ctx, alice.ID)
+		if err != nil || len(repos) != len(states) {
+			t.Fatalf("%s: repos = %+v err = %v", when, repos, err)
+		}
+		for _, repo := range repos {
+			state := "active"
+			if repo.Waiting {
+				state = "waiting"
+			} else if repo.Paused() {
+				state = "paused"
+			}
+			if state != states[repo.GitHubID] || repo.Active != (state == "active") {
+				t.Errorf("%s: %s is %s (%+v), want %s", when, repo.FullName, state, repo, states[repo.GitHubID])
+			}
+		}
+	}
+
+	sync(true, 101, 102, 103)
+	want("all shared", map[int64]string{101: "waiting", 102: "waiting", 103: "waiting"})
+	if repo, err := st.SetRepositoryActive(ctx, alice.ID, 101, true); err != nil || !repo.Active || repo.Waiting {
+		t.Fatalf("turned on = %+v err = %v", repo, err)
+	}
+	if repo, err := st.SetRepositoryActive(ctx, alice.ID, 102, false); err != nil || !repo.Paused() {
+		t.Fatalf("turned off = %+v err = %v", repo, err)
+	}
+	sync(true, 101, 102, 103, 104)
+	want("synced again", map[int64]string{101: "active", 102: "paused", 103: "waiting", 104: "waiting"})
+	// The person then selects repositories on GitHub, which is a choice too.
+	sync(false, 101, 102, 103)
+	want("selected on GitHub", map[int64]string{101: "active", 102: "paused", 103: "active"})
+	sync(true, 101, 102, 103)
+	want("all shared again", map[int64]string{101: "active", 102: "paused", 103: "active"})
+}

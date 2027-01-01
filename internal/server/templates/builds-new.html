@@ -3,7 +3,7 @@
 <nav class="crumb" aria-label="Breadcrumb"><a href="/builds">Builds</a><i aria-hidden="true">/</i><span>New</span></nav>
 <div class="head"><h1>{{if $new.Commit}}Build more targets{{else}}New build{{end}}</h1></div>
 {{if not $new.Repos}}
-<div class="empty">No repositories yet.<a class="btn" href="/repositories">{{icon "github"}}Connect GitHub</a></div>
+<div class="empty">No active repository.<a class="btn" href="/repositories">{{icon "github"}}Repositories</a></div>
 {{else if not .ShowsPlanNeeded}}
 {{with $form.Above "new-build" "repository_id" "ref" "app_dir" "target" "channel" "pool" "signing"}}{{template "refusal" .}}{{end}}
 <form id="new-build" method="post" action="/builds" data-minutes="{{$new.MaxMinutes}}">

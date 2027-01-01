@@ -5,6 +5,7 @@
 <a class="btn primary" href="/install">{{icon "github"}}Connect on GitHub</a>
 </div></div>
 {{if $page.InstallRequested}}<div class="note" role="status">{{icon "clock"}}<div>An owner of the organization must approve the installation on GitHub. Then refresh the list.</div></div>{{end}}
+{{if $page.Waiting}}<div class="note" role="status">{{icon "lock"}}<div>{{.Brand}} can read every repository of an account. Turn on the ones that you build, and choose fewer under <a class="link" href="/install">Connect on GitHub</a>.</div></div>{{end}}
 {{with $form.Above "remove"}}{{template "refusal" .}}{{end}}{{with $form.Above "statuses"}}{{template "refusal" .}}{{end}}
 {{if $page.Rows}}
 <table class="t repos" id="repositories">

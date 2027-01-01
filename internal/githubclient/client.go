@@ -52,6 +52,8 @@ func (r Repo) Access() Access {
 type Installation struct {
 	ID           int64 `json:"id"`
 	AccountLogin string
+	// All is set when the installation covers every repository of the account, those to come included, and not a selection.
+	All bool
 }
 
 // Token is a user's authorization of the App. Refresh is empty and ExpiresAt is
@@ -245,13 +247,14 @@ func (c *HTTPClient) Installations(ctx context.Context, accessToken string) ([]I
 				Account struct {
 					Login string `json:"login"`
 				} `json:"account"`
+				RepositorySelection string `json:"repository_selection"`
 			} `json:"installations"`
 		}
 		if err := c.get(ctx, accessToken, fmt.Sprintf("/user/installations?per_page=%d&page=%d", perPage, page), &payload); err != nil {
 			return nil, err
 		}
 		for _, item := range payload.Installations {
-			out = append(out, Installation{ID: item.ID, AccountLogin: item.Account.Login})
+			out = append(out, Installation{ID: item.ID, AccountLogin: item.Account.Login, All: item.RepositorySelection == "all"})
 		}
 		if len(payload.Installations) < perPage {
 			break

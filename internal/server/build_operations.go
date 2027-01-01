@@ -209,7 +209,8 @@ func (s *Server) cancelBuild(ctx context.Context, user store.User, id string) (c
 }
 
 // buildRepositories lists the workspace's repositories and those the user
-// connected but has not used here yet. Paused repositories are left out.
+// turned on but has not used here yet. Paused repositories are left out. One
+// that waits for a choice stays when the workspace already uses it.
 func (s *Server) buildRepositories(ctx context.Context, userID, workspaceID int64) ([]store.WorkspaceRepository, error) {
 	repos, err := s.store.WorkspaceRepositories(ctx, workspaceID)
 	if err != nil {
@@ -230,7 +231,7 @@ func (s *Server) buildRepositories(ctx context.Context, userID, workspaceID int6
 	for _, repo := range mirror {
 		at := slices.IndexFunc(repos, func(r store.WorkspaceRepository) bool { return r.GitHubID == repo.GitHubID })
 		switch {
-		case at >= 0 && !repo.Active:
+		case at >= 0 && repo.Paused():
 			repos = slices.Delete(repos, at, at+1)
 		case at >= 0:
 			// Installing the App again gives a new id.

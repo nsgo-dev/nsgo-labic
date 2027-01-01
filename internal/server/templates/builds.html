@@ -93,7 +93,8 @@
 <p>Team workspaces need a paid plan to build.{{if not .Shell.IsOwner}} An owner of this workspace can choose one.{{end}}</p>
 {{if .Shell.IsOwner}}<div class="do"><a class="btn primary big" href="/billing#plans">{{icon "credit-card"}}Billing</a></div>{{end}}</div></li>
 {{end}}<li{{if eq $step 1}} aria-current="step"{{else if $first.Connected}} class="done"{{end}}><span class="n" aria-hidden="true">{{if $first.Connected}}{{icon "check"}}{{else}}{{$first.Number 1}}{{end}}</span><div><h2>Connect a repository</h2>
-{{if eq $step 1}}<p>The GitHub App reads the repositories that you choose. It cannot change code.</p>
+{{if and (eq $step 1) $first.Waiting}}<p>Turn on the repositories that you build.</p>
+<div class="do"><a class="btn primary big" href="/repositories">{{icon "github"}}Choose repositories</a></div>{{else if eq $step 1}}<p>The GitHub App reads the repositories that you choose. It cannot change code.</p>
 <div class="do"><a class="btn primary big" href="/install">{{icon "github"}}Install the GitHub App</a><form method="post" action="/repositories/refresh"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn big" type="submit">{{icon "refresh-cw"}}Refresh</button></form></div>{{end}}</div></li>
 <li{{if eq $step 2}} aria-current="step"{{end}}><span class="n" aria-hidden="true">{{$first.Number 2}}</span><div><h2>Start a build</h2>
 {{if eq $step 2}}<p>Pick a repository and its targets. Each target gets a machine of its own.</p>

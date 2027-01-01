@@ -254,7 +254,7 @@ func TestPostgresGitHubAccessMigration(t *testing.T) {
 		update repositories set active = false where github_id = 102;
 		alter table repositories alter column installation_id set not null;
 		alter table installations alter column user_id set not null;
-		delete from schema_migrations where version = '029_github_access.sql'`); err != nil {
+		delete from schema_migrations where version in ('029_github_access.sql', '046_waiting_repositories.sql')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Migrate(ctx); err != nil {

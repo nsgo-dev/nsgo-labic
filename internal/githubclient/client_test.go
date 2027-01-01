@@ -36,7 +36,7 @@ func TestClientAgainstStub(t *testing.T) {
 		w.Write([]byte(`{"id":7,"login":"octo","name":"Octo","avatar_url":"https://example.org/a.png"}`))
 	})
 	mux.HandleFunc("/user/installations", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"installations":[{"id":11,"account":{"login":"octo-org"}}]}`))
+		w.Write([]byte(`{"installations":[{"id":11,"account":{"login":"octo-org"},"repository_selection":"all"}]}`))
 	})
 	mux.HandleFunc("/user/installations/11/repositories", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"repositories":[{"id":21,"full_name":"octo-org/one","private":true}]}`))
@@ -69,7 +69,7 @@ func TestClientAgainstStub(t *testing.T) {
 	}
 
 	installations, err := client.Installations(ctx, token)
-	if err != nil || len(installations) != 1 || installations[0].AccountLogin != "octo-org" {
+	if err != nil || len(installations) != 1 || installations[0].AccountLogin != "octo-org" || !installations[0].All {
 		t.Fatalf("installations = %+v %v", installations, err)
 	}
 

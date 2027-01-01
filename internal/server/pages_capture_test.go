@@ -683,6 +683,12 @@ func captureCustomer(t *testing.T, dir string) {
 	c.ok(c.store.AcceptTerms(ctx, store.TermsAcceptance{UserID: user.ID, Version: "2026-11-01", Place: store.TermsAtSignIn, AcceptedAt: time.Now()}))
 	noor.page("builds-empty", "/builds")
 	noor.page("repositories-empty", "/repositories")
+	// Noor installs the App on all repositories, as GitHub suggests, and has yet to turn one on.
+	c.github.insts["noor-k-token"] = []githubclient.Installation{{ID: 77, AccountLogin: "noor-k", All: true}}
+	c.github.repos["noor-k-token"][77] = []githubclient.Repo{{ID: 7701, FullName: "noor-k/field-notes"}, {ID: 7702, FullName: "noor-k/ledger", Private: true}, {ID: 7703, FullName: "noor-k/tide-table"}}
+	noor.post("/repositories/refresh", nil)
+	noor.page("builds-waiting", "/builds")
+	noor.page("repositories-waiting", "/repositories")
 	devon, _ := c.signIn("devon-r")
 	resp, body = devon.post("/account/delete", url.Values{"login": {"devon-r"}})
 	devon.write("farewell", http.StatusOK, resp, body)

@@ -123,6 +123,9 @@ func (s *Server) allowGitHubRedirect(w http.ResponseWriter) {
 // syncInstallation saves which repositories of an installation the user sees,
 // from what GitHub lists with the user's own token. A zero ownerID leaves the
 // installation's owner as it is.
+// syncInstallation reads the repositories of an installation that the user sees. On GitHub's page, all repositories are selected until a person changes it, so
+// that is no choice of a repository to build: they wait until the person turns them on here. Actions jobs choose their machines in a workflow, so there every
+// repository is on from the start.
 func (s *Server) syncInstallation(ctx context.Context, userID, ownerID int64, token string, installation githubclient.Installation) error {
 	repos, err := s.github.InstallationRepositories(ctx, token, installation.ID)
 	if err != nil {
@@ -134,7 +137,7 @@ func (s *Server) syncInstallation(ctx context.Context, userID, ownerID int64, to
 	}
 	rows := make([]store.Repository, 0, len(repos))
 	for _, repo := range repos {
-		rows = append(rows, store.Repository{GitHubID: repo.ID, FullName: repo.FullName, Private: repo.Private, DefaultBranch: repo.DefaultBranch})
+		rows = append(rows, store.Repository{GitHubID: repo.ID, FullName: repo.FullName, Private: repo.Private, DefaultBranch: repo.DefaultBranch, Waiting: installation.All && !s.cfg.JobsEnabled})
 	}
 	return s.store.ReplaceRepositories(ctx, userID, row.ID, rows)
 }

@@ -249,6 +249,10 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.AddAudit(ctx, user.ID, "installation_synced", installations[at].AccountLogin); err != nil {
 		slog.Warn("audit installation failed", "error", err)
 	}
+	if installations[at].All && !s.cfg.JobsEnabled {
+		http.Redirect(w, r, "/repositories", http.StatusFound)
+		return
+	}
 	http.Redirect(w, r, s.homePage(), http.StatusFound)
 }
 

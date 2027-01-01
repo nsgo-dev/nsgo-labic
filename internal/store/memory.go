@@ -7,6 +7,9 @@ import (
 	"time"
 )
 
+// choice is whether a person turned a repository on, or has yet to choose.
+type choice struct{ active, waiting bool }
+
 // Memory is an in-process Store for tests and local demos.
 type Memory struct {
 	mu                sync.Mutex
@@ -16,7 +19,7 @@ type Memory struct {
 	sessions          map[string]*Session
 	installations     map[int64]*Installation
 	repos             map[int64]*Repository
-	userRepos         map[int64]map[int64]bool // user id to repository id to active
+	userRepos         map[int64]map[int64]choice // user id to repository id
 	tokens            map[int64][]byte
 	audit             []AuditEvent
 	cloudAccounts     map[int64]*CloudAccount
@@ -56,7 +59,7 @@ func NewMemory() *Memory {
 		sessions:          map[string]*Session{},
 		installations:     map[int64]*Installation{},
 		repos:             map[int64]*Repository{},
-		userRepos:         map[int64]map[int64]bool{},
+		userRepos:         map[int64]map[int64]choice{},
 		tokens:            map[int64][]byte{},
 		cloudAccounts:     map[int64]*CloudAccount{},
 		cloudSecrets:      map[int64][]byte{},
@@ -204,7 +207,7 @@ func (m *Memory) ReplaceRepositories(_ context.Context, userID, installationID i
 		return ErrNotFound
 	}
 	if m.userRepos[userID] == nil {
-		m.userRepos[userID] = map[int64]bool{}
+		m.userRepos[userID] = map[int64]choice{}
 	}
 	keep := map[int64]bool{}
 	for _, repo := range repos {
@@ -214,8 +217,8 @@ func (m *Memory) ReplaceRepositories(_ context.Context, userID, installationID i
 			m.repos[existing.ID] = existing
 		}
 		existing.InstallationID, existing.FullName, existing.Private, existing.DefaultBranch = installationID, repo.FullName, repo.Private, repo.DefaultBranch
-		if _, ok := m.userRepos[userID][existing.ID]; !ok && m.userLivesLocked(userID) {
-			m.userRepos[userID][existing.ID] = true
+		if chosen, ok := m.userRepos[userID][existing.ID]; (!ok || chosen.waiting && !repo.Waiting) && m.userLivesLocked(userID) {
+			m.userRepos[userID][existing.ID] = choice{active: !repo.Waiting, waiting: repo.Waiting}
 		}
 		keep[existing.ID] = true
 	}
@@ -240,8 +243,8 @@ func (m *Memory) repoLocked(githubID int64) *Repository {
 // does not.
 func (m *Memory) seenLocked(userID int64, repo *Repository) (Repository, bool) {
 	seen := *repo
-	active, ok := m.userRepos[userID][repo.ID]
-	seen.Active = active
+	chosen, ok := m.userRepos[userID][repo.ID]
+	seen.Active, seen.Waiting = chosen.active, chosen.waiting
 	return seen, ok
 }
 
@@ -338,7 +341,7 @@ func (m *Memory) SetRepositoryActive(_ context.Context, userID, githubID int64, 
 	defer m.mu.Unlock()
 	if repo := m.repoLocked(githubID); repo != nil {
 		if _, ok := m.seenLocked(userID, repo); ok {
-			m.userRepos[userID][repo.ID] = active
+			m.userRepos[userID][repo.ID] = choice{active: active}
 			seen, _ := m.seenLocked(userID, repo)
 			return seen, nil
 		}
