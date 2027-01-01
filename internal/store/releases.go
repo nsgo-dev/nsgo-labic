@@ -42,6 +42,17 @@ func (t BuildTrigger) PublicationOwner() string {
 
 // ClaimPublication commits a unique fence before contacting either store. Never replay an ambiguous external write after a crash.
 func (p *Postgres) ClaimPublication(ctx context.Context, target string) (Build, BuildTrigger, error) {
+	return p.claimPublication(ctx, BuildTrigger{Target: target})
+}
+
+func (p *Postgres) ClaimScopedPublication(ctx context.Context, scope BuildTrigger) (Build, BuildTrigger, error) {
+	if scope.WorkspaceID <= 0 || scope.RepositoryGitHubID <= 0 || scope.StoreApp == "" || scope.AppDir == "" {
+		return Build{}, BuildTrigger{}, ErrConflict
+	}
+	return p.claimPublication(ctx, scope)
+}
+
+func (p *Postgres) claimPublication(ctx context.Context, scope BuildTrigger) (Build, BuildTrigger, error) {
 	var b Build
 	var t BuildTrigger
 	tx, err := p.pool.Begin(ctx)
@@ -54,7 +65,10 @@ func (p *Postgres) ClaimPublication(ctx context.Context, target string) (Build, 
 	}
 	var id, trigger int64
 	err = tx.QueryRow(ctx, `select b.id,r.trigger_id from builds b join trigger_runs r on b.id=r.build_id
- where b.target=$1 and b.publication='pending' and b.status='succeeded' order by b.id limit 1 for update of b skip locked`, target).Scan(&id, &trigger)
+ where b.target=$1 and b.publication='pending' and b.status='succeeded'
+ and ($2::bigint=0 or (b.workspace_id=$2 and b.repository_github_id=$3 and b.app_dir=$4
+ and exists(select 1 from build_triggers t where t.id=r.trigger_id and t.store_app=$5 and t.pattern=$6)))
+ order by b.id limit 1 for update of b skip locked`, scope.Target, scope.WorkspaceID, scope.RepositoryGitHubID, scope.AppDir, scope.StoreApp, scope.Pattern).Scan(&id, &trigger)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return b, t, tx.Commit(ctx)
 	}
@@ -71,7 +85,7 @@ func (p *Postgres) ClaimPublication(ctx context.Context, target string) (Build, 
 		return Build{}, t, err
 	}
 	state := "stopped"
-	if version := t.ReleaseVersion(b.Ref); err == nil && version != "" && b.OnPush && b.RefKind == RefTag && b.Channel == "store" && b.Signing == "signed" && b.SigningPolicy == "required" {
+	if version := t.ReleaseVersion(b.Ref); err == nil && (scope.WorkspaceID == 0 || t.StoreApp == scope.StoreApp && t.Pattern == scope.Pattern) && version != "" && b.OnPush && b.RefKind == RefTag && b.Channel == "store" && b.Signing == "signed" && b.SigningPolicy == "required" {
 		result, err := tx.Exec(ctx, `insert into store_submissions(workspace_id,target,store_app,version_tag,build_id) values ($1,$2,$3,$4,$5) on conflict do nothing`, b.WorkspaceID, b.Target, t.StoreApp, "v"+version, id)
 		if err != nil {
 			return Build{}, t, err
@@ -93,7 +107,23 @@ func (p *Postgres) ClaimPublication(ctx context.Context, target string) (Build, 
 }
 
 func (p *Postgres) FinishPublication(ctx context.Context, id int64, state string) error {
-	result, err := p.pool.Exec(ctx, `update builds set publication=$2 where id=$1 and publication='submitting'`, id, state)
+	return p.finishPublication(ctx, BuildTrigger{}, id, state)
+}
+
+func (p *Postgres) FinishScopedPublication(ctx context.Context, scope BuildTrigger, id int64, state string) error {
+	if scope.WorkspaceID <= 0 || scope.RepositoryGitHubID <= 0 || scope.StoreApp == "" || scope.AppDir == "" {
+		return ErrConflict
+	}
+	return p.finishPublication(ctx, scope, id, state)
+}
+
+func (p *Postgres) finishPublication(ctx context.Context, scope BuildTrigger, id int64, state string) error {
+	if state != "submitted" && state != "failed" && state != "unknown" {
+		return ErrConflict
+	}
+	result, err := p.pool.Exec(ctx, `update builds b set publication=$2 where b.id=$1 and b.publication in ('submitting',$2)
+ and ($3::bigint=0 or (b.workspace_id=$3 and b.repository_github_id=$4 and b.app_dir=$5 and b.target=$6
+ and exists(select 1 from store_submissions s where s.build_id=b.id and s.store_app=$7)))`, id, state, scope.WorkspaceID, scope.RepositoryGitHubID, scope.AppDir, scope.Target, scope.StoreApp)
 	if err == nil && result.RowsAffected() == 0 {
 		return ErrConflict
 	}

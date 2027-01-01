@@ -19,6 +19,7 @@ import (
 type Builds struct {
 	Enabled    bool
 	Publishing bool
+	Publishers []Publisher
 	// SecretsKey encrypts signing secrets unless KMSKey is set. It is separate
 	// from SecretKey, so rotating or leaking one does not affect the other.
 	SecretsKey []byte
@@ -203,6 +204,16 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	}
 	if !b.Enabled {
 		return Builds{}, nil
+	}
+	if raw := getenv("LABIC_PUBLISHERS"); raw != "" {
+		if b.Publishing {
+			return Builds{}, fmt.Errorf("choose either scoped LABIC_PUBLISHERS or unrestricted LABIC_STORE_PUBLISHING")
+		}
+		scopes, err := parsePublishers(raw)
+		if err != nil {
+			return Builds{}, err
+		}
+		b.Publishers = scopes
 	}
 	if len(b.SecretsKey) < 32 && (b.KMSKey == "" || len(b.SecretsKey) > 0) {
 		return Builds{}, fmt.Errorf("LABIC_BUILD_SECRETS_KEY must be at least 32 characters")
