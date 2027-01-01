@@ -60,7 +60,12 @@ type Repository struct {
 	DefaultBranch string
 	// Active is false after the person whose list this comes from paused it.
 	Active bool
+	// Waiting is set while nobody chose this repository: GitHub shared it with all the others of its account, and the person has not turned it on or off. It is not active then.
+	Waiting bool
 }
+
+// Paused reports whether the person turned the repository off.
+func (r Repository) Paused() bool { return !r.Active && !r.Waiting }
 
 type AuditEvent struct {
 	ID        int64
@@ -88,6 +93,8 @@ type Store interface {
 	InstallationsByUser(ctx context.Context, userID int64) ([]Installation, error)
 	// ReplaceRepositories sets which repositories of an installation the user
 	// sees. The list must come from GitHub under the user's own authorization.
+	// A new repository is active unless it is Waiting, and one that waited becomes
+	// active when it does not any more. What the person turned on or off stays.
 	ReplaceRepositories(ctx context.Context, userID, installationID int64, repos []Repository) error
 	// KeepInstallations hides the repositories of all other installations from
 	// the user.

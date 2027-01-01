@@ -7,7 +7,7 @@ a repository on GitHub with its `nsgo.yaml`, `go.mod` and `go.sum`.
 ## Your first package
 
 1. Sign in with GitHub.
-2. Open **Repositories**, connect GitHub, and choose the repositories that NSGo Cloud may read. You can change the choice later in your GitHub settings. In an organization, an owner may have to approve it first.
+2. Open **Repositories**, connect GitHub, and choose the repositories that NSGo Cloud may read. GitHub suggests all repositories of the account: select **Only select repositories** there to share fewer. If you share all, turn on the ones that you build on the same page. You can change the choice later in your GitHub settings. In an organization, an owner may have to approve it first.
 3. Choose **New build**, which is on every page. Choose the repository and one or more targets. The branch is the repository's default branch until you enter another branch, tag or commit. If the app is not at the top of the repository, enter its directory: the one that holds `nsgo.yaml`.
 4. Choose **Start build**. Each target is a build of its own. Its log appears while it runs. From then on, **Builds** also starts one with a single sentence: a repository, a branch and its targets.
 5. When the build has succeeded, download the packages. The page shows a SHA-256

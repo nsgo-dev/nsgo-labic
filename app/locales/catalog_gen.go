@@ -555,8 +555,8 @@ No matching builds
 Show all builds
 No builds yet
 Start a build
-No repository connected
-Connect one on the web to build it.
+No repository to build
+Connect one on the web, or turn it on there.
 Waiting for approval
 Queued
 Starting
@@ -738,8 +738,8 @@ NSGo Cloud
 显示全部构建
 还没有构建
 开始构建
-尚未连接仓库
-请在网页上连接仓库。
+没有可构建的仓库
+请在网页上连接或启用仓库。
 等待批准
 排队中
 启动中
@@ -1911,14 +1911,14 @@ func StartFirst(cx *core.Scope) string { return textFor(cx, textStartFirst) }
 // StartFirst is the package's StartFirst in the language of msgs.
 func (msgs Messages) StartFirst() string { return msgs.text(textStartFirst) }
 
-// NoRepository says "No repository connected"
+// NoRepository says "No repository to build"
 // in the language the app shows under cx.
 func NoRepository(cx *core.Scope) string { return textFor(cx, textNoRepository) }
 
 // NoRepository is the package's NoRepository in the language of msgs.
 func (msgs Messages) NoRepository() string { return msgs.text(textNoRepository) }
 
-// NoRepositoryBody says "Connect one on the web to build it."
+// NoRepositoryBody says "Connect one on the web, or turn it on there."
 // in the language the app shows under cx.
 func NoRepositoryBody(cx *core.Scope) string { return textFor(cx, textNoRepositoryBody) }
 

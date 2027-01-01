@@ -147,6 +147,12 @@ func (p *Postgres) ReplaceRepositories(ctx context.Context, userID, installation
 	for i, repo := range repos {
 		githubIDs[i], names[i], private[i], branches[i] = repo.GitHubID, repo.FullName, repo.Private, repo.DefaultBranch
 	}
+	waitingIDs := []int64{}
+	for _, repo := range repos {
+		if repo.Waiting {
+			waitingIDs = append(waitingIDs, repo.GitHubID)
+		}
+	}
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -177,9 +183,11 @@ func (p *Postgres) ReplaceRepositories(ctx context.Context, userID, installation
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into user_repositories (user_id, repository_id)
-		select u.id, r.id from repositories r, users u where r.github_id = any($2::bigint[]) and u.id = $1 and u.deleted_at is null for share of u
-		on conflict do nothing`, userID, githubIDs); err != nil {
+		insert into user_repositories (user_id, repository_id, active, waiting)
+		select u.id, r.id, not r.github_id = any($3::bigint[]), r.github_id = any($3::bigint[])
+		from repositories r, users u where r.github_id = any($2::bigint[]) and u.id = $1 and u.deleted_at is null for share of u
+		on conflict (user_id, repository_id) do update set active = true, waiting = false
+		where user_repositories.waiting and not excluded.waiting`, userID, githubIDs, waitingIDs); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -256,7 +264,7 @@ func (p *Postgres) UpdateRepository(ctx context.Context, githubID int64, fullNam
 
 func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repository, error) {
 	rows, err := p.pool.Query(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active, u.waiting
 		from repositories r
 		join user_repositories u on u.repository_id = r.id
 		where u.user_id = $1 and r.installation_id is not null
@@ -268,7 +276,7 @@ func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repo
 	out := []Repository{}
 	for rows.Next() {
 		var r Repository
-		if err := rows.Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active); err != nil {
+		if err := rows.Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active, &r.Waiting); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -279,11 +287,11 @@ func (p *Postgres) RepositoriesByUser(ctx context.Context, userID int64) ([]Repo
 func (p *Postgres) RepositoryByGitHubID(ctx context.Context, userID, githubID int64) (Repository, error) {
 	var r Repository
 	err := p.pool.QueryRow(ctx, `
-		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active
+		select r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active, u.waiting
 		from repositories r
 		join user_repositories u on u.repository_id = r.id
 		where u.user_id = $1 and r.github_id = $2 and r.installation_id is not null`, userID, githubID).
-		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active)
+		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active, &r.Waiting)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, ErrNotFound
 	}
@@ -293,12 +301,12 @@ func (p *Postgres) RepositoryByGitHubID(ctx context.Context, userID, githubID in
 func (p *Postgres) SetRepositoryActive(ctx context.Context, userID, githubID int64, active bool) (Repository, error) {
 	var r Repository
 	err := p.pool.QueryRow(ctx, `
-		update user_repositories u set active = $3
+		update user_repositories u set active = $3, waiting = false
 		from repositories r
 		where u.repository_id = r.id and u.user_id = $1 and r.github_id = $2 and r.installation_id is not null
-		returning r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active`,
+		returning r.id, r.installation_id, r.github_id, r.full_name, r.private, r.default_branch, u.active, u.waiting`,
 		userID, githubID, active).
-		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active)
+		Scan(&r.ID, &r.InstallationID, &r.GitHubID, &r.FullName, &r.Private, &r.DefaultBranch, &r.Active, &r.Waiting)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Repository{}, ErrNotFound
 	}

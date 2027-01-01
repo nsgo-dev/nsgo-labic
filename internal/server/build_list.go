@@ -38,6 +38,8 @@ type firstSteps struct {
 	// NeedsPlan is set for a team without a plan, which cannot build.
 	NeedsPlan bool
 	Connected bool
+	// Waiting is set when nothing is connected because the person has yet to turn a repository on.
+	Waiting bool
 	// Latest is nil before the first build.
 	Latest *cloudapi.Build
 }
@@ -351,6 +353,13 @@ func (s *Server) firstSteps(ctx context.Context, user store.User, workspace stor
 		return nil, err
 	}
 	steps := &firstSteps{Connected: connected, NeedsPlan: plans.ForWorkspace(workspace.Workspace).ID == plans.None.ID}
+	if !connected {
+		repos, err := s.store.RepositoriesByUser(ctx, user.ID)
+		if err != nil {
+			return nil, err
+		}
+		steps.Waiting = slices.ContainsFunc(repos, func(r store.Repository) bool { return r.Waiting })
+	}
 	if len(latest.Items) > 0 {
 		steps.Latest = &latest.Items[0]
 	}

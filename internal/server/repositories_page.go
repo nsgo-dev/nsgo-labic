@@ -18,7 +18,9 @@ type repositoriesView struct {
 	Name string
 	// InstallRequested is set after GitHub asked an owner of the organization to approve the installation.
 	InstallRequested bool
-	CanManage        bool
+	// Waiting is set while GitHub shares every repository of an account and the person has not chosen among them.
+	Waiting   bool
+	CanManage bool
 	// Joined is set when a repository is in the workspace, and Connected when the person connected one.
 	Joined, Connected bool
 	Form              formState
@@ -50,6 +52,8 @@ func repositoryRows(connected []store.Repository, joined []store.WorkspaceReposi
 			rows = append(rows, repositoryRow{ID: id, FullName: repo.FullName, Private: repo.Private})
 		}
 		rows[at].Joined, rows[at].CommitStatuses = true, repo.CommitStatuses
+		// The workspace builds it already, so nobody has to choose it again.
+		rows[at].Active = rows[at].Active || slices.ContainsFunc(connected, func(r store.Repository) bool { return r.GitHubID == repo.GitHubID && r.Waiting })
 	}
 	slices.SortStableFunc(rows, func(a, b repositoryRow) int {
 		return strings.Compare(strings.ToLower(a.FullName), strings.ToLower(b.FullName))
@@ -82,6 +86,7 @@ func (s *Server) renderRepositories(w http.ResponseWriter, r *http.Request, user
 		view.Workspace, view.Name, view.CanManage = apiID(workspace.ID), workspace.Name, workspace.Role.AtLeast(store.RoleAdmin)
 	}
 	view.Rows, view.Joined, view.Connected = repositoryRows(connected, joined), len(joined) > 0, len(connected) > 0
+	view.Waiting = slices.ContainsFunc(connected, func(r store.Repository) bool { return r.Waiting })
 	s.allowGitHubRedirect(w)
 	s.render(w, r, "repositories", pageData{
 		Status: form.status(), User: &user, ActiveNav: "repositories", CSRF: s.ensureCSRF(w, r), Repositories: view,

@@ -79,8 +79,8 @@ nothingFiltered: No matching builds
 showAll: Show all builds
 noBuilds: No builds yet
 startFirst: Start a build
-noRepository: No repository connected
-noRepositoryBody: Connect one on the web to build it.
+noRepository: No repository to build
+noRepositoryBody: Connect one on the web, or turn it on there.
 statusAwaitingApproval: Waiting for approval
 statusQueued: Queued
 statusLaunching: Starting

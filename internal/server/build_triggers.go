@@ -174,7 +174,7 @@ func (s *Server) runTrigger(ctx context.Context, trigger store.BuildTrigger, pus
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(mirror, func(r store.Repository) bool { return r.GitHubID == repo.GitHubID && !r.Active }) {
+	if slices.ContainsFunc(mirror, func(r store.Repository) bool { return r.GitHubID == repo.GitHubID && r.Paused() }) {
 		return refused(refuseField(cloudapi.CodeNotFound, fieldRepository, "The repository is paused."))
 	}
 	user, err := s.store.UserByID(ctx, trigger.UserID)
