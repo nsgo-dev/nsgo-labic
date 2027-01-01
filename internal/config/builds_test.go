@@ -85,6 +85,17 @@ func TestBuildsConfig(t *testing.T) {
 	if cfg, err := load(smtp(map[string]string{"LABIC_BUILDS_ENABLED": "", "LABIC_SMTP_PASSWORD": ""})); err != nil || cfg.Builds.Mail != (BuildsMail{}) {
 		t.Fatalf("mail without builds = %+v, %v", cfg.Builds.Mail, err)
 	}
+	phones := func(changes map[string]string) map[string]string {
+		all := map[string]string{"LABIC_APNS_KEY": "-----BEGIN", "LABIC_APNS_KEY_ID": "K1", "LABIC_APNS_TEAM_ID": "T1", "LABIC_APNS_TOPIC": "com.example.app", "LABIC_WEB_PUSH_KEY": "web"}
+		maps.Copy(all, changes)
+		return all
+	}
+	if cfg, err := load(phones(nil)); err != nil || cfg.Builds.Push != (BuildsPush{APNsKey: "-----BEGIN", APNsKeyID: "K1", APNsTeamID: "T1", APNsTopic: "com.example.app", WebPushKey: "web"}) {
+		t.Fatalf("keys for phones = %+v, %v", cfg.Builds.Push, err)
+	}
+	if cfg, err := load(map[string]string{"LABIC_WEB_PUSH_KEY": "web"}); err != nil || cfg.Builds.Push != (BuildsPush{WebPushKey: "web"}) {
+		t.Fatalf("a key for Android alone = %+v, %v", cfg.Builds.Push, err)
+	}
 	const key = "projects/p/locations/global/keyRings/r/cryptoKeys/k"
 	if cfg, err := load(map[string]string{"LABIC_BUILD_KMS_KEY": key, "LABIC_BUILD_KMS_OLD_KEYS": key + "1 " + key + "2"}); err != nil || cfg.Builds.KMSKey != key || len(cfg.Builds.OldKMSKeys) != 2 || len(cfg.Builds.SecretsKey) == 0 {
 		t.Fatalf("a KMS key next to the local one = %+v, %v", cfg.Builds, err)
@@ -119,6 +130,8 @@ func TestBuildsConfig(t *testing.T) {
 		"mail without a sender":    smtp(map[string]string{"LABIC_MAIL_FROM": ""}),
 		"mail server without port": smtp(map[string]string{"LABIC_SMTP_ADDRESS": "smtp.example.com"}),
 		"sender is no address":     smtp(map[string]string{"LABIC_MAIL_FROM": "NSGo Cloud"}),
+		"iPhones without a team":   phones(map[string]string{"LABIC_APNS_TEAM_ID": ""}),
+		"iPhones without a key":    phones(map[string]string{"LABIC_APNS_KEY": ""}),
 		"docker with a site":       {"LABIC_BUILD_SITE": "preview", "LABIC_BASE_URL": "https://cloud.test"},
 		"http with a site":         {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts"},
 		"http pages with a site":   {"LABIC_BUILD_SITE": "preview", "LABIC_BUILD_LAUNCHER": "hosts", "LABIC_BASE_URL": "http://cloud.test", "LABIC_BUILD_RUNNER_URL": "https://cloud.test"},

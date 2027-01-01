@@ -36,7 +36,9 @@ type app struct {
 	// target is the build a session showed when it ended, which the next sign-in opens again.
 	target string
 	// showing returns the build on the screen.
-	showing    func() string
+	showing func() string
+	// show opens a build while a workspace shows.
+	show       func(id string)
 	server     *core.Persisted[string]
 	appearance *core.Persisted[string]
 	language   *core.Persisted[string]
@@ -94,6 +96,7 @@ func (a *app) view() core.Node {
 	a.cx.Effect(func() { a.cx.SetAppearance(appearances[a.appearance.Get()]) })
 	dir, yesterday := packageDir(a.cx), time.Now().Add(-24*time.Hour)
 	go cleanPackages(dir, yesterday)
+	a.cx.OnNotificationPress(a.pressed)
 	a.restore()
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		// A language change builds the pages again, so they read their words once.
@@ -110,8 +113,10 @@ func (a *app) view() core.Node {
 	})
 }
 
-func (a *app) secrets() core.Secrets {
-	s := a.cx.Secrets()
+func (a *app) secrets() core.Secrets { return guarded(a.cx.Secrets()) }
+
+// guarded keeps secrets on this device.
+func guarded(s core.Secrets) core.Secrets {
 	s.Accessible = core.SecretAfterFirstUnlockThisDeviceOnly
 	return s
 }
@@ -119,14 +124,7 @@ func (a *app) secrets() core.Secrets {
 // restore signs in with the account of the last run.
 func (a *app) restore() {
 	secrets := a.secrets()
-	run(a.owner, func(context.Context) (account, error) {
-		var saved account
-		text, ok, err := secrets.Get(accountSecret)
-		if err != nil || !ok {
-			return saved, err
-		}
-		return saved, json.Unmarshal([]byte(text), &saved)
-	}, func(saved account, err error) {
+	run(a.owner, func(context.Context) (account, error) { return savedAccount(secrets) }, func(saved account, err error) {
 		if err != nil {
 			log.Print("read the account: ", err)
 		}
@@ -136,6 +134,17 @@ func (a *app) restore() {
 		}
 		a.open(a.newSession(saved))
 	})
+}
+
+// savedAccount is the account of the last sign-in. Without one it has no token.
+func savedAccount(secrets core.Secrets) (account, error) {
+	var saved account
+	text, ok, err := secrets.Get(accountSecret)
+	if err != nil || !ok {
+		return saved, err
+	}
+	err = json.Unmarshal([]byte(text), &saved)
+	return saved, err
 }
 
 func (a *app) newSession(acc account) *session {
@@ -155,6 +164,10 @@ func clientName(cx *core.Scope) string {
 	case core.OSAndroid:
 		platform = "android"
 	}
+	return clientNameOn(platform)
+}
+
+func clientNameOn(platform string) string {
 	version := core.App().Version
 	if version == "" {
 		version = "0.0.0"
@@ -187,6 +200,7 @@ func (a *app) open(s *session) {
 	if !s.demo {
 		storage := a.cx.Storage()
 		if of, _ := storage.GetItem(cachePrefix + "of"); of != s.key() {
+			a.silence()
 			a.eraseCache()
 			a.target = ""
 			keep(a.cx, cachePrefix+"of", s.key())
@@ -228,6 +242,7 @@ func (a *app) signOut() {
 func (a *app) clear() {
 	if !a.session.GetUntracked().demo {
 		a.forget()
+		a.silence()
 		a.eraseCache()
 		go cleanPackages(packageDir(a.cx), time.Now())
 	}
@@ -247,7 +262,7 @@ func (a *app) forget() {
 }
 
 func (a *app) leave() {
-	a.showing = nil
+	a.showing, a.show = nil, nil
 	a.phase.Set(phaseSignedOut)
 	a.session.Set(nil)
 }

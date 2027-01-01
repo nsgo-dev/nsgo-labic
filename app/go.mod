@@ -3,6 +3,7 @@ module github.com/nsgo-dev/nsgo-labic/app
 go 1.27.5
 
 require (
+	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101103719-e197ccb2ab8b
 	github.com/nsgo-dev/nsgo-labic v0.0.0
 )
@@ -28,6 +29,8 @@ require (
 	github.com/gdamore/tcell/v3 v3.6.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
+	github.com/golang-jwt/jwt/v4 v4.5.2 // indirect
+	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
 	github.com/google/licenseclassifier/v2 v2.0.0 // indirect
 	github.com/google/s2a-go v0.1.11 // indirect
@@ -48,6 +51,7 @@ require (
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/sergi/go-diff v1.4.5 // indirect
+	github.com/sideshow/apns2 v0.25.0 // indirect
 	github.com/smallstep/pkcs7 v0.3.0 // indirect
 	github.com/wneessen/go-mail v0.8.2 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect

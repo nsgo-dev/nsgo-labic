@@ -1167,6 +1167,12 @@ patterns:
   "Your build of {repository} ({source}, commit {commit}) for {target} could not run and was not charged. The page of the build says why.": "{repository}（{source}、コミット {commit}）の {target} 向けビルドを実行できませんでした。課金されていません。理由はビルドのページをご覧ください。"
   "Build {id} waits for an approval: {repository}": "ビルド {id} が承認待ちです：{repository}"
   "The build of {repository} ({source}, commit {commit}) for {target} by {login} uses signing credentials. It starts after an owner or admin approves it, and is cancelled after 7 days.": "{login} さんによる {repository}（{source}、コミット {commit}）の {target} 向けビルドは、署名用の認証情報を使います。オーナーか管理者が承認すると始まり、7 日後にキャンセルされます。"
+  # Messages on phones
+  "Build {id} succeeded": "ビルド {id} が成功しました"
+  "Build {id} failed": "ビルド {id} が失敗しました"
+  "Build {id} could not run": "ビルド {id} を実行できませんでした"
+  "Build {id} waits for an approval": "ビルド {id} が承認待ちです"
+
   "{n}% of the build credits of {name} are used": "{name} のビルドクレジットを {n}% 使用しました"
   "The workspace {name} has used {used} of the {limit} credits that its plan includes this month. {next!}": "ワークスペース {name} は、今月のプランに含まれる {limit} クレジットのうち {used} を使いました。{next!}"
   "They return on {date}.": "{date} にリセットされます。"

@@ -35,6 +35,14 @@ func showHome(cx *core.Scope, a *app, s *session) core.Node {
 	h.me.recall("me")
 	h.loadMe()
 	h.whenOnline(cx, h.loadMe)
+	if !s.demo {
+		a.keepTold()
+		h.whenOnline(cx, func() {
+			if _, untold := cx.Storage().GetItem(untoldKey); untold {
+				a.keepTold()
+			}
+		})
+	}
 	current := core.NewMemo(cx, h.workspace)
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		if w := current.Get(); w.ID != "" {
@@ -153,11 +161,31 @@ func newShell(cx *core.Scope, h *home, w cloudapi.WorkspaceRef) *shell {
 		}
 		return ""
 	}
+	h.a.show = func(id string) {
+		s.open(id)
+		s.settle(id)
+	}
 	if id := h.a.target; id != "" {
 		h.a.target = ""
 		s.stack.Push(route{Page: pageBuild, ID: id})
+		s.settle(id)
 	}
 	return s
+}
+
+// settle changes to the workspace of a build that was opened from outside the lists, while the build still shows.
+func (s *shell) settle(id string) {
+	all := s.me.now().value.Workspaces
+	if len(all) < 2 {
+		return
+	}
+	run(s.owner, func(ctx context.Context) (cloudapi.BuildDetail, error) { return s.s.client.Build(ctx, id) }, func(b cloudapi.BuildDetail, err error) {
+		if err != nil || b.Workspace == s.workspace.ID || s.a.showing == nil || s.a.showing() != id || !slices.ContainsFunc(all, func(w cloudapi.WorkspaceRef) bool { return w.ID == b.Workspace }) {
+			return
+		}
+		s.a.target = id
+		s.choose(b.Workspace)
+	})
 }
 
 func (s *shell) loadSpace() {

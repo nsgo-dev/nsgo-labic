@@ -218,6 +218,12 @@ func (m *Memory) PruneEvents(_ context.Context, unsent, done time.Time) error {
 		}
 	}
 	m.mail.notifications = slices.DeleteFunc(m.mail.notifications, func(n *memoryNotification) bool { return n.CreatedAt.Before(done) })
+	for _, x := range m.deviceMessages {
+		if x.createdAt.Before(unsent) {
+			x.next = nil
+		}
+	}
+	m.deviceMessages = slices.DeleteFunc(m.deviceMessages, func(x *memoryDeviceMessage) bool { return x.createdAt.Before(done) })
 	m.events.statuses = slices.DeleteFunc(m.events.statuses, func(s *memoryStatus) bool { return s.Since.Before(done) })
 	m.events.runs = slices.DeleteFunc(m.events.runs, func(r *memoryRun) bool { return r.CreatedAt.Before(done) })
 	return nil

@@ -6,14 +6,20 @@ import (
 
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/systemproxy"
 )
 
-func main() { nsgo.Run(Root) }
+func main() {
+	mobile.OnPush(hearPush(viaProxy()))
+	nsgo.Run(Root)
+}
 
 // Root is the app, talking to real servers.
-func Root(cx *core.Scope) core.Node {
+func Root(cx *core.Scope) core.Node { return newApp(cx, viaProxy()).view() }
+
+func viaProxy() http.RoundTripper {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.Proxy = systemproxy.ForRequest
-	return newApp(cx, transport).view()
+	return transport
 }

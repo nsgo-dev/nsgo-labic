@@ -37,6 +37,7 @@ Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the mai
 | `load.go` | Values of the server: loading, saved copies and repeating requests |
 | `welcome.go` | Server address, sign-in through the browser and pairing |
 | `builds.go`, `build.go`, `logpage.go`, `start.go`, `usage.go`, `settings.go` | One page each |
+| `messages.go` | Notifications: the setting, the push service and what the server is told |
 | `account.go` | Deleting the account |
 | `install.go` | Download, checksum and Android's installer |
 | `words.go`, `locales/` | What codes and states are called |
@@ -51,6 +52,7 @@ Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the mai
 - When the answer to a new or repeated build is lost, every press sends the same `Idempotency-Key` until the server answers it, so a second build cannot start while the page is open.
 - What the app saves belongs to one account. Signing out erases it, and signing in as someone else does too. Logs stay in memory.
 - A package reaches Android's installer only when its size and SHA-256 are what the server described. iOS opens the build in the browser.
+- The server hears where messages go only after the person turned one on and the system allowed notifications. The keys that open messages on Android are in the system's secure store. Signing out ends the registration and deletes them.
 - Deleting the account says first what goes and what stays, then asks. When the answer is lost, a sign-in that no longer works means that the account is gone.
 - Status 401 leads to the sign-in and back to the same build. Status 426 leaves only the saved builds to read.
 - Plain `http` works only for private addresses and only in development builds.

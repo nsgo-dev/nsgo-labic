@@ -96,6 +96,8 @@ func (p *Postgres) DeleteAPIToken(ctx context.Context, userID, id int64) (APITok
 	return scanAPIToken(p.pool.QueryRow(ctx, `delete from api_tokens where id = $1 and user_id = $2 returning `+apiTokenColumns, id, userID))
 }
 
+const deviceColumns = `d.id, d.user_id, d.token_id, d.platform, d.environment, d.push_token, d.activity_token, d.language, d.events, d.registered_at`
+
 func (p *Postgres) SaveAPIDevice(ctx context.Context, d APIDevice) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -109,12 +111,13 @@ func (p *Postgres) SaveAPIDevice(ctx context.Context, d APIDevice) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `
-		insert into api_devices (user_id, id, token_id, platform, environment, push_token, activity_token, language, events)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		insert into api_devices (user_id, id, token_id, platform, environment, push_token, activity_token, language, events, registered_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		on conflict (user_id, id) do update
 		set token_id = excluded.token_id, platform = excluded.platform, environment = excluded.environment, push_token = excluded.push_token,
-		    activity_token = excluded.activity_token, language = excluded.language, events = excluded.events`,
-		d.UserID, d.ID, d.TokenID, d.Platform, d.Environment, d.PushToken, d.ActivityToken, d.Language, d.Events); err != nil {
+		    activity_token = excluded.activity_token, language = excluded.language, events = excluded.events,
+		    registered_at = case when excluded.events <@ api_devices.events then api_devices.registered_at else excluded.registered_at end`,
+		d.UserID, d.ID, d.TokenID, d.Platform, d.Environment, d.PushToken, d.ActivityToken, d.Language, d.Events, d.RegisteredAt); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -122,8 +125,7 @@ func (p *Postgres) SaveAPIDevice(ctx context.Context, d APIDevice) error {
 
 func (p *Postgres) APIDevicesByUser(ctx context.Context, userID int64) ([]APIDevice, error) {
 	rows, err := p.pool.Query(ctx, `
-		select id, user_id, token_id, platform, environment, push_token, activity_token, language, events
-		from api_devices where user_id = $1 order by id`, userID)
+		select `+deviceColumns+` from api_devices d where d.user_id = $1 order by d.id`, userID)
 	if err != nil {
 		return nil, err
 	}

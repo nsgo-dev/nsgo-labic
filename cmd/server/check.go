@@ -81,6 +81,7 @@ func runCheck() error {
 			checkStripe(ctx, r, cfg, client)
 		}
 		checkMail(ctx, r, cfg.Builds.Mail)
+		checkPush(r, cfg)
 	}
 	if r.failed > 0 {
 		return fmt.Errorf("%d checks failed", r.failed)
@@ -373,6 +374,20 @@ func checkRunners(ctx context.Context, r *report, cfg config.Runners, client gcp
 			}
 		}
 		r.result("runners "+class.Label, "the machine types and the image exist", problems)
+	}
+}
+
+// checkPush looks at the keys for messages to phones. Whether a push service accepts them shows only with a message.
+func checkPush(r *report, cfg config.Config) {
+	const subject = "push"
+	sender, err := newPush(cfg)
+	switch {
+	case err != nil:
+		r.fail(subject, err.Error())
+	case len(sender.Platforms()) == 0:
+		r.warn(subject, "LABIC_APNS_KEY and LABIC_WEB_PUSH_KEY are not set, so phones get no messages")
+	default:
+		r.ok(subject, "the keys for "+strings.Join(sender.Platforms(), " and ")+" can be read")
 	}
 }
 

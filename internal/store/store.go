@@ -229,6 +229,7 @@ type Store interface {
 	BuildTriggerStore
 	EventStore
 	MailStore
+	DeviceMessageStore
 	SealedStore
 	BuildCreditStore
 	UsageStore

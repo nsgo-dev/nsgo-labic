@@ -169,6 +169,8 @@ func (p *Postgres) PruneEvents(ctx context.Context, unsent, done time.Time) erro
 	}{
 		{`update notifications set next_attempt_at = null, body = '' where next_attempt_at is not null and created_at < $1`, unsent},
 		{`delete from notifications where created_at < $1`, done},
+		{`update device_messages set next_attempt_at = null where next_attempt_at is not null and created_at < $1`, unsent},
+		{`delete from device_messages where created_at < $1`, done},
 		{`delete from commit_statuses where since < $1`, done},
 		{`delete from trigger_runs where created_at < $1`, done},
 	} {

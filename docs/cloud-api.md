@@ -75,7 +75,7 @@ The same page lists the signed-in devices and signs them out. A person keeps at 
 | `GET /me` | `read` | `Me` |
 | `DELETE /me` | `account` | Deletes the account and the personal workspace, and cannot be undone, so ask the person first. 409 `last_owner` while workspaces need a new owner; `details` lists them. Also 409 `subscription_active` and `account_in_use` |
 | `GET /me/tokens`, `DELETE /me/tokens/{id}` | `account` | `TokenInfo` list. The id `current` is the token of the request, which any scope may end |
-| `PUT`, `DELETE /me/devices/{id}` | `read` | `Device`. A token has one, and it ends with the token |
+| `PUT`, `DELETE /me/devices/{id}` | `read` | `Device`, for [messages to phones](builds.md#messages-to-phones). A token has one, and it ends with the token. `Me.push_platforms` says which platforms the server sends to |
 | `POST /invitations/{id}/accept`, `/decline` | `account` | → `WorkspaceRef` |
 | `GET /workspaces/{w}` | viewer, `read` | `Workspace` |
 | `GET /workspaces/{w}/repositories`, `/targets` | viewer, `read` | `Repository`, `Target` lists |

@@ -178,6 +178,14 @@ reserved: 予約中
 settings: 設定
 demo: デモ
 leaveDemo: デモを終了
+notifications: 通知
+notifyEnded: 自分のビルドが終わったとき
+notifyApproval: 承認が必要なビルドがあるとき
+notifyUntold: まだ通知は届きません。次にアプリを開いたときに再試行します。
+notificationsOff: 通知がオフになっています
+notificationsOffBody: デバイスの設定で NSGo Cloud の通知を許可してください。
+noPushService: 通知を受け取るサービスがありません
+noPushServiceBody: Google Play 開発者サービスか、ntfy などの UnifiedPush 対応アプリをインストールしてください。
 language: 言語
 appearance: 外観
 followSystem: システム

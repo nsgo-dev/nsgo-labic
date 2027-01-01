@@ -15,6 +15,7 @@ const (
 	outboxInterval = 15 * time.Second
 	// A lease is longer than the work it covers, and says how long the work of a process that stopped has to wait.
 	pushTime, pushLease     = time.Minute, 90 * time.Second
+	phoneTime, phoneLease   = 30 * time.Second, time.Minute
 	statusTime, statusLease = 15 * time.Second, time.Minute
 	// sendWindow is how long a commit status or a message is worth another try.
 	sendWindow = 24 * time.Hour
@@ -61,7 +62,7 @@ func (s *Server) workOutbox(ctx context.Context) {
 		name string
 		run  func(context.Context) error
 	}{
-		{"pushes", s.runPushes}, {"commit statuses", s.sendStatuses}, {"notifications", s.queueNotifications}, {"mail", s.sendMail}, {"cleanup", s.pruneOutbox},
+		{"pushes", s.runPushes}, {"commit statuses", s.sendStatuses}, {"notifications", s.queueNotifications}, {"mail", s.sendMail}, {"phones", s.tellPhones}, {"cleanup", s.pruneOutbox},
 	} {
 		s.guard("outbox", func() {
 			if err := step.run(ctx); err != nil && ctx.Err() == nil {

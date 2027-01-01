@@ -103,6 +103,7 @@ type Server struct {
 	redeliveries redeliveries
 	// mailer is nil when the deployment sends no mail.
 	mailer      mailer
+	pusher      pusher
 	codeLimiter *rateLimiter
 	codeWaits   codeWaits
 	outbox      outboxPasses

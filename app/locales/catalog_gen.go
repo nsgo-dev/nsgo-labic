@@ -276,6 +276,14 @@ const (
 	textSettings
 	textDemo
 	textLeaveDemo
+	textNotifications
+	textNotifyEnded
+	textNotifyApproval
+	textNotifyUntold
+	textNotificationsOff
+	textNotificationsOffBody
+	textNoPushService
+	textNoPushServiceBody
 	textLanguage
 	textAppearance
 	textFollowSystem
@@ -489,6 +497,14 @@ var keyOfText = [numTexts]string{
 	"settings",
 	"demo",
 	"leaveDemo",
+	"notifications",
+	"notifyEnded",
+	"notifyApproval",
+	"notifyUntold",
+	"notificationsOff",
+	"notificationsOffBody",
+	"noPushService",
+	"noPushServiceBody",
 	"language",
 	"appearance",
 	"followSystem",
@@ -700,6 +716,14 @@ Reserved
 Settings
 Demo
 Leave the demo
+Notifications
+When my builds end
+When a build needs approval
+They do not arrive yet. The app tries again when it is opened.
+Notifications are turned off
+Allow them for NSGo Cloud in the settings of the phone.
+Nothing on this phone receives notifications
+Install Google Play services, or a UnifiedPush app such as ntfy.
 Language
 Appearance
 System
@@ -911,6 +935,14 @@ Android の画面でインストールを確認してください。
 設定
 デモ
 デモを終了
+通知
+自分のビルドが終わったとき
+承認が必要なビルドがあるとき
+まだ通知は届きません。次にアプリを開いたときに再試行します。
+通知がオフになっています
+デバイスの設定で NSGo Cloud の通知を許可してください。
+通知を受け取るサービスがありません
+Google Play 開発者サービスか、ntfy などの UnifiedPush 対応アプリをインストールしてください。
 言語
 外観
 システム
@@ -1122,6 +1154,14 @@ NSGo Cloud
 设置
 演示
 退出演示
+通知
+我的构建结束时
+有构建需要批准时
+暂时收不到通知，下次打开应用时会重试。
+通知已关闭
+请在手机的设置里允许 NSGo Cloud 发送通知。
+这部手机没有接收通知的服务
+请安装 Google Play 服务，或 ntfy 等 UnifiedPush 应用。
 语言
 外观
 跟随系统
@@ -3405,6 +3445,62 @@ func LeaveDemo(cx *core.Scope) string { return textFor(cx, textLeaveDemo) }
 
 // LeaveDemo is the package's LeaveDemo in the language of msgs.
 func (msgs Messages) LeaveDemo() string { return msgs.text(textLeaveDemo) }
+
+// Notifications says "Notifications"
+// in the language the app shows under cx.
+func Notifications(cx *core.Scope) string { return textFor(cx, textNotifications) }
+
+// Notifications is the package's Notifications in the language of msgs.
+func (msgs Messages) Notifications() string { return msgs.text(textNotifications) }
+
+// NotifyEnded says "When my builds end"
+// in the language the app shows under cx.
+func NotifyEnded(cx *core.Scope) string { return textFor(cx, textNotifyEnded) }
+
+// NotifyEnded is the package's NotifyEnded in the language of msgs.
+func (msgs Messages) NotifyEnded() string { return msgs.text(textNotifyEnded) }
+
+// NotifyApproval says "When a build needs approval"
+// in the language the app shows under cx.
+func NotifyApproval(cx *core.Scope) string { return textFor(cx, textNotifyApproval) }
+
+// NotifyApproval is the package's NotifyApproval in the language of msgs.
+func (msgs Messages) NotifyApproval() string { return msgs.text(textNotifyApproval) }
+
+// NotifyUntold says "They do not arrive yet. The app tries again when it is opened."
+// in the language the app shows under cx.
+func NotifyUntold(cx *core.Scope) string { return textFor(cx, textNotifyUntold) }
+
+// NotifyUntold is the package's NotifyUntold in the language of msgs.
+func (msgs Messages) NotifyUntold() string { return msgs.text(textNotifyUntold) }
+
+// NotificationsOff says "Notifications are turned off"
+// in the language the app shows under cx.
+func NotificationsOff(cx *core.Scope) string { return textFor(cx, textNotificationsOff) }
+
+// NotificationsOff is the package's NotificationsOff in the language of msgs.
+func (msgs Messages) NotificationsOff() string { return msgs.text(textNotificationsOff) }
+
+// NotificationsOffBody says "Allow them for NSGo Cloud in the settings of the phone."
+// in the language the app shows under cx.
+func NotificationsOffBody(cx *core.Scope) string { return textFor(cx, textNotificationsOffBody) }
+
+// NotificationsOffBody is the package's NotificationsOffBody in the language of msgs.
+func (msgs Messages) NotificationsOffBody() string { return msgs.text(textNotificationsOffBody) }
+
+// NoPushService says "Nothing on this phone receives notifications"
+// in the language the app shows under cx.
+func NoPushService(cx *core.Scope) string { return textFor(cx, textNoPushService) }
+
+// NoPushService is the package's NoPushService in the language of msgs.
+func (msgs Messages) NoPushService() string { return msgs.text(textNoPushService) }
+
+// NoPushServiceBody says "Install Google Play services, or a UnifiedPush app such as ntfy."
+// in the language the app shows under cx.
+func NoPushServiceBody(cx *core.Scope) string { return textFor(cx, textNoPushServiceBody) }
+
+// NoPushServiceBody is the package's NoPushServiceBody in the language of msgs.
+func (msgs Messages) NoPushServiceBody() string { return msgs.text(textNoPushServiceBody) }
 
 // Language says "Language"
 // in the language the app shows under cx.

@@ -178,6 +178,14 @@ reserved: 预留
 settings: 设置
 demo: 演示
 leaveDemo: 退出演示
+notifications: 通知
+notifyEnded: 我的构建结束时
+notifyApproval: 有构建需要批准时
+notifyUntold: 暂时收不到通知，下次打开应用时会重试。
+notificationsOff: 通知已关闭
+notificationsOffBody: 请在手机的设置里允许 NSGo Cloud 发送通知。
+noPushService: 这部手机没有接收通知的服务
+noPushServiceBody: 请安装 Google Play 服务，或 ntfy 等 UnifiedPush 应用。
 language: 语言
 appearance: 外观
 followSystem: 跟随系统
