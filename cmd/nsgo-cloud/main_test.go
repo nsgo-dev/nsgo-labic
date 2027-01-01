@@ -4,6 +4,8 @@ import (
 	"crypto/x509"
 	"os"
 	"testing"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
 func TestProjectPath(t *testing.T) {
@@ -37,5 +39,22 @@ func TestAuthorizedProfiles(t *testing.T) {
 	}
 	if _, _, err := matchProfiles(map[string]string{"ios": id, "ios_widgets": id + ".wrong"}, files); err == nil {
 		t.Fatal("unrelated profile accepted")
+	}
+}
+
+// TestDistributionIdentity is opt-in because macOS can ask for permission to use the signing identity. The exported data stays in memory.
+func TestDistributionIdentity(t *testing.T) {
+	id := os.Getenv("NSGO_TEST_DISTRIBUTION_APP_ID")
+	if id == "" {
+		t.Skip("requires explicit access to an Apple distribution identity")
+	}
+	t.Setenv("NSGO_APPLE_CERTIFICATE", "")
+	input := cloudapi.Project{Profiles: map[string]string{"ios": id, "ios_widgets": id + ".widgets"}}
+	result, err := appleSigning(t.Context(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Certificate) == 0 || result.Password == "" || len(result.Profiles) != 2 {
+		t.Fatal("no matched distribution identity")
 	}
 }
