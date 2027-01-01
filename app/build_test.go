@@ -63,6 +63,16 @@ func TestCancelBuild(t *testing.T) {
 	h.listed("4", "Cancelled")
 }
 
+// TestCancelledInTheAppsLanguage cancels a build in Chinese. The server says the reason in English.
+func TestCancelledInTheAppsLanguage(t *testing.T) {
+	h := start(t, setup{locale: "zh-Hans"})
+	h.cloud.AddBuild(cloudapi.BuildDetail{Build: cloudapi.Build{Number: 50, Workspace: "w1", Repository: "acme/notes", Target: "linux_x64", Status: cloudapi.BuildCancelled}, Reason: "Cancelled by ada.", CancelledBy: "ada"})
+	h.wait(`text:/ #4$/`)
+	h.PullToRefresh("id:builds-page-scroll")
+	h.openBuild("50")
+	h.says("id:reason", "由 ada 取消。")
+}
+
 // TestCancelOutlastsAnOlderAnswer holds the answer to an earlier request until the build is cancelled. It must not bring the old state back.
 func TestCancelOutlastsAnOlderAnswer(t *testing.T) {
 	h := start(t, setup{})
