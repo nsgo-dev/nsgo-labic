@@ -4,6 +4,8 @@ version: 0.1.0
 
 # The browser hands a sign-in back through this scheme.
 url_schemes: [dev.nsgo.cloud]
+# The pages that the app has. On iOS the server's apple-app-site-association file chooses them.
+app_links: [cloud.nsgo.dev/builds/*, cloud.nsgo.dev/pair]
 
 dev:
   target: ios_simulator
@@ -13,11 +15,15 @@ build:
   targets: [ios, ios_simulator, android_arm64]
 
 apple:
+  push: true
   info:
     NSCameraUsageDescription: Scans the code that signs you in.
     NSLocalNetworkUsageDescription: Connects to an NSGo Cloud server on your network.
 
 android:
-  permissions: [CAMERA, REQUEST_INSTALL_PACKAGES]
+  permissions: [CAMERA, POST_NOTIFICATIONS, REQUEST_INSTALL_PACKAGES]
+  push: unifiedpush
+  # The public half of the server's LABIC_WEB_PUSH_KEY.
+  fcm: {vapid: BPSEzYwIebQ0FaNOv2ogdcwrjq4dDKUQjbpGQ85uwhZCfotBKiSrixb2wW7f6lkeFPDWLU1KMHEG1Wo8GfnEeM8, endpoint: https://fcm.googleapis.com/fcm/send/}
   # What the app keeps belongs to a sign-in on this device.
   allow_backup: false
