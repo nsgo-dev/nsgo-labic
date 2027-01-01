@@ -160,7 +160,7 @@ The plan limits what the packages of a workspace take and how much of them is do
 - Packages are deleted when the plan's retention ends, and those that were announced and never finished after one day. Add a lifecycle rule that deletes objects after 400 days, for objects that a crash left behind.
 - Changing the store does not move existing packages.
 
-The signing is tested against the example in the S3 documentation and a stand-in bucket that checks signatures, not against a real one yet. Whether Cloudflare R2 refuses content without the signed SHA-256 is not tested either, which is why the control plane finds out by itself.
+The signing is tested against the example in the S3 documentation, a stand-in bucket that checks signatures, and Cloudflare R2, which refuses content without the signed SHA-256. Other storage may not, which is why the control plane finds out by itself.
 
 ## Who gets a machine
 
