@@ -85,7 +85,7 @@ func TestT(t *testing.T) {
 		{Japanese, "Plans and credits", nil, "Plans and credits"},
 		{Japanese, "Delete the old builds", nil, "Delete the old builds"},
 	} {
-		if got := tc.lang.T(tc.text, tc.args...); got != tc.want {
+		if got := tc.lang.Plain(tc.text, tc.args...); got != tc.want {
 			t.Errorf("%s: T(%q, %q) = %q, want %q", tc.lang, tc.text, tc.args, got, tc.want)
 		}
 	}
