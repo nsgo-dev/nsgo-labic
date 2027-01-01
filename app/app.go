@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"github.com/nsgo-dev/nsgo-labic/app/locales"
@@ -38,7 +39,11 @@ type app struct {
 	// showing returns the build on the screen.
 	showing func() string
 	// show opens a build while a workspace shows.
-	show       func(id string)
+	show func(id string)
+	// link is an address of the server that the system gave the app, until the app can open it.
+	link string
+	// pairing is the code of such an address, which the sign-in takes over.
+	pairing    *core.Signal[string]
 	server     *core.Persisted[string]
 	appearance *core.Persisted[string]
 	language   *core.Persisted[string]
@@ -78,7 +83,7 @@ type session struct {
 func newApp(cx *core.Scope, transport http.RoundTripper) *app {
 	return &app{
 		owner: ownerOf(cx), transport: transport, demoStep: 2 * time.Second,
-		phase: core.NewSignal(cx, phaseStarting), session: core.NewSignal[*session](cx, nil), ended: core.NewSignal(cx, false),
+		phase: core.NewSignal(cx, phaseStarting), session: core.NewSignal[*session](cx, nil), ended: core.NewSignal(cx, false), pairing: core.NewSignal(cx, ""),
 		server:     core.NewPersisted(cx, "server", defaultServer, core.PersistOptions{}),
 		appearance: core.NewPersisted(cx, "appearance", "", core.PersistOptions{}),
 		language:   core.NewPersisted(cx, "language", "", core.PersistOptions{}),
@@ -97,6 +102,7 @@ func (a *app) view() core.Node {
 	dir, yesterday := packageDir(a.cx), time.Now().Add(-24*time.Hour)
 	go cleanPackages(dir, yesterday)
 	a.cx.OnNotificationPress(a.pressed)
+	mobile.OnOpenLinks(a.cx, a.opened)
 	a.restore()
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		// A language change builds the pages again, so they read their words once.
@@ -130,6 +136,7 @@ func (a *app) restore() {
 		}
 		if saved.Token == "" {
 			a.phase.Set(phaseSignedOut)
+			a.follow()
 			return
 		}
 		a.open(a.newSession(saved))
@@ -209,6 +216,7 @@ func (a *app) open(s *session) {
 	a.session.Set(s)
 	a.phase.Set(phaseSignedIn)
 	a.ended.Set(false)
+	a.follow()
 }
 
 func (a *app) eraseCache() {

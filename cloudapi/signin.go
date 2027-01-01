@@ -154,7 +154,7 @@ func PairingURL(server, code string) string {
 // ParsePairingURL reads the server and the code from a pairing address. plainLocal is as for ParseServer.
 func ParsePairingURL(text string, plainLocal bool) (server, code string, err error) {
 	u, err := url.Parse(strings.TrimSpace(text))
-	if err != nil || u.Path != PairPath || u.RawQuery != "" {
+	if err != nil || u.Host == "" || u.Path != PairPath || u.RawQuery != "" {
 		return "", "", ErrServerAddress
 	}
 	values, err := url.ParseQuery(u.EscapedFragment())
@@ -165,6 +165,26 @@ func ParsePairingURL(text string, plainLocal bool) (server, code string, err err
 	server, err = ParseServer(u.String(), plainLocal)
 	return server, values.Get("code"), err
 }
+
+// BuildURL is the address of a build's page.
+func BuildURL(server, build string) string { return server + "/builds/" + build }
+
+// ParseBuildURL reads the server and the build from the address of a build's page. Pages below and beside it, such as /builds/new, are not one. plainLocal is as for ParseServer.
+func ParseBuildURL(text string, plainLocal bool) (server, build string, err error) {
+	u, err := url.Parse(strings.TrimSpace(text))
+	if err != nil || u.Host == "" {
+		return "", "", ErrServerAddress
+	}
+	match := buildPage.FindStringSubmatch(u.Path)
+	if match == nil || match[1] == "new" {
+		return "", "", ErrServerAddress
+	}
+	u.Path, u.RawPath, u.RawQuery, u.Fragment, u.RawFragment = "", "", "", "", ""
+	server, err = ParseServer(u.String(), plainLocal)
+	return server, match[1], err
+}
+
+var buildPage = regexp.MustCompile(`^/builds/([A-Za-z0-9]+)$`)
 
 // NewIdempotencyKey returns a key for one change. Keep it for every repeat of the same change.
 func NewIdempotencyKey() string { return randomText() }

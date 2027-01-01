@@ -228,6 +228,7 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 		mux.HandleFunc("POST /cloud/gcp/{id}/hosts", s.handleProvisionCloudHost)
 	}
 	if cfg.Builds.Enabled {
+		routeAppLinks(mux, cfg.Builds.Links)
 		mux.HandleFunc("GET /builds", s.handleBuildsPage)
 		mux.HandleFunc("POST /builds", s.handleCreateBuild)
 		mux.HandleFunc("GET /builds/new", s.handleNewBuildPage)

@@ -37,6 +37,7 @@ Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the mai
 | `load.go` | Values of the server: loading, saved copies and repeating requests |
 | `welcome.go` | Server address, sign-in through the browser and pairing |
 | `builds.go`, `build.go`, `logpage.go`, `start.go`, `usage.go`, `settings.go` | One page each |
+| `links.go` | Addresses of the server that the system opens with the app |
 | `messages.go` | Notifications: the setting, the push service and what the server is told |
 | `account.go` | Deleting the account |
 | `install.go` | Download, checksum and Android's installer |
@@ -55,10 +56,11 @@ Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the mai
 - The server hears where messages go only after the person turned one on and the system allowed notifications. The keys that open messages on Android are in the system's secure store. Signing out ends the registration and deletes them.
 - Deleting the account says first what goes and what stays, then asks. When the answer is lost, a sign-in that no longer works means that the account is gone.
 - Status 401 leads to the sign-in and back to the same build. Status 426 leaves only the saved builds to read.
+- A link to a build of the app's server opens it, after a sign-in if need be. The address of a pairing code fills in the code, and the person presses the button, because whoever made the link chose the account behind it. Every other link goes to the browser.
 - Plain `http` works only for private addresses and only in development builds.
 
 ## Missing
 
 - On Android with NSGo 0.8.0 the system tab bar follows the phone's light or dark mode, not the app's own setting.
-- App links to `cloud.nsgo.dev` and notifications wait for the server. The app has no pages yet for members, invitations, the audit log, the signing pause and operators, which the server answers.
+- The app has no pages yet for members, invitations, the audit log, the signing pause and operators, which the server answers.
 - `nsgo.yaml` asks for `REQUEST_INSTALL_PACKAGES`, which Google Play accepts only from apps whose purpose needs it. NSGo cannot leave a permission out of one store's build yet, so decide this before a Play release.

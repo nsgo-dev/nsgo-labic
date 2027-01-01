@@ -56,6 +56,17 @@ func welcome(cx *core.Scope, a *app) core.Node {
 		s.problem.Set(locales.For(cx).ErrorSignedOut())
 	}
 	cx.Cleanup(func() { s.stop() })
+	cx.Effect(func() {
+		code := a.pairing.Get()
+		if code == "" {
+			return
+		}
+		a.pairing.Set("")
+		s.code.Set(code)
+		if routes := core.Untracked(cx, s.stack.Routes); routes[len(routes)-1].Page != pagePair {
+			s.show(pagePair)
+		}
+	})
 	back := func() { s.stack.Pop(1) }
 	return s.stack.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, r route, _ func() int) base.NavPage {
 		switch r.Page {
