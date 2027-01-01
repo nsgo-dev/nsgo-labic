@@ -86,6 +86,11 @@ func inOtherLanguage(page string, lang i18n.Lang) string {
 	if strings.HasPrefix(target.Path, "//") {
 		return lang.Path() + "/"
 	}
+	// The menu decides from now on, not the link that led to the page.
+	if query := target.Query(); query.Has("lang") {
+		query.Del("lang")
+		target.RawQuery = query.Encode()
+	}
 	return target.RequestURI()
 }
 

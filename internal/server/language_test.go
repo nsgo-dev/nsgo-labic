@@ -292,7 +292,7 @@ func inBrowser(t *testing.T, client *http.Client, address, languages string) (*h
 
 func TestPublicPagesHaveAnAddressInEachLanguage(t *testing.T) {
 	h := siteHarness(t, config.SitePublic)
-	for _, page := range []string{"/", "/pricing"} {
+	for _, page := range []string{"/", "/pricing", "/docs/signing"} {
 		for languages, want := range map[string]string{"": "", "en-US": "", "fr": "", "ja-JP,ja;q=0.9": "/ja" + page, "zh-CN": "/zh-hans" + page} {
 			resp, body := inBrowser(t, h.client, h.server.URL+page, languages)
 			if got := resp.Header.Get("Location"); got != want || want == "" && resp.StatusCode != http.StatusOK {
@@ -359,6 +359,7 @@ func TestLanguageMenuReturnsToThePage(t *testing.T) {
 		{"/zh-hans/", i18n.Japanese, "/ja/"},
 		{"/pricing", i18n.Japanese, "/pricing"}, // It leads on to /ja/pricing.
 		{"/japan", i18n.English, "/japan"},
+		{"/legal/terms?lang=en", i18n.Japanese, "/legal/terms"},
 		{"", i18n.Japanese, "/ja/"},
 		{"https://evil.example/", i18n.English, "/"},
 		{"//evil.example/", i18n.English, "/"},

@@ -59,8 +59,8 @@ type Server struct {
 	now              func() time.Time
 	pages            map[string]map[i18n.Lang]*template.Template
 	specs            map[string]pageSpec
-	docs             map[string]siteDoc
-	legal            []siteDoc
+	docs             map[i18n.Lang][]siteDoc
+	legal            map[i18n.Lang][]siteDoc
 	handler          http.Handler
 	agents           *agentHub
 	enrollLimiter    *rateLimiter
@@ -315,6 +315,8 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 			if lang != i18n.English {
 				mux.HandleFunc("GET "+lang.Path()+"/{$}", inLanguage(lang, s.handleHome))
 				mux.HandleFunc("GET "+lang.Path()+"/pricing", inLanguage(lang, s.handlePricing))
+				mux.HandleFunc("GET "+lang.Path()+"/docs", inLanguage(lang, s.handleDocs))
+				mux.HandleFunc("GET "+lang.Path()+"/docs/{page}", inLanguage(lang, s.handleDocs))
 			}
 		}
 		mux.HandleFunc("GET /docs", s.handleDocs)
@@ -322,6 +324,11 @@ func New(cfg config.Config, st store.Store, gh githubclient.Client, cloud gcp.Cl
 	}
 	if len(s.legal) > 0 {
 		mux.HandleFunc("GET "+config.LegalPath+"{page}", s.handleLegal)
+		for _, lang := range i18n.All {
+			if lang != i18n.English {
+				mux.HandleFunc("GET "+lang.Path()+config.LegalPath+"{page}", inLanguage(lang, s.handleLegal))
+			}
+		}
 	}
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
 

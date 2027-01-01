@@ -156,7 +156,7 @@ func (c *capturer) write(name string, status int, resp *http.Response, body stri
 func (c *capturer) page(name, path string) {
 	c.t.Helper()
 	resp, body := c.get(c.t, path)
-	if resp.StatusCode == http.StatusFound && strings.TrimPrefix(resp.Header.Get("Location"), "/"+strings.ToLower(captureLanguage)) == path {
+	if resp.StatusCode == http.StatusFound && strings.HasPrefix(resp.Header.Get("Location"), "/"+strings.ToLower(captureLanguage)+path) {
 		resp, body = c.get(c.t, resp.Header.Get("Location"))
 	}
 	c.write(name, http.StatusOK, resp, body)

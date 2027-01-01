@@ -5,7 +5,7 @@
     {{range $site.Docs}}<a href="{{$site.Base}}{{.ID}}"{{if eq .ID $doc.ID}} aria-current="page"{{end}}>{{.Title}}</a>{{end}}
   </nav>
   <div class="reading">
-    <article class="prose" lang="en">{{$doc.Body}}</article>
+    <article class="prose"{{with $doc.Lang}} lang="{{.}}"{{end}}>{{$doc.Body}}</article>
     <nav class="beside" aria-label="{{t "Other pages"}}">
       {{with $site.Before}}<a href="{{$site.Base}}{{.ID}}">{{icon "arrow-left"}}<span><small>{{t "Previous"}}</small>{{.Title}}</span></a>{{end}}
       {{with $site.After}}<a class="next" href="{{$site.Base}}{{.ID}}"><span><small>{{t "Next"}}</small>{{.Title}}</span>{{icon "arrow-right"}}</a>{{end}}

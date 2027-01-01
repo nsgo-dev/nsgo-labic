@@ -2,6 +2,8 @@ package server
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"html"
 	"html/template"
@@ -31,6 +33,8 @@ type siteDoc struct {
 	ID    string
 	Title string
 	Body  template.HTML
+	// Lang is set when the page is in another language than the one around it.
+	Lang i18n.Lang
 	// Parts are the headings of the page, for the list beside it.
 	Parts []docPart
 }
@@ -159,8 +163,18 @@ var docLink = regexp.MustCompile(`href="([a-z-]+)\.md(#[^"]*)?"`)
 // docHeading matches the headings of the parts of a page, as goldmark writes them, and htmlTag what is formatted in them.
 var (
 	docHeading = regexp.MustCompile(`<h2 id="([^"]+)">(.*?)</h2>`)
+	headingID  = regexp.MustCompile(`<h[1-6] id="([^"]+)">`)
 	htmlTag    = regexp.MustCompile(`<[^>]*>`)
 )
+
+// docParts lists the headings of the parts of a page.
+func docParts(body string) []docPart {
+	var parts []docPart
+	for _, match := range docHeading.FindAllStringSubmatch(body, -1) {
+		parts = append(parts, docPart{ID: match[1], Title: html.UnescapeString(htmlTag.ReplaceAllString(match[2], ""))})
+	}
+	return parts
+}
 
 // renderDoc turns a Markdown file into a page. goldmark drops raw HTML.
 func renderDoc(id, base string, source []byte) (siteDoc, error) {
@@ -170,12 +184,8 @@ func renderDoc(id, base string, source []byte) (siteDoc, error) {
 	if err := markdown.Convert(source, &body); err != nil {
 		return siteDoc{}, fmt.Errorf("render %s%s: %w", base, id, err)
 	}
-	var parts []docPart
-	for _, match := range docHeading.FindAllStringSubmatch(body.String(), -1) {
-		parts = append(parts, docPart{ID: match[1], Title: html.UnescapeString(htmlTag.ReplaceAllString(match[2], ""))})
-	}
 	return siteDoc{
-		ID: id, Parts: parts, Title: strings.TrimSpace(strings.TrimPrefix(heading, "# ")),
+		ID: id, Parts: docParts(body.String()), Title: strings.TrimSpace(strings.TrimPrefix(heading, "# ")),
 		Body: template.HTML(docLink.ReplaceAllString(body.String(), `href="`+base+`$1$2"`)),
 	}, nil
 }
@@ -189,16 +199,31 @@ func (s *Server) loadLegal() error {
 	if err := s.addPage(pageSpec{name: "site_docs", styles: []string{"site"}}, page); err != nil {
 		return err
 	}
+	s.legal = map[i18n.Lang][]siteDoc{}
 	for _, id := range s.cfg.Support.Pages {
 		source, err := os.ReadFile(filepath.Join(s.cfg.Support.Dir, id+".md"))
 		if err != nil {
 			return err
 		}
-		doc, err := renderDoc(id, config.LegalPath, source)
+		english, err := renderDoc(id, config.LegalPath, source)
 		if err != nil {
 			return err
 		}
-		s.legal = append(s.legal, doc)
+		for _, lang := range i18n.All {
+			doc := english
+			if lang != i18n.English {
+				source, err := os.ReadFile(filepath.Join(s.cfg.Support.Dir, id+"."+string(lang)+".md"))
+				if errors.Is(err, fs.ErrNotExist) {
+					// Without a translation, the English page stands at the address of the language.
+					doc.Lang = i18n.English
+				} else if err != nil {
+					return err
+				} else if doc, err = translateDoc(english, lang.Path()+config.LegalPath, source); err != nil {
+					return err
+				}
+			}
+			s.legal[lang] = append(s.legal[lang], doc)
+		}
 	}
 	return nil
 }
@@ -214,17 +239,54 @@ func (s *Server) loadSite() error {
 			return err
 		}
 	}
-	s.docs = map[string]siteDoc{}
+	s.docs = map[i18n.Lang][]siteDoc{}
 	for _, id := range siteDocs {
 		source, err := fs.ReadFile(cloud.Files, id+".md")
 		if err != nil {
 			return err
 		}
-		if s.docs[id], err = renderDoc(id, "/docs/", source); err != nil {
+		english, err := renderDoc(id, "/docs/", source)
+		if err != nil {
 			return err
+		}
+		for _, lang := range i18n.All {
+			doc := english
+			if lang != i18n.English {
+				source, err := fs.ReadFile(cloud.Files, string(lang)+"/"+id+".md")
+				if err != nil {
+					return err
+				}
+				if doc, err = translateDoc(english, lang.Path()+"/docs/", source); err != nil {
+					return err
+				}
+			}
+			s.docs[lang] = append(s.docs[lang], doc)
 		}
 	}
 	return nil
+}
+
+// translateDoc turns the translation of a page into one. It takes the ids of the headings from the English page, so a link to a part leads to it in every language.
+func translateDoc(english siteDoc, base string, source []byte) (siteDoc, error) {
+	ids := headingID.FindAllStringSubmatch(string(english.Body), -1)
+	doc, err := renderDoc(english.ID, base, source)
+	if err != nil {
+		return siteDoc{}, err
+	}
+	at := 0
+	body := headingID.ReplaceAllStringFunc(string(doc.Body), func(heading string) string {
+		at++
+		if at > len(ids) {
+			return heading
+		}
+		return ids[at-1][0]
+	})
+	if at != len(ids) {
+		return siteDoc{}, fmt.Errorf("the translation %s%s has %d headings, and the English page %d", base, doc.ID, at, len(ids))
+	}
+	doc.Body = template.HTML(body)
+	doc.Parts = docParts(body)
+	return doc, nil
 }
 
 type siteAlternate struct{ Lang, URL string }
@@ -267,24 +329,27 @@ func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		id = siteDocs[0]
 	}
-	if _, ok := s.docs[id]; !ok {
-		s.fail(w, r, http.StatusNotFound, "That page does not exist.")
-		return
-	}
-	docs := make([]siteDoc, 0, len(siteDocs))
-	for _, id := range siteDocs {
-		docs = append(docs, s.docs[id])
-	}
-	s.renderDocs(w, r, siteView{Active: "docs", Base: "/docs/", DocsName: "Docs", Docs: docs}, slices.Index(siteDocs, id))
-}
-
-func (s *Server) handleLegal(w http.ResponseWriter, r *http.Request) {
-	at := slices.IndexFunc(s.legal, func(doc siteDoc) bool { return doc.ID == r.PathValue("page") })
+	at := slices.Index(siteDocs, id)
 	if at < 0 {
 		s.fail(w, r, http.StatusNotFound, "That page does not exist.")
 		return
 	}
-	s.renderDocs(w, r, siteView{Base: config.LegalPath, DocsName: "Legal", Docs: s.legal}, at)
+	lang := s.languageOf(r)
+	s.renderDocs(w, r, siteView{Active: "docs", Path: "/docs/" + id, Base: lang.Path() + "/docs/", DocsName: "Docs", Docs: s.docs[lang]}, at)
+}
+
+func (s *Server) handleLegal(w http.ResponseWriter, r *http.Request) {
+	at := slices.Index(s.cfg.Support.Pages, r.PathValue("page"))
+	if at < 0 {
+		s.fail(w, r, http.StatusNotFound, "That page does not exist.")
+		return
+	}
+	// The English text decides, so a translation links to it as /legal/terms?lang=en, which shows it to readers of every language.
+	if _, chosen := r.Context().Value(languageKey{}).(i18n.Lang); !chosen && r.URL.Query().Get("lang") == string(i18n.English) {
+		r = r.WithContext(context.WithValue(r.Context(), languageKey{}, i18n.English))
+	}
+	lang := s.languageOf(r)
+	s.renderDocs(w, r, siteView{Path: config.LegalPath + s.cfg.Support.Pages[at], Base: lang.Path() + config.LegalPath, DocsName: "Legal", Docs: s.legal[lang]}, at)
 }
 
 // renderDocs shows the page at the index, with links to those beside it.

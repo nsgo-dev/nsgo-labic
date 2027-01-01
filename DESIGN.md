@@ -140,7 +140,8 @@ Pages and messages by email are in English, Simplified Chinese and Japanese. The
 - `{n}` is a number, and a value with `!`, such as `{reason!}`, is translated itself.
 - A text with markup goes through `rich`, which escapes its values. A link in it is `<a{link}>` with `(link "/address")`.
 - Write whole sentences, never parts that code joins: their order differs between languages. Between two sentences of a template stands `{{gap}}`.
-- The language is the one of the address, then the one chosen in the menu, then the browser's. The first page and the prices have an address in every language, such as `/ja/pricing`; the others have one address.
+- The language is the one of the address, then the one chosen in the menu, then the browser's. The first page, the prices, the docs and the legal pages have an address in every language, such as `/ja/pricing`; the others have one address.
+- The docs are in `docs/cloud`, with a directory for each other language. A translation has the headings, links and code of the English page, whose anchors it takes.
 - Tests fail for a text without a translation and for a translation that nothing says. `LABIC_PAGES_LANG=ja` captures the pages in a language.
 
 ### What templates can call
