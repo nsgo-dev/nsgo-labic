@@ -15,8 +15,8 @@ import (
 // Source is the language the messages are written in.
 const Source = "en"
 
-// Catalog holds the messages' languages: en, the source, zh-Hans, and those other packages supply.
-var Catalog = i18n.NewCatalog("en", "zh-Hans")
+// Catalog holds the messages' languages: en, the source, ja, zh-Hans, and those other packages supply.
+var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 
 // The catalog's languages are the app's: those it shows.
 func init() {
@@ -757,6 +757,214 @@ Store publishing is not enabled on this server.
 Build a package without submitting
 `)
 
+// textsJa are the messages without arguments in ja, one a line.
+var textsJa = i18n.NewTextLines(`
+NSGo Cloud
+サインイン用のコードを読み取ります。
+ネットワーク上の NSGo Cloud サーバーに接続します。
+戻る
+キャンセル
+続ける
+保存
+再試行
+読み込み中
+その他
+検索
+セクション
+読み込めませんでした
+オフラインです。
+接続すると、ビルドが再び表示されます。
+ブラウザで開く
+開く
+見つかりませんでした
+GitHub でサインイン
+サインイン
+コードを使う
+デモを試す
+NSGo アプリのビルド、署名、パッケージ化
+コードでサインイン
+サインイン中…
+ブラウザで手続きを完了してください。
+サインインに時間がかかりすぎました。もう一度お試しください。
+サインインが拒否されました。
+サインインできませんでした。もう一度お試しください。
+サーバー
+アドレス
+cloud.nsgo.dev のように、サーバーのアドレスを入力してください。
+このサーバーには https で始まるアドレスが必要です。
+このサーバーを使うには、システム設定でローカルネットワークへのアクセスを許可してください。
+またはコードを入力
+コードの有効期限は 5 分で、1 回だけ使えます。
+コードを読み取る
+カメラを使えませんでした。コードを入力してください。
+コード
+このコードは期限切れか使用済みです。新しいコードを表示してください。
+NSGo Cloud のコードではありません。
+このコードは、選択したものとは別のサーバーのものです。信頼できる場合のみ続けてください。
+アプリを閉じるとサインアウトします
+このデバイスにはサインイン情報を安全に保存できませんでした。
+NSGo Cloud をアップデート
+サーバーが、このアプリの新しいバージョンを必要としています。
+ビルド
+ビルド
+ワークスペース
+参加しているワークスペースはまだありません。
+表示
+すべて
+自分
+進行中
+失敗
+進行中
+今日
+昨日
+すべてのリポジトリ
+さらに読み込む
+条件に合うビルドはありません
+すべてのビルドを表示
+ビルドはまだありません
+ビルドを開始
+ビルドできるリポジトリがありません
+ウェブで接続するか、有効にしてください。
+承認待ち
+待機中
+起動中
+実行中
+成功
+失敗
+キャンセル済み
+システムエラー
+リポジトリ
+リポジトリ
+ブランチまたはタグ
+コミット
+ターゲット
+開始した人
+クレジット
+ログを開く
+リンクを共有
+署名用の認証情報
+このビルドには、オーナーか管理者の承認が必要です。
+承認者
+承認
+このビルドを承認しますか？
+署名用の認証情報を受け取り、ビルドを開始します。
+却下
+このビルドを却下しますか？
+理由（任意）
+ビルドをキャンセル
+このビルドをキャンセルしますか？
+すぐに停止します。必要な場合は、最初からやり直しになります。
+ビルドを続ける
+もう一度ビルド
+変更はすでに反映されている可能性があります。
+パッケージ
+期限切れ
+このパッケージの保存期間は終了しました。
+インストール
+NSGo Cloud にアプリのインストールを許可してください。
+設定
+ダウンロード中
+Android の画面でインストールを確認してください。
+ダウンロードしたファイルがチェックサムと一致しないため、削除しました。
+パッケージをダウンロードできないか、開けませんでした。
+ログ
+ログ内を検索
+最後のエラーへ移動
+末尾へ移動
+行を折り返す
+行をコピー
+コピーしました
+以前の行
+追跡中
+再接続中…
+マシンを待っています
+ログはありません。
+新しいビルド
+ビルドを開始
+実行場所
+自前のビルドホスト
+絞り込みを解除
+アプリのフォルダ
+リポジトリのルート
+パッケージの用途
+直接インストール
+アプリストア
+ビルドマシンがまだありません
+ビルドするには、ウェブで接続してください。
+もう一度お試しください。ビルドが二重に始まることはありません。
+使用状況
+プラン
+追加クレジット
+リセット日
+残り
+使用済み
+予約中
+設定
+デモ
+デモを終了
+言語
+外観
+システム
+ライト
+ダーク
+サインアウト
+サインアウトしますか？
+アプリがこのデバイスに保存したデータは消去されます。
+サインイン済みデバイス
+このデバイス
+アカウントを削除
+個人用ワークスペース
+ビルド、ログ、パッケージ、署名用の認証情報が削除されます。
+チーム
+すべてのチームから脱退します。チームで開始したビルドは、あなたの名前とともに残ります。
+プリペイドクレジット
+個人用ワークスペースの分は失われます。
+この操作は取り消せません。
+ブラウザでデータを書き出す
+削除
+アカウントを削除しました
+サーバーに接続できません。
+サーバーの応答に時間がかかりすぎました。
+このアドレスには NSGo Cloud のサーバーがありません。
+サーバーで問題が発生しました。
+サインインの有効期限が切れました。もう一度サインインしてください。
+このワークスペースでのあなたの役割では、この操作はできません。
+存在しないか、表示する権限がありません。
+サーバーがこの値を受け付けませんでした。
+このワークスペースは停止中のため、ビルドを開始できません。
+このワークスペースではビルドできません。
+ワークスペースのクレジットが残っていません。
+ワークスペースの今月のビルド数が残っていません。
+GitHub アカウントが新しすぎるため、ビルドを開始できません。
+現在、このターゲットをビルドできるマシンがありません。
+このブランチまたはタグは存在しません。
+パッケージに署名できません。管理者がウェブで署名を設定できます。
+アプリが使う NSGo のバージョンが古すぎます。go.mod の NSGo を更新してください。
+規約が変更されました。先にウェブでサインインし、同意してください。
+同じ名前のブランチとタグがあります。名前の前に refs/heads/ または refs/tags/ を付けてください。
+リポジトリへのアクセス権を GitHub で確認できませんでした。
+ビルドはすでに終了しています。
+その間に内容が変わりました。確認してもう一度お試しください。
+個人用ワークスペースのサブスクリプションが残っています。先に終了する必要があります。
+アカウントにエージェント、クラウドアカウント、またはジョブが残っています。先にウェブで削除してください。
+サーバーが、このアプリの新しいバージョンを必要としています。
+プロジェクト
+リリース
+ストアとの接続を管理
+リリースはまだありません
+ウェブでアプリを接続し、v1.2.3 のようなバージョンタグをプッシュしてください。
+提出待ち
+審査に提出中
+審査に提出済み
+ストアの管理画面で提出状況を確認
+公開を停止
+実行済み
+パッケージと認可を確認
+接続済みのアプリ
+このサーバーでは、ストアへの公開が有効になっていません。
+提出せずにパッケージをビルド
+`)
+
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
 var textsZhHans = i18n.NewTextLines(`
 NSGo Cloud
@@ -971,6 +1179,8 @@ func texts(lang string) *i18n.Texts {
 	switch lang {
 	case "en":
 		return textsEn
+	case "ja":
+		return textsJa
 	case "zh-Hans":
 		return textsZhHans
 	}
@@ -1346,6 +1556,8 @@ func (msgs Messages) Updated(when string) string {
 		switch lang {
 		case "", "en":
 			return "Updated " + msgs.arg(when) + "."
+		case "ja":
+			return when + "に更新しました。"
 		case "zh-Hans":
 			return "上次更新：" + when + "。"
 		}
@@ -1494,6 +1706,8 @@ func (msgs Messages) ServerNamed(name string) string {
 		switch lang {
 		case "", "en":
 			return "Server: " + msgs.arg(name)
+		case "ja":
+			return "サーバー：" + name
 		case "zh-Hans":
 			return "服务器：" + name
 		}
@@ -1565,6 +1779,8 @@ func (msgs Messages) UseDefault(name string) string {
 		switch lang {
 		case "", "en":
 			return "Use " + msgs.arg(name)
+		case "ja":
+			return name + " を使う"
 		case "zh-Hans":
 			return "使用 " + name
 		}
@@ -1608,6 +1824,8 @@ func (msgs Messages) PairHow(server string) string {
 		switch lang {
 		case "", "en":
 			return "On another device, open Devices on " + msgs.arg(server) + " and connect a phone."
+		case "ja":
+			return "別のデバイスで " + server + " の「デバイス」を開き、スマートフォンを接続してください。"
 		case "zh-Hans":
 			return "在另一台设备上打开 " + server + " 的“设备”页，选择连接手机。"
 		}
@@ -1700,6 +1918,8 @@ func (msgs Messages) OtherServerTitle(server string) string {
 		switch lang {
 		case "", "en":
 			return "Sign in to " + msgs.arg(server) + "?"
+		case "ja":
+			return server + " にサインインしますか？"
 		case "zh-Hans":
 			return "登录到 " + server + "？"
 		}
@@ -1778,6 +1998,8 @@ func (msgs Messages) SavedBuilds(when string) string {
 		switch lang {
 		case "", "en":
 			return "Saved builds, " + msgs.arg(when)
+		case "ja":
+			return "保存済みのビルド（" + when + "）"
 		case "zh-Hans":
 			return "已保存的构建，" + when
 		}
@@ -1835,6 +2057,8 @@ func (msgs Messages) BuildNumber(number int) string {
 		switch lang {
 		case "", "en":
 			return "Build " + msgs.arg(i18n.FormatNumberSkeleton("en", float64(number), "group-off"))
+		case "ja":
+			return "ビルド " + i18n.FormatNumberSkeleton("ja", float64(number), "group-off")
 		case "zh-Hans":
 			return "构建 " + i18n.FormatNumberSkeleton("zh-Hans", float64(number), "group-off")
 		}
@@ -1880,6 +2104,8 @@ func (msgs Messages) BuildLabel(name string, target string, ref string, status s
 		switch lang {
 		case "", "en":
 			return msgs.arg(name) + ", " + msgs.arg(target) + ", " + msgs.arg(ref) + ", " + msgs.arg(status) + ", " + msgs.arg(when) + ", " + msgs.arg(by)
+		case "ja":
+			return name + "、" + target + "、" + ref + "、" + status + "、" + when + "、" + by
 		case "zh-Hans":
 			return name + "，" + target + "，" + ref + "，" + status + "，" + when + "，" + by
 		}
@@ -2000,6 +2226,8 @@ func (msgs Messages) OnlyRepository(name string) string {
 		switch lang {
 		case "", "en":
 			return "Show only " + msgs.arg(name)
+		case "ja":
+			return name + " のみ表示"
 		case "zh-Hans":
 			return "只看 " + name
 		}
@@ -2141,6 +2369,8 @@ func (msgs Messages) CancelledBy(name string) string {
 		switch lang {
 		case "", "en":
 			return "Cancelled by " + msgs.arg(name) + "."
+		case "ja":
+			return name + " さんがキャンセルしました。"
 		case "zh-Hans":
 			return "由 " + name + " 取消。"
 		}
@@ -2198,6 +2428,8 @@ func (msgs Messages) StartInRepository(name string) string {
 		switch lang {
 		case "", "en":
 			return "New build for " + msgs.arg(name)
+		case "ja":
+			return name + " の新しいビルド"
 		case "zh-Hans":
 			return "为 " + name + " 新建构建"
 		}
@@ -2248,6 +2480,8 @@ func (msgs Messages) RepositoryNamed(name string) string {
 		switch lang {
 		case "", "en":
 			return "Repository: " + msgs.arg(name)
+		case "ja":
+			return "リポジトリ：" + name
 		case "zh-Hans":
 			return "仓库：" + name
 		}
@@ -2312,6 +2546,8 @@ func (msgs Messages) TargetForStore(target string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(target) + ", app store"
+		case "ja":
+			return target + "、アプリストア"
 		case "zh-Hans":
 			return target + "，应用商店"
 		}
@@ -2362,6 +2598,8 @@ func (msgs Messages) OnPush(name string) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(name) + ", on push"
+		case "ja":
+			return name + "（プッシュ）"
 		case "zh-Hans":
 			return name + "，推送触发"
 		}
@@ -2489,6 +2727,8 @@ func (msgs Messages) RejectedBy(name string) string {
 		switch lang {
 		case "", "en":
 			return "Rejected by " + msgs.arg(name) + "."
+		case "ja":
+			return name + " さんが却下しました。"
 		case "zh-Hans":
 			return "由 " + name + " 拒绝。"
 		}
@@ -2534,6 +2774,8 @@ func (msgs Messages) RejectedBecause(name string, reason string) string {
 		switch lang {
 		case "", "en":
 			return "Rejected by " + msgs.arg(name) + ": " + msgs.arg(reason)
+		case "ja":
+			return name + " さんが却下しました：" + reason
 		case "zh-Hans":
 			return "由 " + name + " 拒绝：" + reason
 		}
@@ -2612,6 +2854,8 @@ func (msgs Messages) SameCommit(commit string) string {
 		switch lang {
 		case "", "en":
 			return "Same commit, " + msgs.arg(commit)
+		case "ja":
+			return "同じコミット（" + commit + "）"
 		case "zh-Hans":
 			return "同一提交 " + commit
 		}
@@ -2655,6 +2899,8 @@ func (msgs Messages) LatestOf(ref string) string {
 		switch lang {
 		case "", "en":
 			return "Latest of " + msgs.arg(ref)
+		case "ja":
+			return ref + " の最新"
 		case "zh-Hans":
 			return ref + " 的最新提交"
 		}
@@ -2723,6 +2969,15 @@ func (msgs Messages) MoreFiles(count int) string {
 				b.WriteString(" more files")
 			}
 			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("ほか ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 個のファイル")
+			}
+			return b.String()
 		case "zh-Hans":
 			var b strings.Builder
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
@@ -2775,6 +3030,8 @@ func (msgs Messages) PackageExpires(when string) string {
 		switch lang {
 		case "", "en":
 			return "expires " + msgs.arg(when)
+		case "ja":
+			return when + "に期限切れ"
 		case "zh-Hans":
 			return when + "过期"
 		}
@@ -3084,6 +3341,8 @@ func (msgs Messages) Day(day time.Time) string {
 		switch lang {
 		case "", "en":
 			return msgs.arg(i18n.FormatDate(msgs.dated("en"), day, i18n.DateOptions{Date: i18n.MediumStyle}))
+		case "ja":
+			return i18n.FormatDate(msgs.dated("ja"), day, i18n.DateOptions{Date: i18n.MediumStyle})
 		case "zh-Hans":
 			return i18n.FormatDate(msgs.dated("zh-Hans"), day, i18n.DateOptions{Date: i18n.MediumStyle})
 		}
@@ -3204,6 +3463,8 @@ func (msgs Messages) Version(version string) string {
 		switch lang {
 		case "", "en":
 			return "Version " + msgs.arg(version)
+		case "ja":
+			return "バージョン " + version
 		case "zh-Hans":
 			return "版本 " + version
 		}
@@ -3282,6 +3543,8 @@ func (msgs Messages) LastUsed(when string) string {
 		switch lang {
 		case "", "en":
 			return "Last used " + msgs.arg(when)
+		case "ja":
+			return "最終使用：" + when
 		case "zh-Hans":
 			return "上次使用：" + when
 		}
@@ -3325,6 +3588,8 @@ func (msgs Messages) EndSessionTitle(name string) string {
 		switch lang {
 		case "", "en":
 			return "Sign out " + msgs.arg(name) + "?"
+		case "ja":
+			return name + " をサインアウトしますか？"
 		case "zh-Hans":
 			return "退出 " + name + " 的登录？"
 		}
@@ -3431,6 +3696,8 @@ func (msgs Messages) DeleteTitle(name string) string {
 		switch lang {
 		case "", "en":
 			return "Delete the account " + msgs.arg(name) + "?"
+		case "ja":
+			return "アカウント " + name + " を削除しますか？"
 		case "zh-Hans":
 			return "删除账号 " + name + "？"
 		}
@@ -3518,6 +3785,8 @@ func (msgs Messages) ErrorServerRequest(request string) string {
 		switch lang {
 		case "", "en":
 			return "The server had a problem (" + msgs.arg(request) + ")."
+		case "ja":
+			return "サーバーで問題が発生しました（" + request + "）。"
 		case "zh-Hans":
 			return "服务器出现问题（" + request + "）。"
 		}
@@ -3687,6 +3956,8 @@ func (msgs Messages) ErrorLastOwner(names string) string {
 		switch lang {
 		case "", "en":
 			return "You are the only owner of " + msgs.arg(names) + ". Make someone else an owner, or delete the workspace first."
+		case "ja":
+			return names + " のオーナーはあなただけです。先にほかの人をオーナーにするか、ワークスペースを削除してください。"
 		case "zh-Hans":
 			return "只有您是 " + names + " 的所有者。请先设置其他所有者，或删除该工作区。"
 		}
@@ -3753,6 +4024,15 @@ func (msgs Messages) ErrorRateLimited(minutes int) string {
 				b.WriteString("Too many requests. Try again in ")
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(minutes))))
 				b.WriteString(" minutes.")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(minutes)) {
+			default:
+				b.WriteString("リクエストが多すぎます。")
+				b.WriteString(i18n.FormatNumber("ja", float64(minutes)))
+				b.WriteString(" 分後にもう一度お試しください。")
 			}
 			return b.String()
 		case "zh-Hans":

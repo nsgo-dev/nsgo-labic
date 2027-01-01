@@ -17,7 +17,7 @@ go tool nsgo test
 
 **Try a demo** on the first page needs no server, account or network. Builds started there run through their states in half a minute.
 
-Run on a phone or emulator, `TestScreenshots` saves the main screens in both languages, light and dark, to `.nsgo/test/screenshots/`. On Android with NSGo 0.8.0 it stops at the builds list: presses in a list under the system header land one header too high there. Without a device it checks the same walk and saves nothing. After a change of `locales/*.yaml`, `go tool nsgo i18n` writes the catalog again.
+Run on a phone or emulator, `TestScreenshots` saves the main screens in every language, light and dark, to `.nsgo/test/screenshots/`. On Android with NSGo 0.8.0 it stops at the builds list: presses in a list under the system header land one header too high there. Without a device it checks the same walk and saves nothing. After a change of `locales/*.yaml`, `go tool nsgo i18n` writes the catalog again.
 
 `contract_test.go` needs `git` and a shell, so it runs on macOS and Linux only. `go tool nsgo test -run WithTheServer` runs it alone, which CI does for every change of the server. It makes the server's modules part of `app/go.mod`, though not of the app: after a change of the root `go.mod`, run `go mod tidy` in `app/` too.
 

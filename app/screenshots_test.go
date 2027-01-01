@@ -114,11 +114,11 @@ func screenshotCloud() *sandbox.Server {
 	return cloud
 }
 
-// TestScreenshots walks through the main screens in both languages, light and dark. Under nsgo test -target it saves a picture of each. A phone shows one app a test process, so all of it is one run.
+// TestScreenshots walks through the main screens in every language, light and dark. Under nsgo test -target it saves a picture of each. A phone shows one app a test process, so all of it is one run.
 func TestScreenshots(t *testing.T) {
 	h := start(t, setup{os: target(), cloud: screenshotCloud()})
 	each := func(walk func(shot func(string))) {
-		for _, language := range []string{"en", "zh-Hans"} {
+		for _, language := range []string{"en", "zh-Hans", "ja"} {
 			for _, dark := range []bool{false, true} {
 				h.setup.locale, h.setup.dark = language, dark
 				h.SetEnvironment(h.setup.environment())
@@ -146,7 +146,7 @@ func TestScreenshots(t *testing.T) {
 // TestLargestText walks through the screens with the largest text of iOS on a large and a small phone. No text may leave the window at its sides, and no icon the room it has beside one.
 func TestLargestText(t *testing.T) {
 	for _, size := range []core.Size{{Width: 414, Height: 896}, {Width: 375, Height: 667}} {
-		for _, language := range []string{"en", "zh-Hans"} {
+		for _, language := range []string{"en", "zh-Hans", "ja"} {
 			t.Run(fmt.Sprint(size.Width, " ", language), func(t *testing.T) {
 				h := start(t, setup{cloud: screenshotCloud(), size: size, scale: 3.1, locale: language, version: core.OSVersion{Major: 18}, options: []nsgotest.Option{nsgotest.TextEngine(nsgotest.PlatformTextEngine())}})
 				fits := func(name string) {
