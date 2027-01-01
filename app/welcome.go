@@ -70,6 +70,15 @@ func welcome(cx *core.Scope, a *app) core.Node {
 
 func hostOf(server string) string { return strings.TrimPrefix(server, "https://") }
 
+// UIKit's prominent glass buttons use white labels. Keep the deeper blue behind them in both appearances without darkening links or the navigation bar.
+func signInButtonTheme(cx *core.Scope) {
+	if onGlass(cx) {
+		t := cx.Theme().Clone()
+		t.Dark.Accent, t.Dark.AccentText = t.Light.Accent, t.Light.AccentText
+		cx.SetTheme(t)
+	}
+}
+
 // signInRoom is the height of the welcome page's three buttons, which what takes their place keeps.
 const signInRoom core.Points = 160
 
@@ -95,7 +104,8 @@ func (s *signIn) first(cx *core.Scope) base.NavPage {
 				core.Show{When: func() bool { return s.problem.Get() != "" }, Then: func(*core.Scope) core.Node {
 					return core.View{Style: core.Style{Padding: core.Edges{Bottom: 12}}, Children: []core.Node{trouble("sign-in-problem", s.problem.Get)}}
 				}},
-				core.Show{When: idle, Then: func(*core.Scope) core.Node {
+				core.Show{When: idle, Then: func(cx *core.Scope) core.Node {
+					signInButtonTheme(cx)
 					return core.View{Children: []core.Node{
 						ui.Button{Text: m.SignInGitHub(), Icon: githubSVG, Size: ui.SizeLarge, TestID: "sign-in", Style: mainButton, OnPress: s.browser},
 						ui.Button{Text: m.PairWithCode(), Icon: lucide.QrCode, Variant: ui.ButtonSecondary, Size: ui.SizeLarge, TestID: "pair", Style: mainButton.Merge(core.Style{Margin: core.Edges{Top: 12}}), OnPress: func() { s.show(pagePair) }},
@@ -120,7 +130,7 @@ func (s *signIn) first(cx *core.Scope) base.NavPage {
 	}}}
 }
 
-// mark is the app's sign: the L of the site on its tile.
+// mark is the app's sign: the NSGo ring on the Cloud tile.
 func mark(size core.Points) core.Node {
 	return core.Icon{SVGFunc: markSVG, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)}}
 }
@@ -312,11 +322,15 @@ func (s *signIn) pairPage(cx *core.Scope, back func()) base.NavPage {
 			core.Text{Content: m.PairHow(hostOf(s.a.server.GetUntracked())), Style: core.Style{FontSize: 17, LineHeight: 23, Color: core.ColorTextMuted, Margin: core.Edges{Top: 7}}.Merge(middle)},
 		}},
 		core.Show{When: func() bool { return s.problem.Get() != "" }, Then: func(*core.Scope) core.Node { return trouble("pair-problem", s.problem.Get) }},
-		core.Show{When: cx.Env().CanScanCode, Then: func(*core.Scope) core.Node {
+		core.Show{When: cx.Env().CanScanCode, Then: func(cx *core.Scope) core.Node {
+			signInButtonTheme(cx)
 			return ui.Button{Text: m.Scan(), Icon: lucide.ScanQrCode, Size: ui.SizeLarge, TestID: "scan", Style: mainButton, Disabled: busy, OnPress: s.scan}
 		}},
 		code,
-		core.Show{When: cx.Env().CanScanCode, Then: func(*core.Scope) core.Node { return enter(ui.ButtonSecondary) }, Else: func(*core.Scope) core.Node { return enter(ui.ButtonPrimary) }},
+		core.Show{When: cx.Env().CanScanCode, Then: func(*core.Scope) core.Node { return enter(ui.ButtonSecondary) }, Else: func(cx *core.Scope) core.Node {
+			signInButtonTheme(cx)
+			return enter(ui.ButtonPrimary)
+		}},
 	)
 }
 

@@ -1,5 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect width="1024" height="1024" fill="#0B0D12"/>
-  <path d="M320 716c-88 0-152-62-152-144 0-76 56-136 130-143 24-96 108-163 212-163 112 0 203 76 220 181 72 10 126 66 126 137 0 76-62 132-142 132z" fill="#A78BFA"/>
-  <path d="M452 442l-92 92 92 92M572 442l92 92-92 92" fill="none" stroke="#0B0D12" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- NSGo symbol adapted from nsgo-dev/nsgo examples/gallery/assets/logo-light.svg. Copyright 2026 ONEO. Apache-2.0. -->
+  <defs><linearGradient id="sky" x1="0" y1="0" x2="0.24" y2="1"><stop offset="0" stop-color="#20ABFF"/><stop offset="1" stop-color="#0064E6"/></linearGradient></defs>
+  <rect width="1024" height="1024" fill="url(#sky)"/>
+  <g transform="translate(512 512) scale(6.35) translate(-50 -62) skewX(-10)" fill="#FFFFFF">
+    <g fill="#BAEBFF"><rect x="12.5" y="40.5" width="26" height="11" rx="5.5"/><rect x="2.5" y="56.5" width="36" height="11" rx="5.5"/><rect x="16.5" y="72.5" width="22" height="11" rx="5.5"/></g>
+    <path d="M68 23H88A25 25 0 0 1 113 48V76A25 25 0 0 1 88 101H68A25 25 0 0 1 43 76V48A25 25 0 0 1 68 23ZM68 37A11 11 0 0 0 57 48V76A11 11 0 0 0 68 87H88A11 11 0 0 0 99 76V48A11 11 0 0 0 88 37Z"/>
+  </g>
 </svg>

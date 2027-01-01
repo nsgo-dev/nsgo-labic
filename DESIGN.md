@@ -6,7 +6,7 @@ Paths in this file are relative to `internal/server`.
 
 ## Principles
 
-1. **Violet is alive.** The accent marks what a person can do next and what is moving now: the primary button, the current page, a running build, reserved credits, focus. It never decorates a panel, a heading or a chart. The one exception is the cloud on the sign-in page, on a new account's first page and on the public first page.
+1. **Blue signals action.** The accent marks what a person can do next and what is moving now: the primary button, the current page, a running build, reserved credits, focus. It never decorates a panel, a heading or a chart. The one exception is the cloud on the sign-in page, on a new account's first page and on the public first page.
 2. **Loudness follows need.** What went well is quiet: a thin ring and a gray word. What needs a person is loud: a filled glyph and a colored word. One failure in a page of good builds is found without reading.
 3. **The systems are the character.** Every target has the tile of its system, with a fixed color and outline: the Android robot, the four panes, the penguin, the globe and the outlines of the devices. Tiles are never tinted by a state, so a column of them is read by its shapes.
 4. **A commit is one thing.** Its tag or branch is the headline, and its builds belong together. The list writes the commit once with its targets beside it, a build's page has its siblings as tabs, and a finished one has the packages of all of them.
@@ -33,22 +33,22 @@ Every color is a token that holds both themes with `light-dark()`. The page foll
 | `--ink` | `#13131c` | `#eeeef4` | Text |
 | `--ink-2` | `#50505f` | `#aaaabb` | Secondary text, labels |
 | `--ink-3` | `#676777` | `#8b8b9e` | Tertiary text, idle icons. The lightest gray that may carry text |
-| `--accent` | `#6d4aea` | `#a78bfa` | Fill of the primary button, checked controls, focus ring |
-| `--accent-hover` | `#5a36cb` | `#b9a2fc` | The same under the pointer |
+| `--accent` | `#0067d8` | `#64b5ff` | Fill of the primary button, checked controls, focus ring |
+| `--accent-hover` | `#005bbb` | `#8acaff` | The same under the pointer |
 | `--on-accent` | `#ffffff` | `#0b0b12` | Text on the accent |
-| `--accent-ink` | `#5f3bd0` | `#b8a2fd` | Links, running builds, icon of the current page |
-| `--accent-soft` | `#f3effe` | `#1b1730` | Checked tag, current plan, letter tile |
-| `--accent-line` | `#cbbaf9` | `#493c7c` | Border of the same |
+| `--accent-ink` | `#005cbe` | `#85c5ff` | Links, running builds, icon of the current page |
+| `--accent-soft` | `#ebf5ff` | `#0d243b` | Checked tag, current plan, letter tile |
+| `--accent-line` | `#b0d5ff` | `#254e78` | Border of the same |
 | `--good` | `#17774a` | `#4cc38a` | Glyph of a success, shield of a signed package |
 | `--bad` | `#c62839` | `#ff7480` | Failure, refusal, deletion |
 | `--bad-soft`, `--bad-line` | `#fdf0f1`, `#f2c9ce` | `#241218`, `#56232c` | Failure panel, first error line, refused form |
 | `--warn` | `#925600` | `#e8ab4f` | A fault of the service, a credential that is missing or expires soon |
 | `--warn-soft`, `--warn-line` | `#fdf6e9`, `#eed7ab` | `#211a0e`, `#4d3b18` | Notes |
-| `--mark` | `#a78bfa` | `#a78bfa` | The cloud of the mark, in both themes |
+| `--mark` | `#007aff` | `#57b1ff` | NSGo ring and speed lines |
 | `--tile-*` | | | Fill and drawing of each system's tile. Only those of the Apple systems change with the theme |
 | `--scene-*` | | | The cloud with the hanging tiles |
 
-The accent is the one of the phone app. Grays lean slightly to violet, so that they and the accent are of one family. The dark theme is not an inverted light one: its canvas is the near-black of the mark, and its primary button is the mark's violet with the near-black cut into it.
+The console and phone app share the same blue accent. Light mode pairs a deep blue button with white text. Dark mode pairs a lighter blue button with near-black text. The phone's sign-in and pairing actions keep the deeper blue under the white labels of iOS glass buttons in both appearances.
 
 All text pairs reach 4.5:1 in both themes, `--ink-3` on `--hover` included. Check a new pair before using it; `contrastPairs` in `design_test.go` holds the list, and the test computes them.
 
@@ -96,7 +96,7 @@ Geist for everything, Geist Mono for what a machine wrote: commit ids, file name
 
 Sizes: 20 (`s`) in dense rows, 24 (`m`) in lists and tabs, 32 (`l`) in New build, Triggers and Signing, 40 (`xl`) beside the title of a build.
 
-The mark is the bare cloud (`#cloud-mark`), whose cut takes the color of the surface under it, or the full tile (`#mark`) from 40px up.
+Use the NSGo ring and three speed lines (`#cloud-mark`) in the navigation bar and cloud illustration. The Cloud tile (`#mark`) places the white ring and pale blue lines on a sky-blue gradient. Leave the launcher tile square for the system mask.
 
 ## States of a build
 

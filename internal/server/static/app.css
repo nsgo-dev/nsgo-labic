@@ -24,13 +24,13 @@
   --ink-2: light-dark(#50505f, #aaaabb);
   --ink-3: light-dark(#676777, #8b8b9e);
 
-  --accent: light-dark(#6d4aea, #a78bfa);
-  --accent-hover: light-dark(#5a36cb, #b9a2fc);
+  --accent: light-dark(#0067d8, #64b5ff);
+  --accent-hover: light-dark(#005bbb, #8acaff);
   --on-accent: light-dark(#ffffff, #0b0b12);
-  --accent-ink: light-dark(#5f3bd0, #b8a2fd);
-  --accent-soft: light-dark(#f3effe, #1b1730);
-  --accent-line: light-dark(#cbbaf9, #493c7c);
-  --mark: #a78bfa;
+  --accent-ink: light-dark(#005cbe, #85c5ff);
+  --accent-soft: light-dark(#ebf5ff, #0d243b);
+  --accent-line: light-dark(#b0d5ff, #254e78);
+  --mark: light-dark(#007aff, #57b1ff);
 
   --good: light-dark(#17774a, #4cc38a);
   --bad: light-dark(#c62839, #ff7480);
@@ -50,13 +50,13 @@
   --tile-apple: light-dark(#14121c, #f4f2fb);
   --tile-on-apple: light-dark(#ffffff, #14121c);
   /* The cloud of the drawing with the hanging tiles, whose Apple tiles stay light on it. */
-  --scene-cloud: light-dark(#6d4aea, #7c5cf0);
-  --scene-ray: light-dark(#cbbaf9, #493c7c);
+  --scene-cloud: light-dark(#007aff, #0876df);
+  --scene-ray: var(--accent-line);
 
   --shadow: 0 1px 2px light-dark(#0000000d, #00000040), 0 12px 32px -8px light-dark(#13131c33, #000000b3);
   --shadow-thumb: 0 0 0 .5px light-dark(#13131c1f, #00000000), 0 1px 2px #00000014;
   --scrim: light-dark(#13131c40, #000000a0);
-  --selection: #a78bfa55;
+  --selection: #64b5ff55;
   /* Lets a row that scrolls sideways fade at its ends. */
   --fade: linear-gradient(90deg, transparent, #000 var(--gutter), #000 calc(100% - 40px), transparent);
 
@@ -133,9 +133,8 @@ svg.i.s14 { width: 14px; height: 14px; }
 .shell { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
 .rail { position: sticky; top: 0; z-index: 10; height: 100vh; display: flex; flex-direction: column; background: var(--rail); border-right: 1px solid var(--line); padding: 14px 12px 12px; }
 .brand { display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 6px; font-weight: 600; font-size: 15px; letter-spacing: -0.015em; white-space: nowrap; }
-.brand > svg { flex: none; width: 27px; height: 18px; color: var(--mark); stroke: var(--rail); }
+.brand > svg { flex: none; width: 27px; height: 18px; color: var(--mark); stroke: none; }
 .frame-bar .brand { padding: 0; }
-.frame-bar .brand > svg { stroke: var(--canvas); }
 .fold-rail { position: absolute; top: 14px; right: 10px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-2); background: none; color: var(--ink-3); }
 .fold-rail:hover { background: var(--hover); color: var(--ink); }
 /* Quiet, because the page beside it has the one filled button. */
@@ -424,7 +423,7 @@ th { text-align: left; font-weight: 500; font-size: 13px; line-height: 16px; col
 
 .scene { display: block; width: 100%; height: auto; }
 .scene .cloud { fill: var(--scene-cloud); }
-.scene .cut { fill: none; stroke: var(--canvas); stroke-width: 44; stroke-linecap: round; stroke-linejoin: round; }
+.scene .cloud-logo { color: white; }
 .scene .ray { fill: none; stroke: var(--scene-ray); stroke-width: 3; stroke-dasharray: 1 9; stroke-linecap: round; }
 .scene .on { color: var(--tile-ink); stroke-width: 1.8; }
 .scene .f-android { fill: var(--tile-android); }
