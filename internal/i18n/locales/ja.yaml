@@ -167,7 +167,7 @@ texts:
   "Address for messages": "通知先アドレス"
   "Email address": "メールアドレス"
   "Send code": "コードを送信"
-  "Send again in {n} s": "{n} 秒後に再送信"
+  "Again in {n} s": "{n} 秒後に再送信"
   "Accepted terms": "同意した規約"
   "Where": "場所"
   "Date (UTC)": "日付（UTC）"

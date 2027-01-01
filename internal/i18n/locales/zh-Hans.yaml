@@ -167,7 +167,7 @@ texts:
   "Address for messages": "接收通知的邮箱"
   "Email address": "邮箱地址"
   "Send code": "发送验证码"
-  "Send again in {n} s": "{n} 秒后可重新发送"
+  "Again in {n} s": "{n} 秒后重新发送"
   "Accepted terms": "已接受的条款"
   "Where": "位置"
   "Date (UTC)": "日期（UTC）"

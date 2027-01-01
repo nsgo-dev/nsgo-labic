@@ -90,7 +90,7 @@
     const tick = () => {
       const left = Math.ceil(Number(button.dataset.wait) - (performance.now() - start) / 1000);
       button.disabled = left > 0;
-      button.textContent = left > 0 ? say("Send again in {n} s", { n: left }) : label;
+      button.textContent = left > 0 ? say("Again in {n} s", { n: left }) : label;
       if (left <= 0) clearInterval(timer);
     };
     const timer = setInterval(tick, 1000);

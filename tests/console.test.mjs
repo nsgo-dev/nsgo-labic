@@ -73,7 +73,7 @@ test("build forms keep choices, prices and validation in sync", async (t) => {
   assert.match(page, /data-wait="\d+"/);
   writeFileSync(join(pages, "account-wait.html"), page.replace(/data-wait="\d+"/, 'data-wait="1"'));
   await navigate(server.url + "/account-wait.html");
-  assert.deepEqual(await evaluate(again), [[true, "Send again in 1 s"]]);
+  assert.deepEqual(await evaluate(again), [[true, "Again in 1 s"]]);
   for (let i = 0; i < 50 && (await evaluate(again))[0][0]; i++) await new Promise((done) => setTimeout(done, 100));
   assert.deepEqual(await evaluate(again), [[false, "Send code"]]);
 
