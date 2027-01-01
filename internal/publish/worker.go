@@ -21,12 +21,14 @@ import (
 type Job struct {
 	ID                   int64
 	App, Target, Version string
+	UploadNumber         string
 	Auth                 Authorization
 	Package              cloudapi.PackageLink
 }
 
 type Request struct {
 	Target, App string
+	CanUpload   bool
 	ID          int64
 	State       string
 }
@@ -94,7 +96,7 @@ func (w Worker) post(ctx context.Context, path string, req Request) (Job, error)
 }
 
 func (w Worker) run(ctx context.Context) error {
-	req := Request{App: w.App, Target: w.Target}
+	req := Request{App: w.App, Target: w.Target, CanUpload: w.Target == "ios"}
 	job, err := w.post(ctx, "claim", req)
 	if err != nil || job.ID == 0 {
 		return err
@@ -133,7 +135,7 @@ func (j Job) submit(ctx context.Context, tool string) (string, error) {
 	j.Auth.Key = key
 	tr := store.BuildTrigger{Target: j.Target, StoreApp: j.App, Pattern: "v*"}
 	art := store.BuildArtifact{Name: "app" + ext, Size: j.Package.Size, SHA256: j.Package.SHA256, ExpiresAt: j.Package.ExpiresAt}
-	return submitAuthorized(ctx, tool, download(j.Package.URL), []store.BuildArtifact{art}, tr, "v"+j.Version, j.Auth)
+	return submitAuthorized(ctx, tool, download(j.Package.URL), []store.BuildArtifact{art}, tr, "v"+j.Version, j.Auth, j.UploadNumber)
 }
 
 type download string

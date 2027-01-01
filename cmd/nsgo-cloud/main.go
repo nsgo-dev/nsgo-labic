@@ -99,8 +99,36 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "--help" {
 		fmt.Println("nsgo-cloud connect [project]     Authorize automatic store releases on version tags")
 		fmt.Println("nsgo-cloud status [project]      Check a project without making changes")
+		fmt.Println("nsgo-cloud upload <build-id>    Upload an iOS candidate to Apple without submitting for review")
 		fmt.Println("nsgo-cloud package [project]     Build a signed package without submitting it")
 		return nil
+	}
+	if args[0] == "upload" {
+		if len(args) != 2 || strings.Trim(args[1], "0123456789") != "" || args[1] == "" || args[1][0] == '0' {
+			return errors.New("use nsgo-cloud upload <build-id>")
+		}
+		c, _, err := session(ctx)
+		if err != nil {
+			return err
+		}
+		b, err := c.Build(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		out, err := c.ConnectProject(ctx, b.Workspace, cloudapi.ProjectRequest{UploadBuild: b.ID, Commit: b.CommitSHA, Target: "ios"})
+		if err != nil {
+			return err
+		}
+		if out.UploadState == "" {
+			return errors.New("server did not confirm the upload request")
+		}
+		fmt.Printf("Build %s  %s  %s  %s\n", b.ID, out.Identifier, b.Ref, out.UploadState)
+		switch out.UploadState {
+		case "upload_pending", "uploading", "uploaded":
+			return nil
+		default:
+			return errors.New("check the upload status before retrying")
+		}
 	}
 	if len(args) > 2 || args[0] != "connect" && args[0] != "status" && args[0] != "package" {
 		return errors.New("use nsgo-cloud --help")

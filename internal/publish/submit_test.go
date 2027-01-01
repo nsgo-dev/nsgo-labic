@@ -35,7 +35,7 @@ func TestPrepareStores(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			fmt.Fprint(entry, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.example.notes</string><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>`)
+			fmt.Fprint(entry, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.example.notes</string><key>CFBundleShortVersionString</key><string>1.2.3</string><key>CFBundleVersion</key><string>5</string></dict></plist>`)
 			if err = w.Close(); err != nil {
 				t.Fatal(err)
 			}
@@ -47,7 +47,7 @@ func TestPrepareStores(t *testing.T) {
 			tr := store.BuildTrigger{Target: target, Pattern: "v*", StoreApp: "dev.example.notes"}
 			auth := Authorization{Locale: "en-US", Notes: "Updates for {version}"}
 			prepare := func(arts ...store.BuildArtifact) ([]string, error) {
-				return prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), arts, tr, "v1.2.3", auth)
+				return prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), arts, tr, "v1.2.3", auth, "")
 			}
 			args, err := prepare(a)
 			if err != nil {
@@ -55,6 +55,16 @@ func TestPrepareStores(t *testing.T) {
 			}
 			want := []string{"supply", "--track", "production", "--release_status", "completed", "--changes_not_sent_for_review", "false", "--rescue_changes_not_sent_for_review"}
 			if target == "ios" {
+				candidate := func(number string) ([]string, error) {
+					return prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, tr, "v1.2.3", auth, number)
+				}
+				if _, err := candidate("4"); err == nil {
+					t.Fatal("wrong candidate build")
+				}
+				upload, err := candidate("5")
+				if err != nil || upload[0] != "pilot" || upload[1] != "upload" || !slices.Contains(upload, "--skip_submission") || slices.Contains(upload, "--submit_for_review") || slices.Contains(upload, "--automatic_release") {
+					t.Fatalf("unexpected candidate arguments %v %v", upload, err)
+				}
 				want = []string{"deliver", "--automatic_release", "true", "--submit_for_review", "--ipa"}
 			}
 			for _, v := range want {
@@ -64,11 +74,11 @@ func TestPrepareStores(t *testing.T) {
 			}
 			scoped := tr
 			scoped.AppDir, scoped.Pattern = "examples/gallery", "examples/gallery/v*"
-			if _, err := prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, scoped, "examples/gallery/v1.2.3", auth); err != nil {
+			if _, err := prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, scoped, "examples/gallery/v1.2.3", auth, ""); err != nil {
 				t.Fatal(err)
 			}
 			for _, tag := range []string{"v1.2.3", "examples/other/v1.2.3", "examples/gallery/v1.2.3-beta"} {
-				if _, err := prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, scoped, tag, auth); err == nil {
+				if _, err := prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, scoped, tag, auth, ""); err == nil {
 					t.Fatalf("accepted tag %s outside the release scope", tag)
 				}
 			}

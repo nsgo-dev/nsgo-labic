@@ -116,3 +116,18 @@ func TestScopedPublisherProject(t *testing.T) {
 		}
 	}
 }
+
+func TestUploadRequiresBoundCandidate(t *testing.T) {
+	h := newAPIHarness(t, nil)
+	ctx := t.Context()
+	b := h.newBuild(t)
+	in := cloudapi.ProjectRequest{Target: "ios", UploadBuild: apiID(b.ID), Commit: b.CommitSHA}
+	_, err := h.client(t, h.alice, cloudapi.ScopeBuild).ConnectProject(ctx, apiID(h.team.ID), in)
+	wantCode(t, "missing release grant", err, cloudapi.CodeForbiddenScope)
+	c := h.client(t, h.alice, cloudapi.ScopeRelease)
+	_, err = c.ConnectProject(ctx, apiID(h.team.ID), in)
+	wantCode(t, "not signed", err, cloudapi.CodeInvalidField)
+	in.Publish = &cloudapi.StoreGrant{Notes: "replace"}
+	_, err = c.ConnectProject(ctx, apiID(h.team.ID), in)
+	wantCode(t, "mixed request", err, cloudapi.CodeInvalidField)
+}
