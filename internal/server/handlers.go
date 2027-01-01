@@ -24,14 +24,19 @@ func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.cfg.Builds.Site != "" {
-		title := "Build, sign and package NSGo apps"
-		if s.sellsApple() {
-			title = "Build and sign NSGo apps for every platform"
-		}
-		s.renderSite(w, r, "home", siteView{Title: title})
+		s.handleHome(w, r)
 		return
 	}
 	http.Redirect(w, r, "/login", http.StatusFound)
+}
+
+// handleHome shows the first page of the site, to signed-in people too when they ask for it in a language.
+func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
+	title := "Build, sign and package NSGo apps"
+	if s.sellsApple() {
+		title = "Build and sign NSGo apps for every platform"
+	}
+	s.renderSite(w, r, "home", siteView{Title: title, Path: "/"})
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

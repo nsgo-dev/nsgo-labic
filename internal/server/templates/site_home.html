@@ -2,49 +2,49 @@
 {{$site := .Site}}{{$apple := eq .Apple "on"}}
 <section class="hero">
   <div>
-    <h1>Your NSGo app, {{if $apple}}packaged for every platform{{else}}built, signed and packaged{{end}}</h1>
-    <p>Connect a GitHub repository and pick a target. NSGo Cloud builds, signs and packages the app on a machine that exists only for that build.</p>
-    <div class="acts">{{if $site.Preview}}<a class="btn primary big" href="/docs">Read the docs</a>{{else}}<a class="btn primary big" href="/auth/start">{{icon "github"}}Start for free</a>{{end}}<a class="btn big" href="/pricing">See pricing</a></div>
+    <h1>{{if $apple}}{{t "Your NSGo app, packaged for every platform"}}{{else}}{{t "Your NSGo app, built, signed and packaged"}}{{end}}</h1>
+    <p>{{t "Connect a GitHub repository and pick a target. NSGo Cloud builds, signs and packages the app on a machine that exists only for that build."}}</p>
+    <div class="acts">{{if $site.Preview}}<a class="btn primary big" href="/docs">{{t "Read the docs"}}</a>{{else}}<a class="btn primary big" href="/auth/start">{{icon "github"}}{{t "Start for free"}}</a>{{end}}<a class="btn big" href="{{site "/pricing"}}">{{t "See pricing"}}</a></div>
   </div>
   {{if $apple}}{{template "scene"}}{{else}}{{template "scene-short"}}{{end}}
 </section>
 
 <section class="part" aria-labelledby="how">
-  <h2 id="how">From commit to installer</h2>
+  <h2 id="how">{{t "From commit to installer"}}</h2>
   <ol class="steps">
-    <li>{{icon "github"}}<h3>Connect a repository</h3><p>Install the GitHub App on the repositories you choose. It reads your code{{if .CommitStatus}}, and writes nothing but the result of a build on a commit{{else}} and writes nothing{{end}}.</p></li>
-    <li>{{icon "git-branch"}}<h3>Build or push</h3><p>Start a build by hand, or on every push of a branch or tag. There is no workflow file to write.</p></li>
-    <li>{{icon "download"}}<h3>Download packages</h3><p>Get installers and store packages with checksums, and the full log of the build.</p></li>
+    <li>{{icon "github"}}<h3>{{t "Connect a repository"}}</h3><p>{{if .CommitStatus}}{{t "Install the GitHub App on the repositories you choose. It reads your code, and writes nothing but the result of a build on a commit."}}{{else}}{{t "Install the GitHub App on the repositories you choose. It reads your code and writes nothing."}}{{end}}</p></li>
+    <li>{{icon "git-branch"}}<h3>{{t "Build or push"}}</h3><p>{{t "Start a build by hand, or on every push of a branch or tag. There is no workflow file to write."}}</p></li>
+    <li>{{icon "download"}}<h3>{{t "Download packages"}}</h3><p>{{t "Get installers and store packages with checksums, and the full log of the build."}}</p></li>
   </ol>
 </section>
 
 <section class="part" aria-labelledby="targets">
-  <div class="part-head"><h2 id="targets">Targets</h2><p>One project file, <span class="mono">nsgo.yaml</span>, describes every package.</p></div>
-  <ul class="systems">{{range $site.Systems}}<li>{{tile .ID "xl"}}<b>{{.Name}}</b>{{with .Variants}}<span>{{.}}</span>{{end}}</li>{{end}}</ul>
-  {{if $apple}}<p class="below">Apple targets need a paid plan, and are offered while Macs are available.</p>
-  {{else if eq .Apple "waitlist"}}<p class="below">Apple targets: waiting list.{{with .Support.Mail "Waiting list for Apple targets"}} To join it, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{end}}</p>{{end}}
+  <div class="part-head"><h2 id="targets">{{t "Targets"}}</h2><p>{{rich "One project file, <span class=\"mono\">nsgo.yaml</span>, describes every package."}}</p></div>
+  <ul class="systems">{{range $site.Systems}}<li>{{tile .ID "xl"}}<b>{{.Name}}</b>{{with .Variants}}<span>{{range $i, $variant := .}}{{if $i}}, {{end}}{{t $variant}}{{end}}</span>{{end}}</li>{{end}}</ul>
+  {{if $apple}}<p class="below">{{t "Apple targets need a paid plan, and are offered while Macs are available."}}</p>
+  {{else if eq .Apple "waitlist"}}<p class="below">{{t "Apple targets: waiting list."}}{{with .Support.Mail "Waiting list for Apple targets"}}{{gap}}{{rich "To join it, write to <a{link}>{email}</a>." (link .) $.Support.Email}}{{end}}</p>{{end}}
 </section>
 
 <section class="part" aria-labelledby="private">
-  <div class="part-head"><h2 id="private">Built for private code</h2><a class="link" href="/docs/security">How private code is protected</a></div>
+  <div class="part-head"><h2 id="private">{{t "Built for private code"}}</h2><a class="link" href="/docs/security">{{t "How private code is protected"}}</a></div>
   <dl class="promises">
-    <div>{{icon "server"}}<dt>One machine per build</dt><dd>It is destroyed afterwards. It is never reused or shared with another customer.</dd></div>
-    <div>{{icon "lock"}}<dt>Source is not stored</dt><dd>The machine reads one commit directly from GitHub, with a token that is revoked before your build starts.</dd></div>
-    <div>{{icon "file-key"}}<dt>Your own certificates</dt><dd>They are encrypted, and sent once to a build that needs them. You decide which branches and tags may sign.</dd></div>
-    <div>{{icon "history"}}<dt>Roles and audit log</dt><dd>Decide who can build, sign and pay. See who did what, and export it.</dd></div>
+    <div>{{icon "server"}}<dt>{{t "One machine per build"}}</dt><dd>{{t "It is destroyed afterwards. It is never reused or shared with another customer."}}</dd></div>
+    <div>{{icon "lock"}}<dt>{{t "Source is not stored"}}</dt><dd>{{t "The machine reads one commit directly from GitHub, with a token that is revoked before your build starts."}}</dd></div>
+    <div>{{icon "file-key"}}<dt>{{t "Your own certificates"}}</dt><dd>{{t "They are encrypted, and sent once to a build that needs them. You decide which branches and tags may sign."}}</dd></div>
+    <div>{{icon "history"}}<dt>{{t "Roles and audit log"}}</dt><dd>{{t "Decide who can build, sign and pay. See who did what, and export it."}}</dd></div>
   </dl>
 </section>
 
 <section class="part" aria-labelledby="cost">
-  <div class="part-head"><h2 id="cost">No surprise bills</h2><a class="link" href="/pricing">Compare plans</a></div>
-  <ul class="prices">{{range $site.Plans}}<li><span>{{.Name}}</span><b>{{.Amount}}{{with .Per}}<small> a {{.}}</small>{{end}}</b><span class="dim">{{if ge .Credits 0}}{{commas .Credits}} credits a month{{else}}Credits by contract{{end}}</span></li>{{end}}</ul>
-  <p class="below">Public repositories build for free within a monthly allowance. Paid plans add {{if $apple}}private repositories, signing and Apple targets{{else}}private repositories and signing{{end}}. When credits run out, builds stop until you decide what to do.</p>
+  <div class="part-head"><h2 id="cost">{{t "No surprise bills"}}</h2><a class="link" href="{{site "/pricing"}}">{{t "Compare plans"}}</a></div>
+  <ul class="prices">{{range $site.Plans}}<li><span>{{.Name}}</span><b>{{t .Amount}}{{with .Per}}<small> {{t (printf "a %s" .)}}</small>{{end}}</b><span class="dim">{{if ge .Credits 0}}{{t "{credits} credits a month" (commas .Credits)}}{{else}}{{t "Credits by contract"}}{{end}}</span></li>{{end}}</ul>
+  <p class="below">{{if $apple}}{{t "Public repositories build for free within a monthly allowance. Paid plans add private repositories, signing and Apple targets."}}{{else}}{{t "Public repositories build for free within a monthly allowance. Paid plans add private repositories and signing."}}{{end}}{{gap}}{{t "When credits run out, builds stop until you decide what to do."}}</p>
 </section>
 {{end}}
 
 {{/* The drawing of the first page without the systems that are not offered. */}}
 {{define "scene-short"}}
-<svg class="scene" viewBox="0 0 620 574" role="img" aria-label="One cloud delivers packages for Android, Windows, Linux and web">
+<svg class="scene" viewBox="0 0 620 574" role="img" aria-label="{{t "One cloud delivers packages for Android, Windows, Linux and web"}}">
 <path class="ray" d="M114 300V400M240 300V470M372 300V414M500 300V462"/>
 {{template "scene-cloud"}}
 <rect class="f-android" x="74" y="412" width="80" height="80" rx="40"/><svg class="on" x="89" y="427" width="50" height="50"><use href="/static/icons.svg#p-android"/></svg>

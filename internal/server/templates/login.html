@@ -2,10 +2,10 @@
 <div class="welcome{{if not .BuildsEnabled}} alone{{end}}">
 <div class="gate">
 {{if not .BuildsEnabled}}<svg class="mark" aria-hidden="true"><use href="/static/icons.svg#mark"/></svg>{{end}}
-<h1>Sign in to {{.Brand}}</h1>
-<p>It reads only the repositories that you select when you install the GitHub App.</p>
-<a class="btn primary big wide" href="/auth/start">{{icon "github"}}Continue with GitHub</a>
-{{if eq .Edition "official"}}<p class="hint">{{with .Support.Mail (printf "Access to %s" .Brand)}}Access is by invitation. To ask for it, write to <a href="{{.}}">{{$.Support.Email}}</a>.{{else}}Access is limited to allowlisted accounts.{{end}}</p>{{end}}
+<h1>{{t "Sign in to {brand}" .Brand}}</h1>
+<p>{{t "It reads only the repositories that you select when you install the GitHub App."}}</p>
+<a class="btn primary big wide" href="/auth/start">{{icon "github"}}{{t "Continue with GitHub"}}</a>
+{{if eq .Edition "official"}}<p class="hint">{{with .Support.Mail (printf "Access to %s" .Brand)}}{{rich "Access is by invitation. To ask for it, write to <a{link}>{email}</a>." (link .) $.Support.Email}}{{else}}{{t "Access is limited to allowlisted accounts."}}{{end}}</p>{{end}}
 </div>
 {{if .BuildsEnabled}}{{template "scene"}}{{end}}
 </div>

@@ -18,7 +18,7 @@
 .site-foot { border-top: 1px solid var(--line); color: var(--ink-3); font-size: 13px; }
 .site-foot > div { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; padding-block: 18px; }
 .site-foot a:hover { color: var(--ink); }
-.site-foot .seg { margin-left: auto; }
+.site-foot .languages { margin-left: auto; }
 
 /* ---- Parts of a page ---- */
 
@@ -178,5 +178,5 @@
   .prose { font-size: 16px; line-height: 26px; }
   .prose table { display: block; overflow-x: auto; }
   .prose :is(th, td) { min-width: 96px; }
-  .site-foot .seg { flex: 1 1 100%; margin: 0; }
+  .site-foot :is(.languages, .languages + .seg) { flex: 1 1 100%; margin: 0; }
 }

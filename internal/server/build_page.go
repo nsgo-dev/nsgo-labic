@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -213,7 +214,16 @@ func (s *Server) renderBuild(w http.ResponseWriter, r *http.Request, user store.
 	view.Extend = view.Workspace == "" && role.AtLeast(store.RoleDeveloper)
 	s.allowGitHubRedirect(w)
 	s.render(w, r, "build", pageData{
-		Title:  targetName(build.Target) + " " + strings.ToLower(stateWords[string(build.Status)]) + ", " + view.Commit.Name(),
+		Title:  buildTitle(s.languageOf(r), build, view.Commit.Name()),
 		Status: form.status(), User: &user, ActiveNav: "builds", CSRF: s.ensureCSRF(w, r), Build: view, BuildPause: pause,
 	})
+}
+
+// buildTitle is the text of the browser's tab: Windows x64 failed, main.
+func buildTitle(lang i18n.Lang, build store.Build, commit string) string {
+	state := lang.T(stateWords[string(build.Status)])
+	if lang == i18n.English {
+		state = strings.ToLower(state)
+	}
+	return lang.T(targetName(build.Target)) + " " + state + ", " + commit
 }

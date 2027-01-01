@@ -1,29 +1,29 @@
 {{define "content"}}
 {{$build := .Build}}{{$machine := $build.Machine}}{{$rights := $build.Detail.Rights}}{{$ended := $build.Status.Ended}}{{$mail := .Support.Mail (printf "Build #%d" $build.Number)}}
-<nav class="crumb" aria-label="Breadcrumb"><a href="/builds">Builds</a><i aria-hidden="true">/</i><a href="/builds?repository={{$build.Commit.RepositoryID}}">{{$build.Repository}}</a><i aria-hidden="true">/</i><span>Build #{{$build.Number}}</span></nav>
+<nav class="crumb" aria-label="{{t "Breadcrumb"}}"><a href="/builds">{{t "Builds"}}</a><i aria-hidden="true">/</i><a href="/builds?repository={{$build.Commit.RepositoryID}}">{{$build.Repository}}</a><i aria-hidden="true">/</i><span>{{t "Build #{number}" $build.Number}}</span></nav>
 <div class="head" id="build">
   <div class="title">{{tile $build.Target "xl"}}<div>
     <div class="ref"><h1>{{$build.Commit.Name}}</h1><span id="build-state">{{state $build.Status}}</span></div>
-    <p class="facts"><span><b class="ink">{{target $build.Target}}</b>{{if $build.Channel}} <span class="tag">App {{$build.Channel}}</span>{{end}}</span><a href="{{$build.Commit.RepositoryURL}}">{{icon "github"}}{{$build.Repository}}</a><a class="mono" href="{{$build.Commit.CommitURL}}">{{icon "git-commit-horizontal"}}{{short $build.CommitSHA}}</a><span>{{icon "user"}}{{$build.CreatedBy}}{{if $build.OnPush}}, by a push{{end}}</span></p>
+    <p class="facts"><span><b class="ink">{{target $build.Target}}</b>{{if $build.Channel}} <span class="tag">{{t "App store"}}</span>{{end}}</span><a href="{{$build.Commit.RepositoryURL}}">{{icon "github"}}{{$build.Repository}}</a><a class="mono" href="{{$build.Commit.CommitURL}}">{{icon "git-commit-horizontal"}}{{short $build.CommitSHA}}</a><span>{{icon "user"}}{{$build.CreatedBy}}{{if $build.OnPush}}{{t ", by a push"}}{{end}}</span></p>
   </div></div>
   <div class="head-actions">
-    {{if and $mail (or (eq $build.Status "failed") (eq $build.Status "error"))}}<a class="btn plain" href="{{$mail}}">{{icon "life-buoy"}}Contact support</a>{{end}}
-    {{if and $rights.Cancel (not $rights.Approve)}}<form method="post" action="/builds/{{$build.ID}}/cancel"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "circle-slash"}}Cancel build</button></form>{{end}}
-    {{if $rights.Retry}}<form method="post" action="/builds/{{$build.ID}}/retry"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn{{if and (ne $build.Status "succeeded") (not $build.Newer)}} primary{{end}}" type="submit" title="Builds the same commit with a new machine">{{icon "rotate-ccw"}}Build again</button></form>{{end}}
+    {{if and $mail (or (eq $build.Status "failed") (eq $build.Status "error"))}}<a class="btn plain" href="{{$mail}}">{{icon "life-buoy"}}{{t "Contact support"}}</a>{{end}}
+    {{if and $rights.Cancel (not $rights.Approve)}}<form method="post" action="/builds/{{$build.ID}}/cancel"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "circle-slash"}}{{t "Cancel build"}}</button></form>{{end}}
+    {{if $rights.Retry}}<form method="post" action="/builds/{{$build.ID}}/retry"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn{{if and (ne $build.Status "succeeded") (not $build.Newer)}} primary{{end}}" type="submit" title="{{t "Builds the same commit with a new machine"}}">{{icon "rotate-ccw"}}{{t "Build again"}}</button></form>{{end}}
   </div>
 </div>
-{{if $machine.Publication}}<div class="note news">{{icon "git-commit-horizontal"}}<div><a href="/releases">{{if eq $machine.Target "ios"}}App Store{{else}}Google Play{{end}}</a> · {{if eq $machine.Status "succeeded"}}{{publication $machine.Publication}}{{else}}Waiting for a signed package{{end}}</div></div>{{end}}
+{{if $machine.Publication}}<div class="note news">{{icon "git-commit-horizontal"}}<div><a href="/releases">{{if eq $machine.Target "ios"}}App Store{{else}}Google Play{{end}}</a> · {{if eq $machine.Status "succeeded"}}{{publication $machine.Publication}}{{else}}{{t "Waiting for a signed package"}}{{end}}</div></div>{{end}}
 {{if $build.Form.Refused}}{{template "refusal" $build.Form}}{{end}}
-{{with $build.Workspace}}<div class="note news">{{icon "users"}}<div>This build belongs to the workspace <b>{{.}}</b>.</div></div>{{end}}
+{{with $build.Workspace}}<div class="note news">{{icon "users"}}<div>{{rich "This build belongs to the workspace <b>{name}</b>." .}}</div></div>{{end}}
 {{if or (gt (len $build.Siblings) 1) $build.Extend}}{{template "siblings" $build}}{{end}}
-{{with $build.Newer}}<div class="note news">{{icon "history"}}<div>{{target .Target}} was built again: <a href="/builds/{{.ID}}">build #{{.Number}}</a> {{state .Status}}</div></div>{{end}}
+{{with $build.Newer}}<div class="note news">{{icon "history"}}<div>{{rich "{target} was built again: <a{link}>build #{number}</a> {state}" (target .Target) (link (printf "/builds/%d" .ID)) .Number (state .Status)}}</div></div>{{end}}
 
 <div class="cols">
 <div class="stack">
 {{if eq $build.Status "failed"}}{{template "failure" $build}}
 {{else if eq $build.Status "succeeded"}}{{template "packages" $build}}
 {{else if eq $build.Status "awaiting_approval"}}{{template "approval" (args "Page" . "Build" $build)}}
-{{else if $build.Detail.Reason}}<p class="wait-line" id="reason">{{if eq $build.Status "error"}}{{icon "triangle-alert"}}{{else if $ended}}{{icon "circle-slash"}}{{else}}{{icon "clock"}}{{end}}<span>{{$build.Detail.Reason}}</span></p>{{end}}
+{{else if $build.Detail.Reason}}<p class="wait-line" id="reason">{{if eq $build.Status "error"}}{{icon "triangle-alert"}}{{else if $ended}}{{icon "circle-slash"}}{{else}}{{icon "clock"}}{{end}}<span>{{t $build.Detail.Reason}}</span></p>{{end}}
 
 {{template "stops" $build}}
 
@@ -31,26 +31,26 @@
 
 {{if eq $build.Status "succeeded"}}
 {{if $build.More}}{{template "more" $build}}{{end}}
-<details class="fold" id="logs"><summary>{{icon "chevron-down" "s14"}}<h2>Log</h2><span class="dim small end">{{count $build.Log.Count "line" "lines"}}</span></summary>{{template "log" $build}}</details>
+<details class="fold" id="logs"><summary>{{icon "chevron-down" "s14"}}<h2>{{t "Log"}}</h2><span class="dim small end">{{count $build.Log.Count "line" "lines"}}</span></summary>{{template "log" $build}}</details>
 {{else if ne $build.Status "failed"}}
-<section id="logs"><div class="sec-head"><h2>Log</h2></div>{{template "log" $build}}</section>
+<section id="logs"><div class="sec-head"><h2>{{t "Log"}}</h2></div>{{template "log" $build}}</section>
 {{else if not $build.Log.Count}}
-<p class="dim" id="logs">No log.</p>
+<p class="dim" id="logs">{{t "No log."}}</p>
 {{end}}
 </div>
 
-<aside class="sheet" aria-label="Details"><dl>
-  <div><dt>Created</dt><dd>{{moment $build.CreatedAt}}</dd></div>
-  <div><dt>Duration</dt><dd>{{if $build.SoFar}}<span data-seconds="{{$build.Seconds}}">{{$build.SoFar}}</span>{{else}}{{or $build.Duration "-"}}{{end}}</dd></div>
-  <div><dt>Time limit</dt><dd>{{$build.MaxMinutes}} min</dd></div>
-  {{if $ended}}<div><dt>Charged</dt><dd>{{count $build.BilledCredits "credit" "credits"}} for {{$machine.BilledMinutes}} min</dd></div>{{end}}
-  <div><dt>Package for</dt><dd>{{if $build.Channel}}App store{{else}}Direct download{{end}}</dd></div>
-  {{if and $build.Signing (ne $build.Status "awaiting_approval")}}<div><dt>Signing</dt><dd>{{range $i, $label := $build.Detail.SignedWith}}{{if $i}}<br>{{end}}{{$label}}{{else}}{{or $build.UnsignedText $build.SigningText}}{{end}}</dd></div>{{end}}
-  {{with $build.Detail.ApprovedBy}}<div><dt>Approved by</dt><dd>{{.}}</dd></div>{{end}}
+<aside class="sheet" aria-label="{{t "Details"}}"><dl>
+  <div><dt>{{t "Created"}}</dt><dd>{{moment $build.CreatedAt}}</dd></div>
+  <div><dt>{{t "Duration"}}</dt><dd>{{if $build.SoFar}}<span data-seconds="{{$build.Seconds}}">{{$build.SoFar}}</span>{{else}}{{or $build.Duration "-"}}{{end}}</dd></div>
+  <div><dt>{{t "Time limit"}}</dt><dd>{{t "{maxMinutes} min" $build.MaxMinutes}}</dd></div>
+  {{if $ended}}<div><dt>{{t "Charged"}}</dt><dd>{{t "{billedCredits} for {billedMinutes} min" (count $build.BilledCredits "credit" "credits") $machine.BilledMinutes}}</dd></div>{{end}}
+  <div><dt>{{t "Package for"}}</dt><dd>{{if $build.Channel}}{{t "App store"}}{{else}}{{t "Direct download"}}{{end}}</dd></div>
+  {{if and $build.Signing (ne $build.Status "awaiting_approval")}}<div><dt>{{t "Signing"}}</dt><dd>{{range $i, $label := $build.Detail.SignedWith}}{{if $i}}<br>{{end}}{{t $label}}{{else}}{{t (or $build.UnsignedText $build.SigningText)}}{{end}}</dd></div>{{end}}
+  {{with $build.Detail.ApprovedBy}}<div><dt>{{t "Approved by"}}</dt><dd>{{.}}</dd></div>{{end}}
   {{with $machine.NSGoVersion}}<div><dt>NSGo</dt><dd class="mono">{{.}}</dd></div>{{end}}
-  <div><dt>App directory</dt><dd>{{if eq $machine.AppDir "."}}Repository root{{else}}<span class="mono">{{$machine.AppDir}}</span>{{end}}</dd></div>
-  <div><dt>Runs on</dt><dd>{{if eq $machine.Pool "self"}}Your build host{{else}}NSGo Cloud{{end}}, {{if eq $machine.HostOS "macos"}}macOS{{else}}Linux{{end}}</dd></div>
-  <div><dt>Build machine</dt><dd>{{if not $machine.RunnerID}}Not started{{else if $machine.RunnerReleased}}Destroyed{{else if $ended}}Being destroyed{{else}}Active{{end}}</dd></div>
+  <div><dt>{{t "App directory"}}</dt><dd>{{if eq $machine.AppDir "."}}{{t "Repository root"}}{{else}}<span class="mono">{{$machine.AppDir}}</span>{{end}}</dd></div>
+  <div><dt>{{t "Runs on"}}</dt><dd>{{if eq $machine.Pool "self"}}{{t "Your build host"}}{{else}}NSGo Cloud{{end}}, {{if eq $machine.HostOS "macos"}}macOS{{else}}Linux{{end}}</dd></div>
+  <div><dt>{{t "Build machine"}}</dt><dd>{{if not $machine.RunnerID}}{{t "Not started"}}{{else if $machine.RunnerReleased}}{{t "Destroyed"}}{{else if $ended}}{{t "Being destroyed"}}{{else}}{{t "Active"}}{{end}}</dd></div>
 </dl></aside>
 </div>
 {{if not $ended}}<script src="/static/build-log.js" defer></script>{{end}}
@@ -59,40 +59,40 @@
 {{/* The newest build of each target of the commit. */}}
 {{define "siblings"}}
 {{$current := .ID}}
-<nav class="tabs mates" aria-label="Builds of this commit">
-{{range .Siblings}}<a href="/builds/{{.ID}}"{{if eq .ID $current}} aria-current="page"{{end}}{{if eq .Status "failed"}} class="lost"{{end}}>{{tile .Target "m"}}<span class="who">{{target .Target}}<small>{{glyph .Status}}{{if .Duration}}{{.Duration}}{{else if .SoFar}}<span data-seconds="{{.Seconds}}">{{.SoFar}}</span>{{else if .Wait}}{{.Wait}}{{else}}{{word .Status}}{{end}}{{if .Channel}} <span>App {{.Channel}}</span>{{end}}</small></span></a>
-{{end}}{{if .Extend}}<a class="more" href="/builds/new?commit_of={{.ID}}">{{icon "plus" "s14"}}Build more targets</a>{{end}}
+<nav class="tabs mates" aria-label="{{t "Builds of this commit"}}">
+{{range .Siblings}}<a href="/builds/{{.ID}}"{{if eq .ID $current}} aria-current="page"{{end}}{{if eq .Status "failed"}} class="lost"{{end}}>{{tile .Target "m"}}<span class="who">{{target .Target}}<small>{{glyph .Status}}{{if .Duration}}{{.Duration}}{{else if .SoFar}}<span data-seconds="{{.Seconds}}">{{.SoFar}}</span>{{else if .Wait}}{{t .Wait}}{{else}}{{word .Status}}{{end}}{{if .Channel}} <span>{{t "App store"}}</span>{{end}}</small></span></a>
+{{end}}{{if .Extend}}<a class="more" href="/builds/new?commit_of={{.ID}}">{{icon "plus" "s14"}}{{t "Build more targets"}}</a>{{end}}
 </nav>
 {{end}}
 
 {{/* What the build would get, and the decision for those who may make it. Takes args "Page" pageData "Build" buildView. */}}
 {{define "approval"}}{{$build := .Build}}{{$form := $build.Form}}
 <section class="approval" id="approval" aria-labelledby="approval-title">
-<header>{{icon "shield-check"}}<h2 id="approval-title">This build asks for the signing credentials</h2></header>
-<ul>{{range $build.Detail.SignedWith}}<li>{{.}}</li>{{end}}</ul>
+<header>{{icon "shield-check"}}<h2 id="approval-title">{{t "This build asks for the signing credentials"}}</h2></header>
+<ul>{{range $build.Detail.SignedWith}}<li>{{t .}}</li>{{end}}</ul>
 {{if $build.Detail.Rights.Approve}}<div class="acts">
-<form method="post" action="/builds/{{$build.ID}}/approve">{{template "decision" .}}<button class="btn primary" type="submit">{{icon "check"}}Approve and build</button></form>
-<button class="btn" type="button" popovertarget="reject">Reject</button></div>
-<div class="dialog" id="reject" popover role="dialog" aria-labelledby="reject-title"><h2 id="reject-title">Reject build #{{$build.Number}}?</h2>
+<form method="post" action="/builds/{{$build.ID}}/approve">{{template "decision" .}}<button class="btn primary" type="submit">{{icon "check"}}{{t "Approve and build"}}</button></form>
+<button class="btn" type="button" popovertarget="reject">{{t "Reject"}}</button></div>
+<div class="dialog" id="reject" popover role="dialog" aria-labelledby="reject-title"><h2 id="reject-title">{{t "Reject build #{number}?" $build.Number}}</h2>
 <form method="post" action="/builds/{{$build.ID}}/reject">{{template "decision" .}}
-<label class="field"><span>Reason, if {{$build.CreatedBy}} should know it</span><input name="reason" maxlength="300" value="{{$form.Value "decision" "reason" ""}}" autocomplete="off"></label>
-<div class="acts"><button class="btn plain" type="button" popovertarget="reject" popovertargetaction="hide">Keep it</button><button class="btn danger" type="submit">Reject</button></div></form></div>
-{{else}}<p>An owner or admin of the workspace has to approve it.</p>{{end}}
+<label class="field"><span>{{t "Reason, if {createdBy} should know it" $build.CreatedBy}}</span><input name="reason" maxlength="300" value="{{$form.Value "decision" "reason" ""}}" autocomplete="off"></label>
+<div class="acts"><button class="btn plain" type="button" popovertarget="reject" popovertargetaction="hide">{{t "Keep it"}}</button><button class="btn danger" type="submit">{{t "Reject"}}</button></div></form></div>
+{{else}}<p>{{t "An owner or admin of the workspace has to approve it."}}</p>{{end}}
 </section>
 {{end}}
 
 {{define "decision"}}<input type="hidden" name="csrf" value="{{.Page.CSRF}}"><input type="hidden" name="commit_sha" value="{{.Build.CommitSHA}}"><input type="hidden" name="target" value="{{.Build.Target}}"><input type="hidden" name="channel" value="{{.Build.Channel}}">{{end}}
 
 {{define "stops"}}
-<ol class="stops{{if eq (len .Steps) 5}} five{{end}}" aria-label="Progress">
-{{range .Steps}}<li{{if .Now}} class="now" aria-current="step"{{else if .At}} class="done"{{end}}><b>{{.Name}}</b>{{with .At}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UTC.Format "15:04:05"}}</time>{{end}}{{if .After}} <span class="on-wide">after {{.After}}</span>{{end}}</li>
+<ol class="stops{{if eq (len .Steps) 5}} five{{end}}" aria-label="{{t "Progress"}}">
+{{range .Steps}}<li{{if .Now}} class="now" aria-current="step"{{else if .At}} class="done"{{end}}><b>{{t .Name}}</b>{{with .At}}<time datetime="{{.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UTC.Format "15:04:05"}}</time>{{end}}{{if .After}} <span class="on-wide">{{t "after {after}" .After}}</span>{{end}}</li>
 {{end}}</ol>
 {{end}}
 
 {{/* Why the build failed: the reason, and the log from just before the first error. */}}
 {{define "failure"}}
 <section class="failure" aria-labelledby="why">
-<header>{{icon "s-failed"}}<h2 id="why">{{or .Detail.Reason "The build failed."}}</h2><div class="acts">{{with .HelpURL}}<a class="btn small plain" href="{{.}}">Why builds fail</a>{{end}}{{if .Log.Error}}<button class="btn small" type="button" data-copy="{{.Log.Error}}" hidden>{{icon "copy" "s14"}}<span>Copy error</span></button>{{end}}</div></header>
+<header>{{icon "s-failed"}}<h2 id="why">{{t (or .Detail.Reason "The build failed.")}}</h2><div class="acts">{{with .HelpURL}}<a class="btn small plain" href="{{.}}">{{t "Why builds fail"}}</a>{{end}}{{if .Log.Error}}<button class="btn small" type="button" data-copy="{{.Log.Error}}" hidden>{{icon "copy" "s14"}}<span>{{t "Copy error"}}</span></button>{{end}}</div></header>
 {{if .Log.Count}}
 {{if .Log.Earlier}}<details class="earlier"><summary>{{icon "chevron-down" "s14"}}{{count (len .Log.Earlier) "earlier line" "earlier lines"}}</summary><ol class="log">{{template "log-lines" .Log.Earlier}}</ol></details>{{end}}
 <ol class="log" id="logs">{{template "log-lines" .Log.Lines}}</ol>
@@ -101,34 +101,34 @@
 {{end}}
 
 {{define "log"}}
-<div class="logbox"{{if not .Log.Count}} hidden{{end}}><ol class="log" id="build-log" tabindex="0" aria-label="Log" data-url="/builds/{{.ID}}/logs" data-after="{{.Log.Next}}" data-lines="{{.Log.Count}}" data-state="{{.Status}}">{{template "log-lines" .Log.Lines}}</ol></div>
-<p class="dim" id="build-log-empty"{{if .Log.Count}} hidden{{end}}>{{if .Status.Ended}}No log.{{else if eq .Status "awaiting_approval"}}The build has not started.{{else}}Waiting for the build machine.{{end}}</p>
+<div class="logbox"{{if not .Log.Count}} hidden{{end}}><ol class="log" id="build-log" tabindex="0" aria-label="{{t "Log"}}" data-url="/builds/{{.ID}}/logs" data-after="{{.Log.Next}}" data-lines="{{.Log.Count}}" data-state="{{.Status}}">{{template "log-lines" .Log.Lines}}</ol></div>
+<p class="dim" id="build-log-empty"{{if .Log.Count}} hidden{{end}}>{{if .Status.Ended}}{{t "No log."}}{{else if eq .Status "awaiting_approval"}}{{t "The build has not started."}}{{else}}{{t "Waiting for the build machine."}}{{end}}</p>
 {{end}}
 
 {{define "packages"}}
 {{$id := .ID}}{{$build := .}}
 <section id="packages">
-<div class="sec-head"><h2>Packages</h2>{{with .Packages}}<span class="dim">Kept until {{date (index . 0).ExpiresAt}}</span>{{end}}</div>
+<div class="sec-head"><h2>{{t "Packages"}}</h2>{{with .Packages}}<span class="dim">{{rich "Kept until {expiresAt}" (date (index . 0).ExpiresAt)}}</span>{{end}}</div>
 {{if .Packages}}
 <div class="pkgs">
 {{range $i, $package := .Packages}}
-<div class="pkg"><div class="pkg-main">{{tile $build.Target "xl"}}<div><p class="pkg-name">{{.Name}}</p><p class="dim">{{.SizeText}}</p></div><a class="btn{{if not $i}} primary{{end}}" href="/builds/{{$id}}/packages/{{.ID}}" aria-label="Download {{.Name}}" title="SHA-256 {{.SHA256}}">{{icon "download"}}Download</a></div>
+<div class="pkg"><div class="pkg-main">{{tile $build.Target "xl"}}<div><p class="pkg-name">{{.Name}}</p><p class="dim">{{.SizeText}}</p></div><a class="btn{{if not $i}} primary{{end}}" href="/builds/{{$id}}/packages/{{.ID}}" aria-label="{{t "Download {name}" .Name}}" title="SHA-256 {{.SHA256}}">{{icon "download"}}{{t "Download"}}</a></div>
 <dl class="pkg-proof">
-{{with .Signer}}<div><dt>Signed by</dt><dd>{{or .Name "A certificate without a name"}}</dd></div>
-<div><dt>Certificate</dt><dd class="mono mid">{{.SHA256}}</dd><button class="btn small plain" type="button" data-copy="{{.SHA256}}" aria-label="Copy the fingerprint of the certificate" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></div>{{end}}
-<div><dt>SHA-256</dt><dd class="mono mid">{{.SHA256}}</dd><button class="btn small plain" type="button" data-copy="{{.SHA256}}" aria-label="Copy the checksum of {{.Name}}" hidden>{{icon "copy" "s14"}}<span>Copy</span></button></div>
+{{with .Signer}}<div><dt>{{t "Signed by"}}</dt><dd>{{or .Name "A certificate without a name"}}</dd></div>
+<div><dt>{{t "Certificate"}}</dt><dd class="mono mid">{{.SHA256}}</dd><button class="btn small plain" type="button" data-copy="{{.SHA256}}" aria-label="{{t "Copy the fingerprint of the certificate"}}" hidden>{{icon "copy" "s14"}}<span>{{t "Copy"}}</span></button></div>{{end}}
+<div><dt>SHA-256</dt><dd class="mono mid">{{.SHA256}}</dd><button class="btn small plain" type="button" data-copy="{{.SHA256}}" aria-label="{{t "Copy the checksum of {name}" .Name}}" hidden>{{icon "copy" "s14"}}<span>{{t "Copy"}}</span></button></div>
 </dl></div>
 {{end}}
 </div>
-{{if .Files}}<table class="t also"><tbody>{{range .Files}}<tr><td class="prime"><span class="mono">{{.Name}}</span></td><td class="num dim">{{.SizeText}}</td><td class="act"><a class="btn small plain" href="/builds/{{$id}}/packages/{{.ID}}" aria-label="Download {{.Name}}" title="SHA-256 {{.SHA256}}">{{icon "download" "s14"}}Download</a></td></tr>{{end}}</tbody></table>{{end}}
-{{else}}<div class="empty">No packages, or they have expired.</div>{{end}}
+{{if .Files}}<table class="t also"><tbody>{{range .Files}}<tr><td class="prime"><span class="mono">{{.Name}}</span></td><td class="num dim">{{.SizeText}}</td><td class="act"><a class="btn small plain" href="/builds/{{$id}}/packages/{{.ID}}" aria-label="{{t "Download {name}" .Name}}" title="SHA-256 {{.SHA256}}">{{icon "download" "s14"}}{{t "Download"}}</a></td></tr>{{end}}</tbody></table>{{end}}
+{{else}}<div class="empty">{{t "No packages, or they have expired."}}</div>{{end}}
 </section>
 {{end}}
 
 {{/* The rest of the release: what the other targets of the commit made. */}}
 {{define "more"}}
-<section class="rest" id="more"><div class="sec-head"><h2>More from {{.Commit.Name}}</h2></div>
+<section class="rest" id="more"><div class="sec-head"><h2>{{t "More from {name}" .Commit.Name}}</h2></div>
 <table class="t"><tbody>
-{{range .More}}<tr><td class="prime"><span class="with">{{tile .Build.Target "m"}}<span><a class="mono name" href="/builds/{{.Build.ID}}">{{.Name}}</a></span></span></td><td class="sub dim">{{with .Signer}}{{or .Name "Signed"}}{{end}}</td><td class="num dim nowrap">{{.SizeText}}</td><td class="act"><a class="btn small plain" href="/builds/{{.Build.ID}}/packages/{{.ID}}" aria-label="Download {{.Name}}">{{icon "download" "s14"}}Download</a></td></tr>
+{{range .More}}<tr><td class="prime"><span class="with">{{tile .Build.Target "m"}}<span><a class="mono name" href="/builds/{{.Build.ID}}">{{.Name}}</a></span></span></td><td class="sub dim">{{with .Signer}}{{or .Name "Signed"}}{{end}}</td><td class="num dim nowrap">{{.SizeText}}</td><td class="act"><a class="btn small plain" href="/builds/{{.Build.ID}}/packages/{{.ID}}" aria-label="{{t "Download {name}" .Name}}">{{icon "download" "s14"}}{{t "Download"}}</a></td></tr>
 {{end}}</tbody></table></section>
 {{end}}

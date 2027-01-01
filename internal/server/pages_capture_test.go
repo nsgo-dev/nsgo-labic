@@ -64,6 +64,9 @@ type capturer struct {
 	macs   store.BuildHost
 }
 
+// captureLanguage is the language of the browser. LABIC_PAGES_LANG sets it, such as to ja.
+var captureLanguage = os.Getenv("LABIC_PAGES_LANG")
+
 type handlerTransport struct{ handler http.Handler }
 
 func (h handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -71,6 +74,7 @@ func (h handlerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		r.Body = http.NoBody
 	}
 	r.RequestURI, r.RemoteAddr = r.URL.RequestURI(), "203.0.113.7:52000"
+	r.Header.Set("Accept-Language", captureLanguage)
 	w := httptest.NewRecorder()
 	h.handler.ServeHTTP(w, r)
 	return w.Result(), nil
@@ -152,6 +156,9 @@ func (c *capturer) write(name string, status int, resp *http.Response, body stri
 func (c *capturer) page(name, path string) {
 	c.t.Helper()
 	resp, body := c.get(c.t, path)
+	if resp.StatusCode == http.StatusFound && strings.TrimPrefix(resp.Header.Get("Location"), "/"+strings.ToLower(captureLanguage)) == path {
+		resp, body = c.get(c.t, resp.Header.Get("Location"))
+	}
 	c.write(name, http.StatusOK, resp, body)
 }
 
@@ -570,7 +577,7 @@ func captureCustomer(t *testing.T, dir string) {
 		}
 		if day.Day() == 2 {
 			c.app.auditWorkspace(ctx, team, user.Login, "checkout_opened", "1000 credits")
-			for i, entry := range []store.CreditEntry{{Credits: 1000, Description: "Credits bought"}, {Credits: 250, Description: "Credits from support"}} {
+			for i, entry := range []store.CreditEntry{{Credits: 1000, Description: "Purchase"}, {Credits: 250, Description: "Credits from support"}} {
 				entry.WorkspaceID, entry.Key, entry.PaymentIntent, entry.CreatedAt = team, fmt.Sprint(day.Month(), i), fmt.Sprint("pi_", i), time.Now()
 				_, err := c.store.SetBuildCredits(ctx, entry)
 				c.ok(err)
@@ -623,7 +630,7 @@ func captureCustomer(t *testing.T, dir string) {
 	c.ok(err)
 	c.app.auditWorkspace(ctx, team, githubActor, "build_refused", journal.name+" windows_x64: "+refusal.Reason)
 	push.DeliveryID, push.RepositoryGitHubID, push.Repository, push.RefKind, push.Ref = "capture-tag", trails.id, trails.name, store.RefTag, "v2.4.2"
-	refusal = store.Refusal{Code: cloudapi.CodeSigningRequired, Reason: "The packages cannot be signed: the branch or tag may not sign. To build them without your signature, choose that signing is not required."}
+	refusal = store.Refusal{Code: cloudapi.CodeSigningRequired, Reason: "The packages cannot be signed: the tag v2.4.2 may not sign. To build them without your signature, choose that signing is not required."}
 	for i, target := range []string{"tvos", "watchos"} {
 		_, err = c.store.RefusePush(ctx, push, store.BuildTrigger{ID: int64(2 + i), WorkspaceID: team, Target: target, AppDir: ".", Channel: signing.ChannelStore}, refusal, time.Now())
 		c.ok(err)

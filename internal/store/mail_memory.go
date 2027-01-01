@@ -8,6 +8,7 @@ import (
 
 type memoryEmail struct {
 	UserEmail
+	language    string
 	confirmedAt time.Time
 	codeHash    string
 	expiresAt   time.Time
@@ -91,6 +92,15 @@ func (m *Memory) SetMailChoices(_ context.Context, userID int64, buildMail, work
 	return nil
 }
 
+func (m *Memory) SetMailLanguage(_ context.Context, userID int64, language string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if email := m.mail.addresses[userID]; email != nil {
+		email.language = language
+	}
+	return nil
+}
+
 func (m *Memory) DeleteUserEmail(_ context.Context, userID int64) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -128,7 +138,7 @@ func (m *Memory) ClaimNotification(_ context.Context, now, until time.Time) (Not
 		n.next = &until
 		n.Attempts++
 		claimed := n.Notification
-		claimed.Address = m.mail.addresses[n.UserID].Address
+		claimed.Address, claimed.Language = m.mail.addresses[n.UserID].Address, m.mail.addresses[n.UserID].language
 		return claimed, nil
 	}
 	return Notification{}, ErrNotFound

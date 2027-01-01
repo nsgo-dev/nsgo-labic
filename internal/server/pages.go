@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -63,7 +64,7 @@ func parseTemplates(files ...string) (*template.Template, error) {
 	for i, file := range files {
 		files[i] = "templates/" + file + ".html"
 	}
-	return template.New("page").Funcs(templateFuncs).ParseFS(assets, files...)
+	return template.New("page").Funcs(templateFuncs).Funcs(languageFuncs(i18n.English)).ParseFS(assets, files...)
 }
 
 func (s *Server) loadPages() error {
@@ -72,17 +73,48 @@ func (s *Server) loadPages() error {
 		if err != nil {
 			return fmt.Errorf("parse %s template: %w", spec.name, err)
 		}
-		s.pages[spec.name], s.specs[spec.name] = page, spec
+		if err := s.addPage(spec, page); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
 // templateFuncs are what templates call besides the methods of the views. DESIGN.md shows them in use.
 var templateFuncs = template.FuncMap{
-	"publication": publicationLabel,
-	"icon":        icon, "tile": tile, "state": state, "glyph": glyph, "word": func(status any) string { _, word := stateWord(status); return word },
-	"day": day, "date": date, "clock": clock, "moment": moment, "took": took,
-	"args": args, "count": counted, "commas": commas, "size": sizeText, "target": targetName, "short": shortCommit, "labels": labels, "words": words,
+	"icon": icon, "tile": tile, "took": took, "args": args, "commas": commas, "size": sizeText, "short": shortCommit, "labels": labels, "words": words, "link": link,
+	"languages": func() []i18n.Lang { return i18n.All },
+}
+
+// languageFuncs are the functions whose result depends on the language of the page.
+func languageFuncs(lang i18n.Lang) template.FuncMap {
+	return template.FuncMap{
+		"t": lang.T, "rich": lang.Rich, "lang": func() string { return string(lang) }, "scriptWords": func() (template.JS, error) { return scriptWords(lang) },
+		// gap stands between two sentences. Chinese and Japanese have no space there.
+		"gap": func() string {
+			if lang == i18n.English {
+				return " "
+			}
+			return ""
+		},
+		// site is the address of a public page in the language.
+		"site":        func(path string) string { return lang.Path() + path },
+		"role":        func(role any) string { return lang.T(fmt.Sprint(role)) },
+		"publication": func(status string) string { return lang.T(publicationLabel(status)) },
+		"state":       func(status any) template.HTML { return state(lang, status) },
+		"glyph":       func(status any) template.HTML { return glyph(lang, status) },
+		"word":        func(status any) string { _, word := stateWord(status); return lang.T(word) },
+		"count":       func(n any, one, many string) string { return counted(lang, n, one, many) },
+		"target":      func(id string) string { return lang.T(targetName(id)) },
+		"targetNames": func(triggers []store.BuildTrigger) string { return targetNames(lang, triggers) },
+		// All times are in UTC. A page says so once, in the head of the column or with moment.
+		"clock":  func(t any) template.HTML { return timeText(lang, t, "15:04") },
+		"date":   func(t any) template.HTML { return timeText(lang, t, "2 January 2006") },
+		"day":    func(t any) template.HTML { return timeText(lang, t, "2 Jan 2006") },
+		"moment": func(t any) template.HTML { return timeText(lang, t, "2 Jan 2006, 15:04 UTC") },
+		// dated is a time without markup, in an English layout of i18n.
+		"dated": func(t any, layout string) string { at, _ := timeOf(t); return lang.Date(at, layout) },
+	}
 }
 
 // icon draws a symbol of static/icons.svg. The classes are optional. It says nothing to a screen reader, so a word stands beside it or in the name of its control.
@@ -122,14 +154,16 @@ func stateWord(status any) (id, word string) {
 }
 
 // state writes a state as its glyph and its word.
-func state(status any) template.HTML {
+func state(lang i18n.Lang, status any) template.HTML {
 	id, word := stateWord(status)
+	word = lang.T(word)
 	return template.HTML(`<span class="st st-` + id + `">` + string(icon("s-"+id)) + `<span class="word">` + template.HTMLEscapeString(word) + `</span></span>`)
 }
 
 // glyph writes a state as its glyph, and its word for screen readers alone.
-func glyph(status any) template.HTML {
+func glyph(lang i18n.Lang, status any) template.HTML {
 	id, word := stateWord(status)
+	word = lang.T(word)
 	return template.HTML(`<span class="st st-` + id + `">` + string(icon("s-"+id)) + `<span class="sr">` + template.HTMLEscapeString(word) + `</span></span>`)
 }
 
@@ -146,19 +180,13 @@ func timeOf(value any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func timeText(value any, layout string) template.HTML {
+func timeText(lang i18n.Lang, value any, layout string) template.HTML {
 	t, ok := timeOf(value)
 	if !ok {
 		return ""
 	}
-	return template.HTML(`<time datetime="` + t.Format(time.RFC3339) + `">` + t.Format(layout) + `</time>`)
+	return template.HTML(`<time datetime="` + t.Format(time.RFC3339) + `">` + lang.Date(t, layout) + `</time>`)
 }
-
-// All times are in UTC. A page says so once, in the head of the column or with moment.
-func clock(t any) template.HTML  { return timeText(t, "15:04") }
-func date(t any) template.HTML   { return timeText(t, "2 January 2006") }
-func day(t any) template.HTML    { return timeText(t, "2 Jan 2006") }
-func moment(t any) template.HTML { return timeText(t, "2 Jan 2006, 15:04 UTC") }
 
 // took writes a duration in the way of every page: 58s, 2m 04s, 1h 02m.
 func took(d time.Duration) string {
@@ -175,11 +203,12 @@ func took(d time.Duration) string {
 }
 
 // counted writes a number and what it counts: 1 build, 3 builds.
-func counted(n any, one, many string) string {
-	if text := commas(n); text != "1" {
-		return text + " " + many
+func counted(lang i18n.Lang, n any, one, many string) string {
+	text := commas(n)
+	if text == "1" && lang == i18n.English {
+		return "1 " + one
 	}
-	return "1 " + one
+	return lang.T("{n} "+many, text)
 }
 
 // commas writes a whole number with its thousands apart: 1,486.

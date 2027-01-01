@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
@@ -111,7 +112,7 @@ func (a agentRow) RunsOn() string {
 
 // Profile is what the machine is made of.
 func (a agentRow) Profile() string {
-	return fmt.Sprintf("%s/%s, %s, %s, %s", a.OS, a.Arch, counted(a.CPUCores, "core", "cores"), a.MemoryType, a.DiskType)
+	return fmt.Sprintf("%s/%s, %s, %s, %s", a.OS, a.Arch, counted(i18n.English, a.CPUCores, "core", "cores"), a.MemoryType, a.DiskType)
 }
 
 // width is a part of a meter, as an attribute of an SVG.

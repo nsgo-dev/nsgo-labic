@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/mail"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -99,17 +100,17 @@ func (s *Server) queueNotifications(ctx context.Context) error {
 
 // buildMessage leaves the reason out, because the build's own program can write it.
 func (s *Server) buildMessage(build store.Build) store.Notification {
-	result, sentence := "failed", "failed."
+	subject, sentence := "Build %d failed: %s", "Your build of %s (%s, commit %.7s) for %s failed."
 	if build.Status == store.BuildError {
-		result, sentence = "could not run", "could not run and was not charged. The page of the build says why."
+		subject, sentence = "Build %d could not run: %s", "Your build of %s (%s, commit %.7s) for %s could not run and was not charged. The page of the build says why."
 	}
 	repository, source := oneLine(build.Repository), oneLine(build.Ref)
 	if build.RefKind != "" {
 		source = build.RefKind + " " + source
 	}
 	return s.message(build.WorkspaceID, build.UserID, store.BuildEvent(build.ID),
-		fmt.Sprintf("Build %d %s: %s", build.ID, result, repository), "/builds/"+apiID(build.ID),
-		fmt.Sprintf("Your build of %s (%s, commit %.7s) for %s %s", repository, source, build.CommitSHA, build.Target, sentence))
+		fmt.Sprintf(subject, build.ID, repository), "/builds/"+apiID(build.ID),
+		fmt.Sprintf(sentence, repository, source, build.CommitSHA, build.Target))
 }
 
 func (s *Server) queueCreditMessage(ctx context.Context, workspaceID int64, now time.Time) error {
@@ -204,6 +205,19 @@ func (s *Server) queuePaymentMessage(ctx context.Context, workspace store.Worksp
 		fmt.Sprintf("A payment for the %s plan of the workspace %s failed. The plan stays active while Stripe tries again. An owner can update the card on the billing page.", plan.Name, name)), now)
 }
 
+// translateMessage puts a message into the language of the person. It is stored in English, because one message goes to several people.
+func translateMessage(n store.Notification) (subject, body string) {
+	lang, ok := i18n.Parse(n.Language)
+	if !ok || lang == i18n.English {
+		return n.Subject, n.Body
+	}
+	lines := strings.Split(n.Body, "\n")
+	for i, line := range lines {
+		lines[i] = lang.Plain(line)
+	}
+	return lang.Plain(n.Subject), strings.Join(lines, "\n")
+}
+
 // sendMail sends the messages that are due. It stops at the first failure that can pass, because the next message would meet it too.
 func (s *Server) sendMail(ctx context.Context) error {
 	if s.mailer == nil {
@@ -221,10 +235,11 @@ func (s *Server) sendMail(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		subject, body := translateMessage(n)
 		sending, cancel := context.WithTimeout(ctx, mailTime)
 		// Each try has the same id. When the process stops before it notes that the message was sent, mail programs can tell that the second one is the first again.
 		failed := s.mailer.Send(sending, mail.Message{
-			ID: fmt.Sprintf("notification-%d-%d", n.ID, n.CreatedAt.Unix()), To: n.Address, Subject: n.Subject, Body: n.Body,
+			ID: fmt.Sprintf("notification-%d-%d", n.ID, n.CreatedAt.Unix()), To: n.Address, Subject: subject, Body: body,
 		})
 		cancel()
 		if failed == nil {

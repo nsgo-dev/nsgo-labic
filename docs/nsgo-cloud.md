@@ -280,6 +280,7 @@ Included:
 - Encrypted signing credentials per repository, notarization, refs that may sign, and the signer of each package
 - Builds on push of a branch or tag, and commit statuses
 - Email about failed builds, used credits, failed payments and expiring signing credentials
+- Pages, messages by email and the phone app in English, Simplified Chinese and Japanese. The user docs and the legal texts are in English
 - Limits on package storage, downloads and egress, and a budget for build machines
 - Metering, plan limits, concurrency, retention, cancellation and audit
 - Plans, prepaid credits, invoices, tax, refunds and disputes through Stripe. Live

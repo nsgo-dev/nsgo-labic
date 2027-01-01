@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/mail"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
@@ -439,7 +440,7 @@ func TestCodesAreLimited(t *testing.T) {
 	bob, _ := h.store.UpsertUser(ctx, 2, "bob", "", "")
 	for i := range 2 * emailCodesAtOnce {
 		// Two people write to one mailbox.
-		err := h.app.setEmail(ctx, []store.User{alice, bob}[i%2], "stranger@example.com")
+		err := h.app.setEmail(ctx, []store.User{alice, bob}[i%2], "stranger@example.com", i18n.English)
 		if want := i < emailCodesAtOnce; (err == nil) != want || !want && cloudapi.CodeOf(err) != cloudapi.CodeRateLimited {
 			t.Fatalf("code %d = %v", i, err)
 		}

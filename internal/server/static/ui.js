@@ -1,5 +1,9 @@
 // Small comforts for every page. Forms, menus and dialogs work without this file.
 (() => {
+  // The page brings the translations. English needs none.
+  const words = JSON.parse(document.getElementById("words")?.textContent || "{}");
+  const say = (text, values = {}) => (words[text] ?? text).replace(/\{(\w+)\}/g, (_, name) => values[name]);
+
   // Only one menu is open, and a click elsewhere or Escape closes it.
   const menus = [...document.querySelectorAll("details.menu")];
   document.addEventListener("click", (event) => {
@@ -41,7 +45,7 @@
       await navigator.clipboard.writeText(source ? document.getElementById(source).textContent : button.dataset.copy);
       const label = button.querySelector("span");
       const before = label.textContent;
-      label.textContent = "Copied";
+      label.textContent = say("Copied");
       setTimeout(() => (label.textContent = before), 1600);
     });
   }
@@ -115,13 +119,13 @@
       const store = form.querySelector('input[name="channel"]:checked')?.value === "store";
       const reserved = own ? 0 : chosen.reduce((sum, box) => sum + Number(box.dataset.rate), 0) * Number(form.dataset.minutes);
       const total = form.querySelector("[data-total]");
-      if (total) total.textContent = chosen.length + " selected";
+      if (total) total.textContent = say("{n} selected", { n: chosen.length });
       if (clear) clear.hidden = chosen.length === 0;
       for (const out of form.querySelectorAll("[data-count]")) {
-        out.textContent = chosen.length === 1 ? chosen[0].getAttribute("aria-label") : chosen.length ? chosen.length + " targets" : "Choose targets";
+        out.textContent = chosen.length === 1 ? chosen[0].getAttribute("aria-label") : chosen.length ? say("{n} targets", { n: chosen.length }) : say("Choose targets");
       }
       for (const out of form.querySelectorAll("[data-start]")) {
-        out.textContent = chosen.length > 1 ? "Start " + chosen.length + " builds" : "Start build";
+        out.textContent = chosen.length > 1 ? say("Start {n} builds", { n: chosen.length }) : say("Start build");
       }
       for (const row of form.querySelectorAll("[data-row]")) {
         row.hidden = !chosen.some((box) => box.value === row.dataset.row);
@@ -134,9 +138,9 @@
       const incompatible = chosen.find((box) => box.hasAttribute(own ? "data-cloud-only" : "data-own-only"));
       const unsupported = store && chosen.find((box) => box.hasAttribute("data-no-store"));
       let message = "";
-      if (incompatible) message = incompatible.getAttribute("aria-label") + " requires " + (own ? "NSGo Cloud." : "your build hosts.");
-      else if (unsupported) message = unsupported.getAttribute("aria-label") + " has no app store package.";
-      else if (!chosen.length && attempted) message = "Choose at least one target.";
+      if (incompatible) message = say(own ? "{target} requires NSGo Cloud." : "{target} requires your build hosts.", { target: incompatible.getAttribute("aria-label") });
+      else if (unsupported) message = say("{target} has no app store package.", { target: unsupported.getAttribute("aria-label") });
+      else if (!chosen.length && attempted) message = say("Choose at least one target.");
       problem.textContent = message;
       problem.hidden = !message;
     };

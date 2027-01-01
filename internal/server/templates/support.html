@@ -1,13 +1,13 @@
 {{define "legal"}}
 {{with .Support}}{{if .Any}}
-<nav class="foot-links" aria-label="Support and terms">
-  {{with .Mail ""}}<a href="{{.}}">Support</a>{{end}}
-  {{with .TermsURL}}<a href="{{.}}">Terms</a>{{end}}
-  {{with .PrivacyURL}}<a href="{{.}}">Privacy</a>{{end}}
+<nav class="foot-links" aria-label="{{t "Support and terms"}}">
+  {{with .Mail ""}}<a href="{{.}}">{{t "Support"}}</a>{{end}}
+  {{with .TermsURL}}<a href="{{.}}">{{t "Terms"}}</a>{{end}}
+  {{with .PrivacyURL}}<a href="{{.}}">{{t "Privacy"}}</a>{{end}}
 </nav>
 {{end}}{{end}}
 {{end}}
 
 {{define "accept"}}
-<label class="check"><input type="checkbox" name="accept" value="yes" required><span>I accept the <a class="link" href="{{.Support.TermsURL}}" target="_blank" rel="noopener">terms</a> and the <a class="link" href="{{.Support.PrivacyURL}}" target="_blank" rel="noopener">privacy policy</a>.</span></label>
+<label class="check"><input type="checkbox" name="accept" value="yes" required><span>{{rich "I accept the <a class=\"link\"{terms} target=\"_blank\" rel=\"noopener\">terms</a> and the <a class=\"link\"{privacy} target=\"_blank\" rel=\"noopener\">privacy policy</a>." (link .Support.TermsURL) (link .Support.PrivacyURL)}}</span></label>
 {{end}}

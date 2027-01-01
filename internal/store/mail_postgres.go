@@ -50,6 +50,11 @@ func (p *Postgres) SetMailChoices(ctx context.Context, userID int64, buildMail, 
 	return p.execOne(ctx, `update user_emails set build_mail = $2, workspace_mail = $3 where user_id = $1`, userID, buildMail, workspaceMail)
 }
 
+func (p *Postgres) SetMailLanguage(ctx context.Context, userID int64, language string) error {
+	_, err := p.pool.Exec(ctx, `update user_emails set language = $2 where user_id = $1`, userID, language)
+	return err
+}
+
 func (p *Postgres) DeleteUserEmail(ctx context.Context, userID int64) error {
 	_, err := p.pool.Exec(ctx, `delete from user_emails where user_id = $1`, userID)
 	return err
@@ -78,8 +83,8 @@ func (p *Postgres) ClaimNotification(ctx context.Context, now, until time.Time) 
 			join workspace_members m on m.user_id = n.user_id and m.workspace_id = n.workspace_id
 			where n.next_attempt_at <= $1 and `+wantsMail(`n.for_admins`)+`
 			order by n.next_attempt_at, n.id limit 1 for update of n skip locked)
-		returning n.id, n.workspace_id, n.user_id, n.event, n.subject, n.body, a.address, n.created_at, n.attempts`, now, until).Scan(
-		&n.ID, &n.WorkspaceID, &n.UserID, &n.Event, &n.Subject, &n.Body, &n.Address, &n.CreatedAt, &n.Attempts)
+		returning n.id, n.workspace_id, n.user_id, n.event, n.subject, n.body, a.address, a.language, n.created_at, n.attempts`, now, until).Scan(
+		&n.ID, &n.WorkspaceID, &n.UserID, &n.Event, &n.Subject, &n.Body, &n.Address, &n.Language, &n.CreatedAt, &n.Attempts)
 	return n, notFound(err)
 }
 

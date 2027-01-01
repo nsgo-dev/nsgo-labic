@@ -19,6 +19,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-labic/docs/cloud"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -37,7 +38,10 @@ type siteDoc struct {
 type docPart struct{ ID, Title string }
 
 // siteSystem is a system that packages can be for, with its variants as the console names them.
-type siteSystem struct{ ID, Name, Variants string }
+type siteSystem struct {
+	ID, Name string
+	Variants []string
+}
 
 // sitePlan is one column of the comparison of the plans.
 type sitePlan struct {
@@ -55,6 +59,10 @@ type planRow struct {
 
 type siteView struct {
 	Title string
+	// Path is the address of a page that exists in every language, without the language. It is empty for the others.
+	Path string
+	// Alternates are the addresses of the page in every language, for search engines.
+	Alternates []siteAlternate
 	// Active is the current entry of the site's navigation.
 	Active string
 	// Preview marks a service that is not on sale yet.
@@ -135,10 +143,12 @@ func siteSystems(targets []buildTarget) []siteSystem {
 		name, variant, _ := strings.Cut(target.Label, " ")
 		at := slices.IndexFunc(systems, func(s siteSystem) bool { return s.ID == id })
 		if at < 0 {
-			systems = append(systems, siteSystem{ID: id, Name: name, Variants: variant})
-			continue
+			systems = append(systems, siteSystem{ID: id, Name: name})
+			at = len(systems) - 1
 		}
-		systems[at].Variants += ", " + variant
+		if variant != "" {
+			systems[at].Variants = append(systems[at].Variants, variant)
+		}
 	}
 	return systems
 }
@@ -176,7 +186,9 @@ func (s *Server) loadLegal() error {
 	if err != nil {
 		return fmt.Errorf("parse site docs template: %w", err)
 	}
-	s.pages["site_docs"], s.specs["site_docs"] = page, pageSpec{name: "site_docs", styles: []string{"site"}}
+	if err := s.addPage(pageSpec{name: "site_docs", styles: []string{"site"}}, page); err != nil {
+		return err
+	}
 	for _, id := range s.cfg.Support.Pages {
 		source, err := os.ReadFile(filepath.Join(s.cfg.Support.Dir, id+".md"))
 		if err != nil {
@@ -198,7 +210,9 @@ func (s *Server) loadSite() error {
 		if err != nil {
 			return fmt.Errorf("parse site %s template: %w", name, err)
 		}
-		s.pages["site_"+name], s.specs["site_"+name] = page, pageSpec{name: "site_" + name, styles: []string{"site"}}
+		if err := s.addPage(pageSpec{name: "site_" + name, styles: []string{"site"}}, page); err != nil {
+			return err
+		}
 	}
 	s.docs = map[string]siteDoc{}
 	for _, id := range siteDocs {
@@ -213,7 +227,18 @@ func (s *Server) loadSite() error {
 	return nil
 }
 
+type siteAlternate struct{ Lang, URL string }
+
 func (s *Server) renderSite(w http.ResponseWriter, r *http.Request, page string, view siteView) {
+	if view.Path != "" {
+		if s.leadToLanguage(w, r, view.Path) {
+			return
+		}
+		for _, lang := range i18n.All {
+			view.Alternates = append(view.Alternates, siteAlternate{string(lang), s.cfg.BaseURL + lang.Path() + view.Path})
+		}
+		view.Alternates = append(view.Alternates, siteAlternate{"x-default", s.cfg.BaseURL + view.Path})
+	}
 	data := pageData{Site: &view}
 	if user, ok := s.currentUser(r); ok {
 		data.User = &user
@@ -234,7 +259,7 @@ func (s *Server) renderSite(w http.ResponseWriter, r *http.Request, page string,
 }
 
 func (s *Server) handlePricing(w http.ResponseWriter, r *http.Request) {
-	s.renderSite(w, r, "pricing", siteView{Title: "Pricing", Active: "pricing"})
+	s.renderSite(w, r, "pricing", siteView{Title: "Pricing", Active: "pricing", Path: "/pricing"})
 }
 
 func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {

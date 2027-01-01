@@ -1,40 +1,40 @@
 {{define "content"}}
 {{$page := .SigningPage}}{{$form := $page.Form}}{{$workspace := $page.Workspace}}{{$repo := $page.Repository}}{{$signs := $page.Plan.Signing}}
-<div class="head"><h1>Signing</h1>
+<div class="head"><h1>{{t "Signing"}}</h1>
 {{if and $workspace.Rights.Manage $signs (not $workspace.SigningPaused)}}<form class="head-actions" id="signing-pause" method="post" action="/builds/signing-pause">{{template "signing-of" $}}
-<button class="btn" type="submit" name="paused" value="true">{{icon "pause"}}Pause signing</button></form>{{end}}</div>
-{{if $workspace.SigningPaused}}<div class="note" id="signing-paused">{{icon "pause"}}<div><b>Signing is paused.</b> Builds that sign wait in the queue.</div>{{if and $workspace.Rights.Manage $signs}}<form class="acts" id="signing-pause" method="post" action="/builds/signing-pause">{{template "signing-of" $}}
-<button class="btn small primary" type="submit" name="paused" value="false">Resume signing</button></form>{{end}}</div>{{end}}
-{{if not $workspace.Rights.Manage}}<div class="empty">{{icon "lock"}}An admin of this workspace manages signing.</div>
-{{else if not $repo}}<div class="empty">No repositories yet.<a class="btn" href="/repositories">{{icon "github"}}Connect GitHub</a></div>
+<button class="btn" type="submit" name="paused" value="true">{{icon "pause"}}{{t "Pause signing"}}</button></form>{{end}}</div>
+{{if $workspace.SigningPaused}}<div class="note" id="signing-paused">{{icon "pause"}}<div><b>{{t "Signing is paused."}}</b>{{gap}}{{t "Builds that sign wait in the queue."}}</div>{{if and $workspace.Rights.Manage $signs}}<form class="acts" id="signing-pause" method="post" action="/builds/signing-pause">{{template "signing-of" $}}
+<button class="btn small primary" type="submit" name="paused" value="false">{{t "Resume signing"}}</button></form>{{end}}</div>{{end}}
+{{if not $workspace.Rights.Manage}}<div class="empty">{{icon "lock"}}{{t "An admin of this workspace manages signing."}}</div>
+{{else if not $repo}}<div class="empty">{{t "No repositories yet."}}<a class="btn" href="/repositories">{{icon "github"}}{{t "Connect GitHub"}}</a></div>
 {{else}}
 {{with $page.Above}}{{template "refusal" .}}{{end}}
 
 {{if gt (len $page.Repos) 5}}
-<details class="menu repo-menu"><summary class="btn" aria-label="Repository {{$repo.FullName}}">{{icon "github"}}<span>{{$repo.FullName}}</span>{{icon "chevrons-up-down" "s14"}}</summary>
-<nav class="pop" aria-label="Repositories">{{range $page.Repos}}<a class="pop-item" href="/signing?repository={{.ID}}"{{if eq .ID $repo.ID}} aria-current="page"{{end}}><span class="cut">{{.FullName}}</span>{{if eq .ID $repo.ID}}<span class="end">{{icon "check" "s14"}}</span>{{end}}</a>{{end}}</nav></details>
+<details class="menu repo-menu"><summary class="btn" aria-label="{{t "Repository {fullName}" $repo.FullName}}">{{icon "github"}}<span>{{$repo.FullName}}</span>{{icon "chevrons-up-down" "s14"}}</summary>
+<nav class="pop" aria-label="{{t "Repositories"}}">{{range $page.Repos}}<a class="pop-item" href="/signing?repository={{.ID}}"{{if eq .ID $repo.ID}} aria-current="page"{{end}}><span class="cut">{{.FullName}}</span>{{if eq .ID $repo.ID}}<span class="end">{{icon "check" "s14"}}</span>{{end}}</a>{{end}}</nav></details>
 {{else}}
-<nav class="tabs" aria-label="Repositories">{{range $page.Repos}}<a href="/signing?repository={{.ID}}"{{if eq .ID $repo.ID}} aria-current="page"{{end}}>{{.FullName}}</a>{{end}}</nav>
+<nav class="tabs" aria-label="{{t "Repositories"}}">{{range $page.Repos}}<a href="/signing?repository={{.ID}}"{{if eq .ID $repo.ID}} aria-current="page"{{end}}>{{.FullName}}</a>{{end}}</nav>
 {{end}}
 
-{{if not $signs}}<div class="upsell">{{icon "key-round"}}<p>Signing needs a paid plan.</p><a class="btn primary" href="/billing">Open billing</a></div>{{end}}
+{{if not $signs}}<div class="upsell">{{icon "key-round"}}<p>{{t "Signing needs a paid plan."}}</p><a class="btn primary" href="/billing">{{t "Open billing"}}</a></div>{{end}}
 
-<ul class="cover{{if not $signs}} bare{{end}}" id="signing" aria-label="What this repository can sign">
-{{range $repo.Systems}}<li>{{tile .ID "l"}}<b>{{.Name}}</b>{{if $signs}}{{if and .Ready (not $repo.MaySign)}}<a class="lacks warn" href="#signing-refs">No branch may sign</a>{{else if .Ready}}<span class="ready">{{icon "shield-check" "s14"}}Ready</span>{{else}}<a class="lacks{{if .Expired}} warn{{end}}" href="#add-{{(index .Needs 0).Kind}}">{{.Text}}</a>{{end}}{{end}}</li>
+<ul class="cover{{if not $signs}} bare{{end}}" id="signing" aria-label="{{t "What this repository can sign"}}">
+{{range $repo.Systems}}<li>{{tile .ID "l"}}<b>{{t .Name}}</b>{{if $signs}}{{if and .Ready (not $repo.MaySign)}}<a class="lacks warn" href="#signing-refs">{{t "No branch may sign"}}</a>{{else if .Ready}}<span class="ready">{{icon "shield-check" "s14"}}{{t "Ready"}}</span>{{else}}<a class="lacks{{if .Expired}} warn{{end}}" href="#add-{{(index .Needs 0).Kind}}">{{t .Text}}</a>{{end}}{{end}}</li>
 {{end}}</ul>
 
 {{if $signs}}
 <section class="band" id="signing-refs">
-<h2>May sign</h2>
+<h2>{{t "May sign"}}</h2>
 <div>
 {{if $repo.Rules}}
-<details class="refs"{{if eq $form.ID "signing-refs"}} open{{end}}><summary><span class="ticks">{{range $repo.Rules}}<span class="tag big mono">{{if eq .RefKind "tag"}}{{icon "tag" "s14"}}{{else}}{{icon "git-branch" "s14"}}{{end}}<span class="sr">{{.RefKind}}</span>{{.Pattern}}</span>{{end}}</span><span class="btn small plain">Change</span></summary>
+<details class="refs"{{if eq $form.ID "signing-refs"}} open{{end}}><summary><span class="ticks">{{range $repo.Rules}}<span class="tag big mono">{{if eq .RefKind "tag"}}{{icon "tag" "s14"}}{{else}}{{icon "git-branch" "s14"}}{{end}}<span class="sr">{{.RefKind}}</span>{{.Pattern}}</span>{{end}}</span><span class="btn small plain">{{t "Change"}}</span></summary>
 {{template "signing-refs" $}}</details>
 {{else}}
-<div class="none"><p class="warn">{{icon "triangle-alert"}}No branch or tag, so nothing is signed.</p>
+<div class="none"><p class="warn">{{icon "triangle-alert"}}{{t "No branch or tag, so nothing is signed."}}</p>
 {{with $repo.DefaultBranch}}<form method="post" action="/builds/signing-refs">{{template "signing-of" $}}<input type="hidden" name="branches" value="{{.}}">
-<button class="btn small" type="submit">Allow branch {{.}}</button></form>{{end}}</div>
-<details class="refs others"{{if or (eq $form.ID "signing-refs") (not $repo.DefaultBranch)}} open{{end}}><summary><span class="btn small plain">Choose branches and tags</span></summary>
+<button class="btn small" type="submit">{{t "Allow branch {value}" .}}</button></form>{{end}}</div>
+<details class="refs others"{{if or (eq $form.ID "signing-refs") (not $repo.DefaultBranch)}} open{{end}}><summary><span class="btn small plain">{{t "Choose branches and tags"}}</span></summary>
 {{template "signing-refs" $}}</details>
 {{end}}
 </div>
@@ -43,10 +43,10 @@
 
 {{if $signs}}
 <section class="band" id="signing-approval">
-<h2>Approval</h2>
+<h2>{{t "Approval"}}</h2>
 <div><form class="switch-row" method="post" action="/builds/signing-approval">{{template "signing-of" $}}<input type="hidden" name="required" value="{{if $repo.SigningApproval}}false{{else}}true{{end}}">
 <button class="toggle" type="submit" role="switch" aria-checked="{{$repo.SigningApproval}}" aria-labelledby="signing-approval-label"></button>
-<span id="signing-approval-label">Builds that sign wait until an owner or admin approves them</span></form></div>
+<span id="signing-approval-label">{{t "Builds that sign wait until an owner or admin approves them"}}</span></form></div>
 </section>
 {{end}}
 
@@ -56,19 +56,19 @@
 <div>
 <ul class="creds">
 {{range .Stored}}<li{{if .Ends}} class="ends"{{end}}>{{template "credential-icon" .Kind}}
-<div class="what"><b>{{if .Detail}}{{.Detail}}{{else}}{{.Label}}{{end}}</b><small>{{if .Detail}}{{.Label}}{{end}}{{with .For}} for {{.}}{{end}}, <span class="nowrap">saved {{day .UpdatedAt}}</span></small></div>
-<span class="until">{{if eq .Ends "over"}}<span class="bad">{{icon "triangle-alert" "s14"}}expired {{day .ExpiresAt}}</span>{{else if eq .Ends "soon"}}<span class="warn">{{icon "triangle-alert" "s14"}}expires {{day .ExpiresAt}}</span>{{else if .ExpiresAt}}until {{day .ExpiresAt}}{{end}}</span>
-{{if and .Ends $signs}}<a class="btn small" href="#add-{{.Kind}}" aria-label="Replace {{.Label}} {{.Detail}}">Replace</a>{{end}}
+<div class="what"><b>{{if .Detail}}{{.Detail}}{{else}}{{t .Label}}{{end}}</b><small>{{if .Detail}}{{t .Label}}{{end}}{{with .For}} {{t "for {systems!}" .}}{{end}}, <span class="nowrap">{{rich "saved {updatedAt}" (day .UpdatedAt)}}</span></small></div>
+<span class="until">{{if eq .Ends "over"}}<span class="bad">{{icon "triangle-alert" "s14"}}{{rich "expired {expiresAt}" (day .ExpiresAt)}}</span>{{else if eq .Ends "soon"}}<span class="warn">{{icon "triangle-alert" "s14"}}{{rich "expires {expiresAt}" (day .ExpiresAt)}}</span>{{else if .ExpiresAt}}{{rich "until {expiresAt}" (day .ExpiresAt)}}{{end}}</span>
+{{if and .Ends $signs}}<a class="btn small" href="#add-{{.Kind}}" aria-label="{{t "Replace {label!} {detail}" .Label .Detail}}">{{t "Replace"}}</a>{{end}}
 {{template "delete-secret" (args "Page" $ "Secret" .)}}</li>
 {{end}}
-{{if .Azure}}<li>{{icon "cloud"}}<div class="what"><b>Azure Artifact Signing</b><small>Its access is among the variables</small></div></li>{{end}}
-{{if $signs}}{{range .Missing}}<li class="gap">{{icon "plus"}}<div class="what"><b>{{.Name}}</b><small>Missing for {{.For}}</small></div>
-<span class="acts"><a class="btn small" href="#add-{{.Kind}}">Add {{.Noun}}</a>{{if .OrKey}}<a class="btn small" href="#add-apple_api_key">Add key</a>{{end}}</span></li>
+{{if .Azure}}<li>{{icon "cloud"}}<div class="what"><b>Azure Artifact Signing</b><small>{{t "Its access is among the variables"}}</small></div></li>{{end}}
+{{if $signs}}{{range .Missing}}<li class="gap">{{icon "plus"}}<div class="what"><b>{{t .Name}}</b><small>{{t "Missing for {systems!}" .For}}</small></div>
+<span class="acts"><a class="btn small" href="#add-{{.Kind}}">{{t "Add {noun!}" .Noun}}</a>{{if .OrKey}}<a class="btn small" href="#add-apple_api_key">{{t "Add key"}}</a>{{end}}</span></li>
 {{end}}{{end}}</ul>
 {{if $signs}}<div class="adders">{{range .Forms}}
-<details class="adder{{if .Offered}} offered{{end}}" name="credential"{{if eq $form.ID .Kind}} open{{end}}><summary>{{icon "plus" "s14"}}<span>{{.Label}}</span>{{icon "x"}}</summary>
+<details class="adder{{if .Offered}} offered{{end}}" name="credential"{{if eq $form.ID .Kind}} open{{end}}><summary>{{icon "plus" "s14"}}<span>{{t .Label}}</span>{{icon "x"}}</summary>
 {{template "credential" (args "Page" $ "Kind" .Kind)}}</details>{{end}}
-{{if and (eq .ID "windows") (not .Stored) (not .Azure)}}<a class="btn small plain" href="{{$page.AzureURL}}">Use Azure Artifact Signing{{icon "arrow-up-right" "s14"}}</a>{{end}}
+{{if and (eq .ID "windows") (not .Stored) (not .Azure)}}<a class="btn small plain" href="{{$page.AzureURL}}">{{t "Use Azure Artifact Signing"}}{{icon "arrow-up-right" "s14"}}</a>{{end}}
 </div>{{end}}
 </div>
 </section>
@@ -76,29 +76,29 @@
 
 {{if or $signs $repo.Values}}
 <section class="band" id="values">
-<h2 class="sys"><span class="tile l" aria-hidden="true">{{icon "variable"}}</span>Variables<br>and files</h2>
+<h2 class="sys"><span class="tile l" aria-hidden="true">{{icon "variable"}}</span>{{rich "Variables<br>and files"}}</h2>
 <div>
 {{if $repo.Values}}<ul class="creds">
 {{range $repo.Values}}<li>{{if eq .Kind "file"}}{{icon "file-text"}}{{else}}{{icon "variable"}}{{end}}
-<div class="what"><b class="mono">{{.Name}}</b>{{if .Detail}}<small class="warn">{{.Detail}}</small>{{end}}{{if .Unused}}<small class="warn">No build reads it, only the upload to a store.</small>{{end}}
-<details class="scope"{{if eq $form.ID .ScopeForm}} open{{end}}><summary><span>{{if .Everywhere}}<b>Every target</b>, narrow it{{else}}{{.Scope}}{{end}}</span>{{icon "chevron-down" "s14"}}</summary>
+<div class="what"><b class="mono">{{.Name}}</b>{{if .Detail}}<small class="warn">{{.Detail}}</small>{{end}}{{if .Unused}}<small class="warn">{{t "No build reads it, only the upload to a store."}}</small>{{end}}
+<details class="scope"{{if eq $form.ID .ScopeForm}} open{{end}}><summary><span>{{if .Everywhere}}{{rich "<b>Every target</b>, narrow it"}}{{else}}{{.Scope}}{{end}}</span>{{icon "chevron-down" "s14"}}</summary>
 <form class="form" method="post" action="/builds/secrets/{{.ID}}/targets">{{template "signing-of" $}}
 {{with $form.Above .ScopeForm "systems"}}{{template "refusal" .}}{{end}}
-{{template "scope" (args "Choice" .Choice "Form" $form "ID" .ScopeForm)}}<div><button class="btn small" type="submit" aria-label="Save the targets of {{.Name}}">Save</button></div></form></details></div>
-<span class="until">saved {{day .UpdatedAt}}</span>
+{{template "scope" (args "Choice" .Choice "Form" $form "ID" .ScopeForm)}}<div><button class="btn small" type="submit" aria-label="{{t "Save the targets of {name}" .Name}}">{{t "Save"}}</button></div></form></details></div>
+<span class="until">{{rich "saved {updatedAt}" (day .UpdatedAt)}}</span>
 {{template "delete-secret" (args "Page" $ "Secret" .)}}</li>
 {{end}}</ul>{{end}}
 {{if $signs}}<div class="adders">
-<details class="adder" name="credential"{{if eq $form.ID "secret"}} open{{end}}><summary>{{icon "plus" "s14"}}<span>Variable or file</span>{{icon "x"}}</summary>
+<details class="adder" name="credential"{{if eq $form.ID "secret"}} open{{end}}><summary>{{icon "plus" "s14"}}<span>{{t "Variable or file"}}</span>{{icon "x"}}</summary>
 <form class="form" id="add-secret" method="post" action="/builds/secrets" data-scopes="{{$page.SuggestedScopes}}">{{template "signing-of" $}}
 {{with $form.Above "secret" "kind" "name" "value" "systems"}}{{template "refusal" .}}{{end}}
 <div class="form-row">
-<label class="field"><span>Type</span><select name="kind" {{$form.Invalid "secret" "kind"}}><option value="env">Variable</option><option value="file"{{if eq ($form.Value "secret" "kind" "") "file"}} selected{{end}}>File (base64)</option></select>{{with $form.At "secret" "kind"}}{{template "field-error" .}}{{end}}</label>
-<label class="field"><span>Variable or file path</span><input class="mono" name="name" value="{{$form.Value "secret" "name" ""}}" required maxlength="200" placeholder="NSGO_EXAMPLE" autocomplete="off" spellcheck="false" {{$form.Invalid "secret" "name"}}>{{with $form.At "secret" "name"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>{{t "Type"}}</span><select name="kind" {{$form.Invalid "secret" "kind"}}><option value="env">{{t "Variable"}}</option><option value="file"{{if eq ($form.Value "secret" "kind" "") "file"}} selected{{end}}>{{t "File (base64)"}}</option></select>{{with $form.At "secret" "kind"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>{{t "Variable or file path"}}</span><input class="mono" name="name" value="{{$form.Value "secret" "name" ""}}" required maxlength="200" placeholder="NSGO_EXAMPLE" autocomplete="off" spellcheck="false" {{$form.Invalid "secret" "name"}}>{{with $form.At "secret" "name"}}{{template "field-error" .}}{{end}}</label>
 </div>
-<label class="field"><span>Value</span><textarea name="value" rows="3" required autocomplete="off" spellcheck="false" {{$form.Invalid "secret" "value"}}></textarea>{{with $form.At "secret" "value"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>{{t "Value"}}</span><textarea name="value" rows="3" required autocomplete="off" spellcheck="false" {{$form.Invalid "secret" "value"}}></textarea>{{with $form.At "secret" "value"}}{{template "field-error" .}}{{end}}</label>
 {{template "scope" (args "Choice" $page.NewScope "Form" $form "ID" "secret")}}
-<div class="acts send"><button class="btn primary" type="submit">Save value</button><p class="hint">For what your nsgo.yaml reads. It is encrypted and never shown again.</p></div>
+<div class="acts send"><button class="btn primary" type="submit">{{t "Save value"}}</button><p class="hint">{{t "For what your nsgo.yaml reads. It is encrypted and never shown again."}}</p></div>
 </form></details>
 </div>{{end}}
 </div>
@@ -117,10 +117,10 @@
 <form class="form" method="post" action="/builds/signing-refs">{{template "signing-of" .}}
 {{with $form.Above "signing-refs" "branches" "tags"}}{{template "refusal" .}}{{end}}
 <div class="form-row">
-<label class="field"><span>Branches</span><input class="mono" name="branches" value="{{$form.Value "signing-refs" "branches" ($repo.Refs "branch")}}" maxlength="500" placeholder="main" autocomplete="off" spellcheck="false" {{$form.Invalid "signing-refs" "branches"}}>{{with $form.At "signing-refs" "branches"}}{{template "field-error" .}}{{end}}</label>
-<label class="field"><span>Tags</span><input class="mono" name="tags" value="{{$form.Value "signing-refs" "tags" ($repo.Refs "tag")}}" maxlength="500" placeholder="v*" autocomplete="off" spellcheck="false" {{$form.Invalid "signing-refs" "tags"}}>{{with $form.At "signing-refs" "tags"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>{{t "Branches"}}</span><input class="mono" name="branches" value="{{$form.Value "signing-refs" "branches" ($repo.Refs "branch")}}" maxlength="500" placeholder="main" autocomplete="off" spellcheck="false" {{$form.Invalid "signing-refs" "branches"}}>{{with $form.At "signing-refs" "branches"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>{{t "Tags"}}</span><input class="mono" name="tags" value="{{$form.Value "signing-refs" "tags" ($repo.Refs "tag")}}" maxlength="500" placeholder="v*" autocomplete="off" spellcheck="false" {{$form.Invalid "signing-refs" "tags"}}>{{with $form.At "signing-refs" "tags"}}{{template "field-error" .}}{{end}}</label>
 </div>
-<div class="acts send"><button class="btn" type="submit">Save</button><p class="hint">Protect them on GitHub too: anyone who can change their code can use the credentials.</p></div>
+<div class="acts send"><button class="btn" type="submit">{{t "Save"}}</button><p class="hint">{{t "Protect them on GitHub too: anyone who can change their code can use the credentials."}}</p></div>
 </form>
 {{end}}
 
@@ -130,37 +130,37 @@
 {{with $form.Above $kind "file"}}{{template "refusal" .}}{{end}}
 {{if eq $kind "apple_certificate"}}
 <div class="form-row">
-<label class="field"><span>Certificate with its private key, .p12</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".p12,.pfx")}}</label>
-<label class="field"><span>File password</span><input type="password" name="password" maxlength="200" autocomplete="off"></label>
+<label class="field"><span>{{t "Certificate with its private key, .p12"}}</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".p12,.pfx")}}</label>
+<label class="field"><span>{{t "File password"}}</span><input type="password" name="password" maxlength="200" autocomplete="off"></label>
 </div>
-<div class="acts send"><button class="btn primary" type="submit">Save certificate</button><p class="hint">Apple Distribution, Developer ID Application or Mac Installer Distribution.</p></div>
+<div class="acts send"><button class="btn primary" type="submit">{{t "Save certificate"}}</button><p class="hint">{{t "Apple Distribution, Developer ID Application or Mac Installer Distribution."}}</p></div>
 {{else if eq $kind "apple_profile"}}
 <div class="form-row">
-{{$role := $form.Value $kind "role" ""}}<label class="field"><span>Signs</span><select name="role" required>{{range $page.Profiles}}<option value="{{.ID}}"{{if eq .ID $role}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-<label class="field"><span>Profile, .mobileprovision</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".mobileprovision,.provisionprofile")}}</label>
+{{$role := $form.Value $kind "role" ""}}<label class="field"><span>{{t "Signs"}}</span><select name="role" required>{{range $page.Profiles}}<option value="{{.ID}}"{{if eq .ID $role}} selected{{end}}>{{t .Label}}</option>{{end}}</select></label>
+<label class="field"><span>{{t "Profile, .mobileprovision"}}</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".mobileprovision,.provisionprofile")}}</label>
 </div>
-<div class="acts send"><button class="btn primary" type="submit">Save profile</button><p class="hint">For App Store and ad hoc packages. Without one, an App Store Connect key can get App Store profiles during the build.</p></div>
+<div class="acts send"><button class="btn primary" type="submit">{{t "Save profile"}}</button><p class="hint">{{t "For App Store and ad hoc packages. Without one, an App Store Connect key can get App Store profiles during the build."}}</p></div>
 {{else if eq $kind "apple_api_key"}}
 <div class="form-row form-3">
-<label class="field"><span>Team key, .p8</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".p8")}}</label>
-<label class="field"><span>Key ID</span><input class="mono" name="key_id" value="{{$form.Value $kind "key_id" ""}}" required maxlength="10" autocomplete="off" spellcheck="false"></label>
-<label class="field"><span>Issuer ID</span><input class="mono" name="issuer" value="{{$form.Value $kind "issuer" ""}}" required maxlength="36" autocomplete="off" spellcheck="false"></label>
+<label class="field"><span>{{t "Team key, .p8"}}</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".p8")}}</label>
+<label class="field"><span>{{t "Key ID"}}</span><input class="mono" name="key_id" value="{{$form.Value $kind "key_id" ""}}" required maxlength="10" autocomplete="off" spellcheck="false"></label>
+<label class="field"><span>{{t "Issuer ID"}}</span><input class="mono" name="issuer" value="{{$form.Value $kind "issuer" ""}}" required maxlength="36" autocomplete="off" spellcheck="false"></label>
 </div>
-<div class="acts send"><button class="btn primary" type="submit">Save key</button><p class="hint">Notarizes Mac apps. For App Store packages without a profile, it registers the app's bundle IDs and creates profiles in your Apple account.</p></div>
+<div class="acts send"><button class="btn primary" type="submit">{{t "Save key"}}</button><p class="hint">{{t "Notarizes Mac apps. For App Store packages without a profile, it registers the app's bundle IDs and creates profiles in your Apple account."}}</p></div>
 {{else if eq $kind "windows_certificate"}}
 <div class="form-row">
-<label class="field"><span>Code signing certificate with its private key, .pfx</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".pfx,.p12")}}</label>
-<label class="field"><span>File password</span><input type="password" name="password" maxlength="200" autocomplete="off"></label>
+<label class="field"><span>{{t "Code signing certificate with its private key, .pfx"}}</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".pfx,.p12")}}</label>
+<label class="field"><span>{{t "File password"}}</span><input type="password" name="password" maxlength="200" autocomplete="off"></label>
 </div>
-<div class="acts send"><button class="btn primary" type="submit">Save certificate</button><p class="hint">Keys on hardware tokens or in cloud services cannot be uploaded. For Azure Artifact Signing, <a href="{{$page.AzureURL}}">save its access as variables</a>.</p></div>
+<div class="acts send"><button class="btn primary" type="submit">{{t "Save certificate"}}</button><p class="hint">{{rich "Keys on hardware tokens or in cloud services cannot be uploaded. For Azure Artifact Signing, <a{link}>save its access as variables</a>." (link $page.AzureURL)}}</p></div>
 {{else if eq $kind "android_keystore"}}
 <div class="form-row">
-<label class="field"><span>Keystore, JKS or PKCS#12</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".jks,.keystore,.p12")}}</label>
-<label class="field"><span>Keystore password</span><input type="password" name="password" required maxlength="200" autocomplete="off"></label>
-<label class="field"><span>Key alias, if there are several</span><input class="mono" name="alias" value="{{$form.Value $kind "alias" ""}}" maxlength="100" autocomplete="off" spellcheck="false"></label>
-<label class="field"><span>Key password, if different</span><input type="password" name="key_password" maxlength="200" autocomplete="off"></label>
+<label class="field"><span>{{t "Keystore, JKS or PKCS#12"}}</span>{{template "credential-file" (args "Form" $form "Kind" $kind "Accept" ".jks,.keystore,.p12")}}</label>
+<label class="field"><span>{{t "Keystore password"}}</span><input type="password" name="password" required maxlength="200" autocomplete="off"></label>
+<label class="field"><span>{{t "Key alias, if there are several"}}</span><input class="mono" name="alias" value="{{$form.Value $kind "alias" ""}}" maxlength="100" autocomplete="off" spellcheck="false"></label>
+<label class="field"><span>{{t "Key password, if different"}}</span><input type="password" name="key_password" maxlength="200" autocomplete="off"></label>
 </div>
-<div class="acts send"><button class="btn primary" type="submit">Save keystore</button><p class="hint">Keep your own copy: Google Play accepts updates only from the same key.</p></div>
+<div class="acts send"><button class="btn primary" type="submit">{{t "Save keystore"}}</button><p class="hint">{{t "Keep your own copy: Google Play accepts updates only from the same key."}}</p></div>
 {{end}}
 </form>
 {{end}}
@@ -169,14 +169,14 @@
 
 {{/* The button that deletes a stored value and its question. Takes args "Page" pageData "Secret" repoSecret. */}}
 {{define "delete-secret"}}{{$secret := .Secret}}
-<button class="btn small plain only" type="button" popovertarget="delete-{{$secret.ID}}" aria-label="Delete {{$secret.Label}} {{or $secret.Detail $secret.Name}}">{{icon "trash-2"}}</button>
-<div class="dialog" id="delete-{{$secret.ID}}" popover role="dialog" aria-labelledby="delete-{{$secret.ID}}-title"><h2 id="delete-{{$secret.ID}}-title">Delete the {{if $secret.Custom}}{{if eq $secret.Kind "file"}}file{{else}}variable{{end}}{{else}}{{if eq $secret.Kind "apple_profile"}}provisioning profile{{else}}{{$secret.Label}}{{end}}{{end}}?</h2>
-<p>{{if $secret.Custom}}The next build that starts no longer gets <span class="mono ink">{{$secret.Name}}</span>.{{else}}The next build that starts can no longer sign with <b class="ink">{{or $secret.Detail $secret.Label}}</b>.{{end}} It cannot be downloaded from here, so make sure that you have your own copy.</p>
+<button class="btn small plain only" type="button" popovertarget="delete-{{$secret.ID}}" aria-label="{{t "Delete {label!} {name}" $secret.Label (or $secret.Detail $secret.Name)}}">{{icon "trash-2"}}</button>
+<div class="dialog" id="delete-{{$secret.ID}}" popover role="dialog" aria-labelledby="delete-{{$secret.ID}}-title"><h2 id="delete-{{$secret.ID}}-title">{{if not $secret.Custom}}{{if eq $secret.Kind "apple_profile"}}{{t "Delete the provisioning profile?"}}{{else}}{{t "Delete the {label!}?" $secret.Label}}{{end}}{{else if eq $secret.Kind "file"}}{{t "Delete the file?"}}{{else}}{{t "Delete the variable?"}}{{end}}</h2>
+<p>{{if $secret.Custom}}{{rich "The next build that starts no longer gets <span class=\"mono ink\">{name}</span>." $secret.Name}}{{else}}{{rich "The next build that starts can no longer sign with <b class=\"ink\">{name!}</b>." (or $secret.Detail $secret.Label)}}{{end}}{{gap}}{{t "It cannot be downloaded from here, so make sure that you have your own copy."}}</p>
 <form method="post" action="/builds/secrets/{{$secret.ID}}/delete">{{template "signing-of" .Page}}
-<div class="acts"><button class="btn plain" type="button" popovertarget="delete-{{$secret.ID}}" popovertargetaction="hide">Keep it</button><button class="btn danger" type="submit">Delete</button></div></form></div>{{end}}
+<div class="acts"><button class="btn plain" type="button" popovertarget="delete-{{$secret.ID}}" popovertargetaction="hide">{{t "Keep it"}}</button><button class="btn danger" type="submit">{{t "Delete"}}</button></div></form></div>{{end}}
 
 {{/* Which builds get a value. Takes args "Choice" scopeView "Form" formState "ID" string, the form. */}}
 {{define "scope"}}{{$choice := .Choice}}
-<fieldset class="field"{{if .Form.At .ID "systems"}} aria-describedby="refused"{{end}}><legend>Builds that get it</legend><span class="ticks">{{range $choice.All}}<label class="tick"><input type="checkbox" name="systems" value="{{.ID}}"{{if $choice.Has .ID}} checked{{end}}>{{.Label}}</label>{{end}}</span>{{with .Form.At .ID "systems"}}{{template "field-error" .}}{{end}}</fieldset>
-<label class="field"><span>Packages for</span><select name="packages"><option value="">Direct download and app stores</option><option value="direct"{{if eq $choice.Packages "direct"}} selected{{end}}>Direct download</option><option value="store"{{if eq $choice.Packages "store"}} selected{{end}}>App stores</option></select></label>
+<fieldset class="field"{{if .Form.At .ID "systems"}} aria-describedby="refused"{{end}}><legend>{{t "Builds that get it"}}</legend><span class="ticks">{{range $choice.All}}<label class="tick"><input type="checkbox" name="systems" value="{{.ID}}"{{if $choice.Has .ID}} checked{{end}}>{{t .Label}}</label>{{end}}</span>{{with .Form.At .ID "systems"}}{{template "field-error" .}}{{end}}</fieldset>
+<label class="field"><span>{{t "Packages for"}}</span><select name="packages"><option value="">{{t "Direct download and app stores"}}</option><option value="direct"{{if eq $choice.Packages "direct"}} selected{{end}}>{{t "Direct download"}}</option><option value="store"{{if eq $choice.Packages "store"}} selected{{end}}>{{t "App stores"}}</option></select></label>
 {{end}}

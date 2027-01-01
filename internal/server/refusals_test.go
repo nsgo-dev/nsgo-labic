@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
+	"github.com/nsgo-dev/nsgo-labic/internal/i18n"
 	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
@@ -456,13 +457,13 @@ func TestEveryRefusalHasACode(t *testing.T) {
 		{"many email codes", "", cloudapi.CodeRateLimited, "", func(t *testing.T, c *refusalCase) error {
 			c.app.UseMail(&fakeMailer{})
 			for range emailCodesAtOnce {
-				c.must(t, c.app.setEmail(c.ctx, c.user, "a@example.com"))
+				c.must(t, c.app.setEmail(c.ctx, c.user, "a@example.com", i18n.English))
 			}
-			return c.app.setEmail(c.ctx, c.user, "a@example.com")
+			return c.app.setEmail(c.ctx, c.user, "a@example.com", i18n.English)
 		}},
 		{"mail server is down", "", cloudapi.CodeMailUnsent, "", func(_ *testing.T, c *refusalCase) error {
 			c.app.UseMail(&fakeMailer{err: errors.New("no connection")})
-			return c.app.setEmail(c.ctx, c.user, "a@example.com")
+			return c.app.setEmail(c.ctx, c.user, "a@example.com", i18n.English)
 		}},
 	}
 	// Only the runner API answers with this. Its own tests check it.

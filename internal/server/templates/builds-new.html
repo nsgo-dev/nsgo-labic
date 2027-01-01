@@ -1,9 +1,9 @@
 {{define "content"}}
 {{$new := .NewBuild}}{{$form := $new.Form}}
-<nav class="crumb" aria-label="Breadcrumb"><a href="/builds">Builds</a><i aria-hidden="true">/</i><span>New</span></nav>
-<div class="head"><h1>{{if $new.Commit}}Build more targets{{else}}New build{{end}}</h1></div>
+<nav class="crumb" aria-label="{{t "Breadcrumb"}}"><a href="/builds">{{t "Builds"}}</a><i aria-hidden="true">/</i><span>{{t "New"}}</span></nav>
+<div class="head"><h1>{{if $new.Commit}}{{t "Build more targets"}}{{else}}{{t "New build"}}{{end}}</h1></div>
 {{if not $new.Repos}}
-<div class="empty">No active repository.<a class="btn" href="/repositories">{{icon "github"}}Repositories</a></div>
+<div class="empty">{{t "No active repository."}}<a class="btn" href="/repositories">{{icon "github"}}{{t "Repositories"}}</a></div>
 {{else if not .ShowsPlanNeeded}}
 {{with $form.Above "new-build" "repository_id" "ref" "app_dir" "target" "channel" "pool" "signing"}}{{template "refusal" .}}{{end}}
 <form id="new-build" method="post" action="/builds" data-minutes="{{$new.MaxMinutes}}">
@@ -16,28 +16,28 @@
 {{end}}
 <div class="form-row{{if not $new.Commit}} form-3{{end}}">
 {{if not $new.Commit}}
-<label class="field"><span>Repository</span><select name="repository" required data-branch-of="build-ref" {{$form.Invalid "new-build" "repository_id"}}>
-{{range $new.Repos}}<option value="{{.ID}}" data-branch="{{.DefaultBranch}}"{{if eq .ID $new.Repository}} selected{{end}}>{{.FullName}}{{if .Private}} (private){{end}}</option>{{end}}
+<label class="field"><span>{{t "Repository"}}</span><select name="repository" required data-branch-of="build-ref" {{$form.Invalid "new-build" "repository_id"}}>
+{{range $new.Repos}}<option value="{{.ID}}" data-branch="{{.DefaultBranch}}"{{if eq .ID $new.Repository}} selected{{end}}>{{.FullName}}{{if .Private}} {{t "(private)"}}{{end}}</option>{{end}}
 </select>{{with $form.At "new-build" "repository_id"}}{{template "field-error" .}}{{end}}</label>
-<label class="field"><span>Branch, tag or commit</span><input class="mono" id="build-ref" name="ref" value="{{$new.Ref}}" required maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "new-build" "ref"}}>{{with $form.At "new-build" "ref"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>{{t "Branch, tag or commit"}}</span><input class="mono" id="build-ref" name="ref" value="{{$new.Ref}}" required maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "new-build" "ref"}}>{{with $form.At "new-build" "ref"}}{{template "field-error" .}}{{end}}</label>
 {{end}}
-<label class="field"><span>App directory</span><input class="mono" name="app_dir" value="{{$new.AppDir}}" maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "new-build" "app_dir"}}>{{with $form.At "new-build" "app_dir"}}{{template "field-error" .}}{{end}}</label>
+<label class="field"><span>{{t "App directory"}}</span><input class="mono" name="app_dir" value="{{$new.AppDir}}" maxlength="200" autocomplete="off" spellcheck="false" {{$form.Invalid "new-build" "app_dir"}}>{{with $form.At "new-build" "app_dir"}}{{template "field-error" .}}{{end}}</label>
 </div>
-{{if not $new.Grid.Targets}}<p class="note">No build machines are available for this workspace.</p>{{end}}
-<fieldset class="field"{{with $form.Invalid "new-build" "target"}} aria-describedby="refused"{{end}}><legend class="target-heading"><span>Targets</span><span class="dim" data-total aria-live="polite"></span><button class="btn plain small" type="button" data-clear hidden>Clear selection</button></legend>{{template "targets" (args "Grid" $new.Grid "Rates" true)}}<p class="err" data-target-error aria-live="polite" tabindex="-1" hidden></p>{{with $form.At "new-build" "target"}}{{template "field-error" .}}{{end}}</fieldset>
+{{if not $new.Grid.Targets}}<p class="note">{{t "No build machines are available for this workspace."}}</p>{{end}}
+<fieldset class="field"{{with $form.Invalid "new-build" "target"}} aria-describedby="refused"{{end}}><legend class="target-heading"><span>{{t "Targets"}}</span><span class="dim" data-total aria-live="polite"></span><button class="btn plain small" type="button" data-clear hidden>{{t "Clear selection"}}</button></legend>{{template "targets" (args "Grid" $new.Grid "Rates" true)}}<p class="err" data-target-error aria-live="polite" tabindex="-1" hidden></p>{{with $form.At "new-build" "target"}}{{template "field-error" .}}{{end}}</fieldset>
 <div class="choices">
-<fieldset class="field"><legend>Package for</legend><div class="seg"><label><input type="radio" name="channel" value=""{{if not $new.Channel}} checked{{end}}>Direct download</label><label><input type="radio" name="channel" value="store"{{if eq $new.Channel "store"}} checked{{end}}>App store</label></div>{{with $form.At "new-build" "channel"}}{{template "field-error" .}}{{end}}</fieldset>
-<fieldset class="field"><legend>Signing</legend><div class="seg long"><label><input type="radio" name="signing" value=""{{if not $new.Signing}} checked{{end}}>Required for app stores</label><label><input type="radio" name="signing" value="required"{{if eq $new.Signing "required"}} checked{{end}}>Required</label><label><input type="radio" name="signing" value="optional"{{if eq $new.Signing "optional"}} checked{{end}}>Not required</label></div>{{with $form.At "new-build" "signing"}}{{template "field-error" .}}{{end}}</fieldset>
-{{if $new.SelfHosted}}<fieldset class="field"><legend>Runs on</legend><div class="seg"><label><input type="radio" name="pool" value="platform"{{if ne $new.Pool "self"}} checked{{end}}>NSGo Cloud</label><label><input type="radio" name="pool" value="self"{{if eq $new.Pool "self"}} checked{{end}}>Your build hosts</label></div>{{with $form.At "new-build" "pool"}}{{template "field-error" .}}{{end}}</fieldset>{{end}}
+<fieldset class="field"><legend>{{t "Package for"}}</legend><div class="seg"><label><input type="radio" name="channel" value=""{{if not $new.Channel}} checked{{end}}>{{t "Direct download"}}</label><label><input type="radio" name="channel" value="store"{{if eq $new.Channel "store"}} checked{{end}}>{{t "App store"}}</label></div>{{with $form.At "new-build" "channel"}}{{template "field-error" .}}{{end}}</fieldset>
+<fieldset class="field"><legend>{{t "Signing"}}</legend><div class="seg long"><label><input type="radio" name="signing" value=""{{if not $new.Signing}} checked{{end}}>{{t "Required for app stores"}}</label><label><input type="radio" name="signing" value="required"{{if eq $new.Signing "required"}} checked{{end}}>{{t "Required"}}</label><label><input type="radio" name="signing" value="optional"{{if eq $new.Signing "optional"}} checked{{end}}>{{t "Not required"}}</label></div>{{with $form.At "new-build" "signing"}}{{template "field-error" .}}{{end}}</fieldset>
+{{if $new.SelfHosted}}<fieldset class="field"><legend>{{t "Runs on"}}</legend><div class="seg"><label><input type="radio" name="pool" value="platform"{{if ne $new.Pool "self"}} checked{{end}}>NSGo Cloud</label><label><input type="radio" name="pool" value="self"{{if eq $new.Pool "self"}} checked{{end}}>{{t "Your build hosts"}}</label></div>{{with $form.At "new-build" "pool"}}{{template "field-error" .}}{{end}}</fieldset>{{end}}
 </div>
 </div>
-<aside class="order" aria-label="Summary">
-<div data-selected hidden><h2>Selected targets</h2><ul>{{range $system := $new.Grid.Systems}}{{range .Targets}}<li data-row="{{.ID}}"{{if not .Checked}} hidden{{end}}><span>{{tile .ID "s"}}{{.Name}}</span><span class="dim" data-price>{{if .Rate}}{{.Rate}} / min{{else}}Your hosts{{end}}</span></li>{{end}}{{end}}</ul></div>
+<aside class="order" aria-label="{{t "Summary"}}">
+<div data-selected hidden><h2>{{t "Selected targets"}}</h2><ul>{{range $system := $new.Grid.Systems}}{{range .Targets}}<li data-row="{{.ID}}"{{if not .Checked}} hidden{{end}}><span>{{tile .ID "s"}}{{t .Name}}</span><span class="dim" data-price>{{if .Rate}}{{t "{rate} / min" .Rate}}{{else}}{{t "Your hosts"}}{{end}}</span></li>{{end}}{{end}}</ul></div>
 <div class="estimate">
-<p class="sum" data-reserves hidden><span class="mid">Reserve up to</span><b><span data-reserved></span> <small>credits</small></b></p>
-{{if not .Shell.Credits.Unlimited}}<p class="sum left"><span>Credits left</span><b>{{commas .Shell.Credits.Available}}</b></p>{{end}}
-<p class="hint" data-cloud-hint>{{$new.MaxMinutes}} minutes max per build. Unused credits are returned.</p></div>
-<div class="checkout"><span class="compact-cost" data-reserves hidden>Up to <b data-reserved></b> credits</span><button class="btn primary wide" type="submit"{{if not $new.Grid.Targets}} disabled{{end}}><span data-start>Start build</span></button></div>
+<p class="sum" data-reserves hidden><span class="mid">{{t "Reserve up to"}}</span><b><span data-reserved></span> <small>{{t "credits"}}</small></b></p>
+{{if not .Shell.Credits.Unlimited}}<p class="sum left"><span>{{t "Credits left"}}</span><b>{{commas .Shell.Credits.Available}}</b></p>{{end}}
+<p class="hint" data-cloud-hint>{{t "{maxMinutes} minutes max per build. Unused credits are returned." $new.MaxMinutes}}</p></div>
+<div class="checkout"><span class="compact-cost" data-reserves hidden>{{rich "Up to <b data-reserved></b> credits"}}</span><button class="btn primary wide" type="submit"{{if not $new.Grid.Targets}} disabled{{end}}><span data-start>{{t "Start build"}}</span></button></div>
 </aside>
 </div>
 </form>

@@ -118,7 +118,7 @@ With a mail server, the control plane sends plain text messages:
 
 - The GitHub App gives the control plane no email addresses. A member enters one under **Account → Your email** and confirms it with a code; nothing else goes to it before. Members choose what they get, and can remove the address. To use the addresses that GitHub has verified instead, the App would need the account permission **Email addresses: read**, which it does not have.
 - Use a provider for transactional mail, and a sender whose domain has its SPF and DKIM records. Port 465 begins with TLS; any other port must offer STARTTLS. The server never sends without TLS or without a sign-in.
-- Messages hold names of repositories, branches and workspaces, and links to pages that need a sign-in. They hold no log text and no secrets.
+- Messages are in the language that the person chose on the pages. They hold names of repositories, branches and workspaces, and links to pages that need a sign-in. They hold no log text and no secrets.
 - Every message is recorded once for each person and event before it is sent, and tried again for 24 hours. If the process stops after the mail server took a message and before that is recorded, the message is sent a second time with the same `Message-ID`.
 
 ## Package storage
