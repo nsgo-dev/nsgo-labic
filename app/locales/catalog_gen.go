@@ -76,6 +76,7 @@ var Parameters = map[string][]string{
 	"OnPush":             {"name"},
 	"SameCommit":         {"commit"},
 	"LatestOf":           {"ref"},
+	"MoreFiles":          {"count"},
 	"PackageExpires":     {"when"},
 	"Day":                {"day"},
 	"Version":            {"version"},
@@ -108,6 +109,7 @@ type Translation struct {
 	OnPush             func(name string) string
 	SameCommit         func(commit string) string
 	LatestOf           func(ref string) string
+	MoreFiles          func(count int) string
 	PackageExpires     func(when string) string
 	Day                func(hc string, day time.Time) string
 	Version            func(version string) string
@@ -946,6 +948,7 @@ func init() {
 		i18n.MessageSpec{Key: "onPush", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "sameCommit", Params: []i18n.Param{{Name: "commit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "latestOf", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "moreFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "packageExpires", Params: []i18n.Param{{Name: "when", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "day", Params: []i18n.Param{{Name: "day", Kind: i18n.ParamTime}}},
 		i18n.MessageSpec{Key: "version", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
@@ -1032,6 +1035,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.LatestOf != nil {
 		s.LatestOf = t.LatestOf
+	}
+	if t.MoreFiles != nil {
+		s.MoreFiles = t.MoreFiles
 	}
 	if t.PackageExpires != nil {
 		s.PackageExpires = t.PackageExpires
@@ -2360,6 +2366,67 @@ func Packages(cx *core.Scope) string { return textFor(cx, textPackages) }
 
 // Packages is the package's Packages in the language of msgs.
 func (msgs Messages) Packages() string { return msgs.text(textPackages) }
+
+// MoreFiles says "{count, plural, one {# more file} other {# more files}}"
+// in the language the app shows under cx.
+//
+// files that come with the packages, such as checksums
+func MoreFiles(cx *core.Scope, count int) string { return For(cx).MoreFiles(count) }
+
+// MoreFiles is the package's MoreFiles in the language of msgs.
+func (msgs Messages) MoreFiles(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.MoreFiles(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "moreFiles", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].MoreFiles; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "moreFiles", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].MoreFiles; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more file")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" more files")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("另有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件")
+			}
+			return b.String()
+		}
+	}
+}
 
 // PackageExpires says "expires {when}"
 // in the language the app shows under cx.

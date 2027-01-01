@@ -128,7 +128,9 @@ type shell struct {
 	targets   *remote[[]cloudapi.Target]
 	builds    *buildList
 	stack     *base.Nav[route]
-	form      *startForm
+	// options are the pages of the Settings tab.
+	options *base.Nav[route]
+	form    *startForm
 	// starting says that the sheet for a new build shows.
 	starting *core.Signal[bool]
 }
@@ -136,7 +138,7 @@ type shell struct {
 func newShell(cx *core.Scope, h *home, w cloudapi.WorkspaceRef) *shell {
 	s := &shell{home: h, owner: ownerOf(cx), workspace: w, mayBuild: w.Role != cloudapi.RoleViewer,
 		space: newRemote[cloudapi.Workspace](cx, h.a, h.s), repos: newRemote[[]cloudapi.Repository](cx, h.a, h.s), targets: newRemote[[]cloudapi.Target](cx, h.a, h.s),
-		stack: base.NewNav(cx, route{}), starting: core.NewSignal(cx, false)}
+		stack: base.NewNav(cx, route{}), options: base.NewNav(cx, route{}), starting: core.NewSignal(cx, false)}
 	s.builds = newBuildList(cx, s)
 	s.form = newStartForm(cx, s)
 	s.space.recall("workspace/" + w.ID)
@@ -206,6 +208,20 @@ const (
 	tabRepositories
 )
 
+// selectTab shows a tab. The one that shows already goes back to its first page, as in the system's apps.
+func (s *shell) selectTab(tab int) {
+	if tab != s.a.tab.GetUntracked() {
+		set(s.a.tab, tab)
+		return
+	}
+	switch tab {
+	case tabBuilds:
+		s.stack.PopToRoot()
+	case tabSettings:
+		s.options.PopToRoot()
+	}
+}
+
 func (s *shell) view(cx *core.Scope) core.Node {
 	m := locales.For(cx)
 	order := [...]int{tabBuilds, tabRepositories, tabUsage, tabSettings}
@@ -216,7 +232,7 @@ func (s *shell) view(cx *core.Scope) core.Node {
 		{Text: m.Settings(), SystemIcon: "gearshape.fill", Icon: lucide.Settings, TestID: "tab-settings", SectionTestID: "settings", Content: s.settingsTab},
 	}
 	return core.Group{
-		ui.TabShell{Label: m.Sections(), Tabs: tabs, TestID: "tabs", OnChange: func(i int) { set(s.a.tab, order[i]) },
+		ui.TabShell{Label: m.Sections(), Tabs: tabs, TestID: "tabs", OnChange: func(i int) { s.selectTab(order[i]) },
 			Selected: func() int { return max(0, slices.Index(order[:], s.a.tab.Get())) },
 			// A log takes the whole height.
 			BarHidden: func() bool {

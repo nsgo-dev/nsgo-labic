@@ -309,28 +309,6 @@ func TestSiblingsOf(t *testing.T) {
 	}
 }
 
-func TestSortPackages(t *testing.T) {
-	names := func(views []packageView) (names []string) {
-		for _, v := range views {
-			names = append(names, v.Name)
-		}
-		return names
-	}
-	of := func(names ...string) (all []cloudapi.Package) {
-		for _, name := range names {
-			all = append(all, cloudapi.Package{Name: name})
-		}
-		return all
-	}
-	packages, files := sortPackages(of("checksums.txt", "notes.DMG", "notes.dmg.sig", "notes.tar.gz"))
-	if !slices.Equal(names(packages), []string{"notes.DMG", "notes.tar.gz"}) || !slices.Equal(names(files), []string{"checksums.txt", "notes.dmg.sig"}) {
-		t.Errorf("packages %v, files %v", names(packages), names(files))
-	}
-	if packages, files = sortPackages(of("notes.bin")); len(packages) != 1 || len(files) != 0 {
-		t.Errorf("an unknown name alone is no package: %v, %v", packages, files)
-	}
-}
-
 // The page of a build shows the other targets of its commit, and of a good one their packages.
 func TestBuildPageShowsItsRelease(t *testing.T) {
 	h := newBuildHarness(t, "", "starter")

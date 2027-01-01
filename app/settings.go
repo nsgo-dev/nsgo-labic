@@ -14,7 +14,7 @@ import (
 )
 
 func (s *shell) settingsTab(cx *core.Scope) core.Node {
-	stack := base.NewNav(cx, route{})
+	stack := s.options
 	end := newDeletion(cx, s)
 	return stack.Stack(core.Style{FlexGrow: 1}, func(cx *core.Scope, r route, _ func() int) base.NavPage {
 		back := func() { stack.Pop(1) }

@@ -109,6 +109,7 @@ sameCommit: 同一提交 {commit}
 latestOf: "{ref} 的最新提交"
 mayHaveHappened: 操作可能已经生效。
 packages: 安装包
+moreFiles: "{count, plural, other {另有 # 个文件}}"
 packageExpires: "{when}过期"
 packageExpired: 已过期
 packageGone: 安装包已不再保留。
