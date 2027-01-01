@@ -5,9 +5,12 @@ import (
 	"crypto/rand"
 	"errors"
 	"log/slog"
+	"maps"
+	"math"
 	"net/http"
 	netmail "net/mail"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -21,7 +24,43 @@ const (
 	emailCodeTTL     = 30 * time.Minute
 	maxCodeAttempts  = 5
 	emailCodesAtOnce = 5
+	// emailCodeWait is the time between two codes for one person.
+	emailCodeWait = time.Minute
 )
+
+// codeWaits has the people who just got a code. It is taken before the message leaves, so clicks at the same time send one.
+type codeWaits struct {
+	mu    sync.Mutex
+	until map[int64]time.Time
+}
+
+func (c *codeWaits) start(user int64, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.until, func(_ int64, until time.Time) bool { return !until.After(now) })
+	if _, waits := c.until[user]; waits {
+		return false
+	}
+	if c.until == nil {
+		c.until = map[int64]time.Time{}
+	}
+	c.until[user] = now.Add(emailCodeWait)
+	return true
+}
+
+// end lets a person try again at once, because nothing was sent.
+func (c *codeWaits) end(user int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.until, user)
+}
+
+// seconds is how long the person still waits, rounded up.
+func (c *codeWaits) seconds(user int64, now time.Time) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return max(0, int(math.Ceil(c.until[user].Sub(now).Seconds())))
+}
 
 // newCodeLimiter allows a few codes and then one each hour, so nobody can fill a stranger's mailbox with them.
 func newCodeLimiter() *rateLimiter {
@@ -39,6 +78,17 @@ func (s *Server) setEmail(ctx context.Context, user store.User, address string, 
 	if err != nil || parsed.Address != address || len(address) > 254 || strings.ContainsFunc(address, func(r rune) bool { return !unicode.IsPrint(r) }) {
 		return refuseField(cloudapi.CodeInvalidField, "address", "Enter an email address.")
 	}
+	if !s.codeWaits.start(user.ID, s.now()) {
+		return refuse(cloudapi.CodeRateLimited, "A code was just sent. Wait a minute before you send another one.")
+	}
+	sent := false
+	defer func() {
+		if !sent {
+			s.codeWaits.end(user.ID)
+		}
+	}()
+	// A page that is closed or sent again meanwhile does not stop the message, or the person gets a code that does not work.
+	ctx = context.WithoutCancel(ctx)
 	for _, key := range []string{"user:" + apiID(user.ID), "address:" + strings.ToLower(address)} {
 		if ok, _ := s.codeLimiter.allow(key); !ok {
 			return refuse(cloudapi.CodeRateLimited, "Too many codes were sent. Try again in an hour.")
@@ -54,6 +104,7 @@ func (s *Server) setEmail(ctx context.Context, user store.User, address string, 
 		slog.WarnContext(ctx, "send email code failed", "user", user.ID, "error", err)
 		return refuse(cloudapi.CodeMailUnsent, "The code could not be sent. Check the address and try again.")
 	}
+	sent = true
 	// After the message, so the page never asks for a code that was not sent.
 	if err := s.store.SetPendingEmail(ctx, user.ID, address, hashToken(code), s.now().Add(emailCodeTTL)); err != nil {
 		return err

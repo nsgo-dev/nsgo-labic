@@ -104,6 +104,7 @@ type Server struct {
 	// mailer is nil when the deployment sends no mail.
 	mailer      mailer
 	codeLimiter *rateLimiter
+	codeWaits   codeWaits
 	outbox      outboxPasses
 	logWaits    logWaits
 	// background runs work that outlives a request. Tests run it inline.

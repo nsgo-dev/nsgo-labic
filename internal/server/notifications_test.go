@@ -439,7 +439,8 @@ func TestCodesAreLimited(t *testing.T) {
 	alice, _ := h.store.UserByLogin(ctx, "alice")
 	bob, _ := h.store.UpsertUser(ctx, 2, "bob", "", "")
 	for i := range 2 * emailCodesAtOnce {
-		// Two people write to one mailbox.
+		// Two people write to one mailbox, each a minute after the last time.
+		h.app.now = func() time.Time { return h.clock.Add(time.Duration(i) * emailCodeWait) }
 		err := h.app.setEmail(ctx, []store.User{alice, bob}[i%2], "stranger@example.com", i18n.English)
 		if want := i < emailCodesAtOnce; (err == nil) != want || !want && cloudapi.CodeOf(err) != cloudapi.CodeRateLimited {
 			t.Fatalf("code %d = %v", i, err)
@@ -447,5 +448,50 @@ func TestCodesAreLimited(t *testing.T) {
 	}
 	if len(mailer.sent) != emailCodesAtOnce {
 		t.Fatalf("%d codes for one mailbox", len(mailer.sent))
+	}
+}
+
+func TestOneCodeAMinute(t *testing.T) {
+	h := newBuildHarness(t, "", "starter")
+	mailer := &fakeMailer{}
+	h.app.UseMail(mailer)
+	h.app.now = func() time.Time { return h.clock }
+	send := func() int { return h.send(t, "/workspace/email", url.Values{"address": {"a@example.com"}}) }
+
+	// A second click while the message is on its way sends nothing, and a browser that leaves does not stop the first.
+	user, err := h.store.UserByLogin(t.Context(), "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(t.Context())
+	second := 0
+	mailer.stop = func() {
+		mailer.stop = nil
+		second = send()
+		leave()
+	}
+	if err := h.app.setEmail(ctx, user, "a@example.com", i18n.English); err != nil || second != http.StatusTooManyRequests || len(mailer.sent) != 1 {
+		t.Fatalf("code = %v, second click = %d, sent %d", err, second, len(mailer.sent))
+	}
+	if _, page := h.get(t, "/account"); !strings.Contains(page, "Code sent to a@example.com") || !strings.Contains(page, `data-wait="60"`) {
+		t.Fatal("the page does not ask for the code, or does not say how long to wait")
+	}
+
+	h.clock = h.clock.Add(59*time.Second + time.Millisecond)
+	if _, page := h.get(t, "/account"); send() != http.StatusTooManyRequests || !strings.Contains(page, `data-wait="1"`) {
+		t.Fatal("another code after 59 seconds")
+	}
+	h.clock = h.clock.Add(time.Second)
+	if _, page := h.get(t, "/account"); strings.Contains(page, "data-wait") {
+		t.Fatal("the page waits for longer than a minute")
+	}
+	// What could not be sent can be tried again at once.
+	mailer.err = errors.New("421 try later")
+	if got := send(); got != http.StatusBadGateway {
+		t.Fatalf("a code while the mail server is down = %d", got)
+	}
+	mailer.err = nil
+	if got := send(); got != http.StatusSeeOther || len(mailer.sent) != 2 {
+		t.Fatalf("the next try = %d, sent %d", got, len(mailer.sent))
 	}
 }

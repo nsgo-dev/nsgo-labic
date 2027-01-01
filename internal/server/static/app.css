@@ -249,6 +249,13 @@ a.usage:hover { background: var(--hover); }
 .btn.danger { color: var(--bad); }
 .btn.danger:hover { background: var(--bad-soft); border-color: var(--bad-line); }
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+.btn[data-wait] { font-variant-numeric: tabular-nums; }
+/* The form is on its way. A quick answer comes before the ring. */
+.btn[aria-busy="true"] { position: relative; color: transparent; pointer-events: none; transition: color 0s .2s; }
+.btn[aria-busy="true"] > svg { opacity: 0; transition: opacity 0s .2s; }
+.btn[aria-busy="true"]::after { content: ""; position: absolute; width: 14px; height: 14px; border: 2px solid var(--ink-3); border-right-color: transparent; border-radius: 50%; animation: turn .8s linear infinite, appear 0s .2s backwards; }
+.btn.primary[aria-busy="true"]::after { border-color: var(--on-accent); border-right-color: transparent; }
+@keyframes appear { from { opacity: 0; } }
 .btn.wide { width: 100%; }
 .btn.big { height: 42px; padding: 0 18px; font-size: 15px; }
 .acts { display: flex; align-items: center; gap: 6px; }

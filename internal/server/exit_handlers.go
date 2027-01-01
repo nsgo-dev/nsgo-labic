@@ -22,7 +22,9 @@ type accountView struct {
 	Balance   int64
 	// Email is nil when the deployment sends no mail.
 	Email *store.UserEmail
-	Form  formState
+	// CodeWait is the seconds until the person can have another code.
+	CodeWait int
+	Form     formState
 }
 
 type workspaceExitView struct {
@@ -83,7 +85,7 @@ func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, user stor
 			fail(err)
 			return
 		}
-		view.Email = &email
+		view.Email, view.CodeWait = &email, s.codeWaits.seconds(user.ID, s.now())
 	}
 	s.render(w, r, "account", pageData{Status: form.status(), User: &user, ActiveNav: "account", CSRF: s.ensureCSRF(w, r), AccountPage: view})
 }
