@@ -111,6 +111,9 @@ sameCommit: Same commit, {commit}
 latestOf: Latest of {ref}
 mayHaveHappened: The change may still have been made.
 packages: Packages
+moreFiles:
+  message: "{count, plural, one {# more file} other {# more files}}"
+  description: files that come with the packages, such as checksums
 packageExpires:
   message: expires {when}
   description: "when is a relative time, such as in 6 days"

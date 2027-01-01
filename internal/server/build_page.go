@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -59,29 +58,12 @@ type buildStep struct {
 	Now bool
 }
 
-// installable are the ends of the names of packages that people install or upload to a store. Other files accompany them.
-var installable = []string{
-	".dmg", ".pkg", ".exe", ".msi", ".msix", ".msixbundle", ".appx", ".apk", ".aab", ".ipa", ".deb", ".rpm", ".appimage", ".flatpak", ".snap", ".zip", ".tar.gz", ".tgz", ".tar.xz",
-}
-
-func isInstallable(name string) bool {
-	name = strings.ToLower(path.Base(name))
-	return slices.ContainsFunc(installable, func(end string) bool { return strings.HasSuffix(name, end) })
-}
-
-// sortPackages tells the packages from the files that come with them. When no name is known, all are packages.
-func sortPackages(all []cloudapi.Package) (packages, files []packageView) {
-	for _, p := range all {
-		if isInstallable(p.Name) {
-			packages = append(packages, packageView{p})
-		} else {
-			files = append(files, packageView{p})
-		}
+func packageViews(all []cloudapi.Package) []packageView {
+	views := make([]packageView, len(all))
+	for i, p := range all {
+		views[i] = packageView{p}
 	}
-	if len(packages) == 0 {
-		return files, nil
-	}
-	return packages, files
+	return views
 }
 
 // stepsOf returns the stops of a build with their times.
@@ -166,9 +148,9 @@ func (s *Server) loadSiblings(ctx context.Context, view *buildView, workspace st
 		if err != nil {
 			return err
 		}
-		packages, _ := sortPackages(apiAll(artifacts, apiPackage))
+		packages, _ := cloudapi.SortPackages(apiAll(artifacts, apiPackage))
 		for _, p := range packages {
-			view.More = append(view.More, siblingPackage{packageView: p, Build: row})
+			view.More = append(view.More, siblingPackage{packageView: packageView{p}, Build: row})
 		}
 	}
 	return nil
@@ -198,7 +180,8 @@ func (s *Server) renderBuild(w http.ResponseWriter, r *http.Request, user store.
 			return
 		}
 	}
-	view.Packages, view.Files = sortPackages(view.Detail.Packages)
+	packages, files := cloudapi.SortPackages(view.Detail.Packages)
+	view.Packages, view.Files = packageViews(packages), packageViews(files)
 	if err := s.loadSiblings(ctx, view, workspace, pause != ""); err != nil {
 		s.buildFailure(w, r, "Could not load the builds of the commit.", err)
 		return

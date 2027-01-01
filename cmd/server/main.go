@@ -269,7 +269,10 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := store.OpenPostgres(ctx, cfg.DatabaseURL)
+	db, err := store.WaitForPostgres(ctx, cfg.DatabaseURL, 30*time.Second)
+	if ctx.Err() != nil {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

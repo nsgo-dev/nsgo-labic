@@ -425,8 +425,12 @@ func (p *buildPage) packages(cx *core.Scope) core.Node {
 		key.Get()
 		b := p.detail.now().value
 		var rows []core.Node
-		for _, pkg := range b.Packages {
+		packages, files := cloudapi.SortPackages(b.Packages)
+		for _, pkg := range packages {
 			rows = append(rows, p.packageRow(cx, b.Build, pkg))
+		}
+		if len(files) > 0 && !p.h.s.demo {
+			rows = append(rows, ui.FormRow{Icon: lucide.Files, Symbol: "doc.on.doc", IconVariant: ui.FormRowIconPlain, Title: m.MoreFiles(len(files)), TestID: "more-files", Accessory: ui.FormRowAccessoryExternal, OnPress: func() { p.h.browse("/builds/" + p.id) }})
 		}
 		section := group(cx, rows...)
 		section.Title, section.TestID = m.Packages(), "packages"
