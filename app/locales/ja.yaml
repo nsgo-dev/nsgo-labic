@@ -240,6 +240,9 @@ releases: リリース
 connectStores: ストアとの接続を管理
 releaseEmpty: リリースはまだありません
 releaseSetup: ウェブでアプリを接続し、v1.2.3 のようなバージョンタグをプッシュしてください。
+releaseUploadPending: アップロード待ち
+releaseUploading: Apple にアップロード中
+releaseUploaded: Apple にアップロード済み
 releasePending: 提出待ち
 releaseSubmitting: 審査に提出中
 releaseSubmitted: 審査に提出済み

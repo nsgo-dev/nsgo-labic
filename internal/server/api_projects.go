@@ -13,6 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/config"
 	"github.com/nsgo-dev/nsgo-labic/internal/githubclient"
 	"github.com/nsgo-dev/nsgo-labic/internal/plans"
 	"github.com/nsgo-dev/nsgo-labic/internal/publish"
@@ -38,6 +39,12 @@ func (s *Server) apiConnectProject(r *http.Request, caller apiCaller, ws store.M
 		return nil, refuseField(cloudapi.CodeInvalidField, "commit", "Preview the project before authorizing it.")
 	}
 	ctx := r.Context()
+	if in.UploadBuild != "" {
+		if in.Target != "ios" || in.RepositoryID != "" || in.AppDir != "" || in.Commit == "" || in.Publish != nil || in.Apple != nil || in.Android != nil {
+			return nil, refuseField(cloudapi.CodeInvalidField, "upload_build", "Choose one iOS candidate.")
+		}
+		return s.queueCandidate(ctx, caller, ws, in)
+	}
 	repo, access, err := s.readableRepository(ctx, caller.user.ID, ws.ID, idOf(in.RepositoryID), fieldRepository)
 	if err != nil {
 		return nil, err
@@ -290,4 +297,64 @@ func (s *Server) projectKeys(ctx context.Context, repo store.WorkspaceRepository
 		return false, invalid()
 	}
 	return true, nil
+}
+
+// Resolve the release connection from the signed build. A client cannot choose the store, package or publisher.
+func (s *Server) queueCandidate(ctx context.Context, caller apiCaller, ws store.Membership, in cloudapi.ProjectRequest) (cloudapi.Project, error) {
+	var out cloudapi.Project
+	b, _, err := s.memberBuild(ctx, caller.user, in.UploadBuild, store.RoleOwner)
+	if err != nil {
+		return out, err
+	}
+	if b.WorkspaceID != ws.ID || b.UserID != caller.user.ID || b.CommitSHA != in.Commit || b.Target != "ios" || b.OnPush || b.Channel != "store" || b.Signing != "signed" || b.SigningPolicy != "required" || b.Status != store.BuildSucceeded || b.RefKind != store.RefTag {
+		return out, refuseField(cloudapi.CodeInvalidField, "upload_build", "Choose a signed iOS candidate.")
+	}
+	_, access, err := s.readableRepository(ctx, caller.user.ID, ws.ID, b.RepositoryGitHubID, fieldRepository)
+	if err != nil {
+		return out, err
+	}
+	if access < githubclient.Write {
+		return out, refuse(cloudapi.CodeForbiddenRole, "Write access is required.")
+	}
+	triggers, err := s.store.BuildTriggers(ctx, ws.ID)
+	if err != nil {
+		return out, err
+	}
+	for _, tr := range triggers {
+		if tr.UserID != b.UserID || tr.RepositoryGitHubID != b.RepositoryGitHubID || tr.AppDir != b.AppDir || tr.Target != b.Target || tr.Pool != b.Pool || tr.RefKind != store.RefTag || tr.StoreApp == "" || tr.PublishKey == "" {
+			continue
+		}
+		if v, _ := tr.Candidate(b.Ref); v == "" {
+			continue
+		}
+		if !slices.ContainsFunc(s.cfg.Builds.Publishers, func(p config.Publisher) bool {
+			return p.Workspace == ws.ID && p.Repository == b.RepositoryGitHubID && p.Target == b.Target && p.Directory == b.AppDir && p.App == tr.StoreApp
+		}) {
+			continue
+		}
+		if b.Publication == "" {
+			arts, e := s.store.BuildArtifacts(ctx, b.ID)
+			if e != nil {
+				return out, e
+			}
+			if _, e = publish.StoreArtifact(arts, "ios"); e != nil {
+				return out, refuseField(cloudapi.CodeInvalidField, "upload_build", "The IPA has expired.")
+			}
+		}
+		q, ok := s.store.(interface {
+			QueueUpload(context.Context, store.Build, store.BuildTrigger) (string, error)
+		})
+		if !ok {
+			break
+		}
+		state, e := q.QueueUpload(ctx, b, tr)
+		if errors.Is(e, store.ErrConflict) {
+			return out, refuse(cloudapi.CodeAlreadyExists, "Check the existing upload.")
+		}
+		if e != nil {
+			return out, e
+		}
+		return cloudapi.Project{Identifier: tr.StoreApp, Commit: b.CommitSHA, Tag: b.Ref, Directory: b.AppDir, UploadState: state}, nil
+	}
+	return out, refuse(cloudapi.CodeTargetUnavailable, "Connect a dedicated iOS publisher.")
 }

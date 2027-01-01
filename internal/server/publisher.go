@@ -13,6 +13,7 @@ import (
 )
 
 type publicationQueue interface {
+	ClaimUpload(context.Context, store.BuildTrigger) (store.Build, store.BuildTrigger, error)
 	ClaimScopedPublication(context.Context, store.BuildTrigger) (store.Build, store.BuildTrigger, error)
 	FinishScopedPublication(context.Context, store.BuildTrigger, int64, string) error
 }
@@ -47,6 +48,9 @@ func (s *Server) handlePublisher(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, t, err := q.ClaimScopedPublication(ctx, scope)
+	if err == nil && b.ID == 0 && req.CanUpload && scope.Target == "ios" {
+		b, t, err = q.ClaimUpload(ctx, scope)
+	}
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		return
@@ -92,5 +96,12 @@ func (s *Server) publicationJob(ctx context.Context, b store.Build, t store.Buil
 	if err != nil {
 		return job, err
 	}
-	return publish.Job{ID: b.ID, Target: t.Target, App: t.StoreApp, Version: t.ReleaseVersion(b.Ref), Auth: auth, Package: link}, nil
+	v, n := t.ReleaseVersion(b.Ref), ""
+	if b.Publication == "uploading" {
+		v, n = t.Candidate(b.Ref)
+	}
+	if v == "" {
+		return job, store.ErrConflict
+	}
+	return publish.Job{ID: b.ID, Target: t.Target, App: t.StoreApp, Version: v, UploadNumber: n, Auth: auth, Package: link}, nil
 }

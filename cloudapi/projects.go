@@ -7,6 +7,8 @@ const ScopeRelease Scope = "release"
 
 // ProjectRequest previews a project until Commit pins the revision the owner authorized.
 type ProjectRequest struct {
+	// UploadBuild selects an existing signed iOS candidate pinned by Commit. It cannot change the release connection.
+	UploadBuild  string        `json:"upload_build,omitempty"`
 	RepositoryID string        `json:"repository_id"`
 	AppDir       string        `json:"app_dir,omitempty"`
 	Target       string        `json:"target"`
@@ -36,6 +38,7 @@ type StoreGrant struct {
 }
 
 type Project struct {
+	UploadState         string            `json:"upload_state,omitempty"`
 	PublishingAvailable bool              `json:"publishing_available"`
 	BuildNumber         int               `json:"build_number"`
 	Identifier          string            `json:"identifier"`

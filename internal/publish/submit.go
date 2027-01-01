@@ -28,20 +28,20 @@ func Submit(ctx context.Context, tool string, vault *secretbox.Vault, packages b
 	if err != nil {
 		return "failed", errors.New("cannot open publishing authorization")
 	}
-	return submitAuthorized(ctx, tool, packages, arts, tr, tag, auth)
+	return submitAuthorized(ctx, tool, packages, arts, tr, tag, auth, "")
 }
 
 type packageReader interface {
 	Open(context.Context, string) (io.ReadCloser, error)
 }
 
-func submitAuthorized(ctx context.Context, tool string, packages packageReader, arts []store.BuildArtifact, tr store.BuildTrigger, tag string, auth Authorization) (string, error) {
+func submitAuthorized(ctx context.Context, tool string, packages packageReader, arts []store.BuildArtifact, tr store.BuildTrigger, tag string, auth Authorization, uploadNumber string) (string, error) {
 	dir, err := os.MkdirTemp("", "labic-submit-")
 	if err != nil {
 		return "failed", err
 	}
 	defer os.RemoveAll(dir)
-	args, err := prepareSubmission(ctx, dir, packages, arts, tr, tag, auth)
+	args, err := prepareSubmission(ctx, dir, packages, arts, tr, tag, auth, uploadNumber)
 	if err != nil {
 		return "failed", err
 	}
@@ -59,12 +59,15 @@ func submitAuthorized(ctx context.Context, tool string, packages packageReader, 
 	if err := cmd.Wait(); err != nil {
 		return "unknown", errors.New("check the store before another submission")
 	}
+	if uploadNumber != "" {
+		return "uploaded", nil
+	}
 	return "submitted", nil
 }
 
-func prepareSubmission(ctx context.Context, dir string, packages packageReader, arts []store.BuildArtifact, tr store.BuildTrigger, tag string, auth Authorization) ([]string, error) {
+func prepareSubmission(ctx context.Context, dir string, packages packageReader, arts []store.BuildArtifact, tr store.BuildTrigger, tag string, auth Authorization, uploadNumber string) ([]string, error) {
 	version := tr.ReleaseVersion(tag)
-	if version == "" {
+	if version == "" || uploadNumber != "" && tr.Target != "ios" {
 		return nil, errors.New("not a release tag")
 	}
 	a, err := StoreArtifact(arts, tr.Target)
@@ -97,8 +100,11 @@ func prepareSubmission(ctx context.Context, dir string, packages packageReader, 
 	if ext == ".aab" {
 		return []string{"supply", "--package_name", tr.StoreApp, "--json_key", key, "--aab", file, "--track", "production", "--release_status", "completed", "--changes_not_sent_for_review", "false", "--rescue_changes_not_sent_for_review", "false", "--skip_upload_metadata", "true", "--skip_upload_images", "true", "--skip_upload_screenshots", "true", "--skip_upload_changelogs", "true"}, nil
 	}
-	if err = verifyIPA(ctx, file, tr.StoreApp, version); err != nil {
+	if err = verifyIPA(ctx, file, tr.StoreApp, version, uploadNumber); err != nil {
 		return nil, err
+	}
+	if uploadNumber != "" {
+		return []string{"pilot", "upload", "--api_key_path", key, "--app_identifier", tr.StoreApp, "--ipa", file, "--skip_submission", "true", "--skip_waiting_for_build_processing", "true"}, nil
 	}
 	metadata := filepath.Join(dir, "metadata")
 	if !filepath.IsLocal(auth.Locale) || strings.ContainsAny(auth.Locale, "./\\") {
@@ -115,7 +121,7 @@ func prepareSubmission(ctx context.Context, dir string, packages packageReader, 
 	return []string{"deliver", "--api_key_path", key, "--app_identifier", tr.StoreApp, "--app_version", version, "--ipa", file, "--metadata_path", metadata, "--skip_screenshots", "true", "--force", "true", "--precheck_include_in_app_purchases", "false", "--submit_for_review", "true", "--automatic_release", "true"}, nil
 }
 
-func verifyIPA(ctx context.Context, file, app, version string) error {
+func verifyIPA(ctx context.Context, file, app, version, number string) error {
 	z, err := zip.OpenReader(file)
 	if err != nil {
 		return err
@@ -142,8 +148,8 @@ func verifyIPA(ctx context.Context, file, app, version string) error {
 	cmd.Stdin = io.LimitReader(in, 1<<20)
 	var data bytes.Buffer
 	cmd.Stdout = &data
-	var info struct{ CFBundleIdentifier, CFBundleShortVersionString string }
-	if cmd.Run() != nil || json.Unmarshal(data.Bytes(), &info) != nil || info.CFBundleIdentifier != app || info.CFBundleShortVersionString != version {
+	var info struct{ CFBundleIdentifier, CFBundleShortVersionString, CFBundleVersion string }
+	if cmd.Run() != nil || json.Unmarshal(data.Bytes(), &info) != nil || info.CFBundleIdentifier != app || info.CFBundleShortVersionString != version || number != "" && info.CFBundleVersion != number {
 		return errors.New("IPA bundle ID or version does not match the release")
 	}
 	return nil
