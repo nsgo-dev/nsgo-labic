@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
@@ -89,7 +90,7 @@ func selectProject(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo
 		if problem != nil {
 			return "", in, out, problem
 		}
-		return "", in, out, errors.New("grant NSGo Cloud access to this GitHub repository")
+		return "", in, out, errRepositoryAccess
 	}
 	return workspace, in, out, nil
 }
@@ -131,8 +132,24 @@ func run(ctx context.Context, args []string) error {
 	return nil
 }
 
+var errRepositoryAccess = errors.New("grant NSGo Cloud access to this GitHub repository")
+
 func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir, target, action string) error {
 	w, in, p, err := selectProject(ctx, c, me, repo, dir, target)
+	if action != "status" && errors.Is(err, errRepositoryAccess) {
+		fmt.Printf("Authorize %s on GitHub. Setup resumes automatically.\n", repo)
+		openConsent(ctx, server+"/install")
+		wait, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		for errors.Is(err, errRepositoryAccess) {
+			select {
+			case <-wait.Done():
+				return errRepositoryAccess
+			case <-time.After(5 * time.Second):
+			}
+			w, in, p, err = selectProject(wait, c, me, repo, dir, target)
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -181,5 +198,5 @@ func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir,
 		return err
 	}
 	fmt.Printf("Build %s  %s  %s\n", result.ID, result.CommitSHA, result.Status)
-	return nil
+	return receivePackage(ctx, c, result, p.Commit)
 }

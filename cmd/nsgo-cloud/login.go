@@ -88,13 +88,7 @@ func login(ctx context.Context) (string, error) {
 	})}
 	go callback.Serve(listener)
 	defer callback.Close()
-	cmd := "xdg-open"
-	if runtime.GOOS == "darwin" {
-		cmd = "/usr/bin/open"
-	}
-	if err := exec.CommandContext(ctx, cmd, address).Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "Authorize NSGo Cloud in your browser:", address)
-	}
+	openConsent(ctx, address)
 	select {
 	case <-ctx.Done():
 		return "", ctx.Err()
@@ -109,5 +103,15 @@ func login(ctx context.Context) (string, error) {
 			return "", err
 		}
 		return t.Token, nil
+	}
+}
+
+func openConsent(ctx context.Context, address string) {
+	cmd := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		cmd = "/usr/bin/open"
+	}
+	if err := exec.CommandContext(ctx, cmd, address).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, "Authorize NSGo Cloud in your browser:", address)
 	}
 }
