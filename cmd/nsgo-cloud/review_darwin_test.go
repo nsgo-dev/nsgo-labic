@@ -9,11 +9,11 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/publish"
 )
 
-// Explicit opt-in. The CLI must select the same single System Keychain identity as connect.
-func TestKeychainReview(t *testing.T) {
+// Explicit opt-in. The CLI must select the same explicit NSGo identity as connect.
+func TestNSGoReview(t *testing.T) {
 	file := os.Getenv("NSGO_REVIEW_IPA")
 	if file == "" {
-		t.Skip("requires a signed IPA and a macOS App Store Connect login")
+		t.Skip("requires a signed IPA and an NSGo App Store Connect key")
 	}
 	app, version := os.Getenv("NSGO_REVIEW_APP"), os.Getenv("NSGO_REVIEW_VERSION")
 	number, err := publish.InspectIPA(file, app, version, os.Getenv("NSGO_REVIEW_BUILD"))
@@ -22,11 +22,7 @@ func TestKeychainReview(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	id, err := defaultASCIdentity(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	grant, err := keychainGrant(ctx, id, "en-US")
+	grant, err := grant(ctx, app)
 	if err != nil {
 		t.Fatal(err)
 	}

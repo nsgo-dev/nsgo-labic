@@ -16,6 +16,15 @@ import (
 )
 
 func receivePackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDetail, commit string) error {
+	ready, err := waitForPackage(ctx, c, b, commit)
+	if err != nil {
+		return err
+	}
+	_, err = downloadPackage(ctx, c, ready, ".")
+	return err
+}
+
+func waitForPackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDetail, commit string) (cloudapi.BuildDetail, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
 	defer cancel()
 	id, asked := b.ID, false
@@ -27,14 +36,14 @@ func receivePackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDet
 		select {
 		case <-ctx.Done():
 			if b.Status == cloudapi.BuildAwaitingApproval {
-				return fmt.Errorf("nobody has approved the build yet; once it is approved, its package is at %s/builds/%s", server, b.ID)
+				return b, fmt.Errorf("nobody has approved the build yet; once it is approved, its package is at %s/builds/%s", server, b.ID)
 			}
-			return ctx.Err()
+			return b, ctx.Err()
 		case <-time.After(5 * time.Second):
 		}
 		next, err := c.Build(ctx, id)
 		if err != nil {
-			return err
+			return b, err
 		}
 		if next.Status != b.Status {
 			fmt.Printf("Build %s  %s\n", id, next.Status)
@@ -42,11 +51,15 @@ func receivePackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDet
 		b = next
 	}
 	if b.Status != cloudapi.BuildSucceeded {
-		return fmt.Errorf("build %s %s: %s", id, b.Status, b.Reason)
+		return b, fmt.Errorf("build %s %s: %s", id, b.Status, b.Reason)
 	}
 	if b.ID != id || b.CommitSHA != commit || b.Signing != cloudapi.SigningSigned || b.Channel != cloudapi.ChannelStore {
-		return errors.New("signed store build could not be verified")
+		return b, errors.New("signed store build could not be verified")
 	}
+	return b, nil
+}
+
+func downloadPackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDetail, dir string) (string, error) {
 	ext := ".ipa"
 	if b.Target == "android_arm64" {
 		ext = ".aab"
@@ -55,25 +68,25 @@ func receivePackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDet
 	for _, p := range b.Packages {
 		if filepath.Ext(p.Name) == ext {
 			if pkg.ID != "" {
-				return errors.New("ambiguous store packages")
+				return "", errors.New("ambiguous store packages")
 			}
 			pkg = p
 		}
 	}
 	if pkg.ID == "" || pkg.Size <= 0 || pkg.Size > 16<<30 {
-		return errors.New("missing or invalid store package")
+		return "", errors.New("missing or invalid store package")
 	}
 	link, err := c.PackageLink(ctx, b.ID, pkg.ID, cloudapi.LinkDownload)
 	if err != nil {
-		return err
+		return "", err
 	}
 	u, err := url.Parse(link.URL)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Host == "" || link.Size != pkg.Size || link.SHA256 != pkg.SHA256 {
-		return errors.New("invalid package link")
+		return "", errors.New("invalid package link")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, link.URL, nil)
 	if err != nil {
-		return errors.New("invalid download request")
+		return "", errors.New("invalid download request")
 	}
 	// The URL is a short-lived capability. Never send the CLI token or include the URL in diagnostics.
 	downloader := http.Client{Timeout: 20 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -84,18 +97,18 @@ func receivePackage(ctx context.Context, c *cloudapi.Client, b cloudapi.BuildDet
 	}}
 	resp, err := downloader.Do(req)
 	if err != nil {
-		return errors.New("package download failed")
+		return "", errors.New("package download failed")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("package download failed (HTTP %d)", resp.StatusCode)
+		return "", fmt.Errorf("package download failed (HTTP %d)", resp.StatusCode)
 	}
-	file, err := storeVerified(".", ext, resp.Body, pkg)
+	file, err := storeVerified(dir, ext, resp.Body, pkg)
 	if err != nil {
-		return err
+		return "", err
 	}
 	fmt.Printf("Verified %s  SHA-256 %s\n", file, pkg.SHA256)
-	return nil
+	return file, nil
 }
 
 // approvalNeeded says where to approve a build that waits for it.
