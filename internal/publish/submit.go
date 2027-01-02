@@ -157,6 +157,10 @@ func (p *submission) credentials(key []byte) error {
 		p.env = []string{"NSGO_PLAY_SERVICE_ACCOUNT=" + path}
 		return os.WriteFile(path, key, 0600)
 	}
+	return p.appleCredentials(key)
+}
+
+func (p *submission) appleCredentials(key []byte) error {
 	var apple struct {
 		ID     string `json:"key_id"`
 		Issuer string `json:"issuer_id"`

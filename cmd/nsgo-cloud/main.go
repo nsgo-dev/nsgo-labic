@@ -97,13 +97,18 @@ func selectProject(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "--help" {
-		fmt.Println("nsgo-cloud connect [--store apple|play|both] [project]     Authorize automatic store releases on version tags")
+		fmt.Println("nsgo-cloud connect [--store apple|play|both] [project]     Authorize Apple releases or Android signing")
 		fmt.Println("nsgo-cloud status [--store apple|play|both] [project]      Check a project without making changes")
+		fmt.Println("nsgo-cloud play --build ID [project]    Check a signed Cloud bundle locally without uploading")
+		fmt.Println("nsgo-cloud play --submit --app ID [--tag TAG --commit SHA] [project]    Publish a version tag from your own runner using nsgo publish")
 		fmt.Println("nsgo-cloud review <build-id>    Check the last verified store status")
 		fmt.Println("nsgo-cloud resubmit <build-id> --notes <file> [--video <file>] --confirm    Replace review notes for the rejected iOS build and resubmit it")
 		fmt.Println("nsgo-cloud upload <build-id>    Upload an iOS candidate to Apple without submitting for review")
 		fmt.Println("nsgo-cloud package [project]     Build a signed package without submitting it")
 		return nil
+	}
+	if args[0] == "play" {
+		return playCommand(ctx, args[1:])
 	}
 	if args[0] == "review" || args[0] == "resubmit" {
 		return reviewCommand(ctx, args)
@@ -224,11 +229,11 @@ func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir,
 		return nil
 	}
 	in.Commit = p.Commit
-	if action == "connect" && !p.Automatic {
+	if action == "connect" && target == "ios" && !p.Automatic {
 		if !p.PublishingAvailable {
 			return errors.New("automatic store submission is currently unavailable")
 		}
-		in.Publish, err = grant(ctx, target, p.Identifier)
+		in.Publish, err = grant(ctx, p.Identifier)
 		if err != nil {
 			return err
 		}
@@ -253,20 +258,33 @@ func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir,
 		return errors.New("signing is not ready")
 	}
 	if action == "connect" {
+		if target == "android_arm64" && !p.Automatic {
+			fmt.Println("Android signing ready. Run nsgo-cloud play on your own release runner. Play credentials stay there.")
+			return nil
+		}
 		if !p.Automatic {
 			return errors.New("automatic release was not enabled")
 		}
 		fmt.Println("Connected. A version tag will start the release.")
 		return nil
 	}
+	result, err := startPackage(ctx, c, w, in, p)
+	if err != nil {
+		return err
+	}
+	return receivePackage(ctx, c, result, p.Commit)
+}
+
+func startPackage(ctx context.Context, c *cloudapi.Client, w string, in cloudapi.ProjectRequest, p cloudapi.Project) (cloudapi.BuildDetail, error) {
+	target := in.Target
 	b := cloudapi.StartBuild{ExpectedCommit: p.Commit, RepositoryID: in.RepositoryID, AppDir: p.Directory, Ref: "refs/tags/" + p.Tag, Target: target, Channel: "store", Pool: p.Pool, Signing: cloudapi.SigningRequired}
 	key := fmt.Sprintf("package-%x", sha256.Sum256([]byte(strings.Join([]string{w, in.RepositoryID, target, p.Tag, p.Commit}, "\n"))))
 	result, err := c.StartBuild(ctx, w, b, key)
 	if err != nil {
-		return err
+		return result, err
 	}
 	fmt.Printf("Build %s  %s  %s\n", result.ID, result.CommitSHA, result.Status)
-	return receivePackage(ctx, c, result, p.Commit)
+	return result, nil
 }
 
 func storeTargets(action, choice string) ([]string, error) {

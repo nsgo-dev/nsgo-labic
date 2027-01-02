@@ -4,41 +4,22 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
+	"github.com/nsgo-dev/nsgo-labic/internal/publish"
 	"github.com/nsgo-dev/nsgo-labic/internal/signing"
 )
 
 func availableProfiles(ctx context.Context) ([][]byte, error) {
-	type profile struct {
-		Attributes struct {
-			ProfileContent []byte
-			ExpirationDate string
-		}
+	key, err := appleKey()
+	if err != nil {
+		return nil, err
 	}
-	var list struct{ Data []profile }
-	// The App Store Connect CLI reads its own authorization from the OS keychain.
-	cmd := exec.CommandContext(ctx, "asc", "profiles", "list", "--profile-type", "IOS_APP_STORE", "--profile-state", "ACTIVE", "--paginate", "--output", "json")
-	cmd.Dir = os.TempDir()
-	data, err := cmd.Output()
-	if err != nil || json.Unmarshal(data, &list) != nil {
-		return nil, errors.New("authorize App Store Connect for this app")
-	}
-	slices.SortStableFunc(list.Data, func(a, b profile) int {
-		return strings.Compare(b.Attributes.ExpirationDate, a.Attributes.ExpirationDate)
-	})
-	var files [][]byte
-	for _, item := range list.Data {
-		files = append(files, item.Attributes.ProfileContent)
-	}
-	return files, nil
+	return publish.SigningProfiles(ctx, key)
 }
 
 func appleSigning(ctx context.Context, p cloudapi.Project) (*cloudapi.AppleSigning, error) {
@@ -96,31 +77,6 @@ func matchProfiles(bundles map[string]string, files [][]byte) (*cloudapi.AppleSi
 		}
 	}
 	return nil, nil, errors.New("no shared App Store signing identity for the app and its extensions")
-}
-
-func grant(ctx context.Context, target, bundle string) (*cloudapi.StoreGrant, error) {
-	read := func(name string) ([]byte, error) {
-		v := os.Getenv(name)
-		if v == "" {
-			return nil, errors.New("authorize the store to publish this app")
-		}
-		if strings.HasPrefix(v, "{") || strings.HasPrefix(v, "-----BEGIN") {
-			return []byte(v), nil
-		}
-		return os.ReadFile(v)
-	}
-	if target == "android_arm64" {
-		key, err := read("NSGO_PLAY_SERVICE_ACCOUNT")
-		return &cloudapi.StoreGrant{Key: key}, err
-	}
-	if os.Getenv("NSGO_APP_STORE_KEY") == "" {
-		return authorizeStore(ctx, bundle)
-	}
-	key, err := read("NSGO_APP_STORE_KEY")
-	if err != nil {
-		return nil, err
-	}
-	return storeGrant(os.Getenv("NSGO_APP_STORE_KEY_ID"), os.Getenv("NSGO_APP_STORE_ISSUER"), key, "en-US")
 }
 
 func androidSigning() (*cloudapi.UploadKey, error) {

@@ -5,30 +5,23 @@ import (
 	"testing"
 )
 
-func TestSelectASCKey(t *testing.T) {
-	a := ascIdentity{ID: "A", Issuer: "team", File: "/keys/a.p8"}
-	b := ascIdentity{ID: "B", Issuer: "team", File: "/keys/b.p8"}
-	for _, tt := range []struct {
-		primary ascIdentity
-		entries []ascIdentity
-		ok      bool
-	}{
-		{a, nil, true}, {ascIdentity{}, []ascIdentity{a}, true}, {a, []ascIdentity{a}, true}, {a, []ascIdentity{a, b}, false}, {b, nil, false}, {b, []ascIdentity{a}, false}, {ascIdentity{}, nil, false},
-	} {
-		got, err := selectASCKey("A", tt.primary, tt.entries)
-		if (err == nil) != tt.ok || tt.ok && got != a {
-			t.Fatal("unexpected account selection")
-		}
+func TestAppleKeyRequiresExplicitSelection(t *testing.T) {
+	for _, name := range []string{"NSGO_APP_STORE_KEY_ID", "NSGO_APP_STORE_ISSUER", "NSGO_APP_STORE_KEY"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "")
+			if _, err := appleKey(); err == nil {
+				t.Fatal("accepted incomplete authorization")
+			}
+		})
 	}
 }
-
 func TestAuthorizedApp(t *testing.T) {
 	id := os.Getenv("NSGO_TEST_APP_ID")
 	if id == "" {
 		t.Skip("requires App Store Connect authorization")
 	}
-	locale, err := authorizedApp(t.Context(), id)
-	if err != nil || locale == "" {
+	g, err := grant(t.Context(), id)
+	if err != nil || g.Locale == "" || len(g.Key) == 0 {
 		t.Fatal("could not read the authorized app")
 	}
 }
