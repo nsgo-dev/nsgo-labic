@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,26 +43,38 @@ func TestPrepareStores(t *testing.T) {
 			a := store.BuildArtifact{StorageKey: "package", Name: "notes" + ext, Size: int64(data.Len()), SHA256: fmt.Sprintf("%x", sha256.Sum256(data.Bytes())), ExpiresAt: time.Now().Add(time.Hour)}
 			tr := store.BuildTrigger{Target: target, Pattern: "v*", StoreApp: "dev.example.notes"}
 			auth := Authorization{Locale: "en-US", Notes: "Updates for {version}"}
-			prepare := func(arts ...store.BuildArtifact) ([]string, error) {
+			prepare := func(arts ...store.BuildArtifact) (*submission, error) {
 				return prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), arts, tr, "v1.2.3", auth, "")
 			}
-			args, err := prepare(a)
+			plan, err := prepare(a)
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"supply", "--version_name", playName("1.2.3", a.SHA256), "--track", "production", "--release_status", "completed", "--changes_not_sent_for_review", "false", "--rescue_changes_not_sent_for_review"}
+			args := plan.uploadArgs()
+			want := []string{"-target", "android", "-release-name", playName("1.2.3", a.SHA256), "-track", "production", "-json"}
 			if target == "ios" {
-				candidate := func(number string) ([]string, error) {
+				if plan.number != "5" || plan.version != "1.2.3" {
+					t.Fatal("wrong signed identity")
+				}
+				notes, err := os.ReadFile(filepath.Join(plan.dir, "notes.txt"))
+				if err != nil || string(notes) != "Updates for 1.2.3" {
+					t.Fatalf("notes %q: %v", notes, err)
+				}
+				if !slices.Contains(plan.reviewArgs(), "en-US=notes.txt") || !slices.Contains(plan.reviewArgs(), "5") || !slices.Contains(plan.prepareArgs(), "-prepare-review") {
+					t.Fatal("review configuration missing")
+				}
+				candidate := func(number string) (*submission, error) {
 					return prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, tr, "v1.2.3", auth, number)
 				}
 				if _, err := candidate("4"); err == nil {
 					t.Fatal("wrong candidate build")
 				}
 				upload, err := candidate("5")
-				if err != nil || upload[0] != "pilot" || upload[1] != "upload" || !slices.Contains(upload, "--skip_submission") || slices.Contains(upload, "--submit_for_review") || slices.Contains(upload, "--automatic_release") {
-					t.Fatalf("unexpected candidate arguments %v %v", upload, err)
+				if err != nil || !slices.Equal(upload.uploadArgs(), []string{"ios", "-submit=false", "-json", upload.file}) || !upload.uploadOnly {
+					t.Fatal("unexpected candidate")
 				}
-				want = []string{"deliver", "--automatic_release", "true", "--submit_for_review", "--ipa"}
+				want = []string{"ios", "-submit=false", "-json", plan.file}
+
 			}
 			for _, v := range want {
 				if !slices.Contains(args, v) {
@@ -86,5 +99,44 @@ func TestPrepareStores(t *testing.T) {
 				t.Fatal("accepted a corrupt package")
 			}
 		})
+	}
+}
+
+func TestStoreReceipts(t *testing.T) {
+	p := submission{app: "dev.example.notes", releaseName: "1.0 (abc)"}
+	var r uploadReceipt
+	if err := json.Unmarshal([]byte(`{"ok":true,"schema_version":1,"action":"upload","command":"publish android","google_play":{"package":"dev.example.notes","track":"production","status":"completed","release_name":"1.0 (abc)","version_code":7,"committed":true}}`), &r); err != nil || !p.validReceipt(r) {
+		t.Fatal("production receipt", err)
+	}
+	for _, mutate := range []func(*uploadReceipt){
+		func(r *uploadReceipt) { r.Play.Package = "dev.example.other" },
+		func(r *uploadReceipt) { r.Play.Committed = false },
+		func(r *uploadReceipt) { r.Play.Track = "internal" },
+		func(r *uploadReceipt) { r.Play.Held = true },
+		func(r *uploadReceipt) { r.Play.Release = "other" },
+		func(r *uploadReceipt) { r.DryRun = true },
+	} {
+		bad := r
+		mutate(&bad)
+		if p.validReceipt(bad) {
+			t.Fatal("invalid production receipt accepted")
+		}
+	}
+	p.number = "7"
+	p.version = "1.0"
+	if err := json.Unmarshal([]byte(`{"ok":true,"schema_version":1,"action":"upload","command":"publish ios","app_store":{"bundle_id":"dev.example.notes","platform":"IOS","version":"1.0","build_number":"7","build_id":"b7","processing_state":"VALID"}}`), &r); err != nil || !p.validReceipt(r) {
+		t.Fatal("Apple receipt", err)
+	}
+	r.AppStore.State = "PROCESSING"
+	if p.validReceipt(r) {
+		t.Fatal("accepted unprocessed build")
+	}
+	var plan applePlan
+	if err := json.Unmarshal([]byte(`{"app_id":"dev.example.notes","version":"1.0","stores":[{"store":"appstore","platform":"IOS","bundle_id":"dev.example.notes","steps":[{"id":"appstore.upload","action":"reuse","resource_id":"b7"},{"id":"appstore.attach_build","action":"unchanged","resource_id":"b7"}]}]}`), &plan); err != nil || !p.attached(plan, "b7") || p.attached(plan, "b8") {
+		t.Fatal("build association", err)
+	}
+	plan.Stores[0].Steps[1].Resource = "b8"
+	if p.attached(plan, "b7") {
+		t.Fatal("accepted different attached build")
 	}
 }
