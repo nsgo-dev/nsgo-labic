@@ -53,6 +53,7 @@ kernel. Do not use it for builds from more than one customer.
 | `LABIC_BUILD_ARTIFACT_DIR` | - | Directory for packages. Required, but unused, with [object storage](#package-storage) |
 | `LABIC_BUILD_SITE` | - | `preview` or `public` shows the [product site](#product-site) |
 | `LABIC_BUILD_APPLE` | `waitlist` | Whether you build for Apple systems: `off`, `waitlist` or `on`, see [Apple targets](#apple-targets) |
+| `LABIC_BUILD_APPLE_ON_LINUX` | | IDs of the workspaces whose Apple targets build [on Linux](#apple-targets-on-linux), separated by spaces |
 | `LABIC_BUILD_DEMO` | `false` | `true` lets a `preview` site run with the docker launcher, over http, or without support address, terms and privacy policy |
 | `LABIC_BUILD_COMMIT_STATUS` | `false` | Shows build results on GitHub commits |
 | `LABIC_SMTP_ADDRESS`, `LABIC_SMTP_USERNAME`, `LABIC_SMTP_PASSWORD`, `LABIC_MAIL_FROM` | - | The mail server and the sender of [notifications](#notifications). All four or none |
@@ -472,6 +473,10 @@ control plane, so the pages cannot differ from what builds are charged.
 | `on` | Sell Mac minutes in the paid plans | Need a paid plan, and a [build host](build-hosts.md) of yours with macOS |
 
 A Mac that an Enterprise customer connects builds that customer's Apple targets with every value.
+
+### Apple targets on Linux
+
+NSGo from [nsgo#7692](https://github.com/nsgo-dev/nsgo/issues/7692) on builds and signs macOS, iOS and tvOS packages without a Mac. `LABIC_BUILD_APPLE_ON_LINUX` tries this for single workspaces: their Apple targets, except watchOS, run on the platform's Linux machines, at the price of Linux, with every value of `LABIC_BUILD_APPLE`. An app that requires an older NSGo fails there, as does one with widgets or other parts that only Xcode compiles. Apple's stores refuse iOS and tvOS packages made this way, so they are for direct downloads: an IPA needs an ad hoc profile that lists the devices.
 
 ## A server for packages only
 

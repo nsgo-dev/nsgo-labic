@@ -39,6 +39,8 @@ type Builds struct {
 	Site string
 	// Apple is AppleOff, AppleWaitlist or AppleOn: whether the platform builds for Apple systems. A customer's own Macs do so in any case.
 	Apple string
+	// AppleOnLinux holds the IDs of the workspaces whose macOS, iOS and tvOS targets the platform builds on its Linux machines, with every value of Apple.
+	AppleOnLinux []int64
 	// TermsVersion names the current terms and privacy policy. People accept it when they sign in and when they buy something, and again when it changes. Empty asks for nothing.
 	TermsVersion string
 	// CommitStatus shows results on GitHub commits.
@@ -316,6 +318,13 @@ func loadBuilds(getenv func(string) string, cfg Config) (Builds, error) {
 	case AppleOff, AppleWaitlist, AppleOn:
 	default:
 		return Builds{}, fmt.Errorf("LABIC_BUILD_APPLE must be off, waitlist or on, got %q", b.Apple)
+	}
+	for _, value := range strings.Fields(getenv("LABIC_BUILD_APPLE_ON_LINUX")) {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || id <= 0 {
+			return Builds{}, fmt.Errorf("LABIC_BUILD_APPLE_ON_LINUX must be IDs of workspaces, separated by spaces, got %q", value)
+		}
+		b.AppleOnLinux = append(b.AppleOnLinux, id)
 	}
 	if b.TermsVersion != "" {
 		if !termsVersion.MatchString(b.TermsVersion) {

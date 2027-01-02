@@ -8,6 +8,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo-labic/internal/buildhost"
 	"github.com/nsgo-dev/nsgo-labic/internal/config"
+	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
 // Only the setting offers Macs of the platform. A registered Mac host does not.
@@ -81,5 +82,30 @@ func TestOwnMacsBuildDuringTheWaitlist(t *testing.T) {
 	}
 	if build := h.startTarget(t, url.Values{"target": {"ios"}, "pool": {"self"}}); build.Target != "ios" {
 		t.Fatalf("build = %+v", build)
+	}
+}
+
+// A workspace on the list builds Apple targets on the platform's Linux machines at their price, and its own Macs stay its own.
+func TestListedWorkspacesBuildAppleTargetsOnLinux(t *testing.T) {
+	h := buildHarnessWith(t, "", "enterprise", func(b *config.Builds) { b.Apple = config.AppleWaitlist })
+	refused := func(target string) {
+		t.Helper()
+		if resp := h.postForm(t, "/builds", h.form(t, url.Values{"target": {target}})); resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("%s on the platform = %d", target, resp.StatusCode)
+		}
+	}
+	refused("ios")
+	h.app.cfg.Builds.AppleOnLinux = []int64{h.workspaceID}
+	for _, target := range []string{"ios", "tvos", "macos_universal"} {
+		if build := h.startTarget(t, url.Values{"target": {target}}); build.HostOS != store.OSLinux || build.CreditsPerMinute != 1 {
+			t.Fatalf("%s runs on %s for %d credits a minute", target, build.HostOS, build.CreditsPerMinute)
+		}
+	}
+	refused("watchos")
+	if resp := h.postForm(t, "/workspace/hosts", url.Values{"csrf": {h.cookie(t, csrfCookie)}, "name": {"office-mac"}, "os": {"macos"}}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("add a host = %d", resp.StatusCode)
+	}
+	if build := h.startTarget(t, url.Values{"target": {"ios"}, "pool": {"self"}}); build.HostOS != store.OSMacOS {
+		t.Fatalf("a build on an own Mac runs on %s", build.HostOS)
 	}
 }

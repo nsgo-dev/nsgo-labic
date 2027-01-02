@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"io"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -127,6 +128,58 @@ func TestPrepareSigning(t *testing.T) {
 			}
 			if strings.Contains(logs.String(), "p12-password") {
 				t.Error("the log shows a password")
+			}
+		})
+	}
+}
+
+// Where there is no keychain, nsgo takes the certificates from files that variables name.
+func TestPrepareSigningWithoutKeychain(t *testing.T) {
+	const developerID = "Developer ID Application: Example (TEAM123456)"
+	distribution := certificate(t, signing.Distribution, "Apple Distribution: Example (TEAM123456)")
+	installer := certificate(t, signing.Installer, "3rd Party Mac Developer Installer: Example (TEAM123456)")
+	profile := func(name string) signing.Credential {
+		return signing.Credential{Kind: signing.AppleProfile, Name: name, File: []byte("profile")}
+	}
+	app := []string{"NSGO_APPLE_CERTIFICATE=DIR/distribution.p12", "NSGO_APPLE_CERTIFICATE_PASSWORD=p12-password"}
+	for _, tc := range []struct {
+		name, target, channel string
+		credentials           []signing.Credential
+		args, env             []string
+	}{
+		{"ios", "ios", "", []signing.Credential{distribution, profile("ios")}, []string{"-profile", "DIR/ios.mobileprovision"}, app},
+		{"developer id", "macos_universal", "", []signing.Credential{certificate(t, signing.DeveloperID, developerID)}, []string{"-sign", developerID},
+			[]string{"NSGO_APPLE_CERTIFICATE=DIR/developer_id.p12", "NSGO_APPLE_CERTIFICATE_PASSWORD=p12-password"}},
+		{"mac store", "macos_universal", "store", []signing.Credential{distribution, installer, profile("macos")}, []string{"-macos-profile", "DIR/macos.provisionprofile"},
+			append(slices.Clone(app), "NSGO_APPLE_INSTALLER_CERTIFICATE=DIR/installer.p12", "NSGO_APPLE_INSTALLER_CERTIFICATE_PASSWORD=p12-password")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			work := t.TempDir()
+			setup, err := (&Runner{WorkDir: work}).prepareSigning(t.Context(), Spec{Target: tc.target, Channel: tc.channel, Signing: tc.credentials}, nil, io.Discard)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer setup.close()
+			dir := filepath.Join(work, "signing")
+			clean := func(values []string) (out []string) {
+				for _, value := range values {
+					out = append(out, strings.ReplaceAll(filepath.ToSlash(value), filepath.ToSlash(dir), "DIR"))
+				}
+				return out
+			}
+			if !slices.Equal(clean(setup.args), tc.args) || !slices.Equal(clean(setup.env), tc.env) {
+				t.Fatalf("args = %q, env = %q", clean(setup.args), clean(setup.env))
+			}
+			for _, entry := range setup.env {
+				if name, path, _ := strings.Cut(entry, "="); !strings.HasSuffix(name, "_PASSWORD") {
+					file, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, _, _, err := pkcs12.DecodeChain(file, "p12-password"); err != nil {
+						t.Errorf("%s: %v", name, err)
+					}
+				}
 			}
 		})
 	}

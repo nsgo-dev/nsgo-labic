@@ -131,8 +131,22 @@ func (r *Runner) prepareSigning(ctx context.Context, spec Spec, env []string, lo
 	if len(certificates) == 0 {
 		return setup, nil
 	}
-	if err := r.openKeychain(ctx, setup, dir, certificates, env); err != nil {
-		return setup, err
+	files := map[string]string{}
+	for _, c := range certificates {
+		file, err := signing.KeychainFile(c)
+		if err != nil {
+			return setup, errors.New("an Apple certificate could not be read")
+		}
+		if files[c.Name], err = write(c.Name+".p12", file); err != nil {
+			return setup, err
+		}
+	}
+	if r.Security != "" {
+		if err := r.openKeychain(ctx, setup, dir, certificates, files, env); err != nil {
+			return setup, err
+		}
+	} else {
+		setup.env = append(setup.env, certificateEnv(certificates, files)...)
 	}
 	if developerID != "" {
 		setup.args = append(setup.args, "-sign", developerID)
@@ -150,21 +164,26 @@ func (r *Runner) prepareSigning(ctx context.Context, spec Spec, env []string, lo
 	if !hasProfile && (target != "macos" || hasInstaller) {
 		setup.fetchProfiles = true
 		setup.fetchEnv = []string{"NSGO_APP_STORE_KEY=" + apiKeyPath, "NSGO_APP_STORE_KEY_ID=" + apiKey.KeyID, "NSGO_APP_STORE_ISSUER=" + apiKey.Issuer}
-		for _, c := range certificates {
-			name := "NSGO_APPLE_CERTIFICATE"
-			if c.Name == signing.Installer {
-				name = "NSGO_APPLE_INSTALLER_CERTIFICATE"
-			}
-			path := filepath.Join(dir, c.Name+".p12")
-			setup.fetchEnv = append(setup.fetchEnv, name+"="+path, name+"_PASSWORD="+c.Password)
-		}
+		setup.fetchEnv = append(setup.fetchEnv, certificateEnv(certificates, files)...)
 	}
 	return setup, nil
 }
 
+// certificateEnv tells nsgo where the files of the certificates are, by their names.
+func certificateEnv(certificates []signing.Credential, files map[string]string) (env []string) {
+	for _, c := range certificates {
+		name := "NSGO_APPLE_CERTIFICATE"
+		if c.Name == signing.Installer {
+			name = "NSGO_APPLE_INSTALLER_CERTIFICATE"
+		}
+		env = append(env, name+"="+files[c.Name], name+"_PASSWORD="+c.Password)
+	}
+	return env
+}
+
 // openKeychain puts the certificates into a new keychain that only this build
 // uses. The keychain is deleted after the build.
-func (r *Runner) openKeychain(ctx context.Context, setup *signSetup, dir string, certificates []signing.Credential, env []string) error {
+func (r *Runner) openKeychain(ctx context.Context, setup *signSetup, dir string, certificates []signing.Credential, files map[string]string, env []string) error {
 	home := ""
 	for _, entry := range env {
 		if value, ok := strings.CutPrefix(entry, "HOME="); ok {
@@ -209,15 +228,7 @@ func (r *Runner) openKeychain(ctx context.Context, setup *signSetup, dir string,
 		{"unlock-keychain", "-p", password, keychain},
 	}
 	for _, c := range certificates {
-		file, err := signing.KeychainFile(c)
-		if err != nil {
-			return errors.New("an Apple certificate could not be read")
-		}
-		path := filepath.Join(dir, c.Name+".p12")
-		if err := os.WriteFile(path, file, 0o600); err != nil {
-			return err
-		}
-		steps = append(steps, []string{"import", path, "-k", keychain, "-f", "pkcs12", "-P", c.Password, "-T", "/usr/bin/codesign", "-T", "/usr/bin/productbuild"})
+		steps = append(steps, []string{"import", files[c.Name], "-k", keychain, "-f", "pkcs12", "-P", c.Password, "-T", "/usr/bin/codesign", "-T", "/usr/bin/productbuild"})
 	}
 	// The partition list lets Apple's tools use the keys without a prompt.
 	steps = append(steps, []string{"set-key-partition-list", "-S", "apple-tool:,apple:", "-s", "-k", password, keychain}, list)

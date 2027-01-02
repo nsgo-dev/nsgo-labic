@@ -112,7 +112,7 @@ func (s *Server) targetGrid(ctx context.Context, workspace store.Membership, che
 			}
 			if cell.Platform {
 				cell.Rate = 1
-				if rate, ok := s.cfg.RateForOS(known.OS); ok && rate > 0 {
+				if rate, ok := s.cfg.RateForOS(s.platformOS(known, workspace.ID)); ok && rate > 0 {
 					cell.Rate = rate
 				}
 				system.Rate = cell.Rate

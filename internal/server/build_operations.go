@@ -331,7 +331,7 @@ func (s *Server) buildTargets(ctx context.Context, workspace store.Membership) (
 	targets := []cloudapi.Target{}
 	for _, target := range allBuildTargets {
 		pools := []cloudapi.Pool{}
-		if platform[target.OS] {
+		if platform[s.platformOS(target, workspace.ID)] {
 			pools = append(pools, cloudapi.PoolPlatform)
 		}
 		if own[target.OS] {
@@ -540,22 +540,26 @@ func (s *Server) startBuilds(ctx context.Context, workspace store.Workspace, rep
 	}
 	for i := range builds {
 		target, ok := lookupTarget(builds[i].Target)
+		hostOS := target.OS
+		if build.Pool == store.PoolPlatform {
+			hostOS = s.platformOS(target, workspace.ID)
+		}
 		var refusal *cloudapi.Error
 		switch {
-		case target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !s.sellsApple():
+		case hostOS == store.OSMacOS && build.Pool == store.PoolPlatform && !s.sellsApple():
 			refusal = s.appleClosed()
-		case target.OS == store.OSMacOS && build.Pool == store.PoolPlatform && !plan.Apple:
+		case hostOS == store.OSMacOS && build.Pool == store.PoolPlatform && !plan.Apple:
 			refusal = refuseField(cloudapi.CodeApplePlanRequired, "target", "Apple targets need a paid plan.")
-		case !ok || (build.Pool == store.PoolPlatform && !platform[target.OS]) || (build.Pool == store.PoolSelf && !own[target.OS]):
+		case !ok || (build.Pool == store.PoolPlatform && !platform[hostOS]) || (build.Pool == store.PoolSelf && !own[hostOS]):
 			refusal = refuseField(cloudapi.CodeTargetUnavailable, "target", "No build machines for that target are available.")
 		}
 		if refusal != nil {
 			return refused(forTarget(refusal, builds[i].Target, len(builds)))
 		}
-		builds[i].HostOS = target.OS
+		builds[i].HostOS = hostOS
 		builds[i].CreditsPerMinute = 0 // A workspace's own hosts cost no credits.
 		if build.Pool == store.PoolPlatform {
-			if builds[i].CreditsPerMinute, ok = s.cfg.RateForOS(target.OS); !ok || builds[i].CreditsPerMinute <= 0 {
+			if builds[i].CreditsPerMinute, ok = s.cfg.RateForOS(hostOS); !ok || builds[i].CreditsPerMinute <= 0 {
 				builds[i].CreditsPerMinute = 1
 			}
 		}
