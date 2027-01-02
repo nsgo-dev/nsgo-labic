@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
 func correctionItem(items appleList, versionID string) (appleResource, error) {
@@ -19,7 +21,8 @@ func correctionItem(items appleList, versionID string) (appleResource, error) {
 }
 
 // CorrectReview updates only the review notes of the exact selected binary. Never replace the build or create a new submission on a partial failure.
-func CorrectReview(ctx context.Context, auth Authorization, app, version, number, notes string) (string, error) {
+func CorrectReview(ctx context.Context, auth Authorization, app, version, number string, request cloudapi.ReviewCorrection, transfer *cloudapi.VideoTransfer) (string, error) {
+	notes := request.Notes
 	if strings.TrimSpace(notes) == "" || utf8.RuneCountInString(notes) > 4000 {
 		return "", errReceipt
 	}
@@ -60,6 +63,19 @@ func CorrectReview(ctx context.Context, auth Authorization, app, version, number
 	var detail appleItem
 	if err = c.get(ctx, "appStoreVersions/"+url.PathEscape(v.ID)+"/appStoreReviewDetail", url.Values{"fields[appStoreReviewDetails]": {"notes"}}, &detail); err != nil || detail.Data.ID == "" {
 		return "", errReceipt
+	}
+	if request.Video != nil {
+		result, err := c.video(ctx, detail.Data.ID, *request.Video)
+		if err != nil {
+			return "", err
+		}
+		if request.Video.Phase != "" {
+			*transfer = result
+			return "", nil
+		}
+		if result.State != "COMPLETE" {
+			return "", errReceipt
+		}
 	}
 	if detail.Data.Attributes.Notes != notes {
 		updated, err := c.patch(ctx, "appStoreReviewDetails", detail.Data.ID, map[string]any{"notes": notes})

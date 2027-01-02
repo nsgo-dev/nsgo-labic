@@ -101,3 +101,9 @@ func (p *Postgres) SaveReview(ctx context.Context, a ReviewTask, state string) e
 	}
 	return err
 }
+
+// EndVideoStep releases this request's lock. The next step checks ownership and the current store version again.
+func (p *Postgres) EndVideoStep(ctx context.Context, a ReviewTask) error {
+	_, err := p.pool.Exec(ctx, `update store_submissions set correction_until=now() where build_id=$1 and check_after=$2`, a.BuildID, a.lease)
+	return err
+}

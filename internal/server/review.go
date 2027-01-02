@@ -124,10 +124,26 @@ func (s *Server) correctReview(ctx context.Context, caller apiCaller, ws store.M
 	if err != nil {
 		return out, denied
 	}
-	s.auditWorkspace(ctx, ws.ID, b.CreatedBy, "store_correction_requested", buildSubject(b.ID))
-	state, err := publish.CorrectReview(work, auth, a.Trigger.StoreApp, a.Version, a.Identity, in.Correction.Notes)
+	video := in.Correction.Video
+	if video != nil && video.Phase != "" {
+		defer func() {
+			save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			defer cancel()
+			if e := db.EndVideoStep(save, a); e != nil {
+				slog.WarnContext(save, "video step lease will expire", "build", a.BuildID)
+			}
+		}()
+	} else {
+		s.auditWorkspace(ctx, ws.ID, b.CreatedBy, "store_correction_requested", buildSubject(b.ID))
+	}
+	var result cloudapi.VideoTransfer
+	state, err := publish.CorrectReview(work, auth, a.Trigger.StoreApp, a.Version, a.Identity, *in.Correction, &result)
 	if err != nil {
 		return out, denied
+	}
+	if video != nil && video.Phase != "" {
+		out.Transfer = &result
+		return out, nil
 	}
 	save, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()

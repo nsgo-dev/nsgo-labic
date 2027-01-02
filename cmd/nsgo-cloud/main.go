@@ -100,7 +100,7 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println("nsgo-cloud connect [--store apple|play|both] [project]     Authorize automatic store releases on version tags")
 		fmt.Println("nsgo-cloud status [--store apple|play|both] [project]      Check a project without making changes")
 		fmt.Println("nsgo-cloud review <build-id>    Check the last verified store status")
-		fmt.Println("nsgo-cloud resubmit <build-id> --notes <file> --confirm    Replace review notes for the rejected iOS build and resubmit it")
+		fmt.Println("nsgo-cloud resubmit <build-id> --notes <file> [--video <file>] --confirm    Replace review notes for the rejected iOS build and resubmit it")
 		fmt.Println("nsgo-cloud upload <build-id>    Upload an iOS candidate to Apple without submitting for review")
 		fmt.Println("nsgo-cloud package [project]     Build a signed package without submitting it")
 		return nil

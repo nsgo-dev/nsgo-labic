@@ -18,8 +18,8 @@ func reviewCommand(ctx context.Context, args []string) error {
 	}
 	var notes string
 	if args[0] == "resubmit" {
-		if len(args) != 5 || args[2] != "--notes" || args[4] != "--confirm" {
-			return errors.New("use nsgo-cloud resubmit <build-id> --notes <file> --confirm")
+		if (len(args) != 5 && len(args) != 7) || args[2] != "--notes" || args[len(args)-1] != "--confirm" || len(args) == 7 && args[4] != "--video" {
+			return errors.New("use nsgo-cloud resubmit <build-id> --notes <file> [--video <file>] --confirm")
 		}
 		info, err := os.Lstat(args[3])
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 16000 {
@@ -57,7 +57,13 @@ func reviewCommand(ctx context.Context, args []string) error {
 	if b.Target != "ios" || b.Review != "rejected" || b.CommitSHA == "" {
 		return errors.New("only an iOS rejection with the same binary can be resubmitted")
 	}
-	out, err := c.ConnectProject(ctx, b.Workspace, cloudapi.ProjectRequest{Target: b.Target, Commit: b.CommitSHA, Correction: &cloudapi.ReviewCorrection{Build: b.ID, Notes: notes, Confirm: true}})
+	in := cloudapi.ProjectRequest{Target: b.Target, Commit: b.CommitSHA, Correction: &cloudapi.ReviewCorrection{Build: b.ID, Notes: notes, Confirm: true}}
+	if len(args) == 7 {
+		if err := attachVideo(ctx, c, b.Workspace, in, args[5]); err != nil {
+			return err
+		}
+	}
+	out, err := c.ConnectProject(ctx, b.Workspace, in)
 	if err != nil {
 		return err
 	}

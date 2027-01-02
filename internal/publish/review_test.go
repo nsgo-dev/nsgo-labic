@@ -1,9 +1,12 @@
 package publish
 
 import (
+	"strings"
 	"testing"
 
 	android "google.golang.org/api/androidpublisher/v3"
+
+	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 )
 
 func TestAppleReviewIdentity(t *testing.T) {
@@ -78,5 +81,32 @@ func TestCorrectionRequiresSingleRejectedVersion(t *testing.T) {
 	list.Data[0].Attributes.State = "ACCEPTED"
 	if _, err := correctionItem(list, "selected"); err == nil {
 		t.Fatal("accepted item may not be resolved")
+	}
+}
+
+func TestVideoReceipt(t *testing.T) {
+	v := cloudapi.ReviewVideo{Extension: ".mp4", Size: 24, Checksum: strings.Repeat("a", 32)}
+	var a reviewAsset
+	a.ID = "attached"
+	a.Attributes.FileName = "previous.mov"
+	a.Attributes.FileSize = v.Size
+	a.Attributes.SourceFileChecksum = v.Checksum
+	a.Attributes.AssetDeliveryState.State = "COMPLETE"
+	if existing, e := matchVideo([]reviewAsset{a}, v); e != nil || existing.ID != a.ID {
+		t.Fatal("lost an already uploaded review attachment", e)
+	}
+	a.Attributes.FileName, _ = fileName(v)
+	a.Attributes.SourceFileChecksum = ""
+	if _, e := matchVideo([]reviewAsset{a}, v); e == nil {
+		t.Fatal("missing checksum")
+	}
+	a.Attributes.SourceFileChecksum = strings.Repeat("b", 32)
+	if _, e := matchVideo([]reviewAsset{a}, v); e == nil {
+		t.Fatal("checksum mismatch")
+	}
+	a.Attributes.AssetDeliveryState.State = "AWAITING_UPLOAD"
+	a.Attributes.SourceFileChecksum = ""
+	if _, e := matchVideo([]reviewAsset{a, a}, v); e == nil {
+		t.Fatal("ambiguous upload")
 	}
 }
