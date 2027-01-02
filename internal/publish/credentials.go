@@ -50,7 +50,7 @@ func Open(ctx context.Context, vault *secretbox.Vault, t store.BuildTrigger) (Au
 	return a, err
 }
 
-// NormalizeKey only admits service-account credentials. In particular, never pass external-account commands or user-supplied token endpoints to fastlane.
+// NormalizeKey only admits service-account credentials. In particular, never pass external-account commands or user-supplied token endpoints to nsgo publish.
 func NormalizeKey(target string, data []byte) (json.RawMessage, error) {
 	switch target {
 	case "ios":

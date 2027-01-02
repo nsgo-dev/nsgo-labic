@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +23,31 @@ import (
 	"github.com/nsgo-dev/nsgo-labic/internal/store"
 )
 
+// Check CLI features before claiming a single-use release lease.
+func checkPublisher(ctx context.Context, tool, target string) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	required := map[string][]string{"preflight": {"-scanners", "-json"}, "-target android": {"-release-name", "-changes-not-sent-for-review", "-json"}}
+	if target == "ios" {
+		required = map[string][]string{"ios": {"-submit", "-json"}, "release": {"-prepare-review", "-json"}, "review": {"-whats-new", "-build"}, "status": {"-json"}}
+	}
+	for sub, flags := range required {
+		args := append([]string{"publish"}, strings.Fields(sub)...)
+		cmd := exec.CommandContext(ctx, tool, append(args, "-h")...)
+		cmd.Env = []string{"LANG=en_US.UTF-8", "CI=true"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("cannot check nsgo publish %s", sub)
+		}
+		for _, flag := range flags {
+			if !slices.Contains(strings.Fields(string(out)), flag) {
+				return fmt.Errorf("nsgo publish %s requires %s support", sub, flag)
+			}
+		}
+	}
+	return nil
+}
+
 // runPublisher runs separately from the HTTP server and disposable build machines. The Apple worker needs Xcode. Remote workers use a dedicated token and never open the database.
 func runPublisher(args []string) error {
 	if len(args) < 1 || (args[0] != "ios" && args[0] != "android_arm64") {
@@ -30,16 +57,14 @@ func runPublisher(args []string) error {
 	if target == "ios" && runtime.GOOS != "darwin" {
 		return errors.New("the App Store publisher requires a Mac with Xcode")
 	}
-	tool, err := exec.LookPath("fastlane")
-	if err != nil {
-		return fmt.Errorf("install fastlane %s: %w", publish.FastlaneVersion, err)
+	tool, err := exec.LookPath("nsgo")
+	if err != nil || !filepath.IsAbs(tool) {
+		return errors.New("install nsgo on a trusted absolute PATH")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	check := exec.CommandContext(ctx, tool, "_"+publish.FastlaneVersion+"_", "--version")
-	check.Env = append(os.Environ(), "FASTLANE_SKIP_UPDATE_CHECK=1", "FASTLANE_OPT_OUT_USAGE=1", "CI=true")
-	if out, err := check.Output(); err != nil || !strings.Contains(string(out), publish.FastlaneVersion) {
-		return fmt.Errorf("fastlane %s is required", publish.FastlaneVersion)
+	if err := checkPublisher(ctx, tool, target); err != nil {
+		return err
 	}
 	if len(args) > 1 {
 		fs := flag.NewFlagSet("publish", flag.ContinueOnError)

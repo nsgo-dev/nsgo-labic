@@ -11,7 +11,7 @@ import (
 
 func TestPublisherTransport(t *testing.T) {
 	ctx := context.Background()
-	w := Worker{URL: "http://cloud.example", Token: strings.Repeat("x", 64), Target: "ios", App: "dev.example.notes", Tool: "fastlane"}
+	w := Worker{URL: "http://cloud.example", Token: strings.Repeat("x", 64), Target: "ios", App: "dev.example.notes", Tool: "nsgo"}
 	if w.Serve(ctx, true) == nil {
 		t.Fatal("accepted cleartext control plane")
 	}
