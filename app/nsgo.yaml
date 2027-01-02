@@ -17,6 +17,8 @@ build:
 apple:
   push: true
   info:
+    # Its only encryption is standard HTTPS.
+    ITSAppUsesNonExemptEncryption: false
     NSCameraUsageDescription: Scans the code that signs you in.
     NSLocalNetworkUsageDescription: Connects to an NSGo Cloud server on your network.
 
