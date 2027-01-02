@@ -31,7 +31,7 @@ type Runner struct {
 	// Command is the nsgo executable, and Go the go command.
 	Command string
 	Go      string
-	// Security is the macOS security executable.
+	// Security is the macOS security executable. It is empty on other systems, where nsgo signs with the files of the certificates.
 	Security string
 	// Caches is the directory of the image with modules, compiled packages and nsgo's downloads, or empty.
 	Caches string

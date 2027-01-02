@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 
 	"github.com/nsgo-dev/nsgo-labic/internal/buildrunner"
@@ -41,8 +42,10 @@ func main() {
 		WorkDir:     filepath.Join(work, "build"),
 		Command:     "nsgo",
 		Go:          "go",
-		Security:    "/usr/bin/security",
 		Version:     version,
+	}
+	if runtime.GOOS == "darwin" {
+		runner.Security = "/usr/bin/security"
 	}
 	if info, err := os.Stat(imageCaches); err == nil && info.IsDir() {
 		runner.Caches = imageCaches

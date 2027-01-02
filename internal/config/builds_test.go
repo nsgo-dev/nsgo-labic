@@ -154,6 +154,7 @@ func TestBuildsConfig(t *testing.T) {
 		"http terms":               {"LABIC_TERMS_URL": "http://example.com/terms"},
 		"privacy without a host":   {"LABIC_PRIVACY_URL": "https:///privacy"},
 		"unknown Apple state":      {"LABIC_BUILD_APPLE": "yes"},
+		"workspace by name":        {"LABIC_BUILD_APPLE_ON_LINUX": "1 example"},
 		"operator by name":         {"LABIC_OPERATOR_GITHUB_IDS": "7 alice"},
 		"client without a version": {"LABIC_BUILD_MINIMUM_CLIENTS": "ios"},
 		"unknown jobs state":       {"LABIC_JOBS_ENABLED": "no"},

@@ -59,6 +59,15 @@ func lookupTarget(id string) (buildTarget, bool) {
 	return allBuildTargets[at], true
 }
 
+// platformOS returns the system of the platform's machines that build the target for the workspace.
+func (s *Server) platformOS(target buildTarget, workspaceID int64) string {
+	// What watchOS apps need is compiled from Swift, which takes a Mac.
+	if target.OS == store.OSMacOS && target.ID != "watchos" && slices.Contains(s.cfg.Builds.AppleOnLinux, workspaceID) {
+		return store.OSLinux
+	}
+	return target.OS
+}
+
 // offeredTargets returns the systems that the platform and the workspace's own
 // hosts can build on. A host counts while it is registered: builds wait for a
 // host that is offline for a moment.
