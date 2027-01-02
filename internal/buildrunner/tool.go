@@ -20,6 +20,7 @@ const (
 // goMod is what "go mod edit -json" prints, as far as it decides which nsgo
 // builds the app.
 type goMod struct {
+	Module  struct{ Path string }
 	Require []struct{ Path, Version string }
 	Replace []struct {
 		Old, New struct{ Path, Version string }
@@ -76,11 +77,17 @@ func (r *Runner) appNSGo(ctx context.Context, dir string, env []string, logs io.
 	}
 	// The line is "nsgo v0.8.0", with a note after it when go.mod pins another version.
 	installed, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(version), "nsgo "), " ")
+	command := []string{r.Command}
+	if mod.Module.Path == nsgoModule {
+		// The examples in NSGo's own repository are built with the nsgo of the same commit. nsgo does not hand over to it there.
+		fmt.Fprintln(logs, "This is NSGo's own repository, so the nsgo of this commit is compiled first")
+		command = []string{r.Go, "run", nsgoTool}
+		return command, r.nsgo(ctx, command, dir, env, logs, "version")
+	}
 	required, err := chooseNSGo(mod, installed)
 	if err != nil {
 		return nil, err
 	}
-	command := []string{r.Command}
 	if required != "" {
 		fmt.Fprintf(logs, "go.mod requires NSGo %s and this machine has %s, so that version of nsgo is compiled first\n", required, installed)
 		command = []string{r.Go, "run", nsgoTool + "@" + required}

@@ -139,7 +139,7 @@ func appFiles(goMod string) map[string]string {
 func TestBuildUsesTheVersionOfTheApp(t *testing.T) {
 	require := func(version string) string { return "require " + nsgoModule + " " + version + "\n" }
 	const tool = "\ntool " + nsgoTool + "\n"
-	for name, tc := range map[string]struct{ goMod, want, not, reason string }{
+	for name, tc := range map[string]struct{ module, goMod, want, not, reason string }{
 		"same version":  {goMod: require("v0.8.0"), want: "nsgo v0.8.0", not: "go run"},
 		"other version": {goMod: require("v0.7.0"), want: "go run " + nsgoTool + "@v0.7.0 build -target linux_x64"},
 		"other version, in the log": {goMod: require("v0.7.0"),
@@ -149,12 +149,16 @@ func TestBuildUsesTheVersionOfTheApp(t *testing.T) {
 		"replaced": {goMod: require("v0.7.0") + "\nreplace " + nsgoModule + " => ../nsgo\n",
 			reason: `run "go get -tool ` + nsgoTool + `@v0.7.0"`},
 		"replaced tool":    {goMod: require("v0.7.0") + "\nreplace " + nsgoModule + " => ../nsgo\n" + tool, want: "nsgo v0.8.0", not: "go run"},
+		"NSGo itself":      {module: nsgoModule, goMod: tool, want: "go run " + nsgoTool + " build -target linux_x64", not: "nsgo v0.8.0"},
 		"without a go.mod": {reason: "read the app's go.mod"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := appFiles(tc.goMod)
 			if tc.goMod == "" {
 				delete(files, "go.mod")
+			}
+			if tc.module != "" {
+				files["go.mod"] = strings.Replace(files["go.mod"], "example.com/app", tc.module, 1)
 			}
 			result, log := runBuild(t, files, makePackage)
 			if result.Succeeded != (tc.reason == "") || !strings.Contains(result.Reason, tc.reason) {
