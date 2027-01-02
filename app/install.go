@@ -18,6 +18,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/mobile"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/updater"
 
 	"github.com/nsgo-dev/nsgo-labic/app/locales"
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
@@ -28,9 +29,9 @@ var (
 	errLink     = errors.New("the package link is not safe to use")
 )
 
-// installable reports whether this device can install a package of the build itself. A package for a store is signed for the store, and other systems install from the browser.
+// installable reports whether this device can install a package of the build itself. A package for a store is signed for the store, and other systems install from the browser, as does a copy of the app from Google Play, whose build leaves out the permission.
 func installable(cx *core.Scope, b cloudapi.Build, p cloudapi.Package) bool {
-	return core.Untracked(cx, cx.Env().OS) == core.OSAndroid && b.Target == "android_arm64" && b.Channel == "" && strings.HasSuffix(strings.ToLower(p.Name), ".apk")
+	return updater.CapabilityOf(cx).Managed != updater.ManagedStore && core.Untracked(cx, cx.Env().OS) == core.OSAndroid && b.Target == "android_arm64" && b.Channel == "" && strings.HasSuffix(strings.ToLower(p.Name), ".apk")
 }
 
 type installPhase int

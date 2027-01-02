@@ -1,0 +1,3 @@
+- Try the demo: start a build, approve one, read a log and cancel one that runs.
+- With an account: sign in through the browser or with a code from the Devices page, turn on notifications under Settings, and check that pressing one opens its build.
+- Open a link to one of your builds on cloud.nsgo.dev: it opens in the app.

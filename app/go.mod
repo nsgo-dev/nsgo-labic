@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
-	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270101172755-3aed3fa0fdb4
+	github.com/nsgo-dev/nsgo v0.8.1-nightly.20270101.0.20270102010314-3ed497a2f1a3
 	github.com/nsgo-dev/nsgo-labic v0.0.0
 )
 

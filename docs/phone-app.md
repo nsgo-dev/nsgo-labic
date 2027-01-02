@@ -29,6 +29,13 @@ Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the mai
 2. Sign in, open **Devices** and create a code.
 3. In a development build of the app, enter the address of the server, choose **Use a code**, and scan the QR code or type the code.
 
+## Releasing it
+
+Raise `version` in `app/nsgo.yaml` first: neither store takes the same one twice. Run everything in `app/`, and keep keys and passwords out of the repository.
+
+- **TestFlight**: `go tool nsgo build -target ios -channel store`, then `go tool nsgo publish ios -group Internal -uses-non-exempt-encryption=false PACKAGE`. Both take an App Store Connect API key from `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`. The server's APNs key is for production, so only these builds get notifications. `store/` holds what testers read and the groups. Once the build was tried, `go tool nsgo publish ios -uploaded -testflight store/testflight.yaml -group "Public beta" PACKAGE` sends the same one to Beta App Review. Pass the reviewer's contact in a private copy of `store/` with `-listings`, never in the repository.
+- **Google Play**: `go tool nsgo build -target android -channel store -keystore FILE` writes the App Bundle, with the upload key's passwords in `NSGO_KEYSTORE_PASSWORD` and `NSGO_KEY_PASSWORD`. Google signs what people install, so the certificate the server names for the site's links is the one in the Play Console, not the upload key's.
+
 ## Files
 
 | File | Holds |
@@ -52,7 +59,7 @@ Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the mai
 - Nothing is queued offline. Buttons that change something are off, and the last lists stay readable with their age.
 - When the answer to a new or repeated build is lost, every press sends the same `Idempotency-Key` until the server answers it, so a second build cannot start while the page is open.
 - What the app saves belongs to one account. Signing out erases it, and signing in as someone else does too. Logs stay in memory.
-- A package reaches Android's installer only when its size and SHA-256 are what the server described. iOS opens the build in the browser.
+- A package reaches Android's installer only when its size and SHA-256 are what the server described. iOS opens the build in the browser, and so does the copy from Google Play: `REQUEST_INSTALL_PACKAGES` is under `direct_permissions` in `nsgo.yaml`, which a build for the store leaves out.
 - The server hears where messages go only after the person turned one on and the system allowed notifications. The keys that open messages on Android are in the system's secure store. Signing out ends the registration and deletes them.
 - Deleting the account says first what goes and what stays, then asks. When the answer is lost, a sign-in that no longer works means that the account is gone.
 - Status 401 leads to the sign-in and back to the same build. Status 426 leaves only the saved builds to read.
@@ -63,4 +70,3 @@ Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the mai
 
 - On Android with NSGo 0.8.0 the system tab bar follows the phone's light or dark mode, not the app's own setting.
 - The app has no pages yet for members, invitations, the audit log, the signing pause and operators, which the server answers.
-- `nsgo.yaml` asks for `REQUEST_INSTALL_PACKAGES`, which Google Play accepts only from apps whose purpose needs it. NSGo cannot leave a permission out of one store's build yet, so decide this before a Play release.

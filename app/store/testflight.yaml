@@ -1,0 +1,7 @@
+version: 1
+groups:
+  - name: Internal
+    internal: true
+  # Its builds go through Beta App Review. The public link is turned on in App Store Connect.
+  - name: Public beta
+    public_link: false
