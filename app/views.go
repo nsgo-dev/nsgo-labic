@@ -38,6 +38,9 @@ func group(cx *core.Scope, rows ...core.Node) ui.FormSection {
 // mainButton makes a page's most important buttons as wide as the page.
 var mainButton = core.Style{Width: core.Pct(100)}
 
+// centered is for the texts of a view that centers them. Without the limit such a text is as wide as its longest word, and a long one, as the name of a server, leaves the window at both sides.
+var centered = core.Style{TextAlign: core.TextAlignCenter, MaxWidth: core.Pct(100)}
+
 func background(cx *core.Scope) func() core.Style {
 	colors := ui.ColorsOf(cx)
 	return func() core.Style { return core.Style{Background: colors.Background()} }
@@ -136,7 +139,7 @@ type message struct {
 }
 
 func (e message) Render(*core.Scope) core.Node {
-	middle := core.Style{TextAlign: core.TextAlignCenter}
+	middle := centered
 	children := []core.Node{glyph(e.symbol, e.icon, 52, core.ColorTextMuted), core.Text{Content: e.title, Role: core.RoleHeader, Style: core.Style{FontSize: 22, LineHeight: 28, FontWeight: ui.Bold, Margin: core.Edges{Top: 14}}.Merge(middle)}}
 	if e.body != "" {
 		children = append(children, core.Text{Content: e.body, Style: core.Style{FontSize: 17, LineHeight: 22, Color: core.ColorTextMuted, Margin: core.Edges{Top: 3}}.Merge(middle)})

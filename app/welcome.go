@@ -96,7 +96,7 @@ const signInRoom core.Points = 160
 func (s *signIn) first(cx *core.Scope) base.NavPage {
 	m := locales.For(cx)
 	idle := func() bool { return s.step.Get() == stepIdle }
-	middle := core.Style{TextAlign: core.TextAlignCenter}
+	middle := centered
 	// The mark stands a little above the middle, higher on short screens.
 	above := func() core.Style {
 		return core.Style{Height: core.Pt(cx.Env().Window().Height * 0.2)}
@@ -314,7 +314,7 @@ func (s *signIn) serverPage(cx *core.Scope, back func()) base.NavPage {
 func (s *signIn) pairPage(cx *core.Scope, back func()) base.NavPage {
 	m := locales.For(cx)
 	busy := func() bool { return s.step.Get() != stepIdle }
-	middle := core.Style{TextAlign: core.TextAlignCenter}
+	middle := centered
 	enter := func(variant ui.ButtonVariant) core.Node {
 		return ui.Button{Text: m.SignIn(), Variant: variant, Size: ui.SizeLarge, TestID: "pair-submit", Style: mainButton, Busy: busy, Disabled: func() bool { return strings.TrimSpace(s.code.Get()) == "" }, OnPress: func() { s.pair(s.code.GetUntracked()) }}
 	}
