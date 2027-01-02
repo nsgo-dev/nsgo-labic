@@ -382,6 +382,18 @@ func TestStorePackageIsNotInstalled(t *testing.T) {
 	}
 }
 
+// TestGooglePlayInstallsFromTheBrowser runs the copy that Google Play installed, whose build may not ask the system to install packages.
+func TestGooglePlayInstallsFromTheBrowser(t *testing.T) {
+	h := start(t, setup{os: core.OSAndroid, options: []nsgotest.Option{nsgotest.UpdaterState(core.UpdaterState{Managed: core.UpdaterStore, Store: "com.android.vending"})}})
+	h.openBuild("2")
+	id := h.packageID(0)
+	h.Press("id:web-" + id)
+	h.until("the browser opens", func() bool { return len(h.OpenedURLs) == 1 })
+	if h.OpenedURLs[0] != defaultServer+"/builds/b2" || h.Exists("id:install-"+id) {
+		t.Errorf("opened %v", h.OpenedURLs)
+	}
+}
+
 // TestLiveLogComesBack opens a running build whose log does not answer at first. The page says so, and shows the lines once they are there.
 func TestLiveLogComesBack(t *testing.T) {
 	h := start(t, setup{})

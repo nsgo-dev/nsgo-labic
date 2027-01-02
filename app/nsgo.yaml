@@ -21,7 +21,9 @@ apple:
     NSLocalNetworkUsageDescription: Connects to an NSGo Cloud server on your network.
 
 android:
-  permissions: [CAMERA, POST_NOTIFICATIONS, REQUEST_INSTALL_PACKAGES]
+  permissions: [CAMERA, POST_NOTIFICATIONS]
+  # Google Play accepts this one only from apps whose purpose is to install others.
+  direct_permissions: [REQUEST_INSTALL_PACKAGES]
   push: unifiedpush
   # The public half of the server's LABIC_WEB_PUSH_KEY.
   fcm: {vapid: BPSEzYwIebQ0FaNOv2ogdcwrjq4dDKUQjbpGQ85uwhZCfotBKiSrixb2wW7f6lkeFPDWLU1KMHEG1Wo8GfnEeM8, endpoint: https://fcm.googleapis.com/fcm/send/}
