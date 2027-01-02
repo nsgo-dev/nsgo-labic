@@ -529,7 +529,7 @@ The [runbook](runbook.md#replace-a-key) has the steps for the other keys.
   package.
 - A build that finds no free machine within 6 hours ends without a charge.
 - A build gets its commit with Git, with submodules and files in Git LFS, up to 8 GiB together with Git's own copy. It reads other private repositories only when an [admin allowed them](cloud/security.md#private-code-from-other-repositories), up to 20 for each repository. Repositories on other servers than GitHub are read only when they are public and use https.
-- The machine runs the NSGo version that the app's `go.mod` requires. When the image has another one, the build compiles it first, from the caches of the image if that is `NSGO_EARLIER_VERSION` of `deploy/versions.env`. NSGo 0.6.0 is the oldest supported version, the first with `nsgo sign`, and the control plane refuses a build with an older one.
+- The machine runs the NSGo version that the app's `go.mod` requires. When the image has another one, the build compiles it first, from the caches of the image if that is `NSGO_EARLIER_VERSION` of `deploy/versions.env`. NSGo 0.6.0 is the oldest supported version, the first with `nsgo sign`, and the control plane refuses a build with an older one. An example in NSGo's own repository is built with the nsgo of the same commit.
 - A build may upload 50 files of up to 1 GiB each, and 1 GiB in total on the free plan or 5 GiB on a paid one. The packages of a workspace and their downloads have [limits](#package-storage) too.
 - The control plane and the build runner speak one version of their protocol. A runner of another version is refused with a message, so [update both together](deploy.md#upgrade).
 - The newest 20,000 log lines are kept.
