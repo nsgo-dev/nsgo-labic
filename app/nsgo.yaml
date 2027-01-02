@@ -1,6 +1,6 @@
 name: NSGo Cloud
 id: dev.nsgo.cloud
-version: 0.1.0
+version: 0.1.1
 
 # The browser hands a sign-in back through this scheme.
 url_schemes: [dev.nsgo.cloud]

@@ -15,7 +15,7 @@ go tool nsgo check
 go tool nsgo test
 ```
 
-**Try a demo** on the first page needs no server, account or network. Builds started there run through their states in half a minute.
+**Try a demo** on the first page needs no server, account or network. Builds started there run through their states in half a minute. It has everything an account has except what opens the website: its notifications come from the app itself, and turning on those for approvals has someone else start a release. The stores review the app with it.
 
 Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the main screens in every language, light and dark, to `.nsgo/test/screenshots/`. On Android with NSGo 0.8.0 it stops at the builds list: presses in a list under the system header land one header too high there. Without a device it checks the same walk and saves nothing. After a change of `locales/*.yaml`, `go tool nsgo i18n` writes the catalog again.
 

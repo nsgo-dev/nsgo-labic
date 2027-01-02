@@ -39,6 +39,10 @@ func (d *deletion) page(cx *core.Scope, back func()) base.NavPage {
 		fact("creditcard.fill", lucide.CreditCard, m.DeleteCredits(), m.DeleteCreditsBody()),
 	)
 	facts.Footer = m.DeleteForever()
+	var export core.Node
+	if !d.s.s.demo {
+		export = group(cx, ui.FormRow{Icon: lucide.Compass, Symbol: "safari", IconVariant: ui.FormRowIconPlain, Title: m.DeleteExport(), TestID: "delete-export", Accessory: ui.FormRowAccessoryExternal, OnPress: func() { d.s.browse("/workspace") }})
+	}
 	return page{title: m.DeleteAccount(), testID: "delete-page", back: back}.scrolling(cx, nil, nil,
 		core.Show{When: func() bool { return d.failed.Get() != nil }, Then: func(*core.Scope) core.Node {
 			return trouble("delete-problem", func() string {
@@ -49,7 +53,7 @@ func (d *deletion) page(cx *core.Scope, back func()) base.NavPage {
 			})
 		}},
 		facts,
-		group(cx, ui.FormRow{Icon: lucide.Compass, Symbol: "safari", IconVariant: ui.FormRowIconPlain, Title: m.DeleteExport(), TestID: "delete-export", Accessory: ui.FormRowAccessoryExternal, OnPress: func() { d.s.browse("/workspace") }}),
+		export,
 		group(cx, ui.FormRow{Title: m.DeleteAccount(), Variant: ui.FormRowDanger, TestID: "delete-account", OnPress: d.confirm,
 			Control:  core.Show{When: d.busy.Get, Then: func(*core.Scope) core.Node { return busySign("") }},
 			Disabled: func() bool { return d.busy.Get() || !d.s.online() }}),
