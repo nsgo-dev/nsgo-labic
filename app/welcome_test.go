@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -195,6 +196,32 @@ func TestPairWithTypedCode(t *testing.T) {
 	h.Type("id:pair-code", strings.ToLower(strings.ReplaceAll(h.cloud.PairingCode(), "-", " ")))
 	h.Press("id:pair-submit")
 	h.wait("id:builds-page")
+}
+
+// TestPairWithLongServerName has a server whose name is a word wider than the window.
+func TestPairWithLongServerName(t *testing.T) {
+	const name = "continuous-integration.internal-builds.engineering.example.com"
+	h := start(t, setup{signedOut: true, size: core.Size{Width: 375, Height: 667}, scale: 2, storage: map[string]string{"server": persisted("https://" + name)}})
+	h.Press("id:pair")
+	h.wait("id:pair-page")
+	h.Advance(400 * time.Millisecond)
+	found := false
+	var look func(n *nsgotest.LayoutNode)
+	look = func(n *nsgotest.LayoutNode) {
+		if n.View.Kind == nsgotest.KindText && strings.Contains(n.View.Text, name) && !n.Hidden {
+			found = true
+			if left, right := n.Frame.Origin.X, n.Frame.Origin.X+n.Frame.Size.Width; left < 0 || right > 375 {
+				t.Errorf("%q goes from %v to %v", n.View.Text, left, right)
+			}
+		}
+		for _, child := range n.Children {
+			look(child)
+		}
+	}
+	look(h.LayoutTree())
+	if !found {
+		t.Error("the page does not name the server")
+	}
 }
 
 func TestPairByScanning(t *testing.T) {
