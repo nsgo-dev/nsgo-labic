@@ -76,6 +76,9 @@ type session struct {
 	account
 	client *cloudapi.Client
 	demo   bool
+	// told are the events that the demo shows notifications of, and ask has someone start a build that needs an approval. Only the demo has them.
+	told *core.Signal[[]string]
+	ask  func()
 	// deleting says that the server was asked to delete the account and may have done so.
 	deleting bool
 }
@@ -253,6 +256,8 @@ func (a *app) clear() {
 		a.silence()
 		a.eraseCache()
 		go cleanPackages(packageDir(a.cx), time.Now())
+	} else {
+		a.cx.CloseNotifications()
 	}
 	a.target = ""
 	a.tab.Reset()

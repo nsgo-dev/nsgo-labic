@@ -236,6 +236,14 @@ func (a *app) want(id string, events []string) {
 
 // tell changes what the server tells this phone.
 func (a *app) tell(s *session, events []string, then func(error)) {
+	if s.demo {
+		asks := slices.Contains(events, cloudapi.EventApprovalNeeded) && !slices.Contains(s.told.GetUntracked(), cloudapi.EventApprovalNeeded)
+		s.told.Set(events)
+		if asks {
+			go s.ask()
+		}
+		return
+	}
 	id := core.Untracked(a.cx, func() string { return wantedIn(a.cx.Storage()).ID })
 	if id == "" {
 		id = rand.Text()
@@ -277,7 +285,7 @@ func (a *app) silence() {
 // pressed opens the build of a notification, once its account shows.
 func (a *app) pressed(notice string) {
 	build, ok := cloudapi.BuildOfNotice(notice)
-	if s := a.session.GetUntracked(); !ok || s != nil && s.demo {
+	if !ok {
 		return
 	}
 	a.showBuild(build)
@@ -285,7 +293,7 @@ func (a *app) pressed(notice string) {
 
 // messages are the settings of what this phone is told while the app is closed. They show where the server can reach the phone.
 func (s *shell) messages(cx *core.Scope) core.Node {
-	if s.s.demo || !mobile.PushSupported() {
+	if !mobile.PushSupported() {
 		return nil
 	}
 	m := locales.For(cx)
@@ -293,7 +301,12 @@ func (s *shell) messages(cx *core.Scope) core.Node {
 	if core.Untracked(cx, cx.Env().OS) == core.OSIOS {
 		platform = "ios"
 	}
-	events := func() []string { return wantedIn(cx.Storage()).Events }
+	events := func() []string {
+		if s.s.demo {
+			return s.s.told.Get()
+		}
+		return wantedIn(cx.Storage()).Events
+	}
 	// asking is the event whose switch waits for the person to answer the system. It looks on until then, so that it goes back when they refuse.
 	asking := core.NewSignal(cx, "")
 	// barred says that the system keeps the app from showing notifications.

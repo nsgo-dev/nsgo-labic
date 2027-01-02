@@ -2,9 +2,14 @@ package main
 
 import (
 	"fmt"
+	"log"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+
+	"github.com/nsgo-dev/nsgo-labic/app/locales"
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
 	"github.com/nsgo-dev/nsgo-labic/cloudapi/sandbox"
 )
@@ -14,23 +19,71 @@ func (a *app) openDemo() {
 	started, began := a.cx.WallTime(), time.Now()
 	cloud := demoCloud(func() time.Time { return started.Add(time.Since(began)) })
 	step, done := a.demoStep, a.ctx.Done()
-	cloud.OnStart = func(b cloudapi.Build) { playBuild(cloud, b, step, done) }
-	acc := account{Server: defaultServer, Token: cloud.Token(cloudapi.AppScopes...), User: cloud.User}
-	a.open(&session{account: acc, demo: true, client: cloudapi.New(defaultServer, cloudapi.Options{Token: acc.Token, Name: clientName(a.cx), Transport: cloud.Transport()})})
+	device := core.Untracked(a.cx, a.cx.Env().DeviceName)
+	acc := account{Server: defaultServer, Token: cloud.SignIn(cloudapi.ClientApp, device, cloudapi.AppScopes...), User: cloud.User}
+	s := &session{account: acc, demo: true, client: cloudapi.New(defaultServer, cloudapi.Options{Token: acc.Token, Name: clientName(a.cx), Transport: cloud.Transport()}), told: core.NewSignalFunc(a.cx, nil, slices.Equal[[]string])}
+	cloud.OnStart = func(b cloudapi.Build) {
+		if playBuild(cloud, b, step, done) {
+			b.Status = cloudapi.BuildSucceeded
+			a.demoNotice(s, cloudapi.EventBuildEnded, b)
+		}
+	}
+	s.ask = func() {
+		select {
+		case <-done:
+		case <-time.After(2 * step):
+			a.cx.Post(func() {
+				// The workspace goes with the account.
+				if a.session.GetUntracked() != s || s.deleting {
+					return
+				}
+				b := demoRelease(cloud.Now())
+				b.ID = cloud.AddBuild(b)
+				a.demoNotice(s, cloudapi.EventApprovalNeeded, b.Build)
+			})
+		}
+	}
+	a.target = ""
+	a.open(s)
+}
+
+// demoNotice shows the notification that the server would send of a build, where the demo's settings ask for it.
+func (a *app) demoNotice(s *session, event string, b cloudapi.Build) {
+	a.cx.Post(func() {
+		if a.session.GetUntracked() != s || !slices.Contains(s.told.GetUntracked(), event) {
+			return
+		}
+		m := locales.For(a.cx)
+		n := core.Notification{ID: cloudapi.BuildNotice(b.ID), Title: repositoryName(b.Repository) + " · " + lookOf(m, b.Status).word, Body: targetName(b.Target) + " · " + b.Ref}
+		if err := a.cx.ShowNotification(n, nil); err != nil {
+			log.Print("show a notification of the demo: ", err)
+		}
+	})
+}
+
+// demoRelease is a build for a store that someone else started, which waits for an approval.
+func demoRelease(at time.Time) cloudapi.BuildDetail {
+	return cloudapi.BuildDetail{
+		Build:      cloudapi.Build{Workspace: "1", Repository: "acme/weather", Private: true, Ref: "v2.3.1", CommitSHA: "2f60b8ad95", Target: "ios", Channel: cloudapi.ChannelStore, Status: cloudapi.BuildAwaitingApproval, CreatedBy: "lin", CreatedAt: at, MaxMinutes: 30},
+		SignedWith: []string{"Apple certificate: Apple Distribution: Acme (7Q4XK2M9TD)", "Profile: iOS app: Weather App Store"},
+	}
 }
 
 // demoCloud returns a server with a team, a person's own workspace and builds in every state.
 func demoCloud(now func() time.Time) *sandbox.Server {
 	cloud := sandbox.New("ada")
-	cloud.Now = now
 	n := now()
+	cloud.PushPlatforms = []string{"ios", "android"}
+	cloud.Now = func() time.Time { return n.Add(-50 * time.Hour) }
+	cloud.SignIn(cloudapi.ClientCLI, "MacBook Pro", cloudapi.AppScopes...)
+	cloud.Now = now
 	month := time.Date(n.Year(), n.Month()+1, 1, 0, 0, 0, 0, time.UTC)
 	pools := []cloudapi.Pool{cloudapi.PoolPlatform}
 	target := func(id string, store bool) cloudapi.Target {
 		return cloudapi.Target{ID: id, Name: targetName(id), Store: store, Pools: pools}
 	}
 	cloud.AddWorkspace(cloudapi.Workspace{
-		StorePublishing: true, WorkspaceRef: cloudapi.WorkspaceRef{ID: "1", Name: "acme", Role: cloudapi.RoleDeveloper}, Plan: cloudapi.Plan{ID: "starter", Name: "Starter"},
+		StorePublishing: true, WorkspaceRef: cloudapi.WorkspaceRef{ID: "1", Name: "acme", Role: cloudapi.RoleAdmin}, Plan: cloudapi.Plan{ID: "starter", Name: "Starter"},
 		Usage: cloudapi.Usage{Builds: 41, IncludedBuilds: new(int64(150)), Credits: 268, IncludedCredits: new(int64(600)), Reserved: 60, ResetsAt: month},
 	}, []cloudapi.Repository{{ID: "11", FullName: "acme/notes", Private: true}, {ID: "12", FullName: "acme/weather", Private: true, StoreApps: []cloudapi.StoreApp{{Target: "ios", Identifier: "dev.acme.weather", Directory: "."}}}, {ID: "13", FullName: "acme/player"}},
 		[]cloudapi.Target{target("android_arm64", true), target("ios", true), target("macos_universal", true), target("windows_x64", true), target("linux_x64", false), target("web", false)})
@@ -80,6 +133,7 @@ func demoCloud(now func() time.Time) *sandbox.Server {
 	add(running, 3*time.Minute, 0, cloudapi.BuildDetail{}, demoLog(running, 2)...)
 	queued := cloudapi.Build{Number: 1285, Repository: "acme/player", Ref: "main", CommitSHA: "5b3a9c2d10", Target: "windows_x64", Status: cloudapi.BuildQueued, CreatedBy: "sam"}
 	add(queued, 40*time.Second, 0, cloudapi.BuildDetail{Reason: "Waiting for a free machine."})
+	cloud.AddBuild(demoRelease(n.Add(-20 * time.Second)))
 	return cloud
 }
 
@@ -112,8 +166,8 @@ func demoLog(b cloudapi.Build, stage int) []string {
 	return lines
 }
 
-// playBuild takes a build that someone started through its states, one step after another.
-func playBuild(cloud *sandbox.Server, b cloudapi.Build, step time.Duration, done <-chan struct{}) {
+// playBuild takes a build that someone started through its states, one step after another, and reports whether it got to the end.
+func playBuild(cloud *sandbox.Server, b cloudapi.Build, step time.Duration, done <-chan struct{}) bool {
 	wait := func() bool {
 		select {
 		case <-done:
@@ -124,14 +178,14 @@ func playBuild(cloud *sandbox.Server, b cloudapi.Build, step time.Duration, done
 	}
 	started := func(d *cloudapi.BuildDetail) { d.Status, d.StartedAt = cloudapi.BuildRunning, new(cloud.Now()) }
 	if !wait() || !cloud.UpdateBuild(b.ID, func(d *cloudapi.BuildDetail) { d.Status = cloudapi.BuildLaunching }) || !wait() || !cloud.UpdateBuild(b.ID, started) {
-		return
+		return false
 	}
 	for _, line := range demoLog(b, 3) {
 		if !wait() || !cloud.UpdateBuild(b.ID, nil, line) {
-			return
+			return false
 		}
 	}
-	cloud.UpdateBuild(b.ID, func(d *cloudapi.BuildDetail) {
+	return cloud.UpdateBuild(b.ID, func(d *cloudapi.BuildDetail) {
 		d.Status, d.FinishedAt = cloudapi.BuildSucceeded, new(cloud.Now())
 		d.BilledCredits = int64(d.FinishedAt.Sub(*d.StartedAt).Minutes()) + 1
 	})

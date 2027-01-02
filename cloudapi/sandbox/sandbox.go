@@ -39,7 +39,7 @@ type Server struct {
 	Meta cloudapi.Meta
 	// Now is the server's clock, time.Now when nil.
 	Now func() time.Time
-	// OnStart, when set, hears each build that a client starts, after the answer is ready.
+	// OnStart, when set, hears each build that a client starts or approves, after the answer is ready.
 	OnStart func(cloudapi.Build)
 	// PushPlatforms are those whose phones can ask for messages. None are sent.
 	PushPlatforms []string
@@ -197,7 +197,10 @@ func (s *Server) addBuild(b cloudapi.BuildDetail, mine bool, log []string) *buil
 		b.ID = s.nextID()
 	}
 	if b.Number == 0 {
-		b.Number = int64(len(s.builds) + 1)
+		for _, before := range s.builds {
+			b.Number = max(b.Number, before.Number)
+		}
+		b.Number++
 	}
 	added := &build{BuildDetail: b, mine: mine}
 	for _, w := range s.workspaces {
@@ -279,9 +282,14 @@ func (s *Server) PairingCode() string {
 
 // Token returns a token with the scopes, as if someone had signed in.
 func (s *Server) Token(scopes ...cloudapi.Scope) string {
+	return s.SignIn("test", "Test", scopes...)
+}
+
+// SignIn is Token for a client on a device that has a name.
+func (s *Server) SignIn(client, device string, scopes ...cloudapi.Scope) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.newToken("test", "Test", scopes).Token
+	return s.newToken(client, device, scopes).Token
 }
 
 // EndTokens revokes every token.
@@ -868,6 +876,9 @@ func (s *Server) decide(r *http.Request, t *token, mine func(*build) bool, chang
 func (s *Server) approve(r *http.Request, t *token) (any, error) {
 	return s.decide(r, t, func(b *build) bool { return b.ApprovedBy == s.User.Login }, func(b *build, _ cloudapi.Approval) {
 		b.Status, b.ApprovedBy, b.Reason = cloudapi.BuildQueued, s.User.Login, ""
+		if s.OnStart != nil {
+			go s.OnStart(b.Build)
+		}
 	})
 }
 

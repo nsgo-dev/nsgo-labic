@@ -38,26 +38,19 @@ func (s *shell) settingsTab(cx *core.Scope) core.Node {
 		if s.s.demo {
 			leave.Title, leave.OnPress = m.LeaveDemo(), s.a.signOut
 		}
-		last := group(cx, leave)
-		var links, remove core.Node
+		links := []core.Node{ui.FormRow{Icon: lucide.Smartphone, Symbol: "iphone", IconVariant: ui.FormRowIconPlain, Title: m.Devices(), TestID: "devices", OnPress: func() { stack.Push(route{Page: pageDevices}) }}}
 		if !s.s.demo {
-			links = group(cx,
-				ui.FormRow{Icon: lucide.Smartphone, Symbol: "iphone", IconVariant: ui.FormRowIconPlain, Title: m.Devices(), TestID: "devices", OnPress: func() { stack.Push(route{Page: pageDevices}) }},
-				ui.FormRow{Icon: lucide.Compass, Symbol: "safari", IconVariant: ui.FormRowIconPlain, Title: m.OpenWeb(), TestID: "settings-web", Accessory: ui.FormRowAccessoryExternal, OnPress: func() { s.browse("/") }},
-			)
-			gone := group(cx, ui.FormRow{Title: m.DeleteAccount(), TestID: "delete", OnPress: func() { stack.Push(route{Page: pageDelete}) }})
-			gone.Footer = version(m)
-			remove = gone
-		} else {
-			last.Footer = version(m)
+			links = append(links, ui.FormRow{Icon: lucide.Compass, Symbol: "safari", IconVariant: ui.FormRowIconPlain, Title: m.OpenWeb(), TestID: "settings-web", Accessory: ui.FormRowAccessoryExternal, OnPress: func() { s.browse("/") }})
 		}
+		remove := group(cx, ui.FormRow{Title: m.DeleteAccount(), TestID: "delete", OnPress: func() { stack.Push(route{Page: pageDelete}) }})
+		remove.Footer = version(m)
 		return page{title: m.Settings(), testID: "settings-page"}.scrolling(cx, nil, nil,
 			group(cx, ui.FormRow{Icon: lucide.CircleUserRound, Symbol: "person.crop.circle.fill", IconColor: core.ColorTextMuted, IconVariant: ui.FormRowIconPlain, Title: name, Detail: server, TestID: "account"}),
 			group(cx, ui.FormRow{Title: m.Usage(), Icon: lucide.Gauge, Symbol: "gauge.with.needle.fill", IconVariant: ui.FormRowIconPlain, TestID: "open-usage", OnPress: func() { stack.Push(route{Page: pageUsage}) }}),
-			links,
+			group(cx, links...),
 			s.messages(cx),
 			group(cx, languageRow(cx, s.a), appearanceRow(cx, s.a)),
-			last,
+			group(cx, leave),
 			remove,
 		)
 	})

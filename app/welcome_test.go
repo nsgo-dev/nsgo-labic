@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -247,6 +248,54 @@ func TestSecretsThatFail(t *testing.T) {
 	})
 	h.Answer(-1)
 	h.wait("id:builds-page")
+}
+
+// TestDemoHasWhatAnAccountHas goes through what store reviewers see of the app without an account.
+func TestDemoHasWhatAnAccountHas(t *testing.T) {
+	h := start(t, setup{signedOut: true, options: []nsgotest.Option{nsgotest.Push()}})
+	h.Press("id:demo")
+	h.openBuild("1286")
+	h.Press("id:approve")
+	h.Answer(1)
+	h.wait("id:build-page >> text:Succeeded")
+	if len(h.Notifications) != 0 {
+		t.Errorf("without asking for them, the demo shows %+v", h.Notifications)
+	}
+
+	h.settings()
+	h.Press("id:notify-ended")
+	h.Press("id:notify-approval")
+	h.until("someone asks for an approval", func() bool { return len(h.Notifications) == 1 })
+	if n := h.Notifications[0]; n.Title != "weather · Waiting for approval" || n.Body != "iOS · v2.3.1" {
+		t.Errorf("the phone shows %+v", n)
+	}
+	h.PressNotification(h.Notifications[0].ID)
+	h.wait("id:build-page >> id:approve")
+	h.Press("id:approve")
+	h.Answer(1)
+	h.until("its end is told", func() bool {
+		return slices.ContainsFunc(h.Notifications, func(n core.Notification) bool { return n.Title == "weather · Succeeded" })
+	})
+
+	h.settings()
+	h.Press("id:devices")
+	h.wait("id:devices-page >> text:MacBook Pro")
+	h.wait("id:devices-page >> text:Test phone")
+	h.Back()
+	h.Press("id:delete")
+	h.wait("id:delete-account")
+	if h.Exists("id:delete-export") || h.Exists("id:settings-web") {
+		t.Error("the demo offers pages of a server")
+	}
+	h.Press("id:delete-account")
+	h.Answer(1)
+	h.wait("id:welcome")
+	if len(h.net.requests) != 0 {
+		t.Errorf("the demo sent %s", h.net.requests[0].URL)
+	}
+	if len(h.Notifications) != 0 {
+		t.Errorf("the demo left %+v", h.Notifications)
+	}
 }
 
 func TestDemoNeedsNoNetwork(t *testing.T) {
