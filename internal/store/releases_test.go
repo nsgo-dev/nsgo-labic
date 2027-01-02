@@ -221,6 +221,19 @@ func TestPostgresCandidateUpload(t *testing.T) {
 		t.Fatal("concurrent resubmission", e)
 	}
 	must(st.SaveReview(ctx, correction, "waiting_for_review"))
+	stable, e := st.CreateBuild(ctx, Build{WorkspaceID: w.ID, UserID: u.ID, RepositoryGitHubID: 5, Repository: "org/app", AppDir: tr.AppDir, Target: tr.Target, Channel: tr.Channel, Pool: tr.Pool, HostOS: OSMacOS, Ref: "examples/app/v1.2.3", CommitSHA: "abc", RefKind: RefTag, SigningPolicy: tr.SigningPolicy, OnPush: true, TriggerID: tr.ID, DeliveryID: "formal", Publication: "pending"}, BuildLimits{Credits: -1, Builds: -1, MaxMinutes: 5}, MonthStart(now), now)
+	must(e)
+	must(st.SetBuildSigning(ctx, stable.ID, cloudapi.SigningSigned, nil))
+	_, _, e = st.FinishBuild(ctx, stable.ID, BuildSucceeded, "", now)
+	must(e)
+	if got, _, e := st.ClaimScopedPublication(ctx, tr); e != nil || got.ID != 0 {
+		t.Fatal("release tag would resubmit the reviewed candidate", e)
+	}
+	stable, e = st.BuildByID(ctx, w.ID, stable.ID)
+	must(e)
+	if stable.Publication != "duplicate" {
+		t.Fatal("missing duplicate receipt", stable.Publication)
+	}
 	if _, e = st.ReserveCorrection(ctx, b.ID, u.ID); !errors.Is(e, ErrConflict) {
 		t.Fatal("already waiting for review", e)
 	}

@@ -90,10 +90,12 @@ func (p *Postgres) SaveReview(ctx context.Context, a ReviewTask, state string) e
 		return ErrConflict
 	}
 	res, err := p.pool.Exec(ctx, `with eligible as (select b.id`+reviewFrom+` and b.id=$1 and t.id=$2 and s.check_after=$3 and s.check_after>now() and (s.store_identity='' or s.store_identity=$4) and t.publish_key=$6 for share of t),
- saved as (update store_submissions s set store_identity=$4,check_after=now()+case when $5='' then interval '15 minutes' else interval '4 minutes' end
+ saved as (update store_submissions s set store_identity=$4,
+ reviewed_tag=case when $5 in ('waiting_for_review','in_review','releasing','awaiting_release','released','superseded') then $7 else s.reviewed_tag end,
+ check_after=now()+case when $5='' then interval '15 minutes' else interval '4 minutes' end
  from eligible e where s.build_id=e.id and s.check_after=$3 returning s.build_id)
  update builds b set review_state=coalesce(nullif($5,''),b.review_state),review_checked_at=case when $5='' then b.review_checked_at else now() end
- from saved s where b.id=s.build_id`, a.BuildID, a.Trigger.ID, a.lease, a.Identity, state, a.Trigger.PublishKey)
+ from saved s where b.id=s.build_id`, a.BuildID, a.Trigger.ID, a.lease, a.Identity, state, a.Trigger.PublishKey, "v"+a.Version)
 	if err == nil && res.RowsAffected() != 1 {
 		return ErrConflict
 	}

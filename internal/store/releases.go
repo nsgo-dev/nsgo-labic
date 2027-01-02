@@ -98,7 +98,9 @@ func (p *Postgres) claimPublication(ctx context.Context, scope BuildTrigger, upl
 		}
 		state = "uploading"
 	} else if version := t.ReleaseVersion(b.Ref); !upload && authorized && b.OnPush && version != "" {
-		result, err := tx.Exec(ctx, `insert into store_submissions(workspace_id,target,store_app,version_tag,build_id) values ($1,$2,$3,$4,$5) on conflict do nothing`, b.WorkspaceID, b.Target, t.StoreApp, "v"+version, id)
+		result, err := tx.Exec(ctx, `insert into store_submissions(workspace_id,target,store_app,version_tag,build_id) select $1,$2,$3,$4,$5 where not exists (
+ select 1 from store_submissions where workspace_id=$1 and target=$2 and store_app=$3 and reviewed_tag=$4 and reviewed_tag<>''
+ ) on conflict do nothing`, b.WorkspaceID, b.Target, t.StoreApp, "v"+version, id)
 		if err != nil {
 			return Build{}, t, err
 		}
