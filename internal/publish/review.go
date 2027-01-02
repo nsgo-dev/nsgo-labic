@@ -89,7 +89,7 @@ func (c appleClient) request(ctx context.Context, method, path string, body io.R
 		return errors.New("App Store Connect unavailable")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && !(method==http.MethodPost && resp.StatusCode==http.StatusCreated) {
+	if resp.StatusCode != http.StatusOK && !(method == http.MethodPost && resp.StatusCode == http.StatusCreated) {
 		return fmt.Errorf("App Store Connect returned HTTP %d", resp.StatusCode)
 	}
 	if json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(dst) != nil {
