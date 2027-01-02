@@ -39,6 +39,12 @@ func (s *Server) apiConnectProject(r *http.Request, caller apiCaller, ws store.M
 		return nil, refuseField(cloudapi.CodeInvalidField, "commit", "Preview the project before authorizing it.")
 	}
 	ctx := r.Context()
+	if in.Correction != nil {
+		if in.UploadBuild != "" || in.Target != "ios" || in.RepositoryID != "" || in.AppDir != "" || in.Commit == "" || in.Publish != nil || in.Apple != nil || in.Android != nil || !in.Correction.Confirm || in.Correction.Build == "" || strings.TrimSpace(in.Correction.Notes) == "" || len([]rune(in.Correction.Notes)) > 4000 {
+			return nil, refuseField(cloudapi.CodeInvalidField, "correction", "Confirm a rejected build and provide its updated review notes.")
+		}
+		return s.correctReview(ctx, caller, ws, in)
+	}
 	if in.UploadBuild != "" {
 		if in.Target != "ios" || in.RepositoryID != "" || in.AppDir != "" || in.Commit == "" || in.Publish != nil || in.Apple != nil || in.Android != nil {
 			return nil, refuseField(cloudapi.CodeInvalidField, "upload_build", "Choose one iOS candidate.")

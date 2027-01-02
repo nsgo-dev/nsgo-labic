@@ -12,7 +12,7 @@
     {{if $rights.Retry}}<form method="post" action="/builds/{{$build.ID}}/retry"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn{{if and (ne $build.Status "succeeded") (not $build.Newer)}} primary{{end}}" type="submit" title="{{t "Builds the same commit with a new machine"}}">{{icon "rotate-ccw"}}{{t "Build again"}}</button></form>{{end}}
   </div>
 </div>
-{{if $machine.Publication}}<div class="note news">{{icon "git-commit-horizontal"}}<div><a href="/releases">{{if eq $machine.Target "ios"}}App Store{{else}}Google Play{{end}}</a> · {{if eq $machine.Status "succeeded"}}{{publication $machine.Publication}}{{else}}{{t "Waiting for a signed package"}}{{end}}</div></div>{{end}}
+{{if $machine.Publication}}<div class="note news">{{icon "git-commit-horizontal"}}<div><a href="/releases">{{if eq $machine.Target "ios"}}App Store{{else}}Google Play{{end}}</a> · {{if eq $machine.Status "succeeded"}}{{publication (or $machine.Review $machine.Publication)}}{{else}}{{t "Waiting for a signed package"}}{{end}}</div></div>{{end}}
 {{if $build.Form.Refused}}{{template "refusal" $build.Form}}{{end}}
 {{with $build.Workspace}}<div class="note news">{{icon "users"}}<div>{{rich "This build belongs to the workspace <b>{name}</b>." .}}</div></div>{{end}}
 {{if or (gt (len $build.Siblings) 1) $build.Extend}}{{template "siblings" $build}}{{end}}

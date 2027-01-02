@@ -302,22 +302,24 @@ type Build struct {
 	Number    int64  `json:"number"`
 	Workspace string `json:"workspace"`
 	// Repository is the full name, such as "acme/notes".
-	Repository    string       `json:"repository"`
-	Private       bool         `json:"private"`
-	Ref           string       `json:"ref"`
-	CommitSHA     string       `json:"commit_sha"`
-	Target        string       `json:"target"`
-	Channel       string       `json:"channel"`
-	Status        BuildStatus  `json:"status"`
-	CreatedBy     string       `json:"created_by"`
-	OnPush        bool         `json:"on_push"`
-	CreatedAt     time.Time    `json:"created_at"`
-	StartedAt     *time.Time   `json:"started_at"`
-	FinishedAt    *time.Time   `json:"finished_at"`
-	MaxMinutes    int64        `json:"max_minutes"`
-	BilledCredits int64        `json:"billed_credits"`
-	Signing       SigningState `json:"signing"`
-	Publication   string       `json:"publication,omitempty"`
+	Repository      string       `json:"repository"`
+	Private         bool         `json:"private"`
+	Ref             string       `json:"ref"`
+	CommitSHA       string       `json:"commit_sha"`
+	Target          string       `json:"target"`
+	Channel         string       `json:"channel"`
+	Status          BuildStatus  `json:"status"`
+	CreatedBy       string       `json:"created_by"`
+	OnPush          bool         `json:"on_push"`
+	CreatedAt       time.Time    `json:"created_at"`
+	StartedAt       *time.Time   `json:"started_at"`
+	FinishedAt      *time.Time   `json:"finished_at"`
+	MaxMinutes      int64        `json:"max_minutes"`
+	BilledCredits   int64        `json:"billed_credits"`
+	Signing         SigningState `json:"signing"`
+	Publication     string       `json:"publication,omitempty"`
+	Review          string       `json:"review,omitempty"`
+	ReviewCheckedAt *time.Time   `json:"review_checked_at,omitempty"`
 }
 
 // BuildDetail is a build with what its page shows.

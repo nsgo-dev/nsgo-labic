@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/x509"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/nsgo-dev/nsgo-labic/cloudapi"
@@ -75,5 +76,27 @@ func TestSetupConsent(t *testing.T) {
 		if got := setupConsent(tt.action, tt.err); got != tt.want {
 			t.Fatalf("%s: got %q, want %q", tt.action, got, tt.want)
 		}
+	}
+}
+
+func TestStoreTargets(t *testing.T) {
+	t.Setenv("NSGO_APP_STORE_KEY", "")
+	t.Setenv("NSGO_PLAY_SERVICE_ACCOUNT", "")
+	check := func(action, choice string, want ...string) {
+		t.Helper()
+		got, err := storeTargets(action, choice)
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("%s %s: %v %v", action, choice, got, err)
+		}
+	}
+	check("status", "", "ios", "android_arm64")
+	check("connect", "", "ios")
+	check("connect", "play", "android_arm64")
+	t.Setenv("NSGO_PLAY_SERVICE_ACCOUNT", "account.json")
+	check("connect", "", "android_arm64")
+	check("status", "", "ios", "android_arm64")
+	check("connect", "both", "ios", "android_arm64")
+	if _, err := storeTargets("connect", "apple,play"); err == nil {
+		t.Fatal("invalid store selector")
 	}
 }

@@ -253,6 +253,14 @@ releaseUploading: Apple にアップロード中
 releaseUploaded: Apple にアップロード済み
 releasePending: 提出待ち
 releaseSubmitting: 審査に提出中
+storeWaiting: 審査待ち
+storeChecking: 審査中
+storeDeclined: 審査で却下
+storeAction: 要対応
+storeHold: 承認済み · 公開待ち
+storeRollingOut: 公開準備中
+storeLive: 公開済み
+storeOlder: 新バージョンに置換済み
 releaseSubmitted: 審査に提出済み
 releaseUnknown: ストアの管理画面で提出状況を確認
 releaseStopped: 公開を停止

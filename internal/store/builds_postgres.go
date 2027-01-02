@@ -19,14 +19,14 @@ const launchLock = 727003
 const buildColumns = `id, workspace_id, coalesce(user_id, 0), created_by, repository_github_id, repository, installation_github_id, private,
 	git_ref, ref_kind, commit_sha, app_dir, target, channel, host_os, pool, coalesce(host_id, 0), status, reason, credits_per_minute, max_minutes,
 	billed_minutes, billed_credits, retention_days, on_push, included_credits, prepaid_credits, runner_id, runner_released,
-	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with, sent_bytes, nsgo_version, publication, approved_by, approved_at, approval_asked_at`
+	launch_attempts, not_before, created_at, launched_at, claimed_at, last_seen_at, finished_at, platform_fault, signing_policy, signing, signed_with, sent_bytes, nsgo_version, publication, review_state, review_checked_at, approved_by, approved_at, approval_asked_at`
 
 func scanBuild(row pgx.Row) (Build, error) {
 	var b Build
 	err := row.Scan(&b.ID, &b.WorkspaceID, &b.UserID, &b.CreatedBy, &b.RepositoryGitHubID, &b.Repository, &b.InstallationGitHubID, &b.Private,
 		&b.Ref, &b.RefKind, &b.CommitSHA, &b.AppDir, &b.Target, &b.Channel, &b.HostOS, &b.Pool, &b.HostID, &b.Status, &b.Reason, &b.CreditsPerMinute, &b.MaxMinutes,
 		&b.BilledMinutes, &b.BilledCredits, &b.RetentionDays, &b.OnPush, &b.IncludedCredits, &b.PrepaidCredits, &b.RunnerID, &b.RunnerReleased,
-		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith, &b.SentBytes, &b.NSGoVersion, &b.Publication, &b.ApprovedBy, &b.ApprovedAt, &b.ApprovalAskedAt)
+		&b.LaunchAttempts, &b.NotBefore, &b.CreatedAt, &b.LaunchedAt, &b.ClaimedAt, &b.LastSeenAt, &b.FinishedAt, &b.PlatformFault, &b.SigningPolicy, &b.Signing, &b.SignedWith, &b.SentBytes, &b.NSGoVersion, &b.Publication, &b.Review, &b.ReviewCheckedAt, &b.ApprovedBy, &b.ApprovedAt, &b.ApprovalAskedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Build{}, ErrNotFound
 	}

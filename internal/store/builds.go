@@ -52,8 +52,10 @@ type Build struct {
 	AppDir      string
 	Target      string
 	// Channel is "store" for packages meant for an app store.
-	Channel     string
-	Publication string
+	Channel         string
+	Publication     string
+	Review          string
+	ReviewCheckedAt *time.Time
 	// HostOS is the system the build needs: OSLinux or OSMacOS.
 	HostOS string
 	Pool   BuildPool

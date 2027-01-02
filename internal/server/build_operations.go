@@ -57,7 +57,7 @@ func apiBuild(b store.Build) cloudapi.Build {
 		ID: apiID(b.ID), Number: b.ID, Workspace: apiID(b.WorkspaceID), Repository: b.Repository, Private: b.Private,
 		Ref: b.Ref, CommitSHA: b.CommitSHA, Target: b.Target, Channel: b.Channel, Status: cloudapi.BuildStatus(b.Status),
 		CreatedBy: b.CreatedBy, OnPush: b.OnPush, CreatedAt: b.CreatedAt.UTC(), StartedAt: apiTime(b.ClaimedAt), FinishedAt: apiTime(b.FinishedAt),
-		MaxMinutes: b.MaxMinutes, BilledCredits: b.BilledCredits, Signing: b.Signing, Publication: b.Publication,
+		MaxMinutes: b.MaxMinutes, BilledCredits: b.BilledCredits, Signing: b.Signing, Publication: b.Publication, Review: b.Review, ReviewCheckedAt: b.ReviewCheckedAt,
 	}
 }
 

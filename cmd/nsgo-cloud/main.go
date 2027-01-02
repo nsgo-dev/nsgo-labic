@@ -97,11 +97,16 @@ func selectProject(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "--help" {
-		fmt.Println("nsgo-cloud connect [project]     Authorize automatic store releases on version tags")
-		fmt.Println("nsgo-cloud status [project]      Check a project without making changes")
+		fmt.Println("nsgo-cloud connect [--store apple|play|both] [project]     Authorize automatic store releases on version tags")
+		fmt.Println("nsgo-cloud status [--store apple|play|both] [project]      Check a project without making changes")
+		fmt.Println("nsgo-cloud review <build-id>    Check the last verified store status")
+		fmt.Println("nsgo-cloud resubmit <build-id> --notes <file> [--video <file>] --confirm    Replace review notes for the rejected iOS build and resubmit it")
 		fmt.Println("nsgo-cloud upload <build-id>    Upload an iOS candidate to Apple without submitting for review")
 		fmt.Println("nsgo-cloud package [project]     Build a signed package without submitting it")
 		return nil
+	}
+	if args[0] == "review" || args[0] == "resubmit" {
+		return reviewCommand(ctx, args)
 	}
 	if args[0] == "upload" {
 		if len(args) != 2 || strings.Trim(args[1], "0123456789") != "" || args[1] == "" || args[1][0] == '0' {
@@ -130,7 +135,19 @@ func run(ctx context.Context, args []string) error {
 			return errors.New("check the upload status before retrying")
 		}
 	}
-	if len(args) > 2 || args[0] != "connect" && args[0] != "status" && args[0] != "package" {
+	choice := ""
+	if len(args) >= 3 && args[1] == "--store" {
+		choice = args[2]
+		if choice == "" {
+			return errors.New("choose apple, play or both")
+		}
+		args = append([]string{args[0]}, args[3:]...)
+	}
+	targets, err := storeTargets(args[0], choice)
+	if err != nil {
+		return err
+	}
+	if len(args) > 2 || len(args) == 2 && strings.HasPrefix(args[1], "--") || args[0] != "connect" && args[0] != "status" && args[0] != "package" {
 		return errors.New("use nsgo-cloud --help")
 	}
 	project := "."
@@ -145,19 +162,16 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	targets := []string{"ios"}
-	if os.Getenv("NSGO_PLAY_SERVICE_ACCOUNT") != "" {
-		if os.Getenv("NSGO_APP_STORE_KEY") == "" {
-			targets = nil
-		}
-		targets = append(targets, "android_arm64")
-	}
+	var problems []error
 	for _, target := range targets {
 		if err := connect(ctx, c, me, repo, dir, target, args[0]); err != nil {
-			return err
+			if args[0] != "status" {
+				return err
+			}
+			problems = append(problems, fmt.Errorf("%s: %w", target, err))
 		}
 	}
-	return nil
+	return errors.Join(problems...)
 }
 
 var errRepositoryAccess = errors.New("grant NSGo Cloud access to this GitHub repository")
@@ -206,7 +220,7 @@ func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir,
 	}
 	fmt.Printf("%s  %s  %s  %s\n", repo, p.Identifier, p.Tag, target)
 	if action == "status" {
-		fmt.Printf("Signing ready: %t  Automatic release: %t\n", p.Ready, p.Automatic)
+		fmt.Printf("Signing ready: %t  Publisher configured: %t  Automatic release: %t\n", p.Ready, p.PublishingAvailable, p.Automatic && p.Ready)
 		return nil
 	}
 	in.Commit = p.Commit
@@ -253,4 +267,28 @@ func connect(ctx context.Context, c *cloudapi.Client, me cloudapi.Me, repo, dir,
 	}
 	fmt.Printf("Build %s  %s  %s\n", result.ID, result.CommitSHA, result.Status)
 	return receivePackage(ctx, c, result, p.Commit)
+}
+
+func storeTargets(action, choice string) ([]string, error) {
+	if choice == "" {
+		if action == "status" {
+			choice = "both"
+		} else if os.Getenv("NSGO_PLAY_SERVICE_ACCOUNT") == "" {
+			choice = "apple"
+		} else if os.Getenv("NSGO_APP_STORE_KEY") == "" {
+			choice = "play"
+		} else {
+			choice = "both"
+		}
+	}
+	switch choice {
+	case "apple":
+		return []string{"ios"}, nil
+	case "play":
+		return []string{"android_arm64"}, nil
+	case "both":
+		return []string{"ios", "android_arm64"}, nil
+	default:
+		return nil, errors.New("choose apple, play or both")
+	}
 }

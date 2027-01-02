@@ -340,6 +340,14 @@ const (
 	textReleaseUploaded
 	textReleasePending
 	textReleaseSubmitting
+	textStoreWaiting
+	textStoreChecking
+	textStoreDeclined
+	textStoreAction
+	textStoreHold
+	textStoreRollingOut
+	textStoreLive
+	textStoreOlder
 	textReleaseSubmitted
 	textReleaseUnknown
 	textReleaseStopped
@@ -561,6 +569,14 @@ var keyOfText = [numTexts]string{
 	"releaseUploaded",
 	"releasePending",
 	"releaseSubmitting",
+	"storeWaiting",
+	"storeChecking",
+	"storeDeclined",
+	"storeAction",
+	"storeHold",
+	"storeRollingOut",
+	"storeLive",
+	"storeOlder",
 	"releaseSubmitted",
 	"releaseUnknown",
 	"releaseStopped",
@@ -780,6 +796,14 @@ Uploading to Apple
 Uploaded to Apple
 Waiting for publisher
 Submitting for review
+Waiting for review
+In review
+Review rejected
+Action required
+Approved · Waiting for release
+Preparing distribution
+Published
+Replaced by a newer version
 Submitted for review
 Check submission in store console
 Publishing stopped
@@ -999,6 +1023,14 @@ Apple にアップロード中
 Apple にアップロード済み
 提出待ち
 審査に提出中
+審査待ち
+審査中
+審査で却下
+要対応
+承認済み · 公開待ち
+公開準備中
+公開済み
+新バージョンに置換済み
 審査に提出済み
 ストアの管理画面で提出状況を確認
 公開を停止
@@ -1218,6 +1250,14 @@ GitHub 未确认您对此仓库的访问权限。
 已上传至 Apple
 等待提交
 正在提交审核
+等待审核
+审核中
+审核未通过
+需要处理
+审核通过 · 等待发布
+正在发布
+已上架
+已被新版本替代
 已提交审核
 请到商店后台核实提交结果
 已停止发布
@@ -4236,6 +4276,62 @@ func ReleaseSubmitting(cx *core.Scope) string { return textFor(cx, textReleaseSu
 
 // ReleaseSubmitting is the package's ReleaseSubmitting in the language of msgs.
 func (msgs Messages) ReleaseSubmitting() string { return msgs.text(textReleaseSubmitting) }
+
+// StoreWaiting says "Waiting for review"
+// in the language the app shows under cx.
+func StoreWaiting(cx *core.Scope) string { return textFor(cx, textStoreWaiting) }
+
+// StoreWaiting is the package's StoreWaiting in the language of msgs.
+func (msgs Messages) StoreWaiting() string { return msgs.text(textStoreWaiting) }
+
+// StoreChecking says "In review"
+// in the language the app shows under cx.
+func StoreChecking(cx *core.Scope) string { return textFor(cx, textStoreChecking) }
+
+// StoreChecking is the package's StoreChecking in the language of msgs.
+func (msgs Messages) StoreChecking() string { return msgs.text(textStoreChecking) }
+
+// StoreDeclined says "Review rejected"
+// in the language the app shows under cx.
+func StoreDeclined(cx *core.Scope) string { return textFor(cx, textStoreDeclined) }
+
+// StoreDeclined is the package's StoreDeclined in the language of msgs.
+func (msgs Messages) StoreDeclined() string { return msgs.text(textStoreDeclined) }
+
+// StoreAction says "Action required"
+// in the language the app shows under cx.
+func StoreAction(cx *core.Scope) string { return textFor(cx, textStoreAction) }
+
+// StoreAction is the package's StoreAction in the language of msgs.
+func (msgs Messages) StoreAction() string { return msgs.text(textStoreAction) }
+
+// StoreHold says "Approved · Waiting for release"
+// in the language the app shows under cx.
+func StoreHold(cx *core.Scope) string { return textFor(cx, textStoreHold) }
+
+// StoreHold is the package's StoreHold in the language of msgs.
+func (msgs Messages) StoreHold() string { return msgs.text(textStoreHold) }
+
+// StoreRollingOut says "Preparing distribution"
+// in the language the app shows under cx.
+func StoreRollingOut(cx *core.Scope) string { return textFor(cx, textStoreRollingOut) }
+
+// StoreRollingOut is the package's StoreRollingOut in the language of msgs.
+func (msgs Messages) StoreRollingOut() string { return msgs.text(textStoreRollingOut) }
+
+// StoreLive says "Published"
+// in the language the app shows under cx.
+func StoreLive(cx *core.Scope) string { return textFor(cx, textStoreLive) }
+
+// StoreLive is the package's StoreLive in the language of msgs.
+func (msgs Messages) StoreLive() string { return msgs.text(textStoreLive) }
+
+// StoreOlder says "Replaced by a newer version"
+// in the language the app shows under cx.
+func StoreOlder(cx *core.Scope) string { return textFor(cx, textStoreOlder) }
+
+// StoreOlder is the package's StoreOlder in the language of msgs.
+func (msgs Messages) StoreOlder() string { return msgs.text(textStoreOlder) }
 
 // ReleaseSubmitted says "Submitted for review"
 // in the language the app shows under cx.

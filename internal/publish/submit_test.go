@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -20,9 +19,6 @@ import (
 func TestPrepareStores(t *testing.T) {
 	for _, target := range []string{"ios", "android_arm64"} {
 		t.Run(target, func(t *testing.T) {
-			if target == "ios" && runtime.GOOS != "darwin" {
-				t.Skip("plutil needs the Apple SDK host")
-			}
 			var data bytes.Buffer
 			w := zip.NewWriter(&data)
 			path := "base/manifest/AndroidManifest.xml"
@@ -53,7 +49,7 @@ func TestPrepareStores(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := []string{"supply", "--track", "production", "--release_status", "completed", "--changes_not_sent_for_review", "false", "--rescue_changes_not_sent_for_review"}
+			want := []string{"supply", "--version_name", playName("1.2.3", a.SHA256), "--track", "production", "--release_status", "completed", "--changes_not_sent_for_review", "false", "--rescue_changes_not_sent_for_review"}
 			if target == "ios" {
 				candidate := func(number string) ([]string, error) {
 					return prepareSubmission(t.Context(), t.TempDir(), blob.Dir(root), []store.BuildArtifact{a}, tr, "v1.2.3", auth, number)

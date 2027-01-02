@@ -63,16 +63,9 @@ func authorizedApp(ctx context.Context, bundle string) (string, error) {
 
 // Authorize the transfer separately from signing. The distribution identity cannot submit a version to review.
 func authorizeStore(ctx context.Context, bundle string) (*cloudapi.StoreGrant, error) {
-	var status struct {
-		EnvironmentCredentialsProvided bool
-		StorageBackend                 string
-		Credentials                    []struct {
-			KeyID     string
-			IsDefault bool
-		}
-	}
-	if ascRead(ctx, &status, "auth", "status") != nil || status.EnvironmentCredentialsProvided || status.StorageBackend != "System Keychain" || len(status.Credentials) != 1 || !status.Credentials[0].IsDefault {
-		return nil, errASC
+	id, err := defaultASCIdentity(ctx)
+	if err != nil {
+		return nil, err
 	}
 	locale, err := authorizedApp(ctx, bundle)
 	if err != nil {
@@ -83,6 +76,25 @@ func authorizeStore(ctx context.Context, bundle string) (*cloudapi.StoreGrant, e
 	if err != nil || !strings.EqualFold(strings.TrimSpace(line), "y") {
 		return nil, errors.New("store authorization cancelled")
 	}
+	return keychainGrant(ctx, id, locale)
+}
+
+func defaultASCIdentity(ctx context.Context) (string, error) {
+	var status struct {
+		EnvironmentCredentialsProvided bool
+		StorageBackend                 string
+		Credentials                    []struct {
+			KeyID     string
+			IsDefault bool
+		}
+	}
+	if ascRead(ctx, &status, "auth", "status") != nil || status.EnvironmentCredentialsProvided || status.StorageBackend != "System Keychain" || len(status.Credentials) != 1 || !status.Credentials[0].IsDefault {
+		return "", errASC
+	}
+	return status.Credentials[0].KeyID, nil
+}
+
+func keychainGrant(ctx context.Context, id, locale string) (*cloudapi.StoreGrant, error) {
 	dir, err := os.MkdirTemp("", "nsgo-asc-")
 	if err != nil {
 		return nil, err
@@ -101,9 +113,9 @@ func authorizeStore(ctx context.Context, bundle string) (*cloudapi.StoreGrant, e
 	if err != nil || json.Unmarshal(raw, &config) != nil {
 		return nil, errASC
 	}
-	identity, err := selectASCKey(status.Credentials[0].KeyID, config.ascIdentity, config.Keys)
-	if err != nil {
-		return nil, err
+	identity, err := selectASCKey(id, config.ascIdentity, config.Keys)
+	if err != nil || filepath.Dir(identity.File) != dir {
+		return nil, errASC
 	}
 	info, err := os.Lstat(identity.File)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 16384 {

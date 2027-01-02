@@ -7,6 +7,7 @@ const ScopeRelease Scope = "release"
 
 // ProjectRequest previews a project until Commit pins the revision the owner authorized.
 type ProjectRequest struct {
+	Correction *ReviewCorrection `json:"correction,omitempty"`
 	// UploadBuild selects an existing signed iOS candidate pinned by Commit. It cannot change the release connection.
 	UploadBuild  string        `json:"upload_build,omitempty"`
 	RepositoryID string        `json:"repository_id"`
@@ -16,6 +17,13 @@ type ProjectRequest struct {
 	Apple        *AppleSigning `json:"apple,omitempty"`
 	Android      *UploadKey    `json:"android,omitempty"`
 	Publish      *StoreGrant   `json:"publish,omitempty"`
+}
+
+type ReviewCorrection struct {
+	Video   *ReviewVideo `json:"video,omitempty"`
+	Build   string       `json:"build"`
+	Notes   string       `json:"notes"`
+	Confirm bool         `json:"confirm"`
 }
 
 type AppleSigning struct {
@@ -38,6 +46,8 @@ type StoreGrant struct {
 }
 
 type Project struct {
+	Transfer            *VideoTransfer    `json:"video_transfer,omitempty"`
+	ReviewState         string            `json:"review_state,omitempty"`
 	UploadState         string            `json:"upload_state,omitempty"`
 	PublishingAvailable bool              `json:"publishing_available"`
 	BuildNumber         int               `json:"build_number"`
@@ -54,4 +64,29 @@ type Project struct {
 
 func (c *Client) ConnectProject(ctx context.Context, workspace string, in ProjectRequest) (Project, error) {
 	return post[Project](ctx, c, in, "workspaces", workspace, "projects")
+}
+
+// ReviewVideo describes the selected local file. Only the CLI sends its bytes to Apple's signed destinations.
+type ReviewVideo struct {
+	Size      int64  `json:"size"`
+	Checksum  string `json:"checksum"`
+	Extension string `json:"extension"`
+	Phase     string `json:"phase"`
+}
+
+type VideoTransfer struct {
+	State      string      `json:"state"`
+	Operations []VideoPart `json:"operations,omitempty"`
+}
+
+type VideoPart struct {
+	Method         string        `json:"method"`
+	URL            string        `json:"url"`
+	Offset         int64         `json:"offset"`
+	Length         int64         `json:"length"`
+	RequestHeaders []VideoHeader `json:"requestHeaders"`
+}
+type VideoHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }

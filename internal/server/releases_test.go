@@ -188,7 +188,7 @@ func testEnableStoreRelease(t *testing.T, dir, prefix string) {
 }
 
 func TestCandidateLabels(t *testing.T) {
-	for state, want := range map[string]string{"upload_pending": "Waiting to upload", "uploading": "Uploading to Apple", "uploaded": "Uploaded to Apple", "submitted": "Submitted for review"} {
+	for state, want := range map[string]string{"upload_pending": "Waiting to upload", "uploading": "Uploading to Apple", "uploaded": "Uploaded to Apple", "submitted": "Submitted for review", "in_review": "In review", "waiting_for_review": "Waiting for review", "rejected": "Review rejected", "released": "Published"} {
 		if got := publicationLabel(state); got != want {
 			t.Errorf("%s = %q, want %q", state, got, want)
 		}

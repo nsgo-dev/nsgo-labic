@@ -358,7 +358,12 @@ func (c *capturer) build(workspace int64, plan plans.Plan, user store.User, n in
 		waiting = store.BuildAwaitingApproval
 	}
 	rate, _ := c.cfg.RateForOS(system)
-	build, err := c.store.CreateBuild(ctx, store.Build{
+	var publication, review string
+	if b.set == "release" && b.channel == signing.ChannelStore {
+		publication = "submitted"
+		review = map[string]string{"ios": "waiting_for_review", "android_arm64": "in_review"}[b.target]
+	}
+	build, err := c.store.CreateBuild(ctx, store.Build{Publication: publication, Review: review,
 		WorkspaceID: workspace, UserID: user.ID, CreatedBy: b.by, RepositoryGitHubID: b.app.id, Repository: b.app.name, InstallationGitHubID: b.app.installation, Private: b.app.private,
 		Ref: b.ref, RefKind: b.kind(), CommitSHA: commit, NSGoVersion: "v0.8.0", AppDir: ".", Target: b.target, Channel: b.channel, HostOS: system, Pool: store.PoolPlatform,
 		CreditsPerMinute: rate, RetentionDays: plan.RetentionDays, OnPush: b.push, Status: waiting,

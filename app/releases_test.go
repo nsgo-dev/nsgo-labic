@@ -51,3 +51,19 @@ func TestCandidateUploadDisplay(t *testing.T) {
 	}
 	h.Screenshot("Candidate")
 }
+
+func TestStoreReviewProgress(t *testing.T) {
+	c := team()
+	var id string
+	for i, state := range []string{"waiting_for_review", "in_review", "rejected", "released"} {
+		id = c.AddBuild(cloudapi.BuildDetail{Build: cloudapi.Build{Workspace: "w1", Number: int64(i + 41), Repository: "acme/notes", Target: []string{"ios", "android_arm64"}[i%2], Channel: cloudapi.ChannelStore, Publication: "submitted", Review: state, Ref: []string{"v1.2.4", "v1.2.3", "v1.2.2", "v1.2.1"}[i], Status: cloudapi.BuildSucceeded, CreatedAt: today}})
+	}
+	h := start(t, setup{cloud: c, os: target(), locale: "zh-Hans"})
+	h.tab(releasesTab)
+	h.wait("id:release-" + id)
+	h.Advance(400 * time.Millisecond)
+	h.Screenshot("StoreReview")
+	for _, label := range []string{"等待审核", "审核中", "审核未通过", "已上架"} {
+		h.wait("text:/" + label + "/")
+	}
+}
