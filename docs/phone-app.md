@@ -33,7 +33,7 @@ Run on a phone or emulator, with `-timeout 10m`, `TestScreenshots` saves the mai
 
 Raise `version` in `app/nsgo.yaml` first: neither store takes the same one twice. Run everything in `app/`, and keep keys and passwords out of the repository.
 
-- **TestFlight**: `go tool nsgo build -target ios -channel store`, then `go tool nsgo publish ios -group Internal -uses-non-exempt-encryption=false PACKAGE`. Both take an App Store Connect API key from `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`. The server's APNs key is for production, so only these builds get notifications.
+- **TestFlight**: `go tool nsgo build -target ios -channel store`, then `go tool nsgo publish ios -group Internal -uses-non-exempt-encryption=false PACKAGE`. Both take an App Store Connect API key from `NSGO_APP_STORE_KEY`, `NSGO_APP_STORE_KEY_ID` and `NSGO_APP_STORE_ISSUER`. The server's APNs key is for production, so only these builds get notifications. `store/` holds what testers read and the groups. Once the build was tried, `go tool nsgo publish ios -uploaded -testflight store/testflight.yaml -group "Public beta" PACKAGE` sends the same one to Beta App Review. Pass the reviewer's contact in a private copy of `store/` with `-listings`, never in the repository.
 - **Google Play**: `go tool nsgo build -target android -channel store -keystore FILE` writes the App Bundle, with the upload key's passwords in `NSGO_KEYSTORE_PASSWORD` and `NSGO_KEY_PASSWORD`. Google signs what people install, so the certificate the server names for the site's links is the one in the Play Console, not the upload key's.
 
 ## Files

@@ -1,0 +1,4 @@
+version: 1
+app_store:
+  bundle_id: dev.nsgo.cloud
+  feedback_email: support@nsgo.dev
